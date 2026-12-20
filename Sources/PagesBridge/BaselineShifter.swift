@@ -1,0 +1,102 @@
+import AppKit
+import ApplicationServices
+
+/// Sets Format > Text > More Text Options > Baseline Shift on the current text selection in
+/// the front Pages document, through the Accessibility API only (no clicks, no key events).
+///
+/// Precondition: the picture character is selected as text (the Format inspector shows a
+/// "Text" tab). Element lookup uses English help strings and labels, because AXIdentifier
+/// values in Pages are "_NS:nn" and not stable. Ported from spikes/phase2-ax/baseline.swift.
+public struct BaselineShifter: Sendable {
+    public static let moreTextOptionsHelp = "Show more text options."
+    public static let popoverTitle = "More Text Options"
+    public static let fieldLabel = "Baseline Shift"
+
+    public var timeout: TimeInterval
+
+    public init(timeout: TimeInterval = 2.0) { self.timeout = timeout }
+
+    /// Returns the field value before and after.
+    @discardableResult
+    public func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        let app = AXElement.application(pid: pid, messagingTimeout: Float(timeout))
+        guard let win = app.element(kAXMainWindowAttribute) ?? app.element(kAXFocusedWindowAttribute) else {
+            throw PagesBridgeError.noPagesWindow
+        }
+        func seg(_ e: AXElement, _ desc: String) -> Bool {
+            e.role == kAXRadioButtonRole && e.string(kAXDescriptionAttribute) == desc
+        }
+        func moreButton() -> AXElement? {
+            win.find { $0.role == kAXButtonRole && $0.string(kAXHelpAttribute) == Self.moreTextOptionsHelp }
+        }
+
+        // 1. Format inspector visible.
+        if win.find({ seg($0, "Text") }) == nil {
+            if let fmt = win.find({ seg($0, "Format") }) {
+                if fmt.string(kAXValueAttribute) != "1" { try fmt.perform(kAXPressAction, "toolbar Format") }
+            } else {
+                // Toolbar hidden: View > Inspector > Format.
+                guard let bar = app.element(kAXMenuBarAttribute),
+                      let view = bar.children.first(where: { $0.string(kAXTitleAttribute) == "View" }),
+                      let insp = view.find({ $0.string(kAXTitleAttribute) == "Inspector" }),
+                      let item = insp.find({ $0.role == kAXMenuItemRole && $0.string(kAXTitleAttribute) == "Format" })
+                else { throw PagesBridgeError.axElementNotFound("Format inspector (toolbar or View > Inspector > Format)") }
+                try item.perform(kAXPressAction, "View > Inspector > Format")
+            }
+        }
+        // 2. Text tab (present only when the selection is text, not an object; see #7).
+        let textTab = try AXElement.wait("Format > Text tab", timeout: timeout) { win.find { seg($0, "Text") } }
+        if textTab.string(kAXValueAttribute) != "1" { try textTab.perform(kAXPressAction, "Text tab") }
+        // 3. Style sub-tab.
+        if moreButton() == nil, let style = win.find({ seg($0, "Style") }) {
+            try style.perform(kAXPressAction, "Style sub-tab")
+        }
+        // 4. Gear button -> popover.
+        let gear = try AXElement.wait("More Text Options button", timeout: timeout) { moreButton() }
+        func popover() -> AXElement? {
+            win.find { p in
+                p.role == "AXPopover" && p.find { $0.string(kAXValueAttribute) == Self.popoverTitle } != nil
+            }
+        }
+        if popover() == nil { try gear.perform(kAXPressAction, "More Text Options button") }
+        let pop = try AXElement.wait("More Text Options popover", timeout: timeout) { popover() }
+        defer {
+            // Close the popover: AXCancel, else press the gear again.
+            if (try? pop.perform(kAXCancelAction, "popover")) == nil { try? gear.perform(kAXPressAction, "gear (close)") }
+            _ = try? AXElement.wait("popover to close", timeout: 1.0) { popover() == nil ? true : nil }
+        }
+        // 5. The text field after the "Baseline Shift" label.
+        let kids = pop.children
+        guard let li = kids.firstIndex(where: {
+            $0.role == kAXStaticTextRole && $0.string(kAXValueAttribute) == Self.fieldLabel
+        }), let field = kids[(li + 1)...].first(where: { $0.role == kAXTextFieldRole })
+        else { throw PagesBridgeError.axElementNotFound("Baseline Shift field") }
+
+        let before = field.string(kAXValueAttribute)
+        let text = Self.fieldText(points: points)
+        try? field.set(kAXFocusedAttribute, kCFBooleanTrue, "Baseline Shift focus")
+        try field.set(kAXValueAttribute, text as CFString, "Baseline Shift")
+        try field.perform(kAXConfirmAction, "Baseline Shift")
+        let after = try AXElement.wait("Baseline Shift value", timeout: timeout) { () -> String? in
+            let v = field.string(kAXValueAttribute)
+            return Self.parse(v) == Self.parse(text) ? v : nil
+        }
+        return (before, after)
+    }
+
+    /// "-3 pt", "-2.7 pt". Pages shows one decimal.
+    public static func fieldText(points: Double) -> String {
+        let r = (points * 10).rounded() / 10
+        let n = r == r.rounded() ? String(Int(r)) : String(format: "%.1f", r)
+        return n + " pt"
+    }
+
+    /// Parses "−3 pt" (Unicode minus) or "-2.7 pt".
+    public static func parse(_ s: String) -> Double? {
+        let t = s.replacingOccurrences(of: "\u{2212}", with: "-")
+            .replacingOccurrences(of: "pt", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        return Double(t)
+    }
+}

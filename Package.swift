@@ -13,11 +13,13 @@ let package = Package(
         .target(name: "MathLayout", dependencies: ["MathCore"]),
         .target(name: "MathExport", dependencies: ["MathCore", "MathLayout"]),
         .target(name: "EditorUI", dependencies: ["MathCore", "MathLayout", "MathExport"]),
-        .executableTarget(name: "MathTypeRevival", dependencies: ["EditorUI"]),
+        .target(name: "PagesBridge", dependencies: ["MathCore"]),
+        .executableTarget(name: "MathTypeRevival", dependencies: ["EditorUI", "PagesBridge"]),
         .executableTarget(name: "mtr", dependencies: ["MathCore", "MathLayout", "MathExport"]),
         .testTarget(name: "MathCoreTests", dependencies: ["MathCore"]),
         .testTarget(name: "MathLayoutTests", dependencies: ["MathLayout"]),
         .testTarget(name: "MathExportTests", dependencies: ["MathExport"]),
         .testTarget(name: "EditorUITests", dependencies: ["EditorUI"]),
+        .testTarget(name: "PagesBridgeTests", dependencies: ["PagesBridge"]),
     ]
 )

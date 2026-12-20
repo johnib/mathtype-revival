@@ -1,0 +1,68 @@
+import ApplicationServices
+import Foundation
+
+/// Thin wrapper over `AXUIElement` with typed errors and polling.
+public struct AXElement: @unchecked Sendable {
+    public let ref: AXUIElement
+
+    public init(_ ref: AXUIElement) { self.ref = ref }
+
+    public static func application(pid: pid_t, messagingTimeout: Float = 2.0) -> AXElement {
+        let e = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(e, messagingTimeout)
+        return AXElement(e)
+    }
+
+    public func value(_ attribute: String) -> AnyObject? {
+        var v: AnyObject?
+        return AXUIElementCopyAttributeValue(ref, attribute as CFString, &v) == .success ? v : nil
+    }
+
+    public func string(_ attribute: String) -> String {
+        switch value(attribute) {
+        case let s as String: s
+        case let n as NSNumber: n.stringValue
+        default: ""
+        }
+    }
+
+    public func element(_ attribute: String) -> AXElement? {
+        guard let v = value(attribute), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return AXElement(v as! AXUIElement) // swiftlint:disable:this force_cast
+    }
+
+    public var children: [AXElement] {
+        ((value(kAXChildrenAttribute) as? [AXUIElement]) ?? []).map(AXElement.init)
+    }
+
+    public var role: String { string(kAXRoleAttribute) }
+
+    /// Depth-first search.
+    public func find(maxDepth: Int = 25, _ match: (AXElement) -> Bool) -> AXElement? {
+        if match(self) { return self }
+        guard maxDepth > 0 else { return nil }
+        for c in children { if let r = c.find(maxDepth: maxDepth - 1, match) { return r } }
+        return nil
+    }
+
+    public func perform(_ action: String, _ what: String) throws {
+        let r = AXUIElementPerformAction(ref, action as CFString)
+        guard r == .success else { throw PagesBridgeError.axCall("\(action) \(what)", r) }
+    }
+
+    public func set(_ attribute: String, _ value: CFTypeRef, _ what: String) throws {
+        let r = AXUIElementSetAttributeValue(ref, attribute as CFString, value)
+        guard r == .success else { throw PagesBridgeError.axCall("set \(attribute) \(what)", r) }
+    }
+
+    /// Polls `f` until it returns a value (UI updates after AXPress are async).
+    public static func wait<T>(_ what: String, timeout: TimeInterval, interval: TimeInterval = 0.02,
+                               _ f: () -> T?) throws -> T {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if let v = f() { return v }
+            Thread.sleep(forTimeInterval: interval)
+        } while Date() < end
+        throw PagesBridgeError.axTimeout(what)
+    }
+}
