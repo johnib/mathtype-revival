@@ -64,6 +64,10 @@ public enum EditorCommand: Hashable, Sendable {
     case nudge(NudgeDirection)
     case thinSpace
     case thickSpace
+    /// Zero space (Shift+Space), 1-point space (Control+Option+Space), em space (Cmd+K, 4).
+    case zeroSpace
+    case onePointSpace
+    case emSpace
 
     public enum StyleName: String, CaseIterable, Sendable {
         case math, text, function, variable, greek, vectorMatrix, user1, user2

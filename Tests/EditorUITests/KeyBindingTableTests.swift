@@ -10,7 +10,10 @@ import Testing
 }
 
 @Test func noCommandBoundTwice() {
-    let commands = KeyBindingTable.standard.bindings.map(\.command)
+    // Only the spaces have a second key (Cmd+K, 0-3, M5 p.103).
+    let alternates: Set<[KeyStroke]> = (0...3).map { [KeyBindingTable.symbolPrefix, .digit(Character("\($0)"))] }
+        .reduce(into: []) { $0.insert($1) }
+    let commands = KeyBindingTable.standard.bindings.filter { !alternates.contains($0.sequence) }.map(\.command)
     #expect(Set(commands).count == commands.count)
 }
 
@@ -18,7 +21,7 @@ import Testing
     let table = KeyBindingTable.standard
     #expect(table.prefixes == [KeyBindingTable.templatePrefix, KeyBindingTable.matrixPrefix,
                                KeyBindingTable.greekPrefixStroke, KeyBindingTable.integralPrefix,
-                               KeyBindingTable.barPrefix])
+                               KeyBindingTable.barPrefix, KeyBindingTable.symbolPrefix])
     let singles = Set(table.bindings.filter { $0.sequence.count == 1 }.map { $0.sequence[0] })
     #expect(singles.isDisjoint(with: table.prefixes))
     #expect(table.bindings.allSatisfy { (1...2).contains($0.sequence.count) })

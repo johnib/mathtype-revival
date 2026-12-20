@@ -24,6 +24,11 @@ final class GatedHost: EquationHost {
     func releaseAll() { let g = gates; gates = []; g.forEach { $0.resume() } }
 }
 
+/// Makes editor windows: offscreen, and none may stay visible (#86).
+@Suite(.noVisibleWindows) struct CommitFlowTests {}
+
+extension CommitFlowTests {
+
 /// #74: close while File > Update is still committing. The close commit must wait for the
 /// Update one (it used to run alongside it: two pastes, two clipboard snapshots).
 @MainActor
@@ -71,8 +76,8 @@ final class FailingHost: EquationHost {
     c.window?.performClose(nil)
     await c.commitTask?.value
     #expect(errors == 1)
-    #expect(c.window?.isVisible == true, "the editor closed although the equation never reached the document")
-    c.window?.orderOut(nil)
+    #expect(c.isOpen, "the editor closed although the equation never reached the document")
+    #expect(NoVisibleWindows.presenter.shown.filter { $0 === c.window }.count == 2) // shown again
 }
 
 /// #74: an Update that finishes after the window closed must not bring the editor back
@@ -95,5 +100,6 @@ final class FailingHost: EquationHost {
     await c.commitTask?.value
     #expect(host.started == 2)
     #expect(updated == 0)
-    #expect(c.window?.isVisible == false)
+    #expect(!c.isOpen)
+}
 }

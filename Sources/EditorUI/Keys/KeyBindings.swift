@@ -47,6 +47,10 @@ public extension KeyBindingTable {
     // can change them.
     static let thinSpaceStroke = KeyStroke.code(KeyCodes.space, .control)            // ⌃Space
     static let thickSpaceStroke = KeyStroke.code(KeyCodes.space, [.control, .shift]) // ⌃⇧Space
+    static let zeroSpaceStroke = KeyStroke.code(KeyCodes.space, .shift)                  // ⇧Space
+    static let onePointSpaceStroke = KeyStroke.code(KeyCodes.space, [.control, .option]) // ⌃⌥Space
+    /// Cmd+K, then a key: symbols in MathType; here only the spaces 0-4 (M5 p.103).
+    static let symbolPrefix = KeyStroke.letter("k", .command)                            // ⌘K
 
     static let standard = KeyBindingTable(
         bindings: [
@@ -210,6 +214,15 @@ public extension KeyBindingTable {
             // Spaces
             KeyBinding([thinSpaceStroke], .thinSpace),
             KeyBinding([thickSpaceStroke], .thickSpace),
+            KeyBinding([zeroSpaceStroke], .zeroSpace),
+            KeyBinding([onePointSpaceStroke], .onePointSpace),
+            // Cmd+K, 0-4: the same spaces by size (M5 p.103 "Alt. Keystroke"); 4 is the
+            // only key for the em space.
+            KeyBinding([symbolPrefix, .digit("0")], .zeroSpace),
+            KeyBinding([symbolPrefix, .digit("1")], .onePointSpace),
+            KeyBinding([symbolPrefix, .digit("2")], .thinSpace),
+            KeyBinding([symbolPrefix, .digit("3")], .thickSpace),
+            KeyBinding([symbolPrefix, .digit("4")], .emSpace),
         ],
         greekPrefix: greekPrefixStroke
     )

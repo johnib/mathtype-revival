@@ -108,9 +108,13 @@ public enum MathMLWriter {
                         i += 1
                     }
                     out.append("<mn>\(escape(run))</mn>")
+                } else if let width = spaceWidths[c.scalar] {
+                    // MathType spaces are Text style; write them as mspace (#90).
+                    out.append("<mspace width=\"\(width)\"/>")
+                    i += 1
                 } else if c.style == .text {
                     var run = ""
-                    while i < slot.items.count, let d = slot.items[i].char, d.style == .text {
+                    while i < slot.items.count, let d = slot.items[i].char, d.style == .text, spaceWidths[d.scalar] == nil {
                         run.unicodeScalars.append(d.scalar)
                         i += 1
                     }
@@ -130,6 +134,12 @@ public enum MathMLWriter {
         if let m = templates[kind] { return m(base, slots) }
         return "<mrow>" + (base ?? "") + slots.joined() + "</mrow>"
     }
+
+    /// MathType spaces (MathSpace): zero, 1 pt, thin, thick, em.
+    static let spaceWidths: [Unicode.Scalar: String] = [
+        MathSpace.zero: "0em", MathSpace.onePoint: "1pt", MathSpace.thin: "0.1667em",
+        MathSpace.thick: "0.3333em", MathSpace.em: "1em",
+    ]
 
     /// Identifiers that are not letters.
     static let identifierSymbols: Set<Unicode.Scalar> = ["\u{221E}", "\u{2202}", "\u{2207}", "\u{210F}", "\u{2113}", "\u{2205}"]

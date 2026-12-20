@@ -107,6 +107,31 @@ public final class PagesHost: EquationHost {
         log?("baseline shift at the caret: \(r.before) -> \(r.after)")
     }
 
+    /// The editor closed with an empty equation: delete our picture, as MathType deletes an
+    /// equation whose window closes empty (#85). `selectTarget` finds it: after File > Update
+    /// (`.lastInsert`) Shift+Left and a Cmd+C check, then Backspace; edit again: Backspace on
+    /// the selected picture. If the caret moved since Update, or there is no picture of ours
+    /// (`.caret`), nothing is deleted.
+    public func removeEquation() async throws {
+        guard target != .caret else { return }
+        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
+        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        let pb = pasteboard
+        let saved = PasteboardSnapshot(pb)
+        defer { saved.restore(to: pb) }
+        try await bringPagesToFront()
+        let deleted = try await selectTarget() // .object: deleted here
+        if target == .selection {
+            try keys.send(.backspace)
+            target = .caret
+        } else if !deleted {
+            log?("empty equation: our picture is not at the caret, nothing removed")
+            return
+        }
+        lastInsertPDF = nil
+        log?("empty equation: picture removed")
+    }
+
     /// Selects (`.lastInsert`) or deletes (`.object`) the old picture, then sets `target` to
     /// what is left: the picture selected as text, or a caret in its place. So a commit or a
     /// native insert that fails after this does not send the key again into the user's text
@@ -120,7 +145,9 @@ public final class PagesHost: EquationHost {
     /// Backspace (#97). With no selection the commit goes in at the caret; with another
     /// selection nothing is sent and `selectionChanged` is thrown (the next commit goes in at
     /// the caret).
-    func selectTarget() async throws {
+    /// Returns true when the old picture was deleted here (`.object`).
+    @discardableResult
+    func selectTarget() async throws -> Bool {
         switch target {
         case .lastInsert:
             try keys.send(.shiftLeft)
@@ -131,7 +158,7 @@ public final class PagesHost: EquationHost {
                 log?("the caret moved since the last commit: insert at the caret")
                 try keys.send(.right)
                 target = .caret
-                return
+                return false
             }
         case .object:
             // Cmd+C first: Backspace must only delete our clicked picture (#97).
@@ -139,7 +166,7 @@ public final class PagesHost: EquationHost {
             target = .caret
             guard copied else {
                 log?("the picture is no longer selected (a caret): insert at the caret")
-                return
+                return false
             }
             guard let found = PagesSelection.equationPDF(on: pasteboard), found.isObjectSelection,
                   found.contents.equation == original else {
@@ -147,8 +174,10 @@ public final class PagesHost: EquationHost {
                 throw PagesBridgeError.selectionChanged
             }
             try keys.send(.backspace)
+            return true
         case .caret, .selection: break
         }
+        return false
     }
 
     /// Cmd+C; true when Pages wrote the pasteboard within `timeout`.
