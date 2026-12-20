@@ -87,6 +87,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         updateStatus()
         installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
         window.center()
+        bindMenuTargets()
     }
 
     @available(*, unavailable)
@@ -95,7 +96,41 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     public override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         window?.makeFirstResponder(equationView)
+        bindMenuTargets()
     }
+
+    // MARK: Style, Size and Format menus
+
+    /// Top-level menus whose items act on this editor whatever window is key.
+    static let boundMenuTitles = ["Format", "Style", "Size"]
+
+    /// Points the Style, Size and Format items of the main menu at this controller.
+    ///
+    /// With no target, AppKit looks for one from the key window (then the main window). When the
+    /// editor opens while another app or a system dialog is in front, it is neither, so every
+    /// item was gray with no check mark until a click in the equation made the window key (#57).
+    func bindMenuTargets(in menu: NSMenu? = NSApp?.mainMenu) {
+        for title in Self.boundMenuTitles {
+            for item in menu?.item(withTitle: title)?.submenu?.items ?? [] where item.action != nil {
+                item.target = self
+            }
+        }
+    }
+
+    /// Back to the responder chain when the window closes.
+    func unbindMenuTargets(in menu: NSMenu? = NSApp?.mainMenu) {
+        for title in Self.boundMenuTitles {
+            for item in menu?.item(withTitle: title)?.submenu?.items ?? [] where item.target === self {
+                item.target = nil
+            }
+        }
+    }
+
+    @objc public func setStyleFromMenu(_ sender: NSMenuItem) { equationView.setStyleFromMenu(sender) }
+    @objc public func setSizeFromMenu(_ sender: NSMenuItem) { equationView.setSizeFromMenu(sender) }
+    @objc public func makeSmaller(_ sender: Any?) { equationView.makeSmaller(sender) }
+    @objc public func makeLarger(_ sender: Any?) { equationView.makeLarger(sender) }
+    @objc public func resetSmallerLarger(_ sender: Any?) { equationView.resetSmallerLarger(sender) }
 
     /// Sets the title for the document the editor was opened from (nil: "Equation").
     public func setDocumentName(_ name: String?) {
@@ -147,6 +182,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         if item.action == #selector(updateHost(_:)) {
             return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
         }
+        if let ok = equationView.validateStyleSize(item) { return ok }
         switch item.action {
         case #selector(otherStyle(_:)):
             if case .other? = equationView.currentStyleChoice { item.state = .on } else { item.state = .off }
@@ -195,6 +231,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func windowWillClose(_ notification: Notification) {
+        unbindMenuTargets()
         let pdf = currentPDF()
         onClose?(self)
         // An empty equation inserts nothing.

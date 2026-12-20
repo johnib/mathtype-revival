@@ -347,3 +347,28 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
         #expect(frames.allSatisfy { d.panel.contentView!.bounds.contains($0) }, "\(d.panel.title)")
     }
 }
+
+// MARK: Menus work while the editor window is not key (#57)
+
+/// Opened at launch while another app or a system dialog is in front, the editor window is
+/// not key. Style, Size and Format must still be enabled and checked, not all gray.
+@MainActor
+@Test func styleAndSizeMenusAreEnabledWhenEditorWindowIsNotKey() throws {
+    let app = NSApplication.shared
+    let saved = app.mainMenu
+    defer { app.mainMenu = saved }
+    app.mainMenu = MainMenu.make()
+    let c = EditorWindowController(host: StandaloneHost(), settings: freshSettings())
+    #expect(app.keyWindow !== c.window) // like the issue: no click in the equation yet
+    for title in ["Style", "Size", "Format"] {
+        let menu = try #require(app.mainMenu?.item(withTitle: title)?.submenu)
+        menu.update() // what AppKit runs when the menu opens
+        for item in menu.items where !item.isSeparatorItem {
+            #expect(item.isEnabled, "\(title) > \(item.title) is disabled")
+        }
+    }
+    let style = try #require(app.mainMenu?.item(withTitle: "Style")?.submenu)
+    #expect(style.item(withTitle: "Math")?.state == .on)
+    let size = try #require(app.mainMenu?.item(withTitle: "Size")?.submenu)
+    #expect(size.item(withTitle: "Full")?.state == .on)
+}
