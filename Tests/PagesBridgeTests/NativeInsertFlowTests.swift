@@ -1,0 +1,67 @@
+import AppKit
+import Testing
+@testable import PagesBridge
+import EditorUI
+import MathCore
+
+/// A fake dialog driver: records what the editor looked like during the insert, then
+/// succeeds or fails.
+@MainActor
+private final class FakeInserter: NativeEquationInserter {
+    let error: Error?
+    var inserted: [Equation] = []
+    var editorEquationDuringInsert: Equation?
+    weak var editor: EditorWindowController?
+
+    init(failingWith error: Error? = nil) { self.error = error }
+
+    func insertNative(_ equation: Equation) async throws {
+        editorEquationDuringInsert = editor?.equationView.state.equation
+        if let error { throw error }
+        inserted.append(equation)
+    }
+}
+
+@MainActor
+private func editorWithEquation() -> (EditorWindowController, NSPasteboard, () -> Int) {
+    _ = NSApplication.shared
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    let c = EditorWindowController(host: StandaloneHost(pasteboard: pb))
+    var closes = 0
+    c.onClose = { _ in closes += 1 }
+    c.showWindow(nil)
+    c.equationView.insertText("x+1", replacementRange: NSRange(location: NSNotFound, length: 0))
+    return (c, pb, { closes })
+}
+
+/// #64: a failed native insert must leave the equation in the editor, and the editor open.
+@MainActor
+@Test func failedNativeInsertKeepsTheEquation() async throws {
+    let (c, pb, closes) = editorWithEquation()
+    defer { pb.releaseGlobally(); c.window?.orderOut(nil) }
+    let before = c.equationView.state.equation
+    let fake = FakeInserter(failingWith: PagesBridgeError.axElementNotFound("Insert > Equation dialog"))
+    fake.editor = c
+    await #expect(throws: PagesBridgeError.self) { try await NativeInsertFlow.run(c, inserter: fake) }
+    #expect(c.equationView.state.equation == before)
+    #expect(closes() == 0)
+    #expect(c.window?.isVisible == true)
+    #expect(fake.editorEquationDuringInsert == before)
+    // Nothing was committed as a picture either.
+    #expect(pb.data(forType: .pdf) == nil)
+}
+
+@MainActor
+@Test func nativeInsertClosesTheEditorWithoutAPictureAfterSuccess() async throws {
+    let (c, pb, closes) = editorWithEquation()
+    defer { pb.releaseGlobally() }
+    let before = c.equationView.state.equation
+    let fake = FakeInserter()
+    fake.editor = c
+    try await NativeInsertFlow.run(c, inserter: fake)
+    #expect(fake.inserted == [before])
+    #expect(closes() == 1)
+    #expect(c.window?.isVisible == false)
+    await c.commitTask?.value
+    #expect(pb.data(forType: .pdf) == nil) // closed without the picture commit
+}
