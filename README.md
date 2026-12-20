@@ -1,0 +1,12 @@
+# mathtype-revival
+
+A MathType take for today: a native macOS equation editor for Apple Pages, with the classic MathType 6.x workflow.
+
+Press Cmd+E in Pages. Build the equation with palettes and the keyboard. Close the window. The equation goes inline in the text as a sharp PDF picture. Select it and press Cmd+E to edit it again.
+
+Status: Phase 1 (feasibility test) is done. The editor is not started.
+
+- [Specification](docs/spec.md)
+- [Phase 1 results](docs/phase1-results.md)
+
+This project is not related to WIRIS or Design Science. MathType is a trademark of its owner. This project uses no code, fonts or artwork from MathType.
