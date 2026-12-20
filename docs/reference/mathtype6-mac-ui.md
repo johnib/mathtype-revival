@@ -87,7 +87,7 @@ Shortcuts in this section are written as in K7 for Mac: Cmd where Windows has Ct
 |---|---|---|---|---|
 | 1 | Relational `≤≠≈` | ≤ ≥ ≪ ≫ ≺ ≻ ◁(normal subgroup) ▷ ∼ ≈ ≃ ≅ ≠ ≡ ≜(delta equal) ≙(estimates) ≐(approaches limit) ∝ (18) | Unknown | Items Inferred (K7) |
 | 2 | Spaces and ellipses `∆ab∴` | alignment mark, zero space, 1-pt space, thin space, thick space, em space, … ⋯ ⋮ ⋰ ⋱ (11) | Unknown. M5: "thin space is on the right in the top row" | Inferred (K7, M5) |
-| 3 | Embellishments | remove all; ′ ″ ‴ ‵(back prime); not (/), strike-through, cross-out, slash up, slash down; dot, 2 dots, 3 dots, 4 dots; under 1-4 dots; over-bar, tilde, arc frown, arc smile, hat, under-bar, under tilde, under arc frown, under arc smile; → ← ↔ ⇀ ↼ over; → ← ↔ ⇀ ↼ under (35) | Unknown | Inferred (K7) |
+| 3 | Embellishments | remove all; ′ ″ ‴ ‵(back prime); not (/), strike-through, cross-out, slash up, slash down; dot, 2 dots, 3 dots, 4 dots; under 1-4 dots; over-bar, tilde, arc frown, arc smile, hat, under-bar, under tilde, under arc frown, under arc smile; → ← ↔ ⇀ ↼ over; → ← ↔ ⇀ ↼ under (37) | Unknown | Inferred (K7) |
 | 4 | Operators `±•⊗` | row 1: ± ∓ × ∗ / row 2: ÷ ⊕ ⊗ ⊙ / row 3: ⋅ ∙(medium dot) • ∘ / row 4: ⟨ ⟩ ⟦ ⟧ | 4 x 4 | Verified (IZ) |
 | 5 | Arrows `→⇔↓` | ↔ → ← ↕ ↑ ↓ ⇔ ⇒ ⇐ ⇕ ⇑ ⇓ ⤢ ↗ ↙ ⤡ ↘ ↖ ⇄ (2 arrow-over-small-arrow forms) ⇌ (2 harpoon forms) ↦ ↵ (26) | Unknown | Inferred (K7) |
 | 6 | Logical `∴∀∃` | ∴ ∵ ∍(small contains) ∃ ∀ ¬ ∧ ∨ (8) | Unknown | Inferred (K7) |
