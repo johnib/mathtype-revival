@@ -12,6 +12,12 @@ public protocol EquationHost: AnyObject {
     func load() -> Equation?
     /// Hands the finished picture to the host.
     func commit(_ pdf: EquationPDF)
+    /// Name of the document the equation goes to, for the window title (nil: none).
+    var documentName: String? { get }
+}
+
+public extension EquationHost {
+    var documentName: String? { nil }
 }
 
 /// No document: commit puts the picture on the pasteboard (Edit > Copy uses it).

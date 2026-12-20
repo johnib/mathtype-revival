@@ -10,7 +10,7 @@ import MathLayout
 /// current slot and a line along the slot's bottom, as wide as the slot.
 @MainActor
 public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMenuItemValidation {
-    public private(set) var state = EditorState() {
+    public internal(set) var state = EditorState() {
         didSet { relayout() }
     }
     /// 2 = 200%, the MathType default.
@@ -217,18 +217,22 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         .parentheses: .parentheses, .brackets: .brackets, .braces: .braces, .absoluteValue: .absoluteValue,
     ]
 
-    /// Runs a shortcut command: Greek characters, the M2 templates and Tab / Shift+Tab.
-    /// Style, size, nudge, space, big operator and matrix commands come in later
-    /// milestones and do nothing yet.
+    /// Runs a shortcut command: Greek characters, the M2 templates, Tab / Shift+Tab,
+    /// styles, Smaller / Larger and spaces. Nudge, big operator and matrix
+    /// commands come in later milestones and do nothing yet.
     @discardableResult
     public func perform(_ command: EditorCommand) -> Bool {
         if let kind = Self.templates[command] { return perform(.insertTemplate(kind)) }
         switch command {
         case .greekCharacter(let c):
-            var s = state
-            guard s.insert(text: String(c)) else { return false }
-            state = s
-            return true
+            // One Greek character in Greek style (L.C. or U.C. Greek); the typing style stays.
+            guard let scalar = c.unicodeScalars.first else { return false }
+            return perform(.insertChar(Char(scalar, style: GreekLetters.style(for: scalar))))
+        case .style(let name): return applyStyle(StyleSizeMenus.choice(for: name))
+        case .smaller: return stepSize(by: -1)
+        case .larger: return stepSize(by: 1)
+        case .thinSpace: return perform(.insertChar(Char(MathSpace.thin, style: .text)))
+        case .thickSpace: return perform(.insertChar(Char(MathSpace.thick, style: .text)))
         case .nextSlot: return perform(EditCommand.nextSlot)
         case .previousSlot: return perform(EditCommand.previousSlot)
         default:
@@ -283,6 +287,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if let ok = validateStyleSize(item) { return ok }
         if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
         if item.action == #selector(undo(_:)) { return state.canUndo }
         if item.action == #selector(redo(_:)) { return state.canRedo }
