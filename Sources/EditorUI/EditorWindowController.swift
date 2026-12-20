@@ -98,6 +98,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(updateHost(_:)) { return commitTask == nil && !equationView.state.equation.root.items.isEmpty }
+        if let a = item.action, CopyAsText.actions.contains(a) { return !equationView.state.equation.root.items.isEmpty }
         return true
     }
 
