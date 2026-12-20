@@ -6,6 +6,16 @@ Press Cmd+E in Pages. Build the equation with palettes and the keyboard. Close t
 
 Status: Phase 1 (feasibility test) is done. The editor is not started.
 
+## Build
+
+```
+swift build
+swift test
+scripts/bundle.sh && open build/MathTypeRevival.app
+```
+
+The app lives in the menu bar. Choose New Equation to open the editor.
+
 - [Specification](docs/spec.md)
 - [Phase 1 results](docs/phase1-results.md)
 
