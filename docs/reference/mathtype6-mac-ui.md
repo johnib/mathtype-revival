@@ -162,6 +162,12 @@ Shortcuts below: K7/MN7 Mac column unless noted. `^` = Control.
 | Window | Minimize ⌘M; Zoom; Bring All to Front; open windows | Inferred (7.x) |
 | Help | MathType Help ⌘?; MathType Tutorials; MathType on the Web ▸; Unlock/Register MathType | Inferred (7.x) |
 
+Close with an empty equation (#85): M5 p.70 says only that closing the MathType window updates
+the document with the window's equation; it does not cover an empty window. We apply that rule:
+the document gets what the window holds, so an empty window deletes the equation (the picture
+put in by File > Update, or the one opened for editing), with no alert. A new equation that was
+never put in leaves nothing. Confidence: Inferred (M5 p.70); the exact 6.x behavior is a gap.
+
 ## 5. Keyboard shortcuts (Mac)
 
 Rule: Mac uses Cmd where Windows uses Ctrl, with these exceptions.
@@ -191,7 +197,7 @@ Rule: Mac uses Cmd where Windows uses Ctrl, with these exceptions.
 | Toolbar focus | Cmd+F5 symbol palettes, Cmd+F6 template palettes, Cmd+F7 small bar, Cmd+F8 large tabbed bar, Cmd+F9 small tabbed bar; Cmd+F10, n tab n; arrows move; Return inserts; Esc returns | M5 p.35, TB7 | Inferred (strong) |
 | Tab rule | Tab goes to the end of the next slot of the template holding the insertion point; from the last slot it leaves the template and the insertion point lands just after it in the enclosing slot. Shift+Tab mirrors it (end of the previous slot; from the first slot, just before the template). In the top slot (no template to leave) Tab goes to the end of the first slot of the next template; after the last one it wraps to the end of the first slot of the equation, because repeated Tab "cycles through every slot" (M5 p.16). Shift+Tab mirrors it, wrapping to the end of the last slot (#83). | M5 p.16, p.23-27 (Tutorials 1-2: "press TAB to move the insertion point out of the superscript slot", "press the TAB key again to move the insertion point out of the denominator slot"; summand, then lower limit, then upper limit, then out), p.37 (`Cmd+L n TAB ( a )`) | Verified (text) |
 | Fence alignment | Cmd+Shift+A rotates fence alignment | K7 | Inferred |
-| Spaces (more) | Shift+Space zero space; Control+Option+Space 1-pt space; Cmd+K, 0/1/2/3/4. Not in the code yet (the editor has thin and thick only). | M5 p.103 | Inferred (strong) |
+| Spaces (more) | Shift+Space zero space; Control+Option+Space 1-pt space; Cmd+K, 0/1/2/3/4 (zero, 1-pt, thin, thick, em; Cmd+K, 4 is the only key for the em space). Widths: 0, 1 pt at any size, 1/6, 1/3 and 1 em of the slot size. Exported as LaTeX `\hspace{1pt}` `\,` `\;` `\quad` and MathML `mspace`. | M5 p.103 | Inferred (strong) |
 | Cmd+T, rest | Cmd+T, ? reduced diagonal fraction; Shift+L over-script, L over+under-script; Shift+P / Shift+C / Shift+I / Shift+U = ∏ ∐ ⋂ ⋃ no limits; C / I / U = with both limits; Control+I = ⋂ lower limit; labeled arrows Shift+→ upper, Control+→ lower, → both (same with ← and ↑ for ↔). | K7 | Control for Windows Alt: best guess, not verified on 6.7h where K7 has no Mac column (Alt+I, arrows) |
 | Integrals | Cmd+Shift+I, then ! (∫ none), S (both limits), Control+S (lower), Control+1 (subscript); @ / 2 / Control+2 for ∬; # / 3 / Control+3 for ∭; Shift+C / C / Control+C for ∮; Shift+A / A / Control+A for ∯; Shift+V / V / Control+V for ∰; Shift+← / ← / Control+← and Shift+→ / → / Control+→ for the loop integrals (none / under / subscript). | K7 | Cmd for Ctrl Inferred; Control for Alt best guess, not verified on 6.7h |
 | Over/underbars | Cmd+^ (Cmd+Shift+6), then ~ tilde, 6 hat, 9 arc, J joint status, - over-bar, D double over-bar, _ under-bar, Shift+D double under-bar, → ← ↑ over arrows, Control+→ over harpoon, Shift+→ Shift+← Shift+↑ under arrows, Control+Shift+→ under harpoon, Control+- mid strike, X cross, / and \\ diagonal strikes. | K7 | Cmd for Ctrl Inferred; Control for Alt best guess, not verified on 6.7h |
@@ -349,6 +355,7 @@ Rows (2), Columns (2); [ ] Equal column widths; Column alignment: Left / Center 
 - Mac 6.x pictures of Define Spacing, Define Sizes, Matrix, Workspace Preferences (we have Windows 7.x pictures and a Mac 5.x Define Styles).
 - Labels of Define Spacing rows 8-30 (best guess).
 - Default window size and default zoom.
+- What 6.x does when an equation window from a document closes empty (we delete the equation, #85).
 - Whether 6.7h changed any default shortcut versus 7.x (for example Delete Column ^M,^D in the Mac picture vs ^M,Shift+D in 7.x docs).
 - The 2013 MacBook (issue #5) can close all of these in one session.
 

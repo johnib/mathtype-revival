@@ -90,12 +90,27 @@ public class DefineDialog: NSObject {
     func fillFactory() {}
     /// Writes the fields to the settings.
     public func apply() {}
+    /// The field whose value OK or Apply cannot take, if any (nil: all good).
+    func invalidField() -> NSTextField? { nil }
 
     // MARK: Buttons
 
     @objc func factoryPressed(_ sender: Any?) { fillFactory() }
-    @objc func applyPressed(_ sender: Any?) { apply() }
-    @objc func okPressed(_ sender: Any?) { apply(); close() }
+    @objc func applyPressed(_ sender: Any?) { if accepted() { apply() } }
+    @objc func okPressed(_ sender: Any?) {
+        guard accepted() else { return }
+        apply()
+        close()
+    }
+
+    /// A bad value: beep, and the dialog stays open with that field selected (#93).
+    private func accepted() -> Bool {
+        guard let field = invalidField() else { return true }
+        NSSound.beep()
+        panel.makeFirstResponder(field)
+        field.selectText(nil)
+        return false
+    }
     @objc func cancelPressed(_ sender: Any?) { close() }
 
     public func pressFactorySettings() { factoryPressed(nil) }
@@ -104,7 +119,10 @@ public class DefineDialog: NSObject {
     /// Opens the dialog as a sheet on `window` (or as a panel if there is none).
     public func show(on window: NSWindow?) {
         fill()
-        if let window { window.beginSheet(panel) } else { panel.center(); panel.makeKeyAndOrderFront(nil) }
+        if let window { Presentation.presenter.beginSheet(panel, on: window) } else {
+            panel.center()
+            Presentation.presenter.show(panel)
+        }
     }
 
     func close() {
@@ -334,8 +352,44 @@ public final class OtherSizeDialog: DefineDialog {
         field.stringValue = Self.format(initial)
     }
 
+    override func invalidField() -> NSTextField? {
+        guard let v = Self.number(field), v > 0 else { return field }
+        return nil
+    }
+
     public override func apply() {
         guard let v = Self.number(field), v > 0 else { NSSound.beep(); return }
         onChoose?(v)
+    }
+}
+
+// MARK: Other Zoom
+
+/// View > Zoom > Other…: a zoom in percent, 25 to 800 (#84).
+@MainActor
+public final class OtherZoomDialog: DefineDialog {
+    public private(set) var field: NSTextField!
+    /// The zoom chosen (1 = 100%).
+    public var onChoose: ((CGFloat) -> Void)?
+
+    public init(settings: EditorSettings = .shared, initial: CGFloat = EditorSettings.defaultZoom) {
+        super.init(title: "Other Zoom", settings: settings, contentHeight: Self.rowHeight, width: 360)
+        factoryButton.isHidden = true
+        applyButton.isHidden = true
+        _ = label("Zoom:", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 50, height: 18))
+        field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherZoom")
+        _ = label("%", frame: NSRect(x: 146, y: top - Self.rowHeight + 3, width: 30, height: 18))
+        field.stringValue = Self.format((initial * 100).rounded())
+    }
+
+    override func invalidField() -> NSTextField? {
+        guard let v = Self.number(field), EditorSettings.zoomRange.contains(CGFloat(v) / 100) else { return field }
+        return nil
+    }
+
+    public override func apply() {
+        let range = EditorSettings.zoomRange
+        guard let v = Self.number(field), range.contains(CGFloat(v) / 100) else { NSSound.beep(); return }
+        onChoose?(CGFloat(v) / 100)
     }
 }

@@ -139,6 +139,14 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     ("⌘↓", [Keys.arrow(KeyCodes.downArrow, .command)], .nudge(.down)),
     ("⌃Space", [Keys.space(.control)], .thinSpace),
     ("⌃⇧Space", [Keys.space([.control, .shift])], .thickSpace),
+    // The other spaces (M5 p.103, #90).
+    ("⇧Space", [Keys.space(.shift)], .zeroSpace),
+    ("⌃⌥Space", [Keys.space([.control, .option])], .onePointSpace),
+    ("⌘K 0", [Keys.letter("k", .command), Keys.digit("0")], .zeroSpace),
+    ("⌘K 1", [Keys.letter("k", .command), Keys.digit("1")], .onePointSpace),
+    ("⌘K 2", [Keys.letter("k", .command), Keys.digit("2")], .thinSpace),
+    ("⌘K 3", [Keys.letter("k", .command), Keys.digit("3")], .thickSpace),
+    ("⌘K 4", [Keys.letter("k", .command), Keys.digit("4")], .emSpace),
 ]
 
 @MainActor

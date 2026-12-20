@@ -107,6 +107,32 @@ public final class PagesHost: EquationHost {
         log?("baseline shift at the caret: \(r.before) -> \(r.after)")
     }
 
+    /// The editor closed with an empty equation: delete our picture, as MathType deletes an
+    /// equation whose window closes empty (#85). `selectTarget` finds it: after File > Update
+    /// (`.lastInsert`) Shift+Left and a Cmd+C check, then Backspace; edit again: Backspace on
+    /// the selected picture. If the caret moved since Update, or there is no picture of ours
+    /// (`.caret`), nothing is deleted.
+    public func removeEquation() async throws {
+        guard target != .caret else { return }
+        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
+        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        let pb = pasteboard
+        let saved = PasteboardSnapshot(pb)
+        defer { saved.restore(to: pb) }
+        try await bringPagesToFront()
+        let wasObject = target == .object
+        try await selectTarget() // .object: deleted here
+        if target == .selection {
+            try keys.send(.backspace)
+            target = .caret
+        } else if !wasObject {
+            log?("empty equation: our picture is not at the caret, nothing removed")
+            return
+        }
+        lastInsertPDF = nil
+        log?("empty equation: picture removed")
+    }
+
     /// Selects (`.lastInsert`) or deletes (`.object`) the old picture, then sets `target` to
     /// what is left: the picture selected as text, or a caret in its place. So a commit or a
     /// native insert that fails after this does not send the key again into the user's text

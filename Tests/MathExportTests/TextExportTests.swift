@@ -221,3 +221,20 @@ func mathMLIsWellFormed(name: String) throws {
     #expect(LaTeXWriter.latex(text) == "\\text{a-b}")
     #expect(MathMLWriter.mathML(text).contains("<mtext>a-b</mtext>"))
 }
+
+/// #90: MathType spaces (Text style) export as math spaces, not as text characters.
+@Test func mathTypeSpacesExportAsSpaces() {
+    let spaces = MathSpace.all.map { Item.char(Char($0, style: .text)) }
+    var items: [Item] = []
+    for s in spaces { items += chars("a") + [s] }
+    let e = eq(items, chars("b"))
+    let latex = LaTeXWriter.latex(e)
+    #expect(latex == "aa\\hspace{1pt}a\\,a\\;a\\quad b", "\(latex)")
+    #expect(checkLaTeX(latex) == [])
+    let ml = MathMLWriter.mathML(e)
+    for w in ["0em", "1pt", "0.1667em", "0.3333em", "1em"] { #expect(ml.contains("<mspace width=\"\(w)\"/>"), "\(w)") }
+    #expect(!ml.contains("<mtext>"))
+    // Inside a Text run the space splits the run.
+    let t = eq(styled("ab", .text), [Item.char(Char(MathSpace.thin, style: .text))], styled("cd", .text))
+    #expect(LaTeXWriter.latex(t) == "\\text{ab}\\,\\text{cd}")
+}

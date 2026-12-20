@@ -59,7 +59,11 @@ public enum LaTeXWriter {
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
-                if style == .function {
+                if let space = spaces[c.scalar] {
+                    // MathType spaces are Text style; write them as math spaces (#90).
+                    out.append(space)
+                    i += 1
+                } else if style == .function {
                     // A run of function letters: up to the end of a known name, else to the
                     // last Function-style letter.
                     var name = ""
@@ -73,7 +77,7 @@ public enum LaTeXWriter {
                     // Explicit Text or Vector-Matrix: one group for the run.
                     let s = c.style!
                     var run = ""
-                    while i < slot.items.count, let d = slot.items[i].char, d.style == s {
+                    while i < slot.items.count, let d = slot.items[i].char, d.style == s, spaces[d.scalar] == nil {
                         run += s == .text ? escapeText(String(Character(d.scalar))) : token(for: d.scalar)
                         i += 1
                     }
@@ -107,6 +111,12 @@ public enum LaTeXWriter {
         }
         return out
     }
+
+    /// MathType spaces (MathSpace): zero, 1 pt, thin, thick, em.
+    static let spaces: [Unicode.Scalar: String] = [
+        MathSpace.zero: "", MathSpace.onePoint: "\\hspace{1pt}", MathSpace.thin: "\\,",
+        MathSpace.thick: "\\;", MathSpace.em: "\\quad",
+    ]
 
     static let symbols: [Unicode.Scalar: String] = [
         "\u{2212}": "-", "\u{00B1}": "\\pm", "\u{2213}": "\\mp", "\u{00D7}": "\\times", "\u{00F7}": "\\div",
@@ -158,7 +168,7 @@ public enum LaTeXWriter {
                               "scriptscriptstyle", "overline", "overset", "langle", "rangle", "middle"]
         s.formUnion(m4Commands)
         s.formUnion(AutoStyle.functionNames)
-        for t in Array(symbols.values) + Array(greek.values) {
+        for t in Array(symbols.values) + Array(greek.values) + Array(spaces.values) {
             for w in controlWords(in: t) { s.insert(w) }
         }
         return s
