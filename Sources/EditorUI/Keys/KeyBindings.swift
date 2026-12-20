@@ -79,6 +79,7 @@ public extension KeyBindingTable {
             KeyBinding([templatePrefix, .letter("p", .control)], .template(.bigOperator(.product, .under))),
             KeyBinding([templatePrefix, .letter("c", .control)], .template(.bigOperator(.coproduct, .under))),
             KeyBinding([templatePrefix, .letter("u", .control)], .template(.bigOperator(.union, .under))),
+            KeyBinding([templatePrefix, .letter("l", .control)], .template(.limit(.under))),
 
             // Matrices
             KeyBinding([matrixPrefix, .digit("2")], .matrix(rows: 2, columns: 2)),

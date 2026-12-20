@@ -316,10 +316,11 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
 }
 
 @MainActor
-@Test func algebraTabCellsInsertExceptTheLimit() throws {
-    let algebra = PaletteCatalog.tabs[0]
-    let pending = algebra.large.filter { if case .pending = $0.action { return true }; return false }.map(\.name)
-    #expect(pending == ["Limit as x approaches infinity"]) // needs the M4 limit template
+@Test func everyTabCellInserts() throws {
+    // With the M4 templates no tab cell is pending any more.
+    let pending = PaletteCatalog.tabs.flatMap { $0.large + $0.small }
+        .filter { if case .pending = $0.action { return true }; return false }.map(\.name)
+    #expect(pending.isEmpty, "\(pending)")
     // Every .expression id builds.
     for tab in PaletteCatalog.tabs {
         for item in tab.large + tab.small {

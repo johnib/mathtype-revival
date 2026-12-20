@@ -47,6 +47,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     ("⌘T ⌃P", [Keys.letter("t", .command), Keys.letter("p", .control)], .template(.bigOperator(.product, .under))),
     ("⌘T ⌃C", [Keys.letter("t", .command), Keys.letter("c", .control)], .template(.bigOperator(.coproduct, .under))),
     ("⌘T ⌃U", [Keys.letter("t", .command), Keys.letter("u", .control)], .template(.bigOperator(.union, .under))),
+    ("⌘T ⌃L", [Keys.letter("t", .command), Keys.letter("l", .control)], .template(.limit(.under))),
     ("⌘⇧=", [Keys.punct("+", .command)], .style(.math)),
     ("⌘⇧E", [Keys.letter("e", [.command, .shift])], .style(.text)),
     ("⌘⇧F", [Keys.letter("f", [.command, .shift])], .style(.function)),

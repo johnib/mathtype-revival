@@ -27,6 +27,8 @@ extension LinearLayout {
                         rowSpacing: spacing.lineSpacing, columnGap: 0, slotSize: slotSize)
         case .box(let sides):
             return box(sides, slots[0], slotSize: slotSize)
+        case .limit(let p):
+            return limit(p, slots, slotSize: slotSize)
         default:
             return nil
         }
@@ -101,6 +103,34 @@ extension LinearLayout {
         p.width = columnEnd + gap + operand.width
         p.merge(operand)
         return p
+    }
+
+    /// Over- and under-scripts centered on a base (lim under a function name),
+    /// with the MATH limit gaps.
+    private func limit(_ p: ScriptPlacement, _ slots: [Piece], slotSize: SizeRole) -> Piece {
+        let c = mathFont(slotSize).constants
+        var base = slots[0]
+        let under: Piece? = p == .over ? nil : slots[1]
+        let over: Piece? = p == .over ? slots[1] : (p == .overUnder ? slots[2] : nil)
+        let w = max(base.width, under?.width ?? 0, over?.width ?? 0)
+        base.translate(dx: (w - base.width) / 2, dy: 0)
+        let ink = base.ink.isNull ? CGRect(x: 0, y: 0, width: w, height: 0) : base.ink
+        var piece = Piece()
+        if var o = over {
+            let rise = max(Double(ink.maxY) + c.upperLimitGapMin - Double(o.ink.minY),
+                           Double(ink.maxY) + c.upperLimitBaselineRiseMin)
+            o.translate(dx: (w - o.width) / 2, dy: rise)
+            piece.merge(o)
+        }
+        if var u = under {
+            let drop = max(Double(u.ink.maxY) + c.lowerLimitGapMin - min(Double(ink.minY), 0),
+                           c.lowerLimitBaselineDropMin - min(Double(ink.minY), 0))
+            u.translate(dx: (w - u.width) / 2, dy: -drop)
+            piece.merge(u)
+        }
+        piece.width = w
+        piece.merge(base)
+        return piece
     }
 
     // MARK: Bars and accents

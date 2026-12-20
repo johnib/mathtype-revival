@@ -257,7 +257,7 @@ private let everyM4Kind: [TemplateKind] = [
     .fence(open: "\u{27E8}", close: "\u{27E9}"), .fence(open: "{", close: nil), .fence(open: nil, close: "\u{2016}"),
     .bar(.overDouble), .bar(.strikeX), .accent(.overRightArrow), .accent(.underBrace),
     .labeledArrow(.harpoons, .both), .labeledArrow(.right, .upper), .matrix(rows: 2, columns: 3), .pile,
-    .box([.top, .left]),
+    .box([.top, .left]), .limit(.under), .limit(.over), .limit(.overUnder),
 ] + BigOperator.allCases.flatMap { op in Limits.allCases.map { TemplateKind.bigOperator(op, $0) } }
 
 @Test func everyM4TemplateSurvivesTheJSONRoundTrip() throws {

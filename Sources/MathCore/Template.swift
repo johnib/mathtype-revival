@@ -132,6 +132,14 @@ public struct BoxSides: OptionSet, Hashable, Codable, Sendable {
     public static let all: BoxSides = [.top, .bottom, .left, .right]
 }
 
+/// Which scripts an over/under-script template has (lim under a function name).
+public enum ScriptPlacement: String, Codable, CaseIterable, Sendable {
+    case over, under, overUnder
+
+    var hasUnder: Bool { self != .over }
+    var hasOver: Bool { self != .under }
+}
+
 /// Horizontal alignment of pile lines and matrix columns.
 public enum HAlignment: String, Codable, CaseIterable, Sendable {
     case left, center, right
@@ -174,6 +182,9 @@ public enum TemplateKind: Hashable, Sendable {
     case pile
     /// Slot: the content.
     case box(BoxSides)
+    /// Slots: the base, then the under-script, then the over-script (as `ScriptPlacement`
+    /// says), centered on the base (Cmd+T, Control+L; lim under a function name).
+    case limit(ScriptPlacement)
 
     /// The M2 kinds, which have no parameters. Their JSON name is the case name.
     public static let simpleKinds: [TemplateKind] = [
@@ -205,6 +216,7 @@ public enum TemplateKind: Hashable, Sendable {
         case .matrix: "matrix"
         case .pile: "pile"
         case .box: "box"
+        case .limit: "limit"
         }
     }
 
@@ -214,6 +226,7 @@ public enum TemplateKind: Hashable, Sendable {
         case .fraction, .reducedFraction, .diagonalFraction, .slashFraction, .subSuperscript, .nthRoot: 2
         case .bigOperator(_, let l): 1 + l.limitCount
         case .labeledArrow(_, let l): l == .both ? 2 : 1
+        case .limit(let p): p == .overUnder ? 3 : 2
         case .matrix(let r, let c): r * c
         case .pile: 2
         default: 1
@@ -253,6 +266,7 @@ public enum TemplateKind: Hashable, Sendable {
             return Array(repeating: smaller, count: slotCount)
         case .nthRoot: return [parent, smaller]
         case .bigOperator(_, let l): return [parent] + Array(repeating: smaller, count: l.limitCount)
+        case .limit: return [parent] + Array(repeating: smaller, count: slotCount - 1)
         default: return Array(repeating: parent, count: slotCount)
         }
     }
@@ -281,6 +295,12 @@ public enum TemplateKind: Hashable, Sendable {
             case (2, false): return 1
             default: return nil
             }
+        case .limit(let p):
+            // 0 base, then under, then over.
+            let under: Int? = p.hasUnder ? 1 : nil, over: Int? = p.hasOver ? (p.hasUnder ? 2 : 1) : nil
+            if slot == 0 { return up ? over : under }
+            if slot == under { return up ? 0 : nil }
+            return up ? nil : 0
         case .labeledArrow(_, let l):
             guard l == .both else { return nil }
             return up ? (slot == 1 ? 0 : nil) : (slot == 0 ? 1 : nil)
@@ -388,13 +408,19 @@ public struct Template: Equatable, Sendable {
             return "[" + r.joined(separator: ";") + "]"
         case .pile: return "{" + slots.map(\.linearText).joined(separator: ";") + "}"
         case .box: return "box" + s[0]
+        case .limit(let p):
+            switch p {
+            case .over: return s[0] + "^^" + s[1]
+            case .under: return s[0] + "__" + s[1]
+            case .overUnder: return s[0] + "__" + s[1] + "^^" + s[2]
+            }
         }
     }
 }
 
 extension Template: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, slots, open, close, `operator`, limits, bar, accent, arrow, labels, rows, columns, sides, align
+        case kind, slots, open, close, `operator`, limits, bar, accent, arrow, labels, rows, columns, sides, align, scripts
     }
 
     public init(from decoder: Decoder) throws {
@@ -421,6 +447,7 @@ extension Template: Codable {
             kind = .matrix(rows: try c.decode(Int.self, forKey: .rows), columns: try c.decode(Int.self, forKey: .columns))
         case "pile": kind = .pile
         case "box": kind = .box(BoxSides(rawValue: try c.decode(Int.self, forKey: .sides)))
+        case "limit": kind = .limit(try c.decode(ScriptPlacement.self, forKey: .scripts))
         default:
             guard let k = TemplateKind.simpleKinds.first(where: { $0.name == name }) else {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown kind \(name)")
@@ -454,6 +481,7 @@ extension Template: Codable {
             try c.encode(r, forKey: .rows)
             try c.encode(cols, forKey: .columns)
         case .box(let s): try c.encode(s.rawValue, forKey: .sides)
+        case .limit(let p): try c.encode(p, forKey: .scripts)
         default: break
         }
         try c.encode(slots, forKey: .slots)

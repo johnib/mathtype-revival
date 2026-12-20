@@ -151,7 +151,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     }
     #expect(pending == [
         "fence.braKet", "fraction.reducedDiagonal", "radical.longDivision", "radical.longDivisionQuotient",
-        "script.leftSup", "script.leftSub", "script.leftSubSup", "script.over", "script.under", "script.overUnder",
+        "script.leftSup", "script.leftSub", "script.leftSubSup",
         "bigop.sup", "bigop.sub", "bigop.subSup", "bigop.over", "bigop.under", "bigop.overUnder",
         "matrix.variableRow", "matrix.variableColumn",
     ])
@@ -182,4 +182,41 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     #expect(ccw.action.command == .template(.bigOperator(.counterClockwiseIntegral, .none)))
     #expect(BigOperator.counterClockwiseIntegral.scalar == "\u{2233}")
     #expect("\(cw.icon)".contains("∲") && "\(ccw.icon)".contains("∳"))
+}
+
+/// #44: the tab cells that need M4 templates insert their expressions.
+@MainActor
+@Test func m4TabCellsInsertTheirExpressions() {
+    let expected: [(String, String)] = [
+        ("limit", "(lim)__(x→∞)"),
+        ("xDoubleDot", "x{dot2}"), ("xTripleDot", "x{dot3}"),
+        ("sumX", "∑_(i=1)^(n)(x_(i))"),
+        ("sumDev", "∑(x_(i)−x{overBar})^(2)"),
+        ("xBarUpper", "X{overBar}"), ("yBarUpper", "Y{overBar}"), ("xBar", "x{overBar}"),
+        ("matrix2", "([a_(11),a_(12);a_(21),a_(22)])"),
+        ("identity2", "([1,0;0,1])"),
+        ("segmentAB", "over(AB)"), ("rayAB", "overRightArrow(AB)"),
+    ]
+    for (id, text) in expected {
+        let v = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        #expect(PaletteRouter.perform(.expression(id), on: v), "\(id)")
+        #expect(v.state.equation.linearText == text, "\(id)")
+    }
+    let m3 = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+    PaletteRouter.perform(.expression("matrix3"), on: m3)
+    #expect(m3.state.equation.root.items[0].template?.slots[0].items.first?.template?.kind == .matrix(rows: 3, columns: 3))
+}
+
+@MainActor
+@Test func underScriptShortcutPutsLimUnderAFunctionName() {
+    let (_, v) = editor()
+    press(v, Keys.letter("t", .command), Keys.letter("l", .control))
+    #expect(v.state.equation.root.items.first?.template?.kind == .limit(.under))
+    type(v, "lim"); press(v, Keys.tab()); type(v, "n")
+    #expect(v.accessibilityValue() as? String == "(lim)__(n)")
+    // The under-script is centered under the base and below it.
+    let base = v.row.frame(for: path((0, 0)))!, under = v.row.frame(for: path((0, 1)))!
+    #expect(abs((base.origin.x + base.width / 2) - (under.origin.x + under.width / 2)) < 0.01)
+    #expect(under.origin.y < -base.descent + 0.01 || under.origin.y < 0)
+    #expect(under.size == .sub)
 }

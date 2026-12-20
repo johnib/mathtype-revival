@@ -80,7 +80,11 @@ enum Samples {
     static let emptyM4 = eq(t(.bigOperator(.sum, .underOver), Slot(), Slot(size: .sub), Slot(size: .sub)), c("+"),
                             t(.matrix(rows: 2, columns: 2), Slot(), Slot(), Slot(), Slot()))
 
+    /// lim (x→∞) of 1/x = 0, with the under-script template (Cmd+T, Control+L).
+    static let limit = eq(t(.limit(.under), s("lim"), s("x\u{2192}\u{221E}")), t(.fraction, s("1"), s("x")), c("="), c("0"))
+
     static let all: [(String, Equation)] = [
+        ("m4-limit", limit),
         ("m4-sum", sum), ("m4-integrals", integrals), ("m4-products", products), ("m4-matrix", matrix),
         ("m4-pile", pile), ("m4-bars", bars), ("m4-accents", accents), ("m4-arrows", arrows),
         ("m4-embellishments", embellishments), ("m4-boxes-fences", boxesAndFences), ("m4-empty", emptyM4),
