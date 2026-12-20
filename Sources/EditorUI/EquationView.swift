@@ -130,8 +130,44 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         state.setCursor(index: index(at: convert(event.locationInWindow, from: nil)))
     }
 
+    /// MathType shortcuts and key sequences (Cmd+T…, Cmd+G…).
+    public let keys = EditorKeyHandler()
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        handleKey(event) || super.performKeyEquivalent(with: event)
+    }
+
     public override func keyDown(with event: NSEvent) {
-        interpretKeyEvents([event])
+        if !handleKey(event) { interpretKeyEvents([event]) } // NSTextInputClient path
+    }
+
+    /// Shortcut path. Returns true if the event was consumed.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        // performKeyEquivalent reaches every view in the window; only the focused one handles keys.
+        guard window?.firstResponder === self else { return false }
+        let result = keys.handle(event)
+        onChange?(self) // shows or clears the pending prefix
+        switch result {
+        case .command(let c): perform(c); return true
+        case .prefixPending: return true
+        case .cancelled: NSSound.beep(); return true
+        case .passThrough: return false
+        }
+    }
+
+    /// Runs a shortcut command. M1 executes Greek characters; the template,
+    /// style, size, nudge and space commands come in later milestones and do nothing yet.
+    @discardableResult
+    public func perform(_ command: EditorCommand) -> Bool {
+        switch command {
+        case .greekCharacter(let c):
+            var s = state
+            guard s.insert(text: String(c)) else { return false }
+            state = s
+            return true
+        default:
+            return false
+        }
     }
 
     /// Applies one edit command (also the entry point for tests).

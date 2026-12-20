@@ -85,3 +85,26 @@ private func makeView() -> EquationView {
     #expect(att.fileWrapper?.regularFileContents == pdf.data)
     #expect(att.fileWrapper?.preferredFilename?.hasSuffix(".pdf") == true)
 }
+
+@MainActor
+@Test func shortcutsRunThroughTheKeyHandler() {
+    let c = EditorWindowController()
+    let v = c.equationView
+    c.window?.makeFirstResponder(v)
+    v.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    // Cmd+G, then a: one Greek letter.
+    #expect(v.performKeyEquivalent(with: Keys.letter("g", .command)))
+    #expect(c.statusLabel.stringValue.hasSuffix("…"))
+    v.keyDown(with: Keys.letter("a"))
+    #expect(v.accessibilityValue() as? String == "x\u{3B1}")
+    #expect(v.state.currentSlot.resolved().last?.style == .lcGreek)
+    #expect(!c.statusLabel.stringValue.hasSuffix("…"))
+    // Cmd+F (fraction, M2) is consumed but changes nothing yet.
+    #expect(v.performKeyEquivalent(with: Keys.letter("f", .command)))
+    #expect(v.accessibilityValue() as? String == "x\u{3B1}")
+    // Cmd+C is not a shortcut: it goes on to the Edit menu.
+    #expect(!v.performKeyEquivalent(with: Keys.letter("c", .command)))
+    // Plain letters still go through text input.
+    v.keyDown(with: Keys.letter("b"))
+    #expect(v.accessibilityValue() as? String == "x\u{3B1}b")
+}

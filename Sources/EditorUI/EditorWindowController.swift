@@ -48,7 +48,8 @@ public final class EditorWindowController: NSWindowController {
         super.init(window: window)
 
         equationView.onChange = { [weak self] view in
-            self?.statusLabel.stringValue = StatusText.make(state: view.state, zoom: view.zoom)
+            self?.statusLabel.stringValue = StatusText.make(state: view.state, zoom: view.zoom,
+                                                               pendingPrefix: view.keys.pendingPrefixDescription)
         }
         equationView.onCopy = { [weak self] pdf in self?.host.commit(pdf) }
         if let eq = host.load() { equationView.load(eq) }
