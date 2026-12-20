@@ -1,0 +1,41 @@
+import Carbon.HIToolbox
+import CoreGraphics
+import Foundation
+
+/// Posts key presses to the session (the front app gets them). Needs Accessibility
+/// permission (`CGPreflightPostEventAccess`).
+public struct KeySender: Sendable {
+    public struct Key: Sendable, Equatable {
+        public var code: CGKeyCode
+        public var flags: CGEventFlags
+        public init(_ code: Int, _ flags: CGEventFlags = []) {
+            self.code = CGKeyCode(code)
+            self.flags = flags
+        }
+
+        public static let paste = Key(kVK_ANSI_V, .maskCommand)
+        public static let backspace = Key(kVK_Delete)
+        public static let shiftLeft = Key(kVK_LeftArrow, .maskShift)
+        public static let right = Key(kVK_RightArrow)
+    }
+
+    /// Pause after each key so the target handles it before the next step.
+    public var gap: TimeInterval
+
+    public init(gap: TimeInterval = 0.05) { self.gap = gap }
+
+    public func send(_ key: Key) throws {
+        let src = CGEventSource(stateID: .combinedSessionState)
+        // Keys pressed by the user (Cmd from a hot key) must not leak into our events.
+        src?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
+                                                        state: .eventSuppressionStateSuppressionInterval)
+        guard let down = CGEvent(keyboardEventSource: src, virtualKey: key.code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: key.code, keyDown: false)
+        else { throw PagesBridgeError.eventCreation }
+        down.flags = key.flags
+        up.flags = key.flags
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: gap)
+    }
+}

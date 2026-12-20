@@ -1,0 +1,32 @@
+import ApplicationServices
+import Foundation
+
+public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
+    case hotKeyRegistration(OSStatus)
+    case noAccessibilityPermission
+    case pagesNotRunning
+    case pagesNotFrontmost
+    case noPagesWindow
+    case pasteboardWrite
+    case eventCreation
+    case axElementNotFound(String)
+    case axTimeout(String)
+    case axCall(String, AXError)
+    case valueMismatch(expected: String, actual: String)
+
+    public var description: String {
+        switch self {
+        case .hotKeyRegistration(let s): "RegisterEventHotKey failed (\(s))"
+        case .noAccessibilityPermission: "no Accessibility permission for this app"
+        case .pagesNotRunning: "Pages is not running"
+        case .pagesNotFrontmost: "Pages did not come to the front"
+        case .noPagesWindow: "Pages has no document window"
+        case .pasteboardWrite: "could not write the pasteboard"
+        case .eventCreation: "could not create a keyboard event"
+        case .axElementNotFound(let w): "not found: \(w)"
+        case .axTimeout(let w): "timeout waiting for \(w)"
+        case .axCall(let w, let e): "\(w) -> AXError \(e.rawValue)"
+        case .valueMismatch(let e, let a): "field reads \(a), expected \(e)"
+        }
+    }
+}
