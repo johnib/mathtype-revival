@@ -372,3 +372,34 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     let size = try #require(app.mainMenu?.item(withTitle: "Size")?.submenu)
     #expect(size.item(withTitle: "Full")?.state == .on)
 }
+
+/// Same for Edit (Undo, Copy, Copy as LaTeX / MathML) and File > Update (#63).
+@MainActor
+@Test func editAndFileMenusWorkWhenEditorWindowIsNotKey() throws {
+    let app = NSApplication.shared
+    let saved = app.mainMenu
+    defer { app.mainMenu = saved }
+    app.mainMenu = MainMenu.make()
+    let board = NSPasteboard(name: .init("MTRTests.\(#function)"))
+    let c = EditorWindowController(host: StandaloneHost(pasteboard: board), settings: freshSettings())
+    type(c.equationView, "x")
+    #expect(app.keyWindow !== c.window)
+    let edit = try #require(app.mainMenu?.item(withTitle: "Edit")?.submenu)
+    let file = try #require(app.mainMenu?.item(withTitle: "File")?.submenu)
+    edit.update()
+    file.update()
+    for title in ["Undo", "Copy", CopyAsText.latexTitle, CopyAsText.mathMLTitle] {
+        #expect(edit.item(withTitle: title)?.isEnabled == true, "Edit > \(title) is disabled")
+    }
+    #expect(edit.item(withTitle: "Redo")?.isEnabled == false) // nothing to redo
+    #expect(file.item(withTitle: MainMenu.updateTitle)?.isEnabled == true)
+
+    // The items act on the editor too: Copy as LaTeX fills the pasteboard, Undo removes the x.
+    let latex = try #require(edit.item(withTitle: CopyAsText.latexTitle))
+    board.clearContents()
+    #expect(app.sendAction(latex.action!, to: latex.target, from: latex))
+    #expect(board.string(forType: .string) == "x")
+    let undo = try #require(edit.item(withTitle: "Undo"))
+    #expect(app.sendAction(undo.action!, to: undo.target, from: undo))
+    #expect(c.equationView.state.equation.root.items.isEmpty)
+}
