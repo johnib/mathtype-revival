@@ -231,6 +231,30 @@ public struct EditorState: Equatable, Sendable {
         return true
     }
 
+    /// Edit > Select All: the whole top slot. Returns false when it is empty.
+    @discardableResult
+    public mutating func selectAll() -> Bool {
+        guard !equation.root.items.isEmpty else { return false }
+        typingOverride = nil
+        coalescingTyping = false
+        cursor = Cursor(index: equation.root.items.count)
+        anchor = 0
+        return true
+    }
+
+    /// Edit > Cut: removes the selection as one undo step and returns its items (nil: no selection).
+    public mutating func cutSelection() -> [Item]? {
+        guard let r = selection else { return nil }
+        let items = Array(currentSlot.items[r])
+        edit { eq, c, a in
+            eq.modifySlot(at: c.path) { $0.items.removeSubrange(r) }
+            c.index = r.lowerBound
+            a = nil
+            return true
+        }
+        return items
+    }
+
     /// Up / Down. `index` picks the gap in the target slot (the view uses the caret x).
     @discardableResult
     public mutating func moveVertically(up: Bool, index: (SlotPath) -> Int) -> Bool {
