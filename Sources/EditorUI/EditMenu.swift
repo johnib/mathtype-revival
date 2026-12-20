@@ -12,7 +12,22 @@ extension EquationView {
 
     /// One of our equations (a PDF with its payload, the original PDF that Pages puts under its
     /// own types for a copied picture (#70), or the payload as text), else plain text.
+    /// Read once per pasteboard change: menu validation asks each time the Edit menu opens (#73).
     var pasted: Pasted? {
+        let name = pasteboard.name, count = pasteboard.changeCount
+        if let c = pasteCache, c.name == name, c.changeCount == count { return c.value }
+        let value = readPasteboard()
+        pasteCache = PasteCache(name: name, changeCount: count, value: value)
+        return value
+    }
+
+    struct PasteCache {
+        var name: NSPasteboard.Name
+        var changeCount: Int
+        var value: Pasted?
+    }
+
+    private func readPasteboard() -> Pasted? {
         if let data = pasteboard.data(forType: .pdf), let c = PDFReader.read(data) { return .equation(c.equation) }
         if let found = PagesSelection.equationPDF(on: pasteboard) { return .equation(found.contents.equation) }
         guard let s = pasteboard.string(forType: .string), !s.isEmpty else { return nil }
