@@ -69,3 +69,12 @@ by default) and did not scale it to the body text. We do the same, so the pictur
 - The app puts the user's clipboard back after each insert and edit again.
 - When macOS ignores `NSApp.activate()` (after the Cmd+C round trip and after Update), the app
   activates itself through AXFrontmost.
+
+## Fallback: native Pages equation (M7)
+File > Insert as Pages Equation (LaTeX) closes the editor, sends Cmd+Option+E (Insert > Equation),
+sets the LaTeX in the sheet's text area through AX, waits for Insert to be enabled and presses it.
+
+| Test | Result |
+|---|---|
+| Cmd+E, x, Cmd+E, 2, then the fallback item | Works: `x^{2}` goes in as a native Pages equation (Edit menu: Undo Insert Equation). |
+| First try | Failed: the LaTeX went into the inspector's font size field (#60). Fixed: only sheets and popovers are searched, and only their text area. |

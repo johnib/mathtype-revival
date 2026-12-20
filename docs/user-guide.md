@@ -1,0 +1,101 @@
+# MathType Revival user guide
+
+MathType Revival is an equation editor for Apple Pages. It works like MathType 6: press Cmd+E in
+Pages, build the equation, close the window. The equation goes into the text.
+
+## Install
+
+1. Unzip `MathTypeRevival-<version>.zip`.
+2. Move `MathTypeRevival.app` to the Applications folder (or any folder you like).
+3. Open it. The app has no Dock icon while it waits. It lives in the menu bar (a small
+   radical icon).
+
+To build the zip yourself: `scripts/release.sh`. It writes `build/MathTypeRevival-<version>.zip`
+and prints its SHA-256.
+
+## Accessibility permission (once)
+
+The app types Cmd+C and Cmd+V in Pages for you and sets the baseline of the equation. macOS must
+allow this once.
+
+1. In Pages, press Cmd+E. If the permission is off, the app shows an alert.
+2. Click "Open System Settings".
+3. Turn on MathType Revival in Privacy & Security > Accessibility (on macOS 27 it shows as
+   System & App Protection Override).
+4. Press Cmd+E in Pages again.
+
+macOS ties the permission to the app's signature. A build with a new signature must be allowed
+again.
+
+## Put an equation into Pages
+
+1. Put the text caret where the equation goes.
+2. Press Cmd+E. The Equation window opens.
+3. Type the equation. Use the palettes or the shortcuts below.
+4. Press Cmd+W (File > Close and Return to Pages).
+
+The equation goes in at the caret, on the text baseline. The caret is after it, so you can go on
+typing. An empty equation puts nothing in. Your clipboard is kept.
+
+## Edit an equation again
+
+1. Click the equation in Pages once, or put the caret right after it.
+2. Press Cmd+E. The editor opens with that equation.
+3. Change it and press Cmd+W. The new equation replaces the old one.
+
+## File > Update
+
+File > Update (Cmd+S) puts the equation into Pages and keeps the editor open. The next Update or
+Cmd+W replaces that equation. Do not move the caret in Pages between the two.
+
+## Copy as LaTeX or MathML
+
+Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
+`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML.
+
+On the command line: `mtr latex eq.json` and `mtr mathml eq.json`. Both also read an equation PDF
+made by the app.
+
+## Insert as a Pages equation
+
+File > Insert as Pages Equation (LaTeX) is a fallback. It closes the editor and puts the equation
+into Pages as a native Pages equation (the kind from Insert > Equation). It works only when you
+opened the editor with Cmd+E from Pages. Pages owns that equation: edit it with Pages, not with
+Cmd+E.
+
+## Shortcuts
+
+| Keys | What it does |
+|---|---|
+| Cmd+E (in Pages) | Open the editor, or edit the selected equation |
+| Cmd+W | Close and Return to Pages |
+| Cmd+S | Update: put the equation in, keep editing |
+| Cmd+Z, Shift+Cmd+Z | Undo, Redo |
+| Cmd+C | Copy the equation as a picture |
+| Cmd+F | Fraction |
+| Cmd+T, then Shift+F | Reduced fraction |
+| Cmd+/ | Diagonal fraction |
+| Cmd+T, then Control+/ | Slash fraction |
+| Cmd+R | Square root |
+| Cmd+T, then N | Nth root |
+| Cmd+E (in the editor) | Superscript |
+| Cmd+L | Subscript |
+| Cmd+J | Subscript and superscript |
+| Cmd+9, Cmd+[, Cmd+{ | Parentheses, brackets, braces |
+| Cmd+T, then \| | Absolute value |
+| Cmd+G, then a letter | Greek letter (Cmd+G, A gives α) |
+| Tab, Shift+Tab | Next or previous slot |
+| Arrow keys | Move the caret |
+| Shift+Cmd+E | Text style |
+| Shift+Cmd+F | Function style |
+| Shift+Cmd+= | Math style (automatic) |
+
+## Known limits
+
+- A double-click on an equation in Pages does not open it. Click it once and press Cmd+E.
+- The equation stays 12 pt. It does not follow the size of the text around it.
+- Pages must show English menus and labels. The app finds the Baseline Shift field, the
+  Insert > Equation dialog and its Insert button by their English names.
+- Only Pages gets Cmd+E. Other apps keep their own Cmd+E. In other apps, choose New Equation in
+  the menu bar icon, then Edit > Copy and paste.
+- The app cannot edit a native Pages equation (the fallback).

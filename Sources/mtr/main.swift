@@ -5,10 +5,24 @@ import MathExport
 let usage = """
 usage: mtr render <eq.json> <out.pdf|out.png>
        mtr dump <in.pdf>
+       mtr latex <eq.json|eq.pdf>
+       mtr mathml <eq.json|eq.pdf>
 
 render  lays out the equation JSON and writes a PDF (with the payload) or a PNG (4x).
 dump    prints the payload JSON, the page size and the descent of an equation PDF.
+latex   prints the equation as LaTeX (math mode, no $).
+mathml  prints the equation as presentation MathML.
 """
+
+/// An equation from a JSON file, or from the payload of one of our PDFs.
+func loadEquation(_ path: String) -> Equation {
+    guard let data = FileManager.default.contents(atPath: path) else { fail("cannot read \(path)") }
+    if data.starts(with: Data("%PDF".utf8)) {
+        guard let contents = PDFReader.read(data) else { fail("no MTRV1 payload in \(path)") }
+        return contents.equation
+    }
+    do { return try EquationCodec.decode(data) } catch { fail("\(path): \(error)") }
+}
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
     FileHandle.standardError.write(Data(("mtr: " + message + "\n").utf8))
@@ -45,6 +59,10 @@ case "dump" where args.count == 2:
     print("source: \(contents.source.rawValue)")
     print("size: \(contents.size.width) x \(contents.size.height)")
     print("descent: \(contents.descent.map { "\($0)" } ?? "none")")
+case "latex" where args.count == 2:
+    print(LaTeXWriter.latex(loadEquation(args[1])))
+case "mathml" where args.count == 2:
+    print(MathMLWriter.mathML(loadEquation(args[1])))
 default:
     fail(usage, code: 64)
 }

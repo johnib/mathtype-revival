@@ -1,0 +1,195 @@
+import MathCore
+
+/// LaTeX (math mode, no `$`) for an equation: Edit > Copy as LaTeX, `mtr latex` and the
+/// Pages equation fallback.
+///
+/// Extension point: every `TemplateKind` needs an entry in `templates`. A test walks
+/// `TemplateKind.allCases` and fails when one is missing, so a new kind cannot be forgotten.
+/// Kinds without an entry are written as `{}` plus their slots, so the output stays valid.
+public enum LaTeXWriter {
+    /// Gets the LaTeX of each slot, in slot (MTEF) order, and returns the template's LaTeX.
+    /// Scripts (`TemplateKind.isScript`) return only the script part (`^{2}`); the writer
+    /// adds `{}` when there is no base on the left.
+    public typealias TemplateMapping = @Sendable (_ slots: [String]) -> String
+
+    public static let templates: [TemplateKind: TemplateMapping] = [
+        .fraction: { "\\frac{\($0[0])}{\($0[1])}" },
+        .reducedFraction: { "\\tfrac{\($0[0])}{\($0[1])}" },
+        .diagonalFraction: { "{}^{\($0[0])}/_{\($0[1])}" },
+        .slashFraction: { "{\($0[0])}/{\($0[1])}" },
+        .superscript: { "^{\($0[0])}" },
+        .subscript: { "_{\($0[0])}" },
+        .subSuperscript: { "_{\($0[0])}^{\($0[1])}" },
+        .squareRoot: { "\\sqrt{\($0[0])}" },
+        .nthRoot: { "\\sqrt[\($0[1])]{\($0[0])}" },
+        .parentheses: { "\\left(\($0[0])\\right)" },
+        .brackets: { "\\left[\($0[0])\\right]" },
+        .braces: { "\\left\\{\($0[0])\\right\\}" },
+        .absoluteValue: { "\\left|\($0[0])\\right|" },
+    ]
+
+    public static func latex(_ equation: Equation) -> String { latex(equation.root) }
+
+    public static func latex(_ slot: Slot) -> String {
+        var out = TokenString()
+        let resolved = slot.resolved()
+        var i = 0
+        while i < slot.items.count {
+            switch slot.items[i] {
+            case .template(let t):
+                let slots = t.slots.map { latex($0) }
+                if t.kind.isScript {
+                    // A script needs a base: none at the start or after another script.
+                    let prev = i == 0 ? nil : slot.items[i - 1].template
+                    if i == 0 || prev?.kind.isScript == true { out.append("{}") }
+                }
+                out.append(templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined())
+                i += 1
+            case .char(let c):
+                let style = resolved[i].style
+                if style == .function {
+                    // A run of function letters: up to the end of a known name, else to the
+                    // last Function-style letter.
+                    var name = ""
+                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function {
+                        name.unicodeScalars.append(d.scalar)
+                        i += 1
+                        if resolved[i - 1].endsFunction { break }
+                    }
+                    out.append(AutoStyle.functionNames.contains(name) ? "\\" + name : "\\mathrm{\(escapeText(name))}")
+                } else if c.style == .text || c.style == .vectorMatrix {
+                    // Explicit Text or Vector-Matrix: one group for the run.
+                    let s = c.style!
+                    var run = ""
+                    while i < slot.items.count, let d = slot.items[i].char, d.style == s {
+                        run += s == .text ? escapeText(String(Character(d.scalar))) : token(for: d.scalar)
+                        i += 1
+                    }
+                    out.append(s == .text ? "\\text{\(run)}" : "\\mathbf{\(run)}")
+                } else {
+                    out.append(token(for: c.scalar))
+                    i += 1
+                }
+            }
+        }
+        return out.value
+    }
+
+    /// LaTeX for one math-mode character.
+    public static func token(for s: Unicode.Scalar) -> String {
+        if let t = symbols[s] ?? greek[s] { return t }
+        return String(Character(s))
+    }
+
+    /// Text-mode escapes for `\text{}`.
+    static func escapeText(_ s: String) -> String {
+        var out = ""
+        for ch in s.unicodeScalars {
+            switch ch {
+            case "\\": out += "\\textbackslash{}"
+            case "{", "}", "#", "$", "%", "&", "_": out += "\\" + String(Character(ch))
+            case "^": out += "\\textasciicircum{}"
+            case "~": out += "\\textasciitilde{}"
+            default: out.unicodeScalars.append(ch)
+            }
+        }
+        return out
+    }
+
+    static let symbols: [Unicode.Scalar: String] = [
+        "\u{2212}": "-", "\u{00B1}": "\\pm", "\u{2213}": "\\mp", "\u{00D7}": "\\times", "\u{00F7}": "\\div",
+        "\u{22C5}": "\\cdot", "\u{00B7}": "\\cdot", "\u{2022}": "\\bullet", "\u{2217}": "\\ast",
+        "\u{2295}": "\\oplus", "\u{2297}": "\\otimes", "\u{2218}": "\\circ",
+        "\u{2264}": "\\le", "\u{2265}": "\\ge", "\u{2260}": "\\ne", "\u{2248}": "\\approx", "\u{2261}": "\\equiv",
+        "\u{223C}": "\\sim", "\u{2245}": "\\cong", "\u{221D}": "\\propto", "\u{226A}": "\\ll", "\u{226B}": "\\gg",
+        "\u{2192}": "\\to", "\u{2190}": "\\leftarrow", "\u{2194}": "\\leftrightarrow",
+        "\u{21D2}": "\\Rightarrow", "\u{21D0}": "\\Leftarrow", "\u{21D4}": "\\Leftrightarrow",
+        "\u{2191}": "\\uparrow", "\u{2193}": "\\downarrow",
+        "\u{2208}": "\\in", "\u{2209}": "\\notin", "\u{220B}": "\\ni", "\u{2282}": "\\subset", "\u{2283}": "\\supset",
+        "\u{2286}": "\\subseteq", "\u{2287}": "\\supseteq", "\u{222A}": "\\cup", "\u{2229}": "\\cap",
+        "\u{2227}": "\\wedge", "\u{2228}": "\\vee", "\u{00AC}": "\\neg", "\u{22A5}": "\\perp", "\u{2225}": "\\parallel",
+        "\u{2200}": "\\forall", "\u{2203}": "\\exists", "\u{2205}": "\\emptyset", "\u{2220}": "\\angle",
+        "\u{221E}": "\\infty", "\u{2202}": "\\partial", "\u{2207}": "\\nabla", "\u{210F}": "\\hbar", "\u{2113}": "\\ell",
+        "\u{2211}": "\\sum", "\u{220F}": "\\prod", "\u{222B}": "\\int", "\u{221A}": "\\surd",
+        "\u{2026}": "\\ldots", "\u{22EF}": "\\cdots", "\u{2032}": "'", "\u{00B0}": "^{\\circ}",
+        "{": "\\{", "}": "\\}", "#": "\\#", "$": "\\$", "%": "\\%", "&": "\\&", "_": "\\_",
+        "\\": "\\backslash", "~": "\\sim", "^": "\\hat{}", " ": "\\ ",
+    ]
+
+    static let greek: [Unicode.Scalar: String] = {
+        var m: [Unicode.Scalar: String] = [:]
+        let lower: [(UInt32, String)] = [
+            (0x3B1, "alpha"), (0x3B2, "beta"), (0x3B3, "gamma"), (0x3B4, "delta"), (0x3B5, "varepsilon"),
+            (0x3B6, "zeta"), (0x3B7, "eta"), (0x3B8, "theta"), (0x3B9, "iota"), (0x3BA, "kappa"),
+            (0x3BB, "lambda"), (0x3BC, "mu"), (0x3BD, "nu"), (0x3BE, "xi"), (0x3C0, "pi"), (0x3C1, "rho"),
+            (0x3C2, "varsigma"), (0x3C3, "sigma"), (0x3C4, "tau"), (0x3C5, "upsilon"), (0x3C6, "varphi"),
+            (0x3C7, "chi"), (0x3C8, "psi"), (0x3C9, "omega"), (0x3D1, "vartheta"), (0x3D5, "phi"),
+            (0x3D6, "varpi"), (0x3F5, "epsilon"),
+            (0x393, "Gamma"), (0x394, "Delta"), (0x398, "Theta"), (0x39B, "Lambda"), (0x39E, "Xi"),
+            (0x3A0, "Pi"), (0x3A3, "Sigma"), (0x3A5, "Upsilon"), (0x3A6, "Phi"), (0x3A8, "Psi"), (0x3A9, "Omega"),
+        ]
+        for (v, n) in lower { m[Unicode.Scalar(v)!] = "\\" + n }
+        // Greek letters with no command look like Latin ones.
+        m["\u{3BF}"] = "o"
+        let latin: [(UInt32, String)] = [
+            (0x391, "A"), (0x392, "B"), (0x395, "E"), (0x396, "Z"), (0x397, "H"), (0x399, "I"), (0x39A, "K"),
+            (0x39C, "M"), (0x39D, "N"), (0x39F, "O"), (0x3A1, "P"), (0x3A4, "T"), (0x3A7, "X"),
+        ]
+        for (v, n) in latin { m[Unicode.Scalar(v)!] = n }
+        return m
+    }()
+
+    /// Every control word the writer can emit (for the tests' "known commands only" check).
+    public static var knownCommands: Set<String> {
+        var s: Set<String> = ["frac", "tfrac", "sqrt", "left", "right", "text", "mathbf", "mathrm", "circ",
+                              "textbackslash", "textasciicircum", "textasciitilde", "hat"]
+        s.formUnion(AutoStyle.functionNames)
+        for t in Array(symbols.values) + Array(greek.values) {
+            for w in controlWords(in: t) { s.insert(w) }
+        }
+        return s
+    }
+
+    /// The control words (`\name`) in a LaTeX string; `\{` style control symbols are skipped.
+    public static func controlWords(in s: String) -> [String] {
+        var out: [String] = []
+        let a = Array(s.unicodeScalars)
+        var i = 0
+        while i < a.count {
+            guard a[i] == "\\" else { i += 1; continue }
+            var j = i + 1
+            while j < a.count, (0x41...0x5A).contains(a[j].value) || (0x61...0x7A).contains(a[j].value) { j += 1 }
+            if j > i + 1 { out.append(String(String.UnicodeScalarView(a[(i + 1)..<j]))) }
+            i = max(j, i + 2)
+        }
+        return out
+    }
+}
+
+/// Joins LaTeX tokens and puts a space after a control word when a letter follows (`\sin x`).
+struct TokenString {
+    private(set) var value = ""
+
+    mutating func append(_ token: String) {
+        if let first = token.unicodeScalars.first, Self.isLetter(first), endsWithControlWord { value += " " }
+        value += token
+    }
+
+    private var endsWithControlWord: Bool {
+        var letters = 0
+        for s in value.unicodeScalars.reversed() {
+            if Self.isLetter(s) { letters += 1; continue }
+            // An odd run of backslashes before the letters starts a control word.
+            return s == "\\" && letters > 0 && Self.trailingBackslashes(value, before: letters) % 2 == 1
+        }
+        return false
+    }
+
+    private static func trailingBackslashes(_ s: String, before letters: Int) -> Int {
+        s.unicodeScalars.dropLast(letters).reversed().prefix { $0 == "\\" }.count
+    }
+
+    static func isLetter(_ s: Unicode.Scalar) -> Bool {
+        (0x41...0x5A).contains(s.value) || (0x61...0x7A).contains(s.value)
+    }
+}
