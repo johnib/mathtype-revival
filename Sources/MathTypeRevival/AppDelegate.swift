@@ -24,6 +24,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var returnApp: NSRunningApplication?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A second copy hands over to the running one and quits (#47).
+        if let other = SingleInstance.otherInstance() {
+            note("already running (pid \(other.processIdentifier)): hand over and quit")
+            SingleInstance.handOver(to: other) {
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+            return
+        }
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.
@@ -189,7 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.messageText = "\(AppInfo.name) needs Accessibility permission"
         alert.informativeText = """
         To put equations into Pages, \(AppInfo.name) types Cmd+V and sets the baseline for you. \
-        Turn on \(AppInfo.name) in System Settings > Privacy & Security > Accessibility, then try again.
+        Turn on \(AppInfo.name) in System Settings > Privacy & Security > Accessibility \
+        (on macOS 27: System & App Protection Override), then try again.
         """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")

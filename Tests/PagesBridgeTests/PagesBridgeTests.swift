@@ -51,3 +51,11 @@ import MathExport
     #expect(box.size == pdf.size)
     #expect(PDFReader.read(pdf.data)?.equation == TestEquation.equation)
 }
+
+@Test func singleInstanceFindsAnotherCopyByBundleID() {
+    let id = "com.example.mathtyperevival"
+    let running: [(pid: pid_t, bundleID: String?)] = [(1, "com.apple.Pages"), (5, id), (9, id), (12, nil)]
+    #expect(SingleInstance.other(myPID: 5, myBundleID: id, running: running) == 9)
+    #expect(SingleInstance.other(myPID: 5, myBundleID: id, running: [(5, id), (1, "com.apple.Pages")]) == nil)
+    #expect(SingleInstance.other(myPID: 5, myBundleID: nil, running: running) == nil)
+}
