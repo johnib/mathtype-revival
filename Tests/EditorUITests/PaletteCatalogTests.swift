@@ -83,6 +83,7 @@ private func isTemplateCommand(_ c: EditorCommand) -> Bool {
             case .command(let c): #expect(isTemplateCommand(c), "\(item.name) -> \(c)")
             case .pending(let id): #expect(!id.isEmpty)
             case .insert: Issue.record("template item \(item.name) inserts a character")
+            case .expression: Issue.record("template item \(item.name) inserts an expression")
             }
         }
     }

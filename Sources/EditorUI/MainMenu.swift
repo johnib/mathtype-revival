@@ -17,6 +17,9 @@ public enum MainMenu {
             switch title {
             case "File": menu = fileMenu()
             case "Edit": menu = editMenu()
+            case "Format": menu = StyleSizeMenus.formatMenu()
+            case "Style": menu = StyleSizeMenus.styleMenu()
+            case "Size": menu = StyleSizeMenus.sizeMenu()
             case "Window": menu = windowMenu()
             case "Help": menu = helpMenu(appName: appName)
             default: menu = NSMenu(title: title)

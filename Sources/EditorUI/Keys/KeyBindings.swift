@@ -84,6 +84,9 @@ public extension KeyBindingTable {
             KeyBinding([.letter("v", [.command, .shift])], .style(.variable)),
             KeyBinding([.letter("g", [.command, .shift])], .style(.greek)),
             KeyBinding([.letter("b", [.command, .shift])], .style(.vectorMatrix)),
+            // User 1 / User 2: MathType 7 Mac Style menu (docs/reference/mathtype6-mac-ui.md section 4).
+            KeyBinding([.letter("u", [.command, .shift])], .style(.user1)),
+            KeyBinding([.letter("u", [.command, .shift, .option])], .style(.user2)),
 
             // Sizes
             KeyBinding([.char("<", .command)], .smaller),

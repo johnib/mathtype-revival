@@ -147,7 +147,7 @@ public struct LinearLayout: Sendable {
             switch item {
             case .char(let ch):
                 let r = resolved[i]
-                let font = fonts.font(for: r.style, points: sizes.points(ch.size ?? slot.size))
+                let font = fonts.font(for: ch, style: r.style, points: sizes.points(for: ch, in: slot.size))
                 let line = Self.line(String(Character(ch.scalar)), font)
                 var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
                 let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))

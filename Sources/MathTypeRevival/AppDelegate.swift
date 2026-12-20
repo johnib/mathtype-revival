@@ -163,6 +163,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Activation.activateSelf()
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
+        // "Equation in <document>" when opened from Pages (#41). After the window shows,
+        // so the Accessibility read does not delay the open.
+        let pages = front.flatMap { $0.bundleIdentifier == Pages.bundleID ? $0 : nil }
+        controller.setDocumentName(nil)
+        if let pages {
+            DispatchQueue.main.async { controller.setDocumentName(DocumentName.front(of: pages)) }
+        }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {

@@ -1,0 +1,300 @@
+/// Style and Size menu edits (M3).
+///
+/// MathType behavior (docs/reference/mathtype6-mac-ui.md sections 4 and 5):
+/// a Style or Size choice applies to the selection; with no selection it sets
+/// the style / size of the next typed characters. Text style lets the space
+/// bar type spaces. Greek style turns typed Latin letters into Greek ones.
+
+/// A Style menu choice.
+public enum StyleChoice: Hashable, Sendable {
+    /// The automatic style (`Char.style == nil`).
+    case math
+    /// Latin letters become Greek letters (L.C. / U.C. Greek styles).
+    case greek
+    /// One fixed style: text, function, variable, vectorMatrix, user1, user2.
+    case style(Style)
+    /// Style > Other...: a font of the user's choice, drawn as Text.
+    case other(FontChoice)
+
+    public var displayName: String {
+        switch self {
+        case .math: Style.mathDisplayName
+        case .greek: "Greek"
+        case .style(let s): s.displayName
+        case .other: "Other"
+        }
+    }
+}
+
+/// A Size menu choice.
+public enum SizeChoice: Hashable, Sendable {
+    case role(SizeRole)
+    /// Size > Other...: a point size.
+    case other(Double)
+}
+
+/// Style and size for the next typed character.
+public struct TypingAttributes: Equatable, Sendable {
+    public var style: StyleChoice
+    /// Nil: the slot's size.
+    public var size: SizeChoice?
+    /// Smaller / Larger steps.
+    public var sizeSteps: Int
+
+    public init(style: StyleChoice = .math, size: SizeChoice? = nil, sizeSteps: Int = 0) {
+        self.style = style
+        self.size = size
+        self.sizeSteps = sizeSteps
+    }
+}
+
+/// Latin letter -> Greek letter, in the Symbol font layout (Cmd+G and Greek style).
+/// Source: MathType 7 keyboard shortcuts, "Greek Characters" tables. See
+/// GreekKeyMap in EditorUI for the code point notes.
+public enum GreekLetters {
+    public static let map: [Character: Character] = [
+        "a": "α", "b": "β", "c": "χ", "d": "δ", "e": "ε", "f": "\u{03D5}", "g": "γ",
+        "h": "η", "i": "ι", "j": "\u{03C6}", "k": "κ", "l": "λ", "m": "μ", "n": "ν",
+        "o": "ο", "p": "π", "q": "θ", "r": "ρ", "s": "σ", "t": "τ", "u": "υ",
+        "v": "ϖ", "w": "ω", "x": "ξ", "y": "ψ", "z": "ζ",
+        "A": "Α", "B": "Β", "C": "Χ", "D": "Δ", "E": "Ε", "F": "Φ", "G": "Γ",
+        "H": "Η", "I": "Ι", "J": "ϑ", "K": "Κ", "L": "Λ", "M": "Μ", "N": "Ν",
+        "O": "Ο", "P": "Π", "Q": "Θ", "R": "Ρ", "S": "Σ", "T": "Τ", "U": "Υ",
+        "V": "ς", "W": "Ω", "X": "Ξ", "Y": "Ψ", "Z": "Ζ",
+    ]
+
+    /// The Greek style for a Greek letter: U.C. Greek for capitals, else L.C. Greek.
+    public static func style(for greek: Unicode.Scalar) -> Style {
+        (0x391...0x3A9).contains(greek.value) ? .ucGreek : .lcGreek
+    }
+
+    /// The Greek character for a typed Latin letter, with its style; nil for other characters.
+    public static func greekChar(for latin: Unicode.Scalar) -> Char? {
+        guard latin.isASCII, let g = map[Character(latin)], let scalar = g.unicodeScalars.first else { return nil }
+        return Char(scalar, style: style(for: scalar))
+    }
+}
+
+/// Spaces (Control+Space, Control+Shift+Space): fixed-width Unicode spaces in
+/// Text style, so the Math style does not drop them.
+public enum MathSpace {
+    /// Thin space, 1/6 em (U+2006 SIX-PER-EM SPACE).
+    public static let thin: Unicode.Scalar = "\u{2006}"
+    /// Thick space, 1/3 em (U+2004 THREE-PER-EM SPACE).
+    public static let thick: Unicode.Scalar = "\u{2004}"
+}
+
+extension Char {
+    /// The Style menu choice this character shows.
+    public var styleChoice: StyleChoice {
+        if let font { return .other(font) }
+        switch style {
+        case nil: return .math
+        case .lcGreek?, .ucGreek?: return .greek
+        case let s?: return .style(s)
+        }
+    }
+
+    /// The Size menu choice this character shows (nil: the slot's size).
+    public var sizeChoice: SizeChoice? {
+        if let pointSize { return .other(pointSize) }
+        return size.map { .role($0) }
+    }
+
+    /// This character in `choice`.
+    func restyled(_ choice: StyleChoice) -> Char {
+        var c = self
+        c.font = nil
+        switch choice {
+        case .math:
+            c.style = nil
+        case .greek:
+            if let g = GreekLetters.greekChar(for: scalar) {
+                c.scalar = g.scalar
+                c.style = g.style
+            } else if (0x391...0x3C9).contains(scalar.value) {
+                c.style = GreekLetters.style(for: scalar)
+            }
+        case .style(let s):
+            c.style = s
+        case .other(let f):
+            c.style = .text
+            c.font = f
+        }
+        return c
+    }
+}
+
+/// Styles whose choice carries on to the next typed character. Greek, Symbol,
+/// Number and Extra Math come from one-shots, palettes or the Math style.
+private let inheritedStyles: Set<Style> = [.text, .function, .variable, .vectorMatrix, .user1, .user2]
+
+extension EditorState {
+    /// Style and size for the next typed character: the menu choice since the
+    /// last move, else the style of the character left of the insertion point.
+    public var typingAttributes: TypingAttributes {
+        if let typingOverride { return typingOverride }
+        let i = cursor.index
+        guard i > 0, let left = currentSlot.items[i - 1].char else { return TypingAttributes() }
+        var a = TypingAttributes(size: left.sizeChoice, sizeSteps: left.sizeSteps)
+        if left.font != nil {
+            a.style = left.styleChoice
+        } else if let s = left.style, inheritedStyles.contains(s) {
+            a.style = .style(s)
+        }
+        return a
+    }
+
+    /// A typed character with the typing style and size.
+    func typed(_ s: Unicode.Scalar) -> Char {
+        let a = typingAttributes
+        var c = Char(s).restyled(a.style)
+        switch a.size {
+        case .role(let r)?: c.size = r
+        case .other(let p)?: c.pointSize = p
+        case nil: break
+        }
+        c.sizeSteps = a.sizeSteps
+        return c
+    }
+
+    // MARK: Style and Size menus
+
+    /// Style menu: restyles the selection, or sets the style of the next typed characters.
+    @discardableResult
+    public mutating func applyStyle(_ choice: StyleChoice) -> Bool {
+        guard let r = selection else {
+            var a = typingAttributes
+            a.style = choice
+            typingOverride = a
+            return true
+        }
+        return editSelection(r) { $0.restyled(choice) }
+    }
+
+    /// Size menu: resizes the selection, or sets the size of the next typed characters.
+    /// A size role also resizes templates in the selection (their slots follow the template rules).
+    @discardableResult
+    public mutating func applySize(_ choice: SizeChoice) -> Bool {
+        guard let r = selection else {
+            var a = typingAttributes
+            a.size = choice
+            a.sizeSteps = 0
+            typingOverride = a
+            return true
+        }
+        return edit { eq, c, _ in
+            eq.modifySlot(at: c.path) { slot in
+                for i in r {
+                    switch slot.items[i] {
+                    case .char(var ch):
+                        ch.sizeSteps = 0
+                        switch choice {
+                        case .role(let role): ch.size = role; ch.pointSize = nil
+                        case .other(let p): ch.pointSize = p
+                        }
+                        slot.items[i] = .char(ch)
+                    case .template(var t):
+                        switch choice {
+                        case .role(let role):
+                            let sizes = t.kind.slotSizes(in: role)
+                            for k in t.slots.indices { t.slots[k].resize(to: sizes[k]) }
+                        case .other(let p):
+                            t.slots = t.slots.map { $0.mapChars { var x = $0; x.pointSize = p; x.sizeSteps = 0; return x } }
+                        }
+                        slot.items[i] = .template(t)
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    /// Size > Smaller (-1) / Larger (+1): one increment on the selection (all
+    /// characters, also inside templates), or on the next typed characters.
+    @discardableResult
+    public mutating func stepSize(by delta: Int) -> Bool {
+        guard let r = selection else {
+            var a = typingAttributes
+            a.sizeSteps += delta
+            typingOverride = a
+            return true
+        }
+        return editSelection(r) { var c = $0; c.sizeSteps += delta; return c }
+    }
+
+    /// Size > Reset Smaller/Larger.
+    @discardableResult
+    public mutating func resetSizeSteps() -> Bool {
+        guard let r = selection else {
+            var a = typingAttributes
+            a.sizeSteps = 0
+            typingOverride = a
+            return true
+        }
+        return editSelection(r) { var c = $0; c.sizeSteps = 0; return c }
+    }
+
+    /// Inserts items (a tabbed-bar expression) at the insertion point, in place of
+    /// the selection, sized for the current slot. The insertion point ends after them.
+    @discardableResult
+    public mutating func insert(items: [Item]) -> Bool {
+        guard !items.isEmpty else { return false }
+        let sel = selection
+        return edit { eq, c, anchor in
+            var piece = Slot(items: items)
+            piece.resize(to: eq.slot(at: c.path)?.size ?? .full)
+            var at = c.index
+            eq.modifySlot(at: c.path) { slot in
+                if let sel {
+                    slot.items.removeSubrange(sel)
+                    at = sel.lowerBound
+                }
+                slot.items.insert(contentsOf: piece.items, at: at)
+            }
+            c.index = at + piece.items.count
+            anchor = nil
+            return true
+        }
+    }
+
+    /// Changes every character in the selected items (nested ones too) as one undo step.
+    private mutating func editSelection(_ r: Range<Int>, _ change: @escaping (Char) -> Char) -> Bool {
+        edit { eq, c, _ in
+            eq.modifySlot(at: c.path) { slot in
+                var part = Slot(items: Array(slot.items[r]), size: slot.size).mapChars(change)
+                part.size = slot.size
+                slot.items.replaceSubrange(r, with: part.items)
+            }
+            return true
+        }
+    }
+}
+
+extension Slot {
+    /// This slot with `change` applied to every character, also inside templates.
+    public func mapChars(_ change: (Char) -> Char) -> Slot {
+        var s = self
+        s.items = items.map { item in
+            switch item {
+            case .char(let c): return .char(change(c))
+            case .template(var t):
+                t.slots = t.slots.map { $0.mapChars(change) }
+                return .template(t)
+            }
+        }
+        return s
+    }
+}
+
+extension EditCommand {
+    /// Commands that move the insertion point to another place; they end a
+    /// typing style set from the menus.
+    var movesInsertionPoint: Bool {
+        switch self {
+        case .moveLeft, .moveRight, .moveHome, .moveEnd, .moveUp, .moveDown,
+             .nextSlot, .previousSlot, .selectLeft, .selectRight: true
+        default: false
+        }
+    }
+}
