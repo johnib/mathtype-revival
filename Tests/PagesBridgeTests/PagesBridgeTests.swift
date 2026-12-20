@@ -59,3 +59,10 @@ import MathExport
     #expect(SingleInstance.other(myPID: 5, myBundleID: id, running: [(5, id), (1, "com.apple.Pages")]) == nil)
     #expect(SingleInstance.other(myPID: 5, myBundleID: nil, running: running) == nil)
 }
+
+@Test func documentNameDropsTheEditedSuffix() {
+    #expect(DocumentName.clean("Thesis — Edited") == "Thesis")
+    #expect(DocumentName.clean("Report.pages") == "Report.pages")
+    #expect(DocumentName.clean("A - B") == "A - B")
+    #expect(DocumentName.clean("  ") == nil)
+}

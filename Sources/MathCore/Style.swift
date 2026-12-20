@@ -2,6 +2,8 @@
 /// `FontTable` in MathLayout.
 public enum Style: String, Codable, CaseIterable, Sendable {
     case text, function, variable, lcGreek, ucGreek, symbol, vectorMatrix, number, extraMath
+    /// User styles from Define Styles (Mac default fonts: Courier, Times).
+    case user1, user2
 
     /// The name the Style menu and the status bar show.
     public var displayName: String {
@@ -15,6 +17,8 @@ public enum Style: String, Codable, CaseIterable, Sendable {
         case .vectorMatrix: "Vector-Matrix"
         case .number: "Number"
         case .extraMath: "Extra Math"
+        case .user1: "User 1"
+        case .user2: "User 2"
         }
     }
 
@@ -25,6 +29,8 @@ public enum Style: String, Codable, CaseIterable, Sendable {
 /// MathType size roles. Point sizes come from a `SizeTable`.
 public enum SizeRole: String, Codable, CaseIterable, Sendable {
     case full, sub, subSub, symbol, subSymbol
+    /// User sizes from Define Sizes.
+    case user1, user2
 
     public var displayName: String {
         switch self {
@@ -33,27 +39,44 @@ public enum SizeRole: String, Codable, CaseIterable, Sendable {
         case .subSub: "Sub-Subscript"
         case .symbol: "Symbol"
         case .subSymbol: "Sub-Symbol"
+        case .user1: "User 1"
+        case .user2: "User 2"
         }
     }
 }
 
 /// Point sizes per role. Defaults from docs/spec.md: Full 12 pt, Subscript 58%,
-/// Sub-subscript 42%, Symbol 150%, Sub-symbol 100%.
-public struct SizeTable: Equatable, Sendable {
+/// Sub-subscript 42%, Symbol 150%, Sub-symbol 100%; Define Sizes: User 1 75%,
+/// User 2 150%, Smaller/Larger increment 1 pt (docs/reference/mathtype6-mac-ui.md section 6).
+public struct SizeTable: Equatable, Codable, Sendable {
     public var fullPoints: Double
     /// Percent of `fullPoints` per role.
     public var percent: [SizeRole: Double]
+    /// Points that Size > Smaller / Larger take off or add.
+    public var increment: Double = 1
 
     public static let defaultPercent: [SizeRole: Double] = [
-        .full: 100, .sub: 58, .subSub: 42, .symbol: 150, .subSymbol: 100,
+        .full: 100, .sub: 58, .subSub: 42, .symbol: 150, .subSymbol: 100, .user1: 75, .user2: 150,
     ]
 
-    public init(fullPoints: Double = 12, percent: [SizeRole: Double] = SizeTable.defaultPercent) {
+    /// Smallest size Smaller can reach.
+    public static let minimumPoints = 1.0
+
+    public init(fullPoints: Double = 12, percent: [SizeRole: Double] = SizeTable.defaultPercent,
+                increment: Double = 1) {
         self.fullPoints = fullPoints
         self.percent = percent
+        self.increment = increment
     }
 
     public func points(_ role: SizeRole) -> Double {
         fullPoints * (percent[role] ?? 100) / 100
+    }
+
+    /// Point size of a character in a slot of size `slot`: its own role, or an
+    /// Other size, plus its Smaller / Larger steps.
+    public func points(for char: Char, in slot: SizeRole) -> Double {
+        let base = char.pointSize ?? points(char.size ?? slot)
+        return max(Self.minimumPoints, base + Double(char.sizeSteps) * increment)
     }
 }

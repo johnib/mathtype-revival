@@ -48,7 +48,7 @@ public enum EditorCommand: Hashable, Sendable {
     case thickSpace
 
     public enum StyleName: String, CaseIterable, Sendable {
-        case math, text, function, variable, greek, vectorMatrix
+        case math, text, function, variable, greek, vectorMatrix, user1, user2
     }
 
     public enum NudgeDirection: String, CaseIterable, Sendable {

@@ -28,6 +28,17 @@ enum PaletteMetrics {
     static let pressed = NSColor(white: 0.55, alpha: 1)
     static let tabSelectedTop = NSColor(calibratedRed: 0.72, green: 0.85, blue: 0.98, alpha: 1)
     static let tabSelectedBottom = NSColor(calibratedRed: 0.42, green: 0.66, blue: 0.93, alpha: 1)
+    /// Aqua blue gloss of the selected tab, top to bottom.
+    static let aquaBlue: [NSColor] = [
+        NSColor(calibratedRed: 0.80, green: 0.90, blue: 1.00, alpha: 1),
+        NSColor(calibratedRed: 0.60, green: 0.78, blue: 0.97, alpha: 1),
+        NSColor(calibratedRed: 0.38, green: 0.62, blue: 0.93, alpha: 1),
+        NSColor(calibratedRed: 0.55, green: 0.78, blue: 1.00, alpha: 1),
+    ]
+    static let aquaBorder = NSColor(calibratedRed: 0.25, green: 0.42, blue: 0.72, alpha: 1)
+    /// The blue band under the tab strip, across the whole bar.
+    static let tabBandHeight: CGFloat = 3
+    static let tabBand = NSColor(calibratedRed: 0.45, green: 0.68, blue: 0.95, alpha: 1)
 
     /// Light gray Aqua pinstripe.
     static func drawPinstripe(_ rect: NSRect) {
@@ -41,13 +52,41 @@ enum PaletteMetrics {
         }
     }
 
+    // Aqua (Mac OS X 10.4/10.5) bevel face: a glossy two-tone fill, a thin
+    // mid-gray border and a white highlight inside the top and left edges.
+    static let glossTop = NSColor(white: 1.0, alpha: 1)
+    static let glossMid = NSColor(white: 0.965, alpha: 1)
+    static let glossLow = NSColor(white: 0.90, alpha: 1)
+    static let glossBottom = NSColor(white: 0.935, alpha: 1)
+    static let highlight = NSColor(white: 1, alpha: 1)
+
+    /// The colors of the glossy face, top to bottom, for a state.
+    static func faceColors(hover: Bool) -> [NSColor] {
+        hover ? [NSColor(calibratedRed: 0.93, green: 0.96, blue: 1.0, alpha: 1),
+                 NSColor(calibratedRed: 0.88, green: 0.92, blue: 0.99, alpha: 1),
+                 NSColor(calibratedRed: 0.80, green: 0.87, blue: 0.97, alpha: 1),
+                 NSColor(calibratedRed: 0.85, green: 0.90, blue: 0.98, alpha: 1)]
+              : [glossTop, glossMid, glossLow, glossBottom]
+    }
+
+    /// Fills `rect` (y up) with an Aqua gloss: the top half light, a crisp step
+    /// at the middle, the bottom half darker and lighter again at the edge.
+    static func drawGloss(_ rect: NSRect, _ c: [NSColor]) {
+        let g = NSGradient(colorsAndLocations: (c[0], 0), (c[1], 0.5), (c[2], 0.5), (c[3], 1))
+        g?.draw(in: rect, angle: -90)
+    }
+
     static func drawBevel(_ rect: NSRect, hover: Bool, pressed isPressed: Bool) {
+        let inner = rect.insetBy(dx: 1, dy: 1)
         if isPressed {
             pressed.setFill()
             rect.fill()
         } else {
-            let g = NSGradient(starting: hover ? hoverTop : faceTop, ending: hover ? hoverBottom : faceBottom)
-            g?.draw(in: rect, angle: -90)
+            drawGloss(rect, faceColors(hover: hover))
+            // White highlight on the top and left, inside the border.
+            highlight.setFill()
+            NSRect(x: inner.minX, y: inner.maxY - 1, width: inner.width, height: 1).fill()
+            NSRect(x: inner.minX, y: inner.minY, width: 1, height: inner.height).fill()
         }
         border.setStroke()
         let p = NSBezierPath(rect: rect.insetBy(dx: 0.5, dy: 0.5))
@@ -267,9 +306,9 @@ final class PalettePopup: NSPanel {
 /// White popup background with a thin gray border.
 private final class PopupContentView: NSView {
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(white: 0.97, alpha: 1).setFill()
+        NSColor.white.setFill()
         bounds.fill()
-        PaletteMetrics.border.setStroke()
+        NSColor(white: 0.75, alpha: 1).setStroke()
         NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
     }
 }
@@ -310,24 +349,40 @@ final class TabStripView: NSView {
         drawTab(selected, font: font)
     }
 
+    /// The outline of a tab: rounded top corners, open bottom (y up).
+    static func tabPath(_ r: NSRect, radius: CGFloat = 4) -> NSBezierPath {
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: r.minX, y: r.minY))
+        p.line(to: NSPoint(x: r.minX, y: r.maxY - radius))
+        p.appendArc(withCenter: NSPoint(x: r.minX + radius, y: r.maxY - radius), radius: radius, startAngle: 180, endAngle: 90, clockwise: true)
+        p.line(to: NSPoint(x: r.maxX - radius, y: r.maxY))
+        p.appendArc(withCenter: NSPoint(x: r.maxX - radius, y: r.maxY - radius), radius: radius, startAngle: 90, endAngle: 0, clockwise: true)
+        p.line(to: NSPoint(x: r.maxX, y: r.minY))
+        return p
+    }
+
     private func drawTab(_ i: Int, font: NSFont) {
-        let r = tabRect(i).insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height + 4),
-                                xRadius: 4, yRadius: 4)
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: r).addClip()
         let isSel = i == selected
-        let g = isSel ? NSGradient(starting: PaletteMetrics.tabSelectedTop, ending: PaletteMetrics.tabSelectedBottom)
-                      : NSGradient(starting: PaletteMetrics.faceTop, ending: PaletteMetrics.faceBottom)
-        g?.draw(in: path, angle: -90)
-        (isSel ? NSColor(calibratedRed: 0.3, green: 0.45, blue: 0.7, alpha: 1) : PaletteMetrics.border).setStroke()
-        path.stroke()
+        // Unselected tabs stop above the blue band; the selected one runs into it.
+        let band = PaletteMetrics.tabBandHeight
+        var r = tabRect(i).insetBy(dx: 0.5, dy: 0)
+        r.origin.y = isSel ? 0 : band
+        r.size.height = bounds.height - r.minY - 0.5
+        let outline = Self.tabPath(r)
+        let fill = outline.copy() as! NSBezierPath
+        fill.close()
+        NSGraphicsContext.saveGraphicsState()
+        fill.addClip()
+        PaletteMetrics.drawGloss(r, isSel ? PaletteMetrics.aquaBlue : PaletteMetrics.faceColors(hover: false))
         NSGraphicsContext.restoreGraphicsState()
+        (isSel ? PaletteMetrics.aquaBorder : PaletteMetrics.border).setStroke()
+        outline.lineWidth = 1
+        outline.stroke()
         let s = NSAttributedString(string: names[i], attributes: [
             .font: font, .foregroundColor: NSColor.black,
         ])
         let sz = s.size()
-        s.draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2 + 1))
+        s.draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2 + (isSel ? 1 + band / 2 : 1)))
     }
 
     override func accessibilityValue() -> Any? { names[selected] }
@@ -465,7 +520,13 @@ public final class PaletteToolbarView: NSView {
 
     public override func draw(_ dirtyRect: NSRect) {
         PaletteMetrics.drawPinstripe(bounds)
-        // A line under the tabs, and the bottom edge.
+        // The Aqua blue band under the tabs, across the bar (the selected tab runs into it).
+        let band = PaletteMetrics.tabBandHeight
+        PaletteMetrics.tabBand.setFill()
+        NSRect(x: 0, y: tabBarTop - band, width: bounds.width, height: band).fill()
+        PaletteMetrics.aquaBorder.setFill()
+        NSRect(x: 0, y: tabBarTop - 1, width: bounds.width, height: 1).fill()
+        // The bottom edge.
         PaletteMetrics.border.setFill()
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
     }

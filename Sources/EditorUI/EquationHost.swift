@@ -15,10 +15,13 @@ public protocol EquationHost: AnyObject {
     /// Hands the finished picture to the host: File > Update and Close and Return.
     /// The editor never calls it with an empty equation.
     func commit(_ pdf: EquationPDF) async throws
+    /// Name of the document the equation goes to, for the window title (nil: none).
+    var documentName: String? { get }
 }
 
 public extension EquationHost {
     var copyPasteboard: NSPasteboard { .general }
+    var documentName: String? { nil }
 }
 
 /// No document: commit puts the picture on the pasteboard, like Edit > Copy.
