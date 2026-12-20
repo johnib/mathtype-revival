@@ -20,7 +20,7 @@ public enum PDFWriter {
 
     public static func make(_ equation: Equation, layout engine: LinearLayout = LinearLayout()) throws -> EquationPDF {
         let row = engine.layout(equation.root)
-        let page = PageGeometry(row)
+        let page = PageGeometry(row, wholeDescent: true)
         let size = page.size, descent = page.descent
 
         let payload = try Payload.encode(equation)
@@ -46,15 +46,19 @@ public enum PDFWriter {
 
 /// Picture box for a row: the advance box grown to hold glyph outlines that
 /// stick out of it (e.g. italic f). Baseline origin at (left, descent).
+/// For the PDF the descent is rounded up to whole points: Pages' Baseline Shift
+/// takes whole points only, so a whole descent puts the picture exactly on the
+/// baseline (#34).
 struct PageGeometry {
     let left: Double
     let descent: Double
     let size: CGSize
 
-    init(_ row: RowLayout) {
+    init(_ row: RowLayout, wholeDescent: Bool = false) {
         let ink = row.inkBounds
         left = max(0, -Double(ink.minX))
-        descent = max(row.descent, -Double(ink.minY))
+        let deepest = max(row.descent, -Double(ink.minY))
+        descent = wholeDescent ? ceil(deepest) : deepest
         let right = max(row.width, Double(ink.maxX))
         let ascent = max(row.ascent, Double(ink.maxY))
         size = CGSize(width: ceil(left + right), height: ceil(ascent + descent))

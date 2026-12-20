@@ -34,10 +34,21 @@ private let sample = Equation(root: Slot(text: "sinx+2y=3<\u{3B1}&"))
     let row = LinearLayout().layout(eq.root)
     #expect(row.inkBounds.minX >= 0 && Double(row.inkBounds.maxX) <= row.width)
     let pdf = try PDFWriter.make(eq)
-    #expect(pdf.descent == row.descent)
-    let w: Double = ceil(row.width), h: Double = ceil(row.ascent + row.descent)
+    #expect(pdf.descent == ceil(row.descent))
+    let w: Double = ceil(row.width), h: Double = ceil(row.ascent) + ceil(row.descent)
     #expect(Double(pdf.size.width) == w)
     #expect(Double(pdf.size.height) == h)
+}
+
+@Test func descentIsWholePoints() throws {
+    // Pages' Baseline Shift takes whole points (#34); "y+1" has a fractional font descent.
+    for text in ["y+1", "x", "gjpq", "sin2+3=5"] {
+        let eq = Equation(root: Slot(text: text))
+        let row = LinearLayout().layout(eq.root)
+        let pdf = try PDFWriter.make(eq)
+        #expect(pdf.descent == pdf.descent.rounded(), "\(text): \(pdf.descent)")
+        #expect(pdf.descent >= row.descent)
+    }
 }
 
 @Test func italicOverhangGrowsThePage() throws {

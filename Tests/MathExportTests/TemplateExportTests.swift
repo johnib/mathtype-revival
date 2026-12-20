@@ -56,8 +56,9 @@ func pdfDescentIsTheDeepestInkOrBox(name: String) throws {
     let eq = try #require(Samples.all.first { $0.0 == name }).1
     let row = LinearLayout().layout(eq)
     let pdf = try PDFWriter.make(eq)
-    // The reported descent is the deepest of the layout box and the drawn ink.
-    #expect(pdf.descent == max(row.descent, -Double(row.inkBounds.minY)))
+    // The reported descent is the deepest of the layout box and the drawn ink,
+    // rounded up to whole points (#34).
+    #expect(pdf.descent == ceil(max(row.descent, -Double(row.inkBounds.minY))))
     // The PDF really has its baseline there: no ink below the picture, and the
     // deepest ink in the raster is not deeper than the descent.
     let scale = 8.0
