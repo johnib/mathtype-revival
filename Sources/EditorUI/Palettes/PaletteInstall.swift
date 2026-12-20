@@ -46,12 +46,13 @@ final class StatusColorView: NSView {
 }
 
 public extension EditorWindowController {
-    /// Adds the MathType toolbar above the equation view and the Color area to
-    /// the status bar, and routes palette picks to the equation view.
+    /// Adds the MathType toolbar and the ruler (#40) above the equation view and
+    /// the Color area to the status bar, and routes palette picks to the equation view.
     func installPalettes() {
         guard let window, let content = window.contentView,
               !content.subviews.contains(where: { $0 is PaletteToolbarView }) else { return }
-        let h = PaletteToolbarView.height
+        let toolbarHeight = PaletteToolbarView.height
+        let h = toolbarHeight + RulerView.height
         let minWidth = PaletteToolbarView.minimumWidth
         var frame = window.frame
         frame.size.width = max(frame.width, minWidth)
@@ -62,12 +63,17 @@ public extension EditorWindowController {
 
         let b = content.bounds
         let toolbar = PaletteToolbarView(width: b.width)
-        toolbar.frame = NSRect(x: 0, y: b.height - h, width: b.width, height: h)
+        toolbar.frame = NSRect(x: 0, y: b.height - toolbarHeight, width: b.width, height: toolbarHeight)
         toolbar.autoresizingMask = [.width, .minYMargin]
+        let ruler = RulerView(frame: NSRect(x: 0, y: b.height - h, width: b.width, height: RulerView.height))
+        ruler.autoresizingMask = [.width, .minYMargin]
+        ruler.zoom = equationView.zoom
+        ruler.originX = equationView.margin.x
         var eq = equationView.frame
         eq.size.height = b.height - h - eq.minY
         equationView.frame = eq
         content.addSubview(toolbar)
+        content.addSubview(ruler)
 
         let colorView = StatusColorView(frame: NSRect(x: b.width - 70, y: 3, width: 62, height: statusLabel.frame.height))
         colorView.autoresizingMask = [.minXMargin]
@@ -90,6 +96,11 @@ public extension EditorWindowController {
                 self.equationView.onChange?(self.equationView)
             }
         }
+    }
+
+    /// The ruler, once installed.
+    var ruler: RulerView? {
+        window?.contentView?.subviews.lazy.compactMap { $0 as? RulerView }.first
     }
 
     /// The toolbar, once installed.
