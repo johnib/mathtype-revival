@@ -1,6 +1,14 @@
 import AppKit
 import ApplicationServices
 
+/// Sets the Baseline Shift of the selected text. `BaselineShifter` does it in Pages through
+/// AX; tests use a fake.
+@MainActor
+public protocol BaselineShifting {
+    @discardableResult
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String)
+}
+
 /// Sets Format > Text > More Text Options > Baseline Shift on the current text selection in
 /// the front Pages document, through the Accessibility API only (no clicks, no key events).
 ///
@@ -106,3 +114,6 @@ public struct BaselineShifter: Sendable {
         return Double(t)
     }
 }
+
+// In an extension, so the struct does not become main-actor isolated.
+extension BaselineShifter: BaselineShifting {}

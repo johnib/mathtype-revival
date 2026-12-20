@@ -1,0 +1,99 @@
+import AppKit
+import MathCore
+import MathExport
+import Testing
+@testable import EditorUI
+
+/// A host whose commit waits until the test lets it finish.
+@MainActor
+final class GatedHost: EquationHost {
+    var started = 0
+    var running = 0
+    var maxRunning = 0
+    var gates: [CheckedContinuation<Void, Never>] = []
+    var returnTitle: String { "Close and Return to Test" }
+    let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    func load() -> Equation? { nil }
+    func commit(_ pdf: EquationPDF) async throws {
+        started += 1
+        running += 1
+        maxRunning = max(maxRunning, running)
+        await withCheckedContinuation { gates.append($0) }
+        running -= 1
+    }
+    func releaseAll() { let g = gates; gates = []; g.forEach { $0.resume() } }
+}
+
+/// #74: close while File > Update is still committing. The close commit must wait for the
+/// Update one (it used to run alongside it: two pastes, two clipboard snapshots).
+@MainActor
+@Test func closeDuringUpdateDoesNotStartASecondConcurrentCommit() async {
+    let host = GatedHost()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.updateHost(nil)
+    let update = c.commitTask
+    await Task.yield(); await Task.yield()
+    #expect(host.started == 1)
+    c.window?.performClose(nil)
+    await Task.yield(); await Task.yield()
+    #expect(host.maxRunning == 1, "two commits ran at the same time")
+    host.releaseAll()
+    await update?.value
+    await Task.yield(); await Task.yield()
+    host.releaseAll()
+    await c.commitTask?.value
+}
+
+@MainActor
+final class FailingHost: EquationHost {
+    struct Failure: Error {}
+    var returnTitle: String { "Close and Return to Test" }
+    let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    func load() -> Equation? { nil }
+    func commit(_ pdf: EquationPDF) async throws { throw Failure() }
+}
+
+/// #75: Close and Return whose commit fails (Pages not frontmost, no Accessibility, Pages quit):
+/// the window is gone and the equation with it. Like #64 for the native insert, the editor
+/// should come back with the equation.
+@MainActor
+@Test func failedCloseCommitKeepsTheEditorOpen() async {
+    let host = FailingHost()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    var errors = 0
+    c.onCommitError = { _, _ in errors += 1 }
+    c.showWindow(nil)
+    c.equationView.insertText("x+1", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+    #expect(errors == 1)
+    #expect(c.window?.isVisible == true, "the editor closed although the equation never reached the document")
+    c.window?.orderOut(nil)
+}
+
+/// #74: an Update that finishes after the window closed must not bring the editor back
+/// (onUpdated activates the editor again).
+@MainActor
+@Test func updateFinishingAfterCloseDoesNotReopenTheEditor() async {
+    let host = GatedHost()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    var updated = 0
+    c.onUpdated = { _ in updated += 1 }
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.updateHost(nil)
+    await Task.yield(); await Task.yield()
+    c.window?.performClose(nil)
+    host.releaseAll()
+    for _ in 0..<50 where host.started < 2 { await Task.yield() }
+    host.releaseAll()
+    await c.commitTask?.value
+    #expect(host.started == 2)
+    #expect(updated == 0)
+    #expect(c.window?.isVisible == false)
+}

@@ -2,6 +2,12 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
+/// Sends key presses to the front app. `KeySender` posts real events; tests use a fake.
+@MainActor
+public protocol KeySending {
+    func send(_ key: KeySender.Key) throws
+}
+
 /// Posts key presses to the session (the front app gets them). Needs Accessibility
 /// permission (`CGPreflightPostEventAccess`).
 public struct KeySender: Sendable {
@@ -40,3 +46,6 @@ public struct KeySender: Sendable {
         Thread.sleep(forTimeInterval: gap)
     }
 }
+
+// In an extension, so the struct does not become main-actor isolated.
+extension KeySender: KeySending {}
