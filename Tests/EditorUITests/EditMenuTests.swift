@@ -105,3 +105,44 @@ private struct Editor {
     #expect(e.pick("Paste"))
     #expect(e.text == "z")
 }
+
+/// Cmd+C on one of our pictures in Pages: `com.adobe.pdf` is a new PDF without our metadata,
+/// the original PDF rides under a Pages type (object selection: content-language resource;
+/// text selection: TSPData). Paste rebuilds the equation from it (#70).
+@MainActor
+@Test(arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
+func pasteRebuildsAnEquationCopiedFromPages(pagesType: String) throws {
+    let saved = NSApplication.shared.mainMenu
+    defer { NSApplication.shared.mainMenu = saved }
+    let e = try Editor("\(#function).\(pagesType)")
+    e.type("a")
+    let eq = Equation(root: Slot(text: "x+1"))
+    let ours = try PDFWriter.make(eq, layout: e.view.layoutEngine)
+    let redrawn = try #require(redrawnWithoutMetadata(ours.data))
+    #expect(PDFReader.read(redrawn) == nil)
+
+    let item = NSPasteboardItem()
+    item.setData(redrawn, forType: .pdf)
+    item.setData(Data("not a pdf".utf8), forType: .init("com.apple.iWork.TSPNativeData"))
+    item.setData(ours.data, forType: .init(pagesType))
+    e.board.clearContents()
+    e.board.writeObjects([item])
+
+    #expect(e.pick("Paste"))
+    #expect(e.text == "ax+1")
+}
+
+/// The page drawn into a new PDF, like Pages' own `com.adobe.pdf`: no Info or XMP.
+private func redrawnWithoutMetadata(_ data: Data) -> Data? {
+    guard let provider = CGDataProvider(data: data as CFData),
+          let doc = CGPDFDocument(provider), let page = doc.page(at: 1) else { return nil }
+    var box = page.getBoxRect(.mediaBox)
+    let out = NSMutableData()
+    guard let consumer = CGDataConsumer(data: out as CFMutableData),
+          let ctx = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
+    ctx.beginPDFPage(nil)
+    ctx.drawPDFPage(page)
+    ctx.endPDFPage()
+    ctx.closePDF()
+    return out as Data
+}

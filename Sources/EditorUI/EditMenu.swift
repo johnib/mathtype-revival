@@ -10,9 +10,11 @@ extension EquationView {
         case text(String)
     }
 
-    /// One of our equations (a PDF with its payload, or the payload as text), else plain text.
+    /// One of our equations (a PDF with its payload, the original PDF that Pages puts under its
+    /// own types for a copied picture (#70), or the payload as text), else plain text.
     var pasted: Pasted? {
         if let data = pasteboard.data(forType: .pdf), let c = PDFReader.read(data) { return .equation(c.equation) }
+        if let found = PagesSelection.equationPDF(on: pasteboard) { return .equation(found.contents.equation) }
         guard let s = pasteboard.string(forType: .string), !s.isEmpty else { return nil }
         if let eq = Payload.decode(s) { return .equation(eq) }
         return .text(s)
