@@ -1,0 +1,23 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "MathTypeRevival",
+    platforms: [.macOS(.v15)],
+    products: [
+        .executable(name: "MathTypeRevival", targets: ["MathTypeRevival"]),
+        .executable(name: "mtr", targets: ["mtr"]),
+    ],
+    targets: [
+        .target(name: "MathCore"),
+        .target(name: "MathLayout", dependencies: ["MathCore"]),
+        .target(name: "MathExport", dependencies: ["MathCore", "MathLayout"]),
+        .target(name: "EditorUI", dependencies: ["MathCore", "MathLayout", "MathExport"]),
+        .executableTarget(name: "MathTypeRevival", dependencies: ["EditorUI"]),
+        .executableTarget(name: "mtr", dependencies: ["MathCore", "MathLayout", "MathExport"]),
+        .testTarget(name: "MathCoreTests", dependencies: ["MathCore"]),
+        .testTarget(name: "MathLayoutTests", dependencies: ["MathLayout"]),
+        .testTarget(name: "MathExportTests", dependencies: ["MathExport"]),
+        .testTarget(name: "EditorUITests", dependencies: ["EditorUI"]),
+    ]
+)

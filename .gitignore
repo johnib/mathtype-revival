@@ -7,3 +7,4 @@ xcuserdata/
 *.pdf
 spikes/**/clip
 spikes/**/back.pdf
+build/
