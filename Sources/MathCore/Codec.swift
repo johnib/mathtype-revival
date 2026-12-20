@@ -65,8 +65,21 @@ public enum EquationCodec {
         return deepest
     }
 
-    /// Throws when the equation is deeper than `maxDepth` or has more than `maxItems` items and slots.
-    static func checkSize(_ root: Slot) throws {
+    /// True when `decode` would take the equation back: the editor refuses edits that break
+    /// a limit, so every equation it makes can be edited again (#73).
+    public static func fits(_ equation: Equation) -> Bool {
+        guard let count = try? checkSize(equation.root) else { return false }
+        // Encoding is the only exact byte count; below this many items and slots it cannot reach the limit.
+        if count > 2_000 {
+            guard let data = try? encode(equation), data.count <= Limits.maxPayloadBytes else { return false }
+        }
+        return true
+    }
+
+    /// Throws when the equation is deeper than `maxDepth`, has more than `maxItems` items and
+    /// slots, or has a matrix side over `maxMatrixSide`. Returns the item and slot count.
+    @discardableResult
+    static func checkSize(_ root: Slot) throws -> Int {
         var count = 0
         var stack: [(slot: Slot, depth: Int)] = [(root, 0)]
         while let (slot, depth) = stack.popLast() {
@@ -74,8 +87,12 @@ public enum EquationCodec {
             guard count <= Limits.maxItems else { throw Error.tooLarge("over \(Limits.maxItems) items") }
             for case .template(let t) in slot.items {
                 guard depth < Limits.maxDepth else { throw Error.tooLarge("over \(Limits.maxDepth) levels") }
+                if case .matrix(let r, let c) = t.kind, max(r, c) > Limits.maxMatrixSide {
+                    throw Error.tooLarge("matrix \(r) x \(c)")
+                }
                 stack += t.slots.map { ($0, depth + 1) }
             }
         }
+        return count
     }
 }

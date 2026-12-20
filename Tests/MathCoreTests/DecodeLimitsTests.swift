@@ -109,3 +109,54 @@ private func padded(_ eq: Equation, to bytes: Int) throws -> Data {
     let data = Data(#"{"formatVersion":4,"root":\#(s)}"#.utf8)
     #expect(throws: EquationCodec.Error.tooLarge("nesting")) { try EquationCodec.decode(data) }
 }
+
+// MARK: The editor keeps every equation inside the limits, so it can be edited again (#73).
+
+/// Lets a mutating call sit inside `#expect`.
+private func r(_ ok: Bool) -> Bool { ok }
+
+/// Template nesting depth of `slot`.
+private func depth(_ slot: Slot) -> Int {
+    slot.items.compactMap(\.template).map { 1 + ($0.slots.map(depth).max() ?? 0) }.max() ?? 0
+}
+
+@MainActor
+@Test func editorRefusesATemplatePastTheDepthLimit() throws {
+    var s = EditorState()
+    for _ in 0..<L.maxDepth { #expect(r(s.apply(.insertTemplate(.fraction)))) }
+    #expect(depth(s.equation.root) == L.maxDepth)
+    let before = s
+    #expect(!r(s.apply(.insertTemplate(.fraction))))
+    #expect(s == before)
+    #expect(depth(s.equation.root) == L.maxDepth)
+    #expect(try decode(s.equation) == s.equation) // on the main thread
+}
+
+@Test func editorRefusesAPasteOverTheItemLimit() {
+    var s = EditorState()
+    #expect(!r(s.insert(items: Array(repeating: .char(Char("x")), count: L.maxItems))))
+    #expect(s.equation.root.items.isEmpty)
+    #expect(r(s.insert(items: Array(repeating: .char(Char("x")), count: L.maxItems - 1))))
+    #expect(!r(s.apply(.insert("y"))))
+    #expect(s.equation.root.items.count == L.maxItems - 1)
+}
+
+@Test func editorRefusesAMatrixRowPastTheSideLimit() {
+    var s = EditorState()
+    #expect(r(s.apply(.insertTemplate(.matrix(rows: L.maxMatrixSide - 1, columns: 1)))))
+    #expect(r(s.apply(.matrix(.addRowBelow))))
+    #expect(s.currentMatrixSize?.rows == L.maxMatrixSide)
+    #expect(!r(s.apply(.matrix(.addRowBelow))))
+    #expect(!r(s.apply(.resizeMatrix(rows: L.maxMatrixSide + 1, columns: 1))))
+    #expect(s.currentMatrixSize?.rows == L.maxMatrixSide)
+}
+
+/// Few items, many bytes: a long font family name on each character.
+@Test func fitsCountsBytesNotOnlyItems() throws {
+    var c = Char("x")
+    c.font = FontChoice(family: String(repeating: "F", count: 500))
+    let eq = Equation(root: Slot(items: Array(repeating: .char(c), count: 3_000)))
+    #expect(try EquationCodec.encode(eq).count > L.maxPayloadBytes)
+    #expect(!EquationCodec.fits(eq))
+    #expect(EquationCodec.fits(chars(L.maxItems - 1)))
+}

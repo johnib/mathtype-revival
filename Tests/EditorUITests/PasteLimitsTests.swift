@@ -59,3 +59,15 @@ func editAgainIgnoresAHugePagesPDF(pagesType: String) throws {
     #expect(v.pasted == .text("y"))
     #expect(v.pasteCache?.changeCount == v.pasteboard.changeCount)
 }
+
+/// A template past the depth limit is refused (the view beeps), so the equation stays editable.
+@MainActor
+@Test func viewRefusesATemplatePastTheDepthLimit() throws {
+    let v = view(#function)
+    for _ in 0..<EquationCodec.Limits.maxDepth { #expect(v.perform(.insertTemplate(.fraction))) }
+    let before = v.state
+    #expect(!v.perform(.insertTemplate(.fraction)))
+    #expect(v.state == before)
+    let data = try EquationCodec.encode(v.state.equation)
+    #expect(try EquationCodec.decode(data) == v.state.equation)
+}
