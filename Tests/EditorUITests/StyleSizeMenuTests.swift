@@ -231,6 +231,32 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     #expect(EditorSettings(defaults: settings.defaults).spacing[.fractionBarOverhang] == 20)
 }
 
+/// #88: every Define Spacing row the layout has a field for reaches the layout.
+@MainActor
+@Test func defineSpacingRowsReachTheLayout() throws {
+    let settings = freshSettings()
+    let values: [(SpacingDimension, KeyPath<Spacing, Double>, Double)] = [
+        (.lineSpacing, \.lineSpacing, 300), (.matrixRowSpacing, \.matrixRowSpacing, 250),
+        (.matrixColumnSpacing, \.matrixColumnSpacing, 210), (.minimumGap, \.minimumGap, 30),
+        (.embellishmentGap, \.embellishmentGap, 40), (.boxStrokeThickness, \.boxStrokeThickness, 15),
+        (.strikeThroughThickness, \.strikeThickness, 16), (.fractionBarOverhang, \.fractionBarOverhang, 20),
+        (.radicalGapHorizontal, \.radicalHorizontalGap, 21), (.fenceOverhang, \.fenceOverhang, 22),
+    ]
+    let d = DefineSpacingDialog(settings: settings)
+    d.show(on: nil)
+    for (dim, _, v) in values { d.fields[dim]?.stringValue = "\(Int(v))" }
+    d.pressOK()
+    for (dim, field, v) in values { #expect(settings.layout.spacing[keyPath: field] == v, "\(dim)") }
+
+    // End to end: a pile in the editor window gets the new line spacing.
+    let c = EditorWindowController(settings: settings)
+    let pile = Template(kind: .pile, slots: [Slot(text: "a"), Slot(text: "b")])
+    let r = c.equationView.layoutEngine.layout(Equation(root: Slot(items: [.template(pile)])))
+    let p0 = SlotPath([.init(item: 0, slot: 0)]), p1 = SlotPath([.init(item: 0, slot: 1)])
+    let f0 = try #require(r.frame(for: p0)), f1 = try #require(r.frame(for: p1))
+    #expect(abs((f0.origin.y - f1.origin.y) - 300 * settings.sizes.fullPoints / 100) < 0.01)
+}
+
 @MainActor
 @Test func defineStylesWritesFontsAndTheLayoutUsesThem() throws {
     let settings = freshSettings()

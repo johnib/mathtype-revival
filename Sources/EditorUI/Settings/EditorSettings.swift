@@ -164,12 +164,27 @@ public final class EditorSettings {
         return table
     }
 
+    /// Define Spacing row -> the layout `Spacing` field it sets. Every row the layout
+    /// has a field for (#88); the other rows are kept in the settings only.
+    static let layoutFields: [(SpacingDimension, WritableKeyPath<Spacing, Double>)] = [
+        (.lineSpacing, \.lineSpacing),
+        (.matrixRowSpacing, \.matrixRowSpacing),
+        (.matrixColumnSpacing, \.matrixColumnSpacing),
+        (.fractionBarOverhang, \.fractionBarOverhang),
+        (.fenceOverhang, \.fenceOverhang),
+        (.minimumGap, \.minimumGap),
+        (.radicalGapHorizontal, \.radicalHorizontalGap),
+        (.embellishmentGap, \.embellishmentGap),
+        (.boxStrokeThickness, \.boxStrokeThickness),
+        (.strikeThroughThickness, \.strikeThickness),
+    ]
+
     /// Spacing for the layout: the Define Spacing dimensions that the layout uses.
     public var layoutSpacing: Spacing {
         var s = Spacing.standard
-        s.fractionBarOverhang = spacing[.fractionBarOverhang] ?? s.fractionBarOverhang
-        s.radicalHorizontalGap = spacing[.radicalGapHorizontal] ?? s.radicalHorizontalGap
-        s.fenceOverhang = spacing[.fenceOverhang] ?? s.fenceOverhang
+        for (dim, field) in Self.layoutFields {
+            if let v = spacing[dim] { s[keyPath: field] = v }
+        }
         return s
     }
 
