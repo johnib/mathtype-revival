@@ -76,7 +76,9 @@ public struct Spacing: Equatable, Sendable {
     // Binary and relation spaces are not used in Subscript / Sub-subscript slots (#55).
     /// Each side of a binary operator (+, −, ±).
     public var binary: Double
-    /// Each side of a relation (=, <, ≤).
+    /// Each side of a relation (=, <, ≤, ∈): a thick space, a third of an em (#87). "In full-size
+    /// slots, MathType uses thick spaces around relational operators" (MathType 5 Mac manual p.103;
+    /// thick space = "third of an em", p.37).
     public var relation: Double
     /// Between a function name and its argument (sin x).
     public var functionArgument: Double
@@ -142,7 +144,7 @@ public struct Spacing: Equatable, Sendable {
     /// Space left and right of the dotted box inside the slot width.
     public var emptySlotInset: Double = 6
 
-    public static let standard = Spacing(binary: 17, relation: 22, functionArgument: 17, punctuation: 17)
+    public static let standard = Spacing(binary: 17, relation: 100.0 / 3, functionArgument: 17, punctuation: 17)
 
     public init(binary: Double, relation: Double, functionArgument: Double, punctuation: Double) {
         self.binary = binary

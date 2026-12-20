@@ -159,10 +159,15 @@ public struct LinearLayout: Sendable {
                 children.strokes += cp.strokes
             case .template(let t):
                 let base = i > 0 ? itemInk[i - 1] : nil
+                // A superscript after an italic letter moves right by its italics correction (#87).
+                let italic = i > 0 && (t.kind == .superscript || t.kind == .subSuperscript)
+                    ? slot.items[i - 1].char.map { italicCorrection($0, style: resolved[i - 1].style, in: slot.size) } ?? 0
+                    : 0
                 // Left scripts sit on the item on their right: measure it first.
                 let next = t.kind.isLeftScript && i + 1 < slot.items.count
                     ? inkOfItem(slot.items[i + 1], resolved[i + 1], path: path, item: i + 1, slotSize: slot.size) : nil
-                var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base, nextInk: next)
+                var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base, nextInk: next,
+                                        baseItalic: italic)
                 tp.translate(dx: x, dy: 0)
                 itemInk.append(tp.ink)
                 piece.ink = piece.ink.union(tp.ink)
@@ -213,7 +218,7 @@ public struct LinearLayout: Sendable {
     /// `baseInk` is the ink of the item on the left (scripts), `nextInk` of the item on the right
     /// (left scripts).
     private func layoutTemplate(_ t: Template, path: SlotPath, item: Int, slotSize: SizeRole,
-                                baseInk: CGRect?, nextInk: CGRect?) -> Piece {
+                                baseInk: CGRect?, nextInk: CGRect?, baseItalic: Double = 0) -> Piece {
         let slots = t.slots.indices.map { layoutSlot(t.slots[$0], path: path.appending(item: item, slot: $0)) }
         if let p = layoutM4(t, slots, slotSize: slotSize) { return p }
         if let p = layoutMore(t, slots, slotSize: slotSize, nextInk: nextInk ?? .zero) { return p }
@@ -229,7 +234,7 @@ public struct LinearLayout: Sendable {
         case .slashFraction:
             return slashFraction(num: slots[0], den: slots[1], slotSize: slotSize)
         case .superscript, .subscript, .subSuperscript:
-            return scripts(t.kind, slots, c: c, baseInk: baseInk ?? .zero)
+            return scripts(t.kind, slots, c: c, baseInk: baseInk ?? .zero, italic: baseItalic)
         case .squareRoot:
             return radical(slots[0], index: nil, slotSize: slotSize, font: mf)
         case .nthRoot:
@@ -303,13 +308,43 @@ public struct LinearLayout: Sendable {
         return p
     }
 
-    private func scripts(_ kind: TemplateKind, _ slots: [Piece], c: MathConstants, baseInk: CGRect) -> Piece {
+    /// The italics correction of an italic letter (Variable or L.C. Greek style, no font or marks):
+    /// the MATH table value of the matching STIX Two Math italic glyph (U+1D44E...), or the drawn
+    /// glyph's ink past its advance if that is more (Times Italic f leans far out).
+    func italicCorrection(_ ch: Char, style: Style, in slotSize: SizeRole) -> Double {
+        guard ch.font == nil, ch.embellishments.isEmpty, style == .variable || style == .lcGreek,
+              let math = Self.mathItalic(ch.scalar) else { return 0 }
+        let points = sizes.points(for: ch, in: slotSize)
+        let mf = MathFontCache.font(size: points)
+        let table = mf.glyph(for: Character(math)).map { mf.italicsCorrection(for: $0) } ?? 0
+        let line = Self.line(String(Character(ch.scalar)), fonts.font(for: ch, style: style, points: points))
+        let advance = Double(CTLineGetTypographicBounds(line, nil, nil, nil))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let overhang = ink.isEmpty ? 0 : Double(ink.maxX) - advance
+        return max(0, table, overhang)
+    }
+
+    /// The Mathematical Italic character for a Latin or lower-case Greek letter.
+    static func mathItalic(_ s: Unicode.Scalar) -> Unicode.Scalar? {
+        switch s.value {
+        case 0x68: return "\u{210E}" // h: Planck constant (the block has a hole there)
+        case 0x61...0x7A: return Unicode.Scalar(0x1D44E + s.value - 0x61)
+        case 0x41...0x5A: return Unicode.Scalar(0x1D434 + s.value - 0x41)
+        case 0x3B1...0x3C9: return Unicode.Scalar(0x1D6FC + s.value - 0x3B1)
+        default: return nil
+        }
+    }
+
+    private func scripts(_ kind: TemplateKind, _ slots: [Piece], c: MathConstants, baseInk: CGRect,
+                         italic: Double) -> Piece {
         var p = Piece()
         let sub: Piece? = kind == .superscript ? nil : slots[0]
         let sup: Piece? = kind == .subscript ? nil : slots[kind == .subSuperscript ? 1 : 0]
         let (u, v) = scriptShifts(sup: sup, sub: sub, c: c, baseInk: baseInk)
         var w = 0.0
-        if var s = sup { s.translate(dx: 0, dy: u); w = max(w, s.width); p.merge(s) }
+        // The superscript moves right by the base's italics correction; the subscript does not
+        // (OpenType MATH, as in TeX).
+        if var s = sup { s.translate(dx: italic, dy: u); w = max(w, italic + s.width); p.merge(s) }
         if var s = sub { s.translate(dx: 0, dy: -v); w = max(w, s.width); p.merge(s) }
         p.width = w + c.spaceAfterScript
         return p

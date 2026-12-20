@@ -287,7 +287,7 @@ Rows (2), Columns (2); [ ] Equal column widths; Column alignment: Left / Center 
 | Selection | Light blue (aqua) background behind the selected items. | M5 p.12, DS picture, DL7 | Inferred (strong) |
 | Show Nesting | Each slot gets a gray recessed background. | M5 p.16, MN7 | Inferred |
 | Color | Default equation color black (status bar swatch black). | DP picture | Verified |
-| Spacing | Thick spaces around relations and + − in full-size slots, not in reduced slots; thin space around recognized functions (sin, cos…). | M5 p.97, p.103 | Inferred (strong) |
+| Spacing | Thick spaces around relations and + − in full-size slots, not in reduced slots; thin space around recognized functions (sin, cos…). Thick space = a third of an em, thin = a sixth (M5 p.37). We use the thick space for relations (#87); binary operators still use 17% (#91). | M5 p.97, p.103 | Inferred (strong) |
 | Character substitution | In Math style: hyphen → minus from Symbol; ( ) [ ] { } + = taken from Symbol style; digits use Number style. | M5 p.98 | Inferred (strong) |
 
 ## Corrections to docs/spec.md

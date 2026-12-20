@@ -105,3 +105,15 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     let text = engine.layout(Slot(items: [.char(Char("b")), .char(Char("-", style: .text)), .char(Char("4"))]))
     #expect(text.runs[1].advance < plus.runs[1].advance - 1)
 }
+
+// MARK: Relation spacing (#87)
+
+@Test func relationsGetAThickSpaceEachSide() {
+    // "In full-size slots, MathType uses thick spaces around relational operators" and a thick
+    // space is "a third of an em" (MathType 5 Mac manual p.103, p.37): ∈ like =.
+    for rel in ["\u{2208}", "="] {
+        let r = row("k\(rel)n")
+        let glyphs = r.runs.map(\.advance).reduce(0, +)
+        #expect(abs(r.width - glyphs - 2 * 12.0 / 3) < 0.01, "\(rel)")
+    }
+}

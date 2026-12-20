@@ -45,9 +45,31 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(close(sup.origin.y, c12.superscriptShiftUp))
     #expect(sup.size == .sub)
     #expect(close(Double(CTFontGetSize(r.runs[1].font)), 6.96))
-    // It starts right after the base and adds the space after a script.
-    #expect(close(sup.origin.x, r.runs[0].advance))
-    #expect(close(r.width, r.runs[0].advance + r.runs[1].advance + c12.spaceAfterScript))
+    // It starts after the base plus the italics correction of x (#87) and adds the space after a script.
+    let ic = engine.italicCorrection(Char("x"), style: .variable, in: .full)
+    #expect(ic > 0)
+    #expect(close(sup.origin.x, r.runs[0].advance + ic))
+    #expect(close(r.width, r.runs[0].advance + ic + r.runs[1].advance + c12.spaceAfterScript))
+}
+
+@Test func superscriptAfterAnItalicLetterTakesTheItalicsCorrection() throws {
+    // #87: k², i², f² sat on the base. The superscript moves right by the MATH table italics
+    // correction of the math-italic letter, or by the drawn glyph's overhang if larger.
+    let mf = MathFontCache.font(size: 12)
+    for letter in ["k", "i", "f"] as [Unicode.Scalar] {
+        let r = engine.layout(eq(.char(Char(letter)), tpl(.superscript, Slot(text: "2"))))
+        let sup = try #require(r.frame(for: path((1, 0))))
+        let table = mf.italicsCorrection(for: try #require(mf.glyph(for: Character(LinearLayout.mathItalic(letter)!))))
+        #expect(table > 0, "\(letter)")
+        #expect(sup.origin.x >= r.runs[0].advance + table - 1e-9, "\(letter)")
+        let ink = CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds)
+        #expect(sup.origin.x >= Double(ink.maxX) - 1e-9, "\(letter): the superscript starts past the base ink")
+    }
+    // An upright base (a number) and a subscript get none.
+    let n = engine.layout(eq(chars("2")[0], tpl(.superscript, Slot(text: "2"))))
+    #expect(close(try #require(n.frame(for: path((1, 0)))).origin.x, n.runs[0].advance))
+    let s = engine.layout(eq(chars("k")[0], tpl(.subscript, Slot(text: "2"))))
+    #expect(close(try #require(s.frame(for: path((1, 0)))).origin.x, s.runs[0].advance))
 }
 
 @Test func superscriptOnATallBaseRisesWithTheBase() throws {
@@ -73,7 +95,8 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     let subInkTop = Double(CTLineGetBoundsWithOptions(r.runs[1].line, .useGlyphPathBounds).maxY) + sub.origin.y
     let supInkBottom = Double(CTLineGetBoundsWithOptions(r.runs[2].line, .useGlyphPathBounds).minY) + sup.origin.y
     #expect(supInkBottom - subInkTop >= c12.subSuperscriptGapMin - 1e-9)
-    #expect(close(sub.origin.x, sup.origin.x))
+    // The superscript is right of the subscript by the italics correction of x (#87).
+    #expect(close(sup.origin.x - sub.origin.x, engine.italicCorrection(Char("x"), style: .variable, in: .full)))
 }
 
 @Test func nestedScriptsGoDownToSubSubAndStop() {
