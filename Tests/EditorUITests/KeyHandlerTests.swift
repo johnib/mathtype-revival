@@ -53,6 +53,8 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     ("⌘⇧V", [Keys.letter("v", [.command, .shift])], .style(.variable)),
     ("⌘⇧G", [Keys.letter("g", [.command, .shift])], .style(.greek)),
     ("⌘⇧B", [Keys.letter("b", [.command, .shift])], .style(.vectorMatrix)),
+    ("⇧⌘U", [Keys.letter("u", [.command, .shift])], .style(.user1)),
+    ("⌥⇧⌘U", [Keys.letter("u", [.command, .shift, .option])], .style(.user2)),
     ("⌘G A", [Keys.letter("g", .command), Keys.letter("a")], .greekCharacter("α")),
     ("⌘<", [Keys.punct("<", .command)], .smaller),
     ("⌘>", [Keys.punct(">", .command)], .larger),

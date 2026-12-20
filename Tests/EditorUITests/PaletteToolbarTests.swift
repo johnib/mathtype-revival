@@ -59,8 +59,8 @@ import Testing
     let before = view.state
     #expect(!PaletteRouter.perform(.pending("fence.braKet"), on: view))
     #expect(view.state == before)
-    // Commands of later milestones (styles: M3/M6) do nothing and do not crash.
-    #expect(!PaletteRouter.perform(.command(.style(.text)), on: view))
+    // Commands of later milestones (nudge) do nothing and do not crash.
+    #expect(!PaletteRouter.perform(.command(.nudge(.left)), on: view))
     #expect(view.state == before)
     // Matrix edits outside a matrix do nothing.
     #expect(!PaletteRouter.perform(.command(.matrixEdit(.addRowBelow)), on: view))

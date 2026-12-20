@@ -19,6 +19,8 @@ public enum PaletteAction: Hashable, Sendable {
     /// A template or embellishment with no `EditorCommand` yet (M2/M4 add them).
     /// The id names it; picking it does nothing.
     case pending(String)
+    /// Insert a whole expression (a tabbed-bar cell); the id is a `BarExpressions` key.
+    case expression(String)
 
     public var command: EditorCommand? {
         if case .command(let c) = self { return c }

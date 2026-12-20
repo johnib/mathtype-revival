@@ -301,7 +301,7 @@ extension SizeRole {
     /// The script size for a slot of this size: Full -> Sub -> Sub-sub (the floor).
     public var smaller: SizeRole {
         switch self {
-        case .full, .symbol, .subSymbol: .sub
+        case .full, .symbol, .subSymbol, .user1, .user2: .sub
         case .sub, .subSub: .subSub
         }
     }

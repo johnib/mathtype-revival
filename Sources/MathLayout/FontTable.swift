@@ -27,6 +27,8 @@ public struct FontTable: Sendable {
         .symbol: Spec("Symbol"),
         .vectorMatrix: Spec("Times-Bold"),
         .extraMath: Spec("STIXTwoMath-Regular"),
+        .user1: Spec("Courier"),
+        .user2: Spec("Times-Roman"),
     ])
 
     /// Slant for `slanted` fonts, as tan(angle). About 14 degrees, like Times Italic.
@@ -41,6 +43,24 @@ public struct FontTable: Sendable {
             return CTFontCreateWithName(spec.name as CFString, points, &m)
         }
         return CTFontCreateWithName(spec.name as CFString, points, nil)
+    }
+
+    /// The font of one character: its Style > Other font if it has one, else its style's font.
+    public func font(for char: Char, style: Style, points: Double) -> CTFont {
+        guard let choice = char.font else { return font(for: style, points: points) }
+        return Self.font(choice, points: points)
+    }
+
+    /// A family with bold / italic traits. A family without an italic face is slanted.
+    public static func font(_ choice: FontChoice, points: Double) -> CTFont {
+        var traits: CTFontSymbolicTraits = []
+        if choice.bold { traits.insert(.traitBold) }
+        if choice.italic { traits.insert(.traitItalic) }
+        let base = CTFontCreateWithName(choice.family as CFString, points, nil)
+        if traits.isEmpty { return base }
+        if let f = CTFontCreateCopyWithSymbolicTraits(base, points, nil, traits, traits) { return f }
+        var m = CGAffineTransform(a: 1, b: 0, c: choice.italic ? slant : 0, d: 1, tx: 0, ty: 0)
+        return CTFontCreateCopyWithAttributes(base, points, &m, nil)
     }
 }
 

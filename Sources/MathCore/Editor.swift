@@ -42,6 +42,10 @@ public struct EditorState: Equatable, Sendable {
     public private(set) var cursor: Cursor
     /// The fixed end of the selection, in the cursor's slot. Nil: no selection.
     public private(set) var anchor: Int?
+    /// Style / size the Style and Size menus set for the next typed characters
+    /// (no selection). Nil: they come from the character left of the insertion
+    /// point (StyleEditing.swift). A move of the insertion point clears it.
+    public internal(set) var typingOverride: TypingAttributes?
 
     private struct Snapshot: Equatable, Sendable {
         var equation: Equation
@@ -83,6 +87,7 @@ public struct EditorState: Equatable, Sendable {
         default: typing = false
         }
         guard perform(command) else { return false }
+        if command.movesInsertionPoint { typingOverride = nil }
         if equation != before.equation {
             if !(typing && coalescingTyping) { undoStack.append(before) }
             redoStack.removeAll()
@@ -95,6 +100,25 @@ public struct EditorState: Equatable, Sendable {
 
     private var snapshot: Snapshot { Snapshot(equation: equation, cursor: cursor, anchor: anchor) }
 
+    /// Runs `body` on the equation, the insertion point and the selection anchor
+    /// as one undo step (style, size and expression edits in StyleEditing.swift).
+    /// `body` returns false when it did nothing.
+    @discardableResult
+    public mutating func edit(_ body: (inout Equation, inout Cursor, inout Int?) -> Bool) -> Bool {
+        let before = snapshot
+        var eq = equation, c = cursor, a = anchor
+        guard body(&eq, &c, &a), eq.slot(at: c.path) != nil else { return false }
+        equation = eq
+        cursor = c
+        anchor = a
+        if equation != before.equation {
+            undoStack.append(before)
+            redoStack.removeAll()
+        }
+        coalescingTyping = false
+        return true
+    }
+
     private mutating func restore(_ s: Snapshot) {
         equation = s.equation
         cursor = s.cursor
@@ -106,6 +130,7 @@ public struct EditorState: Equatable, Sendable {
         guard let s = undoStack.popLast() else { return false }
         redoStack.append(snapshot)
         restore(s)
+        typingOverride = nil
         coalescingTyping = false
         return true
     }
@@ -115,6 +140,7 @@ public struct EditorState: Equatable, Sendable {
         guard let s = redoStack.popLast() else { return false }
         undoStack.append(snapshot)
         restore(s)
+        typingOverride = nil
         coalescingTyping = false
         return true
     }
@@ -124,7 +150,7 @@ public struct EditorState: Equatable, Sendable {
         let i = cursor.index
         switch command {
         case .insert(let s):
-            return insertChar(Char(s))
+            return insertChar(typed(s))
         case .insertChar(let c):
             return insertChar(c)
         case .insertTemplate(let kind):
@@ -198,7 +224,10 @@ public struct EditorState: Equatable, Sendable {
     @discardableResult
     public mutating func insert(text: String, style: Style? = nil) -> Bool {
         var changed = false
-        for s in text.unicodeScalars where apply(.insertChar(Char(s, style: style))) { changed = true }
+        // Typed text (no style given) takes the typing style and size.
+        for s in text.unicodeScalars where apply(style == nil ? .insert(s) : .insertChar(Char(s, style: style))) {
+            changed = true
+        }
         return changed
     }
 
@@ -215,6 +244,7 @@ public struct EditorState: Equatable, Sendable {
     /// Moves the insertion point to `index` in the current slot (clamped).
     public mutating func setCursor(index: Int) {
         anchor = nil
+        typingOverride = nil
         coalescingTyping = false
         cursor.index = min(max(index, 0), currentSlot.items.count)
     }
@@ -224,6 +254,7 @@ public struct EditorState: Equatable, Sendable {
     public mutating func setCursor(_ c: Cursor) -> Bool {
         guard let slot = equation.slot(at: c.path) else { return false }
         anchor = nil
+        typingOverride = nil
         coalescingTyping = false
         cursor = Cursor(path: c.path, index: min(max(c.index, 0), slot.items.count))
         return true
@@ -239,6 +270,7 @@ public struct EditorState: Equatable, Sendable {
                 let dest = p.path.appending(item: p.item, slot: target)
                 let count = equation.slot(at: dest)?.items.count ?? 0
                 anchor = nil
+                typingOverride = nil
                 coalescingTyping = false
                 cursor = Cursor(path: dest, index: min(max(index(dest), 0), count))
                 return true

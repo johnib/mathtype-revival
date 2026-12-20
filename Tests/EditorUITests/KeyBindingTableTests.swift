@@ -26,7 +26,9 @@ import Testing
 @MainActor
 @Test func shortcutsDoNotCollideWithMenuKeyEquivalents() {
     var menuStrokes = Set<KeyStroke>()
-    for top in MainMenu.make().items {
+    // The Style and Size menus show the same shortcuts as the table and run the
+    // same commands (StyleSizeMenuTests checks that they agree).
+    for top in MainMenu.make().items where top.title != "Style" && top.title != "Size" {
         for item in top.submenu?.items ?? [] where !item.keyEquivalent.isEmpty {
             var m = KeyStroke.Modifiers(item.keyEquivalentModifierMask)
             let key = Character(item.keyEquivalent)

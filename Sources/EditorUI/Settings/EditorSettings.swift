@@ -1,0 +1,232 @@
+import AppKit
+import MathCore
+import MathLayout
+
+/// The font of one style in Define Styles: a family and its face.
+public struct StyleFont: Hashable, Codable, Sendable {
+    public var family: String
+    public var bold: Bool
+    public var italic: Bool
+
+    public init(_ family: String, bold: Bool = false, italic: Bool = false) {
+        self.family = family
+        self.bold = bold
+        self.italic = italic
+    }
+}
+
+/// The 30 Define Spacing dimensions, in the dialog's order, with the factory
+/// values (docs/reference/mathtype6-mac-ui.md section 6, from the 6.x factory file).
+/// Values are percent of the Full size unless the label says "of normal".
+public enum SpacingDimension: String, CaseIterable, Codable, Sendable {
+    case lineSpacing, matrixRowSpacing, matrixColumnSpacing, superscriptHeight, subscriptDepth,
+         subSupGap, limitHeight, limitDepth, limitLineSpacing, numeratorHeight, denominatorDepth,
+         fractionBarOverhang, fractionBarThickness, subfractionBarThickness, fractionGap,
+         fenceOverhang, operatorSpacing, nonOperatorSpacing, characterWidth, minimumGap,
+         radicalGapVertical, radicalGapHorizontal, radicalWidth, embellishmentGap, primeHeight,
+         boxStrokeThickness, strikeThroughThickness, matrixLineThickness, radicalStrokeThickness,
+         horizontalFenceGap
+
+    public var label: String {
+        switch self {
+        case .lineSpacing: "Line spacing"
+        case .matrixRowSpacing: "Matrix row spacing"
+        case .matrixColumnSpacing: "Matrix column spacing"
+        case .superscriptHeight: "Superscript height"
+        case .subscriptDepth: "Subscript depth"
+        case .subSupGap: "Sub/superscript gap"
+        case .limitHeight: "Limit height"
+        case .limitDepth: "Limit depth"
+        case .limitLineSpacing: "Limit line spacing"
+        case .numeratorHeight: "Numerator height"
+        case .denominatorDepth: "Denominator depth"
+        case .fractionBarOverhang: "Fraction bar overhang"
+        case .fractionBarThickness: "Fraction bar thickness"
+        case .subfractionBarThickness: "Subfraction bar thickness"
+        case .fractionGap: "Fraction gap"
+        case .fenceOverhang: "Fence overhang"
+        case .operatorSpacing: "Operator spacing (of normal)"
+        case .nonOperatorSpacing: "Non-operator spacing (of normal)"
+        case .characterWidth: "Character width"
+        case .minimumGap: "Minimum gap"
+        case .radicalGapVertical: "Radical gap, vertical"
+        case .radicalGapHorizontal: "Radical gap, horizontal"
+        case .radicalWidth: "Radical width"
+        case .embellishmentGap: "Embellishment gap"
+        case .primeHeight: "Prime height"
+        case .boxStrokeThickness: "Box stroke thickness"
+        case .strikeThroughThickness: "Strike-through thickness"
+        case .matrixLineThickness: "Matrix line thickness"
+        case .radicalStrokeThickness: "Radical stroke thickness"
+        case .horizontalFenceGap: "Horizontal fence gap"
+        }
+    }
+
+    public var factoryValue: Double {
+        switch self {
+        case .lineSpacing, .matrixRowSpacing: 150
+        case .matrixColumnSpacing, .limitDepth, .limitLineSpacing, .denominatorDepth,
+             .operatorSpacing, .nonOperatorSpacing, .radicalWidth: 100
+        case .superscriptHeight, .primeHeight: 45
+        case .subscriptDepth, .limitHeight: 25
+        case .subSupGap, .fractionBarOverhang, .fractionGap, .fenceOverhang, .minimumGap,
+             .radicalGapHorizontal: 8
+        case .numeratorHeight: 35
+        case .fractionBarThickness, .boxStrokeThickness, .strikeThroughThickness,
+             .matrixLineThickness, .radicalStrokeThickness: 5
+        case .subfractionBarThickness: 2.5
+        case .characterWidth: 0
+        case .radicalGapVertical: 17
+        case .embellishmentGap: 12.5
+        case .horizontalFenceGap: 10
+        }
+    }
+}
+
+/// Define Styles, Define Sizes and Define Spacing values, kept in user defaults.
+/// The layout reads them through `layout`.
+@MainActor
+public final class EditorSettings {
+    public static let shared = EditorSettings()
+
+    /// Styles in Define Styles order.
+    public static let styleOrder: [Style] = [.text, .function, .variable, .lcGreek, .ucGreek, .symbol,
+                                             .vectorMatrix, .number, .extraMath, .user1, .user2]
+
+    /// Mac defaults (Define Styles, Mac 5.x picture); Extra Math is STIX Two Math in place of MT Extra.
+    public static let factoryStyles: [Style: StyleFont] = [
+        .text: StyleFont("Times"), .function: StyleFont("Times"), .variable: StyleFont("Times", italic: true),
+        .lcGreek: StyleFont("Symbol", italic: true), .ucGreek: StyleFont("Symbol"), .symbol: StyleFont("Symbol"),
+        .vectorMatrix: StyleFont("Times", bold: true), .number: StyleFont("Times"),
+        .extraMath: StyleFont("STIX Two Math"), .user1: StyleFont("Courier"), .user2: StyleFont("Times"),
+    ]
+
+    /// Font families for the popups: the installed ones plus the factory families
+    /// (macOS 27 lists Times and Courier under neither name, but they load).
+    public static var fontFamilies: [String] {
+        let all = Set(NSFontManager.shared.availableFontFamilies).union(factoryStyles.values.map(\.family))
+        return all.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    public static let factorySizes = SizeTable()
+
+    public static var factorySpacing: [SpacingDimension: Double] {
+        Dictionary(uniqueKeysWithValues: SpacingDimension.allCases.map { ($0, $0.factoryValue) })
+    }
+
+    static let stylesKey = "MTRDefineStyles"
+    static let sizesKey = "MTRDefineSizes"
+    static let spacingKey = "MTRDefineSpacing"
+
+    public let defaults: UserDefaults
+    public private(set) var styles: [Style: StyleFont]
+    public private(set) var sizes: SizeTable
+    public private(set) var spacing: [SpacingDimension: Double]
+    /// Called after a dialog changes a table.
+    public var onChange: (() -> Void)?
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        styles = Self.factoryStyles
+        sizes = Self.factorySizes
+        spacing = Self.factorySpacing
+        load()
+    }
+
+    // MARK: Tables
+
+    public func setStyles(_ new: [Style: StyleFont]) {
+        styles = Self.factoryStyles.merging(new) { $1 }
+        save()
+    }
+
+    public func setSizes(_ new: SizeTable) {
+        sizes = new
+        save()
+    }
+
+    public func setSpacing(_ new: [SpacingDimension: Double]) {
+        spacing = Self.factorySpacing.merging(new) { $1 }
+        save()
+    }
+
+    /// The layout engine for these tables.
+    public var layout: LinearLayout {
+        LinearLayout(fonts: fontTable, sizes: sizes, spacing: layoutSpacing)
+    }
+
+    /// FontTable for the styles. Factory entries keep the standard PostScript names.
+    public var fontTable: FontTable {
+        var table = FontTable.standard
+        for (style, font) in styles where font != Self.factoryStyles[style] {
+            table.specs[style] = Self.spec(for: font)
+        }
+        return table
+    }
+
+    /// Spacing for the layout: the Define Spacing dimensions that the layout uses.
+    public var layoutSpacing: Spacing {
+        var s = Spacing.standard
+        s.fractionBarOverhang = spacing[.fractionBarOverhang] ?? s.fractionBarOverhang
+        s.radicalHorizontalGap = spacing[.radicalGapHorizontal] ?? s.radicalHorizontalGap
+        s.fenceOverhang = spacing[.fenceOverhang] ?? s.fenceOverhang
+        return s
+    }
+
+    /// PostScript name for a family and face; a family with no italic face is slanted.
+    public static func spec(for font: StyleFont) -> FontTable.Spec {
+        var traits: NSFontTraitMask = []
+        if font.bold { traits.insert(.boldFontMask) }
+        if font.italic { traits.insert(.italicFontMask) }
+        let fm = NSFontManager.shared
+        if let f = fm.font(withFamily: font.family, traits: traits, weight: 5, size: 12) {
+            let got = fm.traits(of: f)
+            let slant = font.italic && !got.contains(.italicFontMask)
+            return FontTable.Spec(f.fontName, slanted: slant)
+        }
+        if let f = fm.font(withFamily: font.family, traits: [], weight: 5, size: 12) {
+            return FontTable.Spec(f.fontName, slanted: font.italic)
+        }
+        return FontTable.Spec("Times-Roman", slanted: font.italic)
+    }
+
+    // MARK: User defaults
+
+    private struct Stored: Codable {
+        var styles: [String: StyleFont]?
+        var full: Double?
+        var percent: [String: Double]?
+        var increment: Double?
+        var spacing: [String: Double]?
+    }
+
+    private func load() {
+        if let data = defaults.data(forKey: Self.stylesKey),
+           let d = try? JSONDecoder().decode([String: StyleFont].self, from: data) {
+            for (k, v) in d { if let s = Style(rawValue: k) { styles[s] = v } }
+        }
+        if let data = defaults.data(forKey: Self.sizesKey), let d = try? JSONDecoder().decode(Stored.self, from: data) {
+            if let f = d.full { sizes.fullPoints = f }
+            for (k, v) in d.percent ?? [:] { if let r = SizeRole(rawValue: k) { sizes.percent[r] = v } }
+            if let i = d.increment { sizes.increment = i }
+        }
+        if let data = defaults.data(forKey: Self.spacingKey),
+           let d = try? JSONDecoder().decode([String: Double].self, from: data) {
+            for (k, v) in d { if let s = SpacingDimension(rawValue: k) { spacing[s] = v } }
+        }
+    }
+
+    private func save() {
+        let enc = JSONEncoder()
+        enc.outputFormatting = .sortedKeys
+        let st = Dictionary(uniqueKeysWithValues: styles.map { ($0.key.rawValue, $0.value) })
+        defaults.set(try? enc.encode(st), forKey: Self.stylesKey)
+        let sz = Stored(full: sizes.fullPoints,
+                        percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
+                        increment: sizes.increment)
+        defaults.set(try? enc.encode(sz), forKey: Self.sizesKey)
+        let sp = Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) })
+        defaults.set(try? enc.encode(sp), forKey: Self.spacingKey)
+        onChange?()
+    }
+}

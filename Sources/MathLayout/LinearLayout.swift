@@ -147,7 +147,7 @@ public struct LinearLayout: Sendable {
             switch item {
             case .char(let ch):
                 let r = resolved[i]
-                var cp = charPiece(ch, style: r.style, points: sizes.points(ch.size ?? slot.size))
+                var cp = charPiece(ch, style: r.style, points: sizes.points(for: ch, in: slot.size))
                 cp.translate(dx: x, dy: 0)
                 piece.ink = piece.ink.union(cp.ink)
                 itemInk.append(cp.ink)
