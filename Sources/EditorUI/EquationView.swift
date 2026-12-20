@@ -24,6 +24,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var onCopy: ((EquationPDF) -> Void)?
     /// Edit > Paste reads here (the editor sets the host's copy pasteboard).
     public var pasteboard: NSPasteboard = .general
+    /// What `pasted` last read, and from which pasteboard change.
+    var pasteCache: PasteCache?
 
     /// The layout of the whole equation.
     public private(set) var row: RowLayout

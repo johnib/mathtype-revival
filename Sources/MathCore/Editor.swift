@@ -86,7 +86,13 @@ public struct EditorState: Equatable, Sendable {
         case .insert, .insertChar: typing = true
         default: typing = false
         }
+        let saved = self
         guard perform(command) else { return false }
+        // An edit past a decode limit is refused, so the equation can always be edited again (#73).
+        if equation != before.equation, !EquationCodec.fits(equation) {
+            self = saved
+            return false
+        }
         if command.movesInsertionPoint { typingOverride = nil }
         if equation != before.equation {
             if !(typing && coalescingTyping) { undoStack.append(before) }
@@ -108,6 +114,7 @@ public struct EditorState: Equatable, Sendable {
         let before = snapshot
         var eq = equation, c = cursor, a = anchor
         guard body(&eq, &c, &a), eq.slot(at: c.path) != nil else { return false }
+        guard eq == before.equation || EquationCodec.fits(eq) else { return false } // #73
         equation = eq
         cursor = c
         anchor = a
