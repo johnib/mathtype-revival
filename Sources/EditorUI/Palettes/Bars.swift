@@ -2,14 +2,16 @@ import MathCore
 
 /// The small bar and the tabbed bar (docs/reference/mathtype6-mac-ui.md section 3).
 ///
-/// Large-bar cells are whole expressions (√(a²+b²)…). They need templates in the
-/// editor, so they are `.pending` until the editor can insert an expression.
+/// Large-bar cells are whole expressions (√(a²+b²)…). Those that the M2 templates
+/// can build insert their expression (BarExpressions.swift); the rest are `.pending`.
 enum Bars {
     typealias I = PaletteIcon
     typealias S = PaletteCatalog
 
+    /// A cell that inserts its expression when `BarExpressions` can build it (#44),
+    /// else a `.pending` placeholder.
     static func expr(_ id: String, _ name: String, _ icon: I) -> PaletteItem {
-        PaletteItem(name, icon, .pending("expression." + id))
+        PaletteItem(name, icon, BarExpressions.items(for: id) != nil ? .expression(id) : .pending("expression." + id))
     }
 
     static func cmd(_ name: String, _ icon: I, _ c: EditorCommand) -> PaletteItem {
