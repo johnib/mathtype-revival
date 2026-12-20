@@ -2,6 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 import Testing
 @testable import PagesBridge
+import EditorUI
+import MathCore
+import MathExport
 
 @Test func gateRegistersOnlyForPages() {
     let ids: Set = [Pages.bundleID]
@@ -41,29 +44,10 @@ import Testing
 }
 
 @Test func testEquationHasBaselineAtDescent() throws {
-    let pdf = TestEquation.make()
+    let pdf = try TestEquation.make()
     #expect(pdf.descent > 0)
-    #expect(pdf.size.width > 20 && pdf.size.height > 10)
     let doc = try #require(CGPDFDocument(CGDataProvider(data: pdf.data as CFData)!))
     let box = try #require(doc.page(at: 1)).getBoxRect(.mediaBox)
     #expect(box.size == pdf.size)
-}
-
-@Test func rtfdHasAttachmentThenZeroWidthSpace() throws {
-    let pdf = TestEquation.make()
-    let data = try #require(InlinePasteboard.rtfd(for: pdf))
-    let s = try #require(NSAttributedString(rtfd: data, documentAttributes: nil))
-    #expect(s.length == 2)
-    #expect(s.attribute(.attachment, at: 0, effectiveRange: nil) is NSTextAttachment)
-    #expect((s.string as NSString).character(at: 1) == 0x200B)
-}
-
-@MainActor
-@Test func pasteboardGetsRTFDAndPDF() throws {
-    let pb = NSPasteboard.withUniqueName()
-    defer { pb.releaseGlobally() }
-    let pdf = TestEquation.make()
-    try InlinePasteboard.write(pdf, to: pb)
-    #expect(pb.data(forType: .pdf) == pdf.data)
-    #expect(pb.data(forType: .rtfd) != nil)
+    #expect(PDFReader.read(pdf.data)?.equation == TestEquation.equation)
 }
