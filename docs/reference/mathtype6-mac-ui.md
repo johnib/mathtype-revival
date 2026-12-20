@@ -266,7 +266,7 @@ Automatic spacing between items (not a Define Spacing row; "Operator spacing 100
 | Item | Code value | Evidence |
 |---|---|---|
 | Around + − ± (binary), full-size slots | 17% (about 1/6 em) | M5 p.103 says "thick spaces" (1/3 em) around relations and arithmetic operators. Our measure of the M5 p.42 screen picture (12 pt, 100%) gives about 0.2-0.3 em including glyph side bearings: between thin and thick. Kept: best guess, not verified on 6.7h |
-| Around = ≤ (relation), full-size slots | 22% | same; best guess, not verified on 6.7h |
+| Around = ≤ ∈ (relation), full-size slots | 22% | same; best guess, not verified on 6.7h. ∈ gets the same space as = (#87); it looks a little tighter only because its Symbol glyph has smaller side bearings (26 vs 42 units/1000, 0.2 pt at 12 pt) |
 | None in Subscript / Sub-subscript slots | 0 | M5 p.103 (Inferred, strong) |
 | Function name and argument (sin x) | 17% (thin space, 1/6 em) | M5 p.97, p.103 (Inferred, strong) |
 | After , and ; | 17% | best guess, not verified on 6.7h |
@@ -331,7 +331,7 @@ Rows (2), Columns (2); [ ] Equal column widths; Column alignment: Left / Center 
 | Selection | Light blue (aqua) background behind the selected items. | M5 p.12, DS picture, DL7 | Inferred (strong) |
 | Show Nesting | Each slot gets a gray recessed background. | M5 p.16, MN7 | Inferred |
 | Color | Default equation color black (status bar swatch black). | DP picture | Verified |
-| Spacing | Thick spaces around relations and + − in full-size slots, not in reduced slots; thin space around recognized functions (sin, cos…). Thick space = a third of an em, thin = a sixth (M5 p.37). We use the thick space for relations (#87); binary operators still use 17% (#91). | M5 p.97, p.103 | Inferred (strong) |
+| Spacing | Thick spaces around relations and + − in full-size slots, not in reduced slots; thin space around recognized functions (sin, cos…). | M5 p.97, p.103 | Inferred (strong) |
 | Character substitution | In Math style: hyphen → minus from Symbol; ( ) [ ] { } + = taken from Symbol style; digits use Number style. | M5 p.98 | Inferred (strong) |
 
 ## Corrections to docs/spec.md
