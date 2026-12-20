@@ -117,11 +117,19 @@ public final class EditorSettings {
     static let stylesKey = "MTRDefineStyles"
     static let sizesKey = "MTRDefineSizes"
     static let spacingKey = "MTRDefineSpacing"
+    static let zoomKey = "MTRZoom"
+
+    /// View > Zoom: 200% until the user picks another (the reference pictures show 200%).
+    public static let defaultZoom: CGFloat = 2
+    /// View > Zoom > Other… accepts 25% to 800% (docs/reference/mathtype6-mac-ui.md section 1).
+    public static let zoomRange: ClosedRange<CGFloat> = 0.25...8
 
     public let defaults: UserDefaults
     public private(set) var styles: [Style: StyleFont]
     public private(set) var sizes: SizeTable
     public private(set) var spacing: [SpacingDimension: Double]
+    /// The equation zoom (1 = 100%), kept in user defaults.
+    public private(set) var zoom: CGFloat
     /// Called after a dialog changes a table.
     public var onChange: (() -> Void)?
 
@@ -130,7 +138,14 @@ public final class EditorSettings {
         styles = Self.factoryStyles
         sizes = Self.factorySizes
         spacing = Self.factorySpacing
+        zoom = Self.defaultZoom
         load()
+    }
+
+    /// Sets the zoom (clamped to `zoomRange`) and keeps it in user defaults.
+    public func setZoom(_ new: CGFloat) {
+        zoom = min(max(new, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
+        defaults.set(Double(zoom), forKey: Self.zoomKey)
     }
 
     // MARK: Tables
@@ -213,6 +228,9 @@ public final class EditorSettings {
         if let data = defaults.data(forKey: Self.spacingKey),
            let d = try? JSONDecoder().decode([String: Double].self, from: data) {
             for (k, v) in d { if let s = SpacingDimension(rawValue: k) { spacing[s] = v } }
+        }
+        if let z = defaults.object(forKey: Self.zoomKey) as? Double, z.isFinite, Self.zoomRange.contains(CGFloat(z)) {
+            zoom = CGFloat(z)
         }
     }
 

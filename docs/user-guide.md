@@ -48,6 +48,12 @@ typing. An empty equation puts nothing in. Your clipboard is kept.
 File > Update (Cmd+S) puts the equation into Pages and keeps the editor open. The next Update or
 Cmd+W replaces that equation. Do not move the caret in Pages between the two.
 
+## Zoom
+
+View > Zoom sets how big the equation shows in the editor: 100% (Cmd+1), 200% (Cmd+2),
+400% (Cmd+4), 800% (Cmd+8), or Other… (25% to 800%). The status bar shows it. The app keeps
+the zoom for the next equation. Zoom does not change the size of the equation in Pages.
+
 ## Cut, Paste and Select All
 
 Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on
@@ -76,6 +82,7 @@ Cmd+E.
 | Cmd+E (in Pages) | Open the editor, or edit the selected equation |
 | Cmd+W | Close and Return to Pages |
 | Cmd+S | Update: put the equation in, keep editing |
+| Cmd+1, Cmd+2, Cmd+4, Cmd+8 | Zoom 100%, 200%, 400%, 800% |
 | Cmd+Z, Shift+Cmd+Z | Undo, Redo |
 | Cmd+C | Copy the equation as a picture |
 | Cmd+F | Fraction |

@@ -57,6 +57,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView = EquationView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h))
         equationView.autoresizingMask = [.width, .height]
         equationView.layoutEngine = settings.layout
+        equationView.zoom = settings.zoom
         statusLabel = NSTextField(labelWithString: "")
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.textColor = .secondaryLabelColor
@@ -126,6 +127,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     static let ownActions: Set<Selector> = CopyAsText.actions.union([
         #selector(updateHost(_:)), #selector(otherStyle(_:)), #selector(otherSize(_:)),
         #selector(defineStyles(_:)), #selector(defineSizes(_:)), #selector(defineSpacing(_:)),
+        #selector(setZoomFromMenu(_:)), #selector(otherZoom(_:)),
     ])
 
     /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
@@ -205,6 +207,26 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     func updateStatus() { statusLabel.stringValue = statusText }
 
+    // MARK: View > Zoom
+
+    /// Sets the equation zoom (1 = 100%), keeps it in user defaults and shows it (#84).
+    public func setZoom(_ zoom: CGFloat) {
+        settings.setZoom(zoom)
+        equationView.zoom = settings.zoom
+        ruler?.zoom = settings.zoom
+        updateStatus()
+    }
+
+    /// View > Zoom > 100%, 200%, 400%, 800% (the item tag is the percent).
+    @objc public func setZoomFromMenu(_ sender: NSMenuItem) { setZoom(CGFloat(sender.tag) / 100) }
+
+    /// View > Zoom > Other…
+    @objc public func otherZoom(_ sender: Any?) {
+        let d = OtherZoomDialog(settings: settings, initial: equationView.zoom)
+        d.onChoose = { [weak self] in self?.setZoom($0) }
+        present(d)
+    }
+
     // MARK: Define and Other dialogs
 
     private func present(_ dialog: DefineDialog) {
@@ -251,10 +273,17 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             if case .other? = equationView.currentStyleChoice { item.state = .on } else { item.state = .off }
         case #selector(otherSize(_:)):
             if case .other? = equationView.currentSizeChoice { item.state = .on } else { item.state = .off }
+        case #selector(setZoomFromMenu(_:)):
+            item.state = item.tag == zoomPercent ? .on : .off
+        case #selector(otherZoom(_:)):
+            item.state = MainMenu.zoomLevels.contains { $0.percent == zoomPercent } ? .off : .on
         default: break
         }
         return openDialog == nil
     }
+
+    /// The zoom in whole percent, as the status bar shows it.
+    var zoomPercent: Int { Int((equationView.zoom * 100).rounded()) }
 
     /// The picture of the current equation, or nil when it is empty.
     public func currentPDF() -> EquationPDF? {

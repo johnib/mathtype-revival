@@ -342,3 +342,29 @@ public final class OtherSizeDialog: DefineDialog {
         onChoose?(v)
     }
 }
+
+// MARK: Other Zoom
+
+/// View > Zoom > Other…: a zoom in percent, 25 to 800 (#84).
+@MainActor
+public final class OtherZoomDialog: DefineDialog {
+    public private(set) var field: NSTextField!
+    /// The zoom chosen (1 = 100%).
+    public var onChoose: ((CGFloat) -> Void)?
+
+    public init(settings: EditorSettings = .shared, initial: CGFloat = EditorSettings.defaultZoom) {
+        super.init(title: "Other Zoom", settings: settings, contentHeight: Self.rowHeight, width: 360)
+        factoryButton.isHidden = true
+        applyButton.isHidden = true
+        _ = label("Zoom:", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 50, height: 18))
+        field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherZoom")
+        _ = label("%", frame: NSRect(x: 146, y: top - Self.rowHeight + 3, width: 30, height: 18))
+        field.stringValue = Self.format((initial * 100).rounded())
+    }
+
+    public override func apply() {
+        let range = EditorSettings.zoomRange
+        guard let v = Self.number(field), range.contains(CGFloat(v) / 100) else { NSSound.beep(); return }
+        onChoose?(CGFloat(v) / 100)
+    }
+}
