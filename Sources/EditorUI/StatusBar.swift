@@ -3,15 +3,38 @@ import MathCore
 
 /// The status bar text: Style and Size at the insertion point, and the zoom.
 public enum StatusText {
-    /// Style of the character left of the insertion point ("Math" at the start of a slot).
-    public static func make(state: EditorState, zoom: CGFloat, pendingPrefix: String? = nil) -> String {
+    /// Style of the character left of the insertion point ("Math" at the start of a
+    /// slot), or the style the Style menu set for the next characters. Size: the
+    /// size name and its points, as MathType shows it ("Size: Full = 12", #43).
+    public static func make(state: EditorState, zoom: CGFloat, sizes: SizeTable = SizeTable(),
+                            pendingPrefix: String? = nil) -> String {
         let slot = state.currentSlot
         let i = state.cursor.index
-        // Left of a template, or at the start of a slot: the Math style.
-        let style = i == 0 || slot.items[i - 1].template != nil
-            ? Style.mathDisplayName : slot.resolved()[i - 1].style.displayName
-        let size = (i == 0 ? nil : slot.items[i - 1].char?.size) ?? slot.size
-        let text = "Style: \(style)    Size: \(size.displayName)    Zoom: \(Int((zoom * 100).rounded()))%"
+        let left = i == 0 ? nil : slot.items[i - 1].char
+        let style: String
+        if let o = state.typingOverride {
+            style = o.style.displayName
+        } else if let left, left.font != nil {
+            style = left.styleChoice.displayName
+        } else {
+            // Left of a template, or at the start of a slot: the Math style.
+            style = left == nil ? Style.mathDisplayName : slot.resolved()[i - 1].style.displayName
+        }
+        let a = state.typingOverride ?? TypingAttributes(size: left?.sizeChoice, sizeSteps: left?.sizeSteps ?? 0)
+        var probe = Char("x", sizeSteps: a.sizeSteps)
+        let name: String
+        switch a.size ?? .role(slot.size) {
+        case .role(let r): probe.size = r; name = r.displayName
+        case .other(let p): probe.pointSize = p; name = "Other"
+        }
+        let size = "\(name) = \(format(sizes.points(for: probe, in: slot.size)))"
+        let text = "Style: \(style)    Size: \(size)    Zoom: \(Int((zoom * 100).rounded()))%"
         return pendingPrefix.map { text + "    \($0)" } ?? text
+    }
+
+    /// Points with at most one decimal: 12, 6.96 -> 7, 10.5.
+    static func format(_ points: Double) -> String {
+        let r = (points * 10).rounded() / 10
+        return r == r.rounded() ? String(Int(r)) : String(format: "%.1f", r)
     }
 }
