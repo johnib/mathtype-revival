@@ -142,7 +142,12 @@ public struct LinearLayout: Sendable {
         var itemInk: [CGRect] = []
 
         for (i, item) in slot.items.enumerated() {
-            let (before, after) = space(around: i, resolved, in: slot.size)
+            var (before, after) = space(around: i, resolved, in: slot.size)
+            // lim under x→∞, then its argument: the function space, as after sin (#92).
+            if case .template(let t) = item, case .limit = t.kind, t.slots[0].resolved().last?.endsFunction == true,
+               i + 1 < resolved.count, resolved[i + 1].mathClass == .ordinary || resolved[i + 1].mathClass == .open {
+                after += spacing.functionArgument
+            }
             x += before * full / 100
             switch item {
             case .char(let ch):
