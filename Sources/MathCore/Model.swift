@@ -132,7 +132,8 @@ public struct Equation: Equatable, Sendable {
     /// Version of the JSON format. Bump it when the encoding changes.
     /// 1: characters only (M1). 2: templates (M2). 3: M4 templates (big operators,
     /// matrices, piles, bars, accents, labeled arrows, boxes, fences) and embellishments.
-    public static let currentFormatVersion = 3
+    /// 4: bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator (#69).
+    public static let currentFormatVersion = 4
 
     public var formatVersion: Int
     public var root: Slot

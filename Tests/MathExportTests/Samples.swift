@@ -83,7 +83,23 @@ enum Samples {
     /// lim (x→∞) of 1/x = 0, with the under-script template (Cmd+T, Control+L).
     static let limit = eq(t(.limit(.under), s("lim"), s("x\u{2192}\u{221E}")), t(.fraction, s("1"), s("x")), c("="), c("0"))
 
+    // #69: the last palette templates.
+    /// ⟨ψ|φ⟩ = 3 ⟌126 with the quotient 42.
+    static let braKetLongDivision = eq(t(.braKet, s("\u{3C8}"), s("\u{3C6}")), c("+"), c("3"),
+                                       t(.longDivisionWithQuotient, s("126"), s("42")))
+    /// ¹⁴₆C + ²³⁸U, and a reduced diagonal fraction next to a full one.
+    static let leftScripts = eq(t(.leftSubSuperscript, s("6"), s("14")), c("C"), c("+"), t(.leftSuperscript, s("238")),
+                                c("U"), c("+"), t(.diagonalFraction, s("1"), s("2")), t(.reducedDiagonalFraction, s("1"), s("2")))
+    /// Generic big operators: ⊕ with limits over and under, ⊗ with script limits.
+    static let genericOperators = eq(t(.largeOperator(.overUnder), s("\u{2295}"), s("i=1"), s("n")), c("V"),
+                                     c("+"), t(.largeOperator(.subSup), s("\u{2297}"), s("k"), s("m")), c("W"))
+    /// The #69 templates right after insertion (empty slots).
+    static let emptyMore = eq(t(.braKet, Slot(), Slot()), t(.longDivisionWithQuotient, Slot(), Slot()),
+                              t(.leftSubSuperscript, Slot(), Slot()), c("X"), t(.largeOperator(.under), Slot(), Slot()))
+
     static let all: [(String, Equation)] = [
+        ("more-braket-longdiv", braKetLongDivision), ("more-left-scripts", leftScripts),
+        ("more-generic-operators", genericOperators), ("more-empty", emptyMore),
         ("m4-limit", limit),
         ("m4-sum", sum), ("m4-integrals", integrals), ("m4-products", products), ("m4-matrix", matrix),
         ("m4-pile", pile), ("m4-bars", bars), ("m4-accents", accents), ("m4-arrows", arrows),

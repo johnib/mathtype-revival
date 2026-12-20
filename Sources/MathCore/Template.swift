@@ -140,6 +140,19 @@ public enum ScriptPlacement: String, Codable, CaseIterable, Sendable {
     var hasOver: Bool { self != .under }
 }
 
+/// Where the limits of a generic big operator go (Subscripts and superscripts palette):
+/// at the script positions or over / under the operator.
+public enum OperatorLimits: String, Codable, CaseIterable, Sendable {
+    case sup, sub, subSup, over, under, overUnder
+
+    public var hasLower: Bool { self == .sub || self == .subSup || self == .under || self == .overUnder }
+    public var hasUpper: Bool { self == .sup || self == .subSup || self == .over || self == .overUnder }
+    /// True for limits over / under the operator, false for script positions.
+    public var isOverUnder: Bool { self == .over || self == .under || self == .overUnder }
+    /// Limit slots after the operator: 1 or 2.
+    public var limitCount: Int { (hasLower ? 1 : 0) + (hasUpper ? 1 : 0) }
+}
+
 /// Horizontal alignment of pile lines and matrix columns.
 public enum HAlignment: String, Codable, CaseIterable, Sendable {
     case left, center, right
@@ -153,6 +166,8 @@ public enum TemplateKind: Hashable, Sendable {
     case reducedFraction
     /// Slots: numerator, denominator; raised numerator, diagonal bar, lowered denominator (Cmd+/).
     case diagonalFraction
+    /// Slots: numerator, denominator; a diagonal fraction one size smaller.
+    case reducedDiagonalFraction
     /// Slots: numerator, denominator on the baseline with a slash between (Cmd+T, Control+/).
     case slashFraction
     /// Slot: the superscript. Attaches to the item on its left.
@@ -161,10 +176,22 @@ public enum TemplateKind: Hashable, Sendable {
     case `subscript`
     /// Slots: subscript, superscript (MTEF order).
     case subSuperscript
+    /// Slot: the superscript, before the item on its right (¹⁴C).
+    case leftSuperscript
+    /// Slot: the subscript, before the item on its right.
+    case leftSubscript
+    /// Slots: subscript, superscript (MTEF order), before the item on its right.
+    case leftSubSuperscript
     /// Slot: the radicand.
     case squareRoot
     /// Slots: radicand, index (MTEF order).
     case nthRoot
+    /// Slot: the dividend, under the long division sign (the divisor is typed on the left).
+    case longDivision
+    /// Slots: dividend, quotient (over the bar).
+    case longDivisionWithQuotient
+    /// Slots: bra, ket: ⟨▫|▫⟩, all three fences stretch.
+    case braKet
     case parentheses, brackets, braces, absoluteValue
     /// Any other fence; nil is a missing side (one-sided fences). Slot: the content.
     case fence(open: Unicode.Scalar?, close: Unicode.Scalar?)
@@ -185,11 +212,21 @@ public enum TemplateKind: Hashable, Sendable {
     /// Slots: the base, then the under-script, then the over-script (as `ScriptPlacement`
     /// says), centered on the base (Cmd+T, Control+L; lim under a function name).
     case limit(ScriptPlacement)
+    /// A generic big operator: the operator is a slot (any character, at the Symbol size),
+    /// with limits. Slots: operator, then lower, then upper limit (as `OperatorLimits` says).
+    /// The operand is typed after the template.
+    case largeOperator(OperatorLimits)
 
     /// The M2 kinds, which have no parameters. Their JSON name is the case name.
     public static let simpleKinds: [TemplateKind] = [
         .fraction, .reducedFraction, .diagonalFraction, .slashFraction, .superscript, .subscript,
         .subSuperscript, .squareRoot, .nthRoot, .parentheses, .brackets, .braces, .absoluteValue,
+    ]
+
+    /// Later kinds without parameters (#69). Their JSON name is the case name too.
+    public static let moreSimpleKinds: [TemplateKind] = [
+        .reducedDiagonalFraction, .leftSuperscript, .leftSubscript, .leftSubSuperscript,
+        .longDivision, .longDivisionWithQuotient, .braKet,
     ]
 
     /// The JSON name of the kind.
@@ -217,6 +254,14 @@ public enum TemplateKind: Hashable, Sendable {
         case .pile: "pile"
         case .box: "box"
         case .limit: "limit"
+        case .reducedDiagonalFraction: "reducedDiagonalFraction"
+        case .leftSuperscript: "leftSuperscript"
+        case .leftSubscript: "leftSubscript"
+        case .leftSubSuperscript: "leftSubSuperscript"
+        case .longDivision: "longDivision"
+        case .longDivisionWithQuotient: "longDivisionWithQuotient"
+        case .braKet: "braKet"
+        case .largeOperator: "largeOperator"
         }
     }
 
@@ -224,7 +269,9 @@ public enum TemplateKind: Hashable, Sendable {
     public var slotCount: Int {
         switch self {
         case .fraction, .reducedFraction, .diagonalFraction, .slashFraction, .subSuperscript, .nthRoot: 2
+        case .reducedDiagonalFraction, .leftSubSuperscript, .longDivisionWithQuotient, .braKet: 2
         case .bigOperator(_, let l): 1 + l.limitCount
+        case .largeOperator(let l): 1 + l.limitCount
         case .labeledArrow(_, let l): l == .both ? 2 : 1
         case .limit(let p): p == .overUnder ? 3 : 2
         case .matrix(let r, let c): r * c
@@ -241,6 +288,9 @@ public enum TemplateKind: Hashable, Sendable {
     }
 
     public var isScript: Bool { self == .superscript || self == .subscript || self == .subSuperscript }
+
+    /// Scripts that attach to the item on their right.
+    public var isLeftScript: Bool { self == .leftSuperscript || self == .leftSubscript || self == .leftSubSuperscript }
 
     public var isFence: Bool { fenceCharacters != nil }
 
@@ -262,9 +312,12 @@ public enum TemplateKind: Hashable, Sendable {
     public func slotSizes(in parent: SizeRole) -> [SizeRole] {
         let smaller = parent.smaller
         switch self {
-        case .superscript, .subscript, .reducedFraction, .subSuperscript, .labeledArrow:
+        case .superscript, .subscript, .reducedFraction, .subSuperscript, .labeledArrow,
+             .reducedDiagonalFraction, .leftSuperscript, .leftSubscript, .leftSubSuperscript:
             return Array(repeating: smaller, count: slotCount)
         case .nthRoot: return [parent, smaller]
+        case .largeOperator(let l):
+            return [parent.operatorSize] + Array(repeating: smaller, count: l.limitCount)
         case .bigOperator(_, let l): return [parent] + Array(repeating: smaller, count: l.limitCount)
         case .limit: return [parent] + Array(repeating: smaller, count: slotCount - 1)
         default: return Array(repeating: parent, count: slotCount)
@@ -281,10 +334,16 @@ public enum TemplateKind: Hashable, Sendable {
     /// `count` is the template's slot count (piles).
     public func verticalNeighbor(of slot: Int, up: Bool, count: Int? = nil) -> Int? {
         switch self {
-        case .fraction, .reducedFraction, .diagonalFraction, .slashFraction:
+        case .fraction, .reducedFraction, .diagonalFraction, .slashFraction, .reducedDiagonalFraction:
             return up ? (slot == 1 ? 0 : nil) : (slot == 0 ? 1 : nil)
-        case .subSuperscript, .nthRoot:
+        case .subSuperscript, .nthRoot, .leftSubSuperscript, .longDivisionWithQuotient:
             return up ? (slot == 0 ? 1 : nil) : (slot == 1 ? 0 : nil)
+        case .largeOperator(let l):
+            // 0 operator, then lower, then upper.
+            let lower: Int? = l.hasLower ? 1 : nil, upper: Int? = l.hasUpper ? (l.hasLower ? 2 : 1) : nil
+            if slot == 0 { return up ? upper : lower }
+            if slot == lower { return up ? 0 : nil }
+            return up ? nil : 0
         case .bigOperator(_, let l):
             // 0 operand, 1 lower, 2 upper.
             let hasUpper = l.limitCount == 2, hasLower = l.limitCount >= 1
@@ -325,6 +384,10 @@ extension SizeRole {
         case .sub, .subSub: .subSub
         }
     }
+
+    /// The size of a big operator in a slot of this size: Symbol in a Full slot,
+    /// Sub-symbol in smaller slots (docs/phase2-plan.md, M4 decisions).
+    public var operatorSize: SizeRole { self == .full ? .symbol : .subSymbol }
 }
 
 /// A template: a kind and its slots.
@@ -376,7 +439,18 @@ public struct Template: Equatable, Sendable {
         let s = slots.map { "(" + $0.linearText + ")" }
         switch kind {
         case .fraction, .diagonalFraction, .slashFraction: return s[0] + "/" + s[1]
-        case .reducedFraction: return s[0] + "//" + s[1]
+        case .reducedFraction, .reducedDiagonalFraction: return s[0] + "//" + s[1]
+        case .leftSuperscript: return "pre^" + s[0]
+        case .leftSubscript: return "pre_" + s[0]
+        case .leftSubSuperscript: return "pre_" + s[0] + "^" + s[1]
+        case .longDivision: return "longdiv" + s[0]
+        case .longDivisionWithQuotient: return "longdiv" + s[0] + "^^" + s[1]
+        case .braKet: return "⟨" + slots[0].linearText + "|" + slots[1].linearText + "⟩"
+        case .largeOperator(let l):
+            let o = "op" + s[0]
+            let lower = l.hasLower ? (l.isOverUnder ? "__" : "_") + s[1] : ""
+            let upper = l.hasUpper ? (l.isOverUnder ? "^^" : "^") + s[l.hasLower ? 2 : 1] : ""
+            return o + lower + upper
         case .superscript: return "^" + s[0]
         case .subscript: return "_" + s[0]
         case .subSuperscript: return "_" + s[0] + "^" + s[1]
@@ -448,8 +522,9 @@ extension Template: Codable {
         case "pile": kind = .pile
         case "box": kind = .box(BoxSides(rawValue: try c.decode(Int.self, forKey: .sides)))
         case "limit": kind = .limit(try c.decode(ScriptPlacement.self, forKey: .scripts))
+        case "largeOperator": kind = .largeOperator(try c.decode(OperatorLimits.self, forKey: .limits))
         default:
-            guard let k = TemplateKind.simpleKinds.first(where: { $0.name == name }) else {
+            guard let k = (TemplateKind.simpleKinds + TemplateKind.moreSimpleKinds).first(where: { $0.name == name }) else {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown kind \(name)")
             }
             kind = k
@@ -482,6 +557,7 @@ extension Template: Codable {
             try c.encode(cols, forKey: .columns)
         case .box(let s): try c.encode(s.rawValue, forKey: .sides)
         case .limit(let p): try c.encode(p, forKey: .scripts)
+        case .largeOperator(let l): try c.encode(l, forKey: .limits)
         default: break
         }
         try c.encode(slots, forKey: .slots)
@@ -493,7 +569,7 @@ extension TemplateKind: CaseIterable {
     /// Every kind with each parameter value, for exhaustive checks (writers, tests).
     /// Matrices and fences take any size or characters; a few samples stand for them.
     public static var allCases: [TemplateKind] {
-        simpleKinds
+        simpleKinds + moreSimpleKinds
             + [.fence(open: "\u{27E8}", close: "\u{27E9}"), .fence(open: "\u{230A}", close: "\u{230B}"),
                .fence(open: "{", close: nil), .fence(open: nil, close: "|")]
             + BigOperator.allCases.flatMap { op in Limits.allCases.map { TemplateKind.bigOperator(op, $0) } }
@@ -503,5 +579,6 @@ extension TemplateKind: CaseIterable {
             + [.matrix(rows: 2, columns: 2), .matrix(rows: 1, columns: 3), .pile]
             + [.box(.all), .box([.bottom, .left]), .box([.top, .right])]
             + ScriptPlacement.allCases.map { .limit($0) }
+            + OperatorLimits.allCases.map { .largeOperator($0) }
     }
 }

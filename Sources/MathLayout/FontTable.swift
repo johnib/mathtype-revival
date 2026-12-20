@@ -73,6 +73,7 @@ public struct FontTable: Sendable {
 /// Spacing (docs/reference/mathtype6-mac-ui.md section 6) where they apply.
 public struct Spacing: Equatable, Sendable {
     // Between items, % of the Full size. Placeholders until the 6.7h values are known.
+    // Binary and relation spaces are not used in Subscript / Sub-subscript slots (#55).
     /// Each side of a binary operator (+, −, ±).
     public var binary: Double
     /// Each side of a relation (=, <, ≤).

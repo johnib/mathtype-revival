@@ -258,7 +258,9 @@ private let everyM4Kind: [TemplateKind] = [
     .bar(.overDouble), .bar(.strikeX), .accent(.overRightArrow), .accent(.underBrace),
     .labeledArrow(.harpoons, .both), .labeledArrow(.right, .upper), .matrix(rows: 2, columns: 3), .pile,
     .box([.top, .left]), .limit(.under), .limit(.over), .limit(.overUnder),
-] + BigOperator.allCases.flatMap { op in Limits.allCases.map { TemplateKind.bigOperator(op, $0) } }
+    .braKet, .reducedDiagonalFraction, .longDivision, .longDivisionWithQuotient,
+    .leftSuperscript, .leftSubscript, .leftSubSuperscript,
+] + OperatorLimits.allCases.map { TemplateKind.largeOperator($0) } + BigOperator.allCases.flatMap { op in Limits.allCases.map { TemplateKind.bigOperator(op, $0) } }
 
 @Test func everyM4TemplateSurvivesTheJSONRoundTrip() throws {
     var root = Slot()
@@ -274,7 +276,7 @@ private let everyM4Kind: [TemplateKind] = [
     let data = try EquationCodec.encode(eq)
     #expect(try EquationCodec.decode(data) == eq)
     let json = String(decoding: data, as: UTF8.self)
-    #expect(json.contains(#""formatVersion":3"#))
+    #expect(json.contains(#""formatVersion":4"#))
     #expect(json.contains(#"{"close":"‖","kind":"fence""#), "a missing side is not written")
     #expect(json.contains(#""emb":["rightArrow","prime"]"#))
 }

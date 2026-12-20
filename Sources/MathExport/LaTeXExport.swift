@@ -29,6 +29,15 @@ public enum LaTeXWriter {
         .brackets: { "\\left[\($0[0])\\right]" },
         .braces: { "\\left\\{\($0[0])\\right\\}" },
         .absoluteValue: { "\\left|\($0[0])\\right|" },
+        .reducedDiagonalFraction: { "{}^{\\scriptscriptstyle \($0[0])}/_{\\scriptscriptstyle \($0[1])}" },
+        // Left scripts: an empty base, then the scripts; the base is the next item.
+        .leftSuperscript: { "{}^{\($0[0])}" },
+        .leftSubscript: { "{}_{\($0[0])}" },
+        .leftSubSuperscript: { "{}_{\($0[0])}^{\($0[1])}" },
+        // Long division: a stretchy ")" on the left of the barred dividend; the quotient over it.
+        .longDivision: { "\\left)\\overline{\($0[0])}\\right." },
+        .longDivisionWithQuotient: { "\\overset{\($0[1])}{\\left)\\overline{\($0[0])}\\right.}" },
+        .braKet: { "\\left\\langle \($0[0])\\middle|\($0[1])\\right\\rangle" },
     ]
 
     public static func latex(_ equation: Equation) -> String { latex(equation.root) }
@@ -145,7 +154,8 @@ public enum LaTeXWriter {
     /// Every control word the writer can emit (for the tests' "known commands only" check).
     public static var knownCommands: Set<String> {
         var s: Set<String> = ["frac", "tfrac", "sqrt", "left", "right", "text", "mathbf", "mathrm", "circ",
-                              "textbackslash", "textasciicircum", "textasciitilde", "hat"]
+                              "textbackslash", "textasciicircum", "textasciitilde", "hat",
+                              "scriptscriptstyle", "overline", "overset", "langle", "rangle", "middle"]
         s.formUnion(m4Commands)
         s.formUnion(AutoStyle.functionNames)
         for t in Array(symbols.values) + Array(greek.values) {

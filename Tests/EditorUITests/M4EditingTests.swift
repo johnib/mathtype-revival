@@ -134,6 +134,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
         guard let command = item.action.command else { continue }
         let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
         view.matrixSizePrompt = { _, _ in (2, 3) }
+        view.vectorLengthPrompt = { _, _ in 3 }
         #expect(PaletteRouter.perform(item.action, on: view), "\(item.name)")
         let kind = view.state.equation.root.items.first?.template?.kind
         #expect(kind != nil, "\(item.name)")
@@ -149,12 +150,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
         if case .pending(let id) = item.action { return id }
         return nil
     }
-    #expect(pending == [
-        "fence.braKet", "fraction.reducedDiagonal", "radical.longDivision", "radical.longDivisionQuotient",
-        "script.leftSup", "script.leftSub", "script.leftSubSup",
-        "bigop.sup", "bigop.sub", "bigop.subSup", "bigop.over", "bigop.under", "bigop.overUnder",
-        "matrix.variableRow", "matrix.variableColumn",
-    ])
+    #expect(pending == [])
 }
 
 @MainActor

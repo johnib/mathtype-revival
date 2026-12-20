@@ -225,6 +225,12 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         MatrixDialog.run(rows: $0, columns: $1)
     }
 
+    /// Asks for the length of a variable-size row or column (true: row), starting from `length`.
+    /// Nil: cancelled. Tests replace it; the default shows `MatrixDialog.runVector`.
+    public var vectorLengthPrompt: (_ row: Bool, _ length: Int) -> Int? = {
+        MatrixDialog.runVector(row: $0, length: $1)
+    }
+
     /// The template a command inserts, if any.
     public static func templateKind(for command: EditorCommand) -> TemplateKind? {
         if let kind = templates[command] { return kind }
@@ -262,6 +268,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .matrixDialog:
             guard let size = matrixSizePrompt(2, 2) else { return false }
             return perform(.insertTemplate(.matrix(rows: size.rows, columns: size.columns)))
+        case .vectorDialog(let row):
+            guard let n = vectorLengthPrompt(row, 3) else { return false }
+            return perform(.insertTemplate(row ? .matrix(rows: 1, columns: n) : .matrix(rows: n, columns: 1)))
         case .changeMatrix:
             guard let current = state.currentMatrixSize else { NSSound.beep(); return false }
             guard let size = matrixSizePrompt(current.rows, current.columns) else { return false }

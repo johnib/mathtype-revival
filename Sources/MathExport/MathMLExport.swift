@@ -30,6 +30,16 @@ public enum MathMLWriter {
         .brackets: { _, s in fenced("[", s[0], "]") },
         .braces: { _, s in fenced("{", s[0], "}") },
         .absoluteValue: { _, s in fenced("|", s[0], "|") },
+        .reducedDiagonalFraction: { _, s in "<mstyle scriptlevel=\"1\"><mfrac bevelled=\"true\">\(s[0])\(s[1])</mfrac></mstyle>" },
+        // Left scripts: the base is the next element (see `nodes`).
+        .leftSuperscript: { b, s in "<mmultiscripts>\(b ?? "<mrow/>")<mprescripts/><none/>\(s[0])</mmultiscripts>" },
+        .leftSubscript: { b, s in "<mmultiscripts>\(b ?? "<mrow/>")<mprescripts/>\(s[0])<none/></mmultiscripts>" },
+        .leftSubSuperscript: { b, s in "<mmultiscripts>\(b ?? "<mrow/>")<mprescripts/>\(s[0])\(s[1])</mmultiscripts>" },
+        .longDivision: { _, s in "<menclose notation=\"longdiv\">\(s[0])</menclose>" },
+        .longDivisionWithQuotient: { _, s in "<mover><menclose notation=\"longdiv\">\(s[0])</menclose>\(s[1])</mover>" },
+        .braKet: { _, s in
+            "<mrow><mo fence=\"true\" stretchy=\"true\">\u{27E8}</mo>\(s[0])<mo stretchy=\"true\">|</mo>\(s[1])<mo fence=\"true\" stretchy=\"true\">\u{27E9}</mo></mrow>"
+        },
     ]
 
     static func fenced(_ open: String, _ body: String, _ close: String) -> String {
@@ -47,9 +57,25 @@ public enum MathMLWriter {
     static func nodes(_ slot: Slot) -> [String] {
         var out: [String] = []
         let resolved = slot.resolved()
+        // Left scripts wait for their base: the next element (a function name keeps its U+2061 after).
+        var prescripts: (kind: TemplateKind, slots: [String])?
+        func attachPrescripts() {
+            guard let p = prescripts else { return }
+            prescripts = nil
+            let apply = out.last == applyFunction
+            if apply { out.removeLast() }
+            out.append(render(p.kind, out.popLast() ?? "<mrow/>", p.slots))
+            if apply { out.append(applyFunction) }
+        }
         var i = 0
         while i < slot.items.count {
+            let waiting = prescripts != nil
             switch slot.items[i] {
+            case .template(let t) where t.kind.isLeftScript:
+                if waiting { out.append("<mrow/>"); attachPrescripts() }
+                prescripts = (t.kind, t.slots.map { row($0) })
+                i += 1
+                continue
             case .template(let t):
                 let slots = t.slots.map { row($0) }
                 if t.kind.isScript {
@@ -94,7 +120,9 @@ public enum MathMLWriter {
                     i += 1
                 }
             }
+            if waiting { attachPrescripts() }
         }
+        if prescripts != nil { out.append("<mrow/>"); attachPrescripts() }
         return out
     }
 

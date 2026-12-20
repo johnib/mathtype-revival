@@ -29,6 +29,28 @@ public enum MatrixDialog {
         return parse(rows: rowsField.stringValue, columns: columnsField.stringValue)
     }
 
+    /// The variable-size row / column dialog: one field, the number of elements.
+    /// Returns nil on Cancel or a bad value.
+    public static func runVector(row: Bool, length: Int) -> Int? {
+        let alert = NSAlert()
+        alert.messageText = row ? "Variable-size row" : "Variable-size column"
+        alert.informativeText = (row ? "Columns" : "Rows") + " (1–\(maximum))."
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(string: "\(length)")
+        field.frame = NSRect(x: 0, y: 0, width: 60, height: 22)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return parse(length: field.stringValue)
+    }
+
+    /// The length from the field, or nil if it is not a number in 1...maximum.
+    nonisolated public static func parse(length: String) -> Int? {
+        guard let n = Int(length.trimmingCharacters(in: .whitespaces)), (1...maximum).contains(n) else { return nil }
+        return n
+    }
+
     /// The size from the two fields, or nil if either is not a number in 1...maximum.
     nonisolated public static func parse(rows: String, columns: String) -> (rows: Int, columns: Int)? {
         guard let r = Int(rows.trimmingCharacters(in: .whitespaces)),

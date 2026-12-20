@@ -39,6 +39,9 @@ public enum EditorCommand: Hashable, Sendable {
     case matrix(rows: Int, columns: Int)
     /// Control+M, N opens the matrix dialog.
     case matrixDialog
+    /// Matrices palette, variable-size row / column: asks for the length of a 1 x n row
+    /// (true) or n x 1 column (false) matrix.
+    case vectorDialog(row: Bool)
     /// Format > Matrix: add or delete a row or column of the matrix around the insertion point.
     case matrixEdit(MatrixEdit)
     /// Format > Matrix > Change Matrix… (Control+M, C): the dialog for the current matrix.
