@@ -147,6 +147,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         if item.action == #selector(updateHost(_:)) {
             return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
         }
+        if let a = item.action, CopyAsText.actions.contains(a) {
+            return openDialog == nil && !equationView.state.equation.root.items.isEmpty
+        }
         switch item.action {
         case #selector(otherStyle(_:)):
             if case .other? = equationView.currentStyleChoice { item.state = .on } else { item.state = .off }

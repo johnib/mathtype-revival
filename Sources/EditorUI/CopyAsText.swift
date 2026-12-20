@@ -1,0 +1,40 @@
+import AppKit
+import MathExport
+
+/// Edit > Copy as LaTeX and Copy as MathML: the equation as plain text on the clipboard.
+@MainActor
+public enum CopyAsText {
+    public static let latexTitle = "Copy as LaTeX"
+    public static let mathMLTitle = "Copy as MathML"
+
+    /// Adds the two items after Copy in the Edit menu.
+    static func addItems(to edit: NSMenu) {
+        let at = (edit.items.firstIndex { $0.action == #selector(NSText.copy(_:)) } ?? edit.items.count - 1) + 1
+        edit.insertItem(withTitle: mathMLTitle, action: #selector(EditorWindowController.copyAsMathML(_:)),
+                        keyEquivalent: "", at: at)
+        edit.insertItem(withTitle: latexTitle, action: #selector(EditorWindowController.copyAsLaTeX(_:)),
+                        keyEquivalent: "", at: at)
+    }
+
+    static let actions: Set<Selector> = [#selector(EditorWindowController.copyAsLaTeX(_:)),
+                                         #selector(EditorWindowController.copyAsMathML(_:))]
+
+    public static func write(_ text: String, to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+}
+
+extension EditorWindowController {
+    @objc public func copyAsLaTeX(_ sender: Any?) {
+        let eq = equationView.state.equation
+        guard !eq.root.items.isEmpty else { NSSound.beep(); return }
+        CopyAsText.write(LaTeXWriter.latex(eq), to: host.copyPasteboard)
+    }
+
+    @objc public func copyAsMathML(_ sender: Any?) {
+        let eq = equationView.state.equation
+        guard !eq.root.items.isEmpty else { NSSound.beep(); return }
+        CopyAsText.write(MathMLWriter.mathML(eq), to: host.copyPasteboard)
+    }
+}
