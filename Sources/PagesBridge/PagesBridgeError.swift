@@ -13,6 +13,7 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
     case axTimeout(String)
     case axCall(String, AXError)
     case valueMismatch(expected: String, actual: String)
+    case selectionNotOnlyEquation
 
     public var description: String {
         switch self {
@@ -27,6 +28,7 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
         case .axTimeout(let w): "timeout waiting for \(w)"
         case .axCall(let w, let e): "\(w) -> AXError \(e.rawValue)"
         case .valueMismatch(let e, let a): "field reads \(a), expected \(e)"
+        case .selectionNotOnlyEquation: "the selection has more than the equation in it"
         }
     }
 }
