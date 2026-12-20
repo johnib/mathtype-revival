@@ -20,12 +20,16 @@ public enum Pages {
 ///
 /// Where the paste goes (`Target`):
 /// - `.caret`: a new equation at the caret.
-/// - `.selection`: edit again; Pages still has our picture selected, so the paste replaces it.
+/// - `.selection`: edit again; Pages still has our picture selected as text, so the paste
+///   replaces it.
+/// - `.object`: edit again; the picture is selected as an object (a click on it). A paste over
+///   an object selection does nothing in Pages, so Delete removes it first and leaves the
+///   caret in its place.
 /// - `.lastInsert`: after a commit (File > Update) the caret is right after our picture;
 ///   Shift+Left selects it again, so the next commit replaces it.
 @MainActor
 public final class PagesHost: EquationHost {
-    public enum Target: Equatable, Sendable { case caret, selection, lastInsert }
+    public enum Target: Equatable, Sendable { case caret, selection, object, lastInsert }
 
     public let app: NSRunningApplication
     public private(set) var target: Target
@@ -39,10 +43,10 @@ public final class PagesHost: EquationHost {
     /// Step log (the app writes it to its log).
     public var log: (@MainActor (String) -> Void)?
 
-    public init(app: NSRunningApplication, editing original: Equation? = nil) {
+    public init(app: NSRunningApplication, editing original: Equation? = nil, target: Target? = nil) {
         self.app = app
         self.original = original
-        self.target = original == nil ? .caret : .selection
+        self.target = target ?? (original == nil ? .caret : .selection)
     }
 
     public convenience init() throws {
@@ -61,7 +65,11 @@ public final class PagesHost: EquationHost {
         defer { saved.restore() }
         EquationClipboard.write(pdf, to: .general)
         try await activatePages()
-        if target == .lastInsert { try keys.send(.shiftLeft) }
+        switch target {
+        case .lastInsert: try keys.send(.shiftLeft)
+        case .object: try keys.send(.backspace)
+        case .caret, .selection: break
+        }
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
         try keys.send(.backspace)
@@ -126,7 +134,9 @@ public final class PagesHost: EquationHost {
         }
 
         if try await copy() {
-            return PagesSelection.equationPDF(on: pb).map { PagesHost(app: app, editing: $0.contents.equation) }
+            guard let found = PagesSelection.equationPDF(on: pb) else { return nil }
+            return PagesHost(app: app, editing: found.contents.equation,
+                             target: found.isObjectSelection ? .object : .selection)
         }
         // No selection: try the character before the caret.
         try keys.send(.shiftLeft)

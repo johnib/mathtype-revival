@@ -12,9 +12,18 @@ private func uniquePasteboard() -> NSPasteboard {
 private let resourceType = NSPasteboard.PasteboardType("com.apple.apps.content-language.resource-0123abcd")
 private let tspType = NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12")
 
-@Test func candidateTypesPutPagesOriginalsBeforePDF() {
+@Test func candidateTypesAreOnlyPagesOriginals() {
     let types: [NSPasteboard.PasteboardType] = [.pdf, .string, tspType, resourceType, .rtfd]
-    #expect(PagesSelection.candidateTypes(types) == [tspType, resourceType, .pdf])
+    #expect(PagesSelection.candidateTypes(types) == [tspType, resourceType])
+}
+
+/// Our own Edit > Copy (RTFD + PDF with the payload) is not a Pages selection (#35).
+@MainActor
+@Test func ourOwnClipboardIsNotAPagesSelection() throws {
+    let pb = uniquePasteboard()
+    defer { pb.releaseGlobally() }
+    EquationClipboard.write(try PDFWriter.make(Equation(root: Slot(text: "y+1"))), to: pb)
+    #expect(PagesSelection.equationPDF(on: pb) == nil)
 }
 
 /// What Pages writes for Cmd+C on a selected picture: a new PDF without our metadata as
@@ -38,6 +47,7 @@ private let tspType = NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12")
     let found = try #require(PagesSelection.equationPDF(on: pb))
     #expect(found.contents.equation == eq)
     #expect(found.data == ours.data)
+    #expect(found.isObjectSelection)
 }
 
 @MainActor
