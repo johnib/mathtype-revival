@@ -1,0 +1,472 @@
+import AppKit
+
+/// Sizes and colors of the 6.x Mac toolbar (small toolbar size).
+/// Measured roughly from the Mac 6.0 window picture (docs/reference/mathtype6-mac-ui.md section 1).
+@MainActor
+enum PaletteMetrics {
+    static let margin: CGFloat = 3
+    static let buttonSize = CGSize(width: 50, height: 22)
+    static let buttonGap: CGFloat = 1
+    static let rowGap: CGFloat = 1
+    static let sectionGap: CGFloat = 4
+    static let smallCell = CGSize(width: 25, height: 23)
+    static let tabHeight: CGFloat = 19
+    static let tabWidth: CGFloat = 56
+    static let largeCellHeight: CGFloat = 38
+    static let largeCellMinWidth: CGFloat = 40
+    static let symbolCell = CGSize(width: 22, height: 21)
+    static let templateCell = CGSize(width: 34, height: 30)
+
+    static let iconSize: CGFloat = 15
+    static let largeIconSize: CGFloat = 13
+
+    static let border = NSColor(white: 0.62, alpha: 1)
+    static let faceTop = NSColor(white: 0.99, alpha: 1)
+    static let faceBottom = NSColor(white: 0.88, alpha: 1)
+    static let hoverTop = NSColor(calibratedRed: 0.90, green: 0.94, blue: 1.0, alpha: 1)
+    static let hoverBottom = NSColor(calibratedRed: 0.80, green: 0.87, blue: 0.97, alpha: 1)
+    static let pressed = NSColor(white: 0.55, alpha: 1)
+    static let tabSelectedTop = NSColor(calibratedRed: 0.72, green: 0.85, blue: 0.98, alpha: 1)
+    static let tabSelectedBottom = NSColor(calibratedRed: 0.42, green: 0.66, blue: 0.93, alpha: 1)
+
+    /// Light gray Aqua pinstripe.
+    static func drawPinstripe(_ rect: NSRect) {
+        NSColor(white: 0.925, alpha: 1).setFill()
+        rect.fill()
+        NSColor(white: 0.895, alpha: 1).setFill()
+        var y = floor(rect.minY)
+        while y < rect.maxY {
+            NSRect(x: rect.minX, y: y, width: rect.width, height: 1).fill()
+            y += 2
+        }
+    }
+
+    static func drawBevel(_ rect: NSRect, hover: Bool, pressed isPressed: Bool) {
+        if isPressed {
+            pressed.setFill()
+            rect.fill()
+        } else {
+            let g = NSGradient(starting: hover ? hoverTop : faceTop, ending: hover ? hoverBottom : faceBottom)
+            g?.draw(in: rect, angle: -90)
+        }
+        border.setStroke()
+        let p = NSBezierPath(rect: rect.insetBy(dx: 0.5, dy: 0.5))
+        p.lineWidth = 1
+        p.stroke()
+    }
+}
+
+/// One clickable cell: a bar cell or a popup grid cell.
+@MainActor
+final class PaletteCellView: NSView {
+    enum Look { case bar, grid }
+
+    let item: PaletteItem
+    let look: Look
+    let pointSize: CGFloat
+    var onPick: ((PaletteItem) -> Void)?
+    var onHover: ((PaletteItem?) -> Void)?
+    private(set) var isHovered = false { didSet { needsDisplay = true } }
+    private var isPressed = false { didSet { needsDisplay = true } }
+    private var hoverArea: NSTrackingArea?
+
+    init(item: PaletteItem, look: Look, frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize) {
+        self.item = item
+        self.look = look
+        self.pointSize = pointSize
+        super.init(frame: frame)
+        toolTip = PaletteShortcuts.label(for: item)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(item.name)
+        setAccessibilityHelp(toolTip)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        // Only our own area: AppKit keeps tooltip tracking in the same list.
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true; onHover?(item) }
+    override func mouseExited(with event: NSEvent) { isHovered = false; isPressed = false; onHover?(nil) }
+    override func mouseDown(with event: NSEvent) { isPressed = true }
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        if inside { pick() }
+    }
+
+    func pick() { onPick?(item) }
+
+    override func accessibilityPerformPress() -> Bool { pick(); return true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        switch look {
+        case .bar:
+            PaletteMetrics.drawBevel(bounds, hover: isHovered, pressed: isPressed)
+        case .grid:
+            if isHovered || isPressed {
+                (isPressed ? PaletteMetrics.pressed : PaletteMetrics.hoverBottom).setFill()
+                bounds.fill()
+            }
+        }
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        PaletteIconRenderer.draw(item.icon, in: bounds.insetBy(dx: 2, dy: 2), pointSize: pointSize, ctx: ctx)
+    }
+}
+
+/// A toolbar button that opens a palette popup.
+@MainActor
+final class PaletteButton: NSView {
+    let palette: Palette
+    var onOpen: ((PaletteButton) -> Void)?
+    var isOpen = false { didSet { needsDisplay = true } }
+    private var isHovered = false { didSet { needsDisplay = true } }
+    private var hoverArea: NSTrackingArea?
+
+    init(palette: Palette, frame: NSRect) {
+        self.palette = palette
+        super.init(frame: frame)
+        toolTip = palette.name
+        setAccessibilityElement(true)
+        setAccessibilityRole(.menuButton)
+        setAccessibilityLabel(palette.name)
+        setAccessibilityIdentifier("palette." + palette.id)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        // Only our own area: AppKit keeps tooltip tracking in the same list.
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func mouseDown(with event: NSEvent) { onOpen?(self) }
+    override func accessibilityPerformPress() -> Bool { onOpen?(self); return true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        PaletteMetrics.drawBevel(bounds, hover: isHovered && !isOpen, pressed: isOpen)
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        // The face sits a bit left; a small triangle at the right says "popup".
+        let faceRect = NSRect(x: 3, y: 2, width: bounds.width - 11, height: bounds.height - 4)
+        PaletteIconRenderer.draw(palette.face, in: faceRect,
+                                 pointSize: palette.kind == .symbol ? PaletteMetrics.iconSize : 17, ctx: ctx)
+        let t = NSBezierPath()
+        let x = bounds.maxX - 7, y = bounds.midY - 1.5
+        t.move(to: NSPoint(x: x, y: y + 3)); t.line(to: NSPoint(x: x + 4, y: y + 3)); t.line(to: NSPoint(x: x + 2, y: y)); t.close()
+        NSColor(white: 0.3, alpha: 1).setFill()
+        t.fill()
+    }
+}
+
+/// The grid that a palette button opens: a borderless panel below the button.
+@MainActor
+final class PalettePopup: NSPanel {
+    let palette: Palette
+    private(set) var cells: [PaletteCellView] = []
+    private var monitors: [Any] = []
+    var onClose: (() -> Void)?
+
+    init(palette: Palette, onPick: @escaping (PaletteItem) -> Void, onHover: @escaping (PaletteItem?) -> Void) {
+        self.palette = palette
+        let cell = palette.kind == .symbol ? PaletteMetrics.symbolCell : PaletteMetrics.templateCell
+        let cols = max(1, palette.columns)
+        let rows = (palette.items.count + cols - 1) / cols
+        let pad: CGFloat = 3
+        let size = NSSize(width: CGFloat(cols) * cell.width + 2 * pad, height: CGFloat(rows) * cell.height + 2 * pad)
+        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        level = .popUpMenu
+        hasShadow = true
+        isOpaque = true
+        backgroundColor = .white
+        becomesKeyOnlyIfNeeded = true
+        appearance = NSAppearance(named: .aqua)
+        let content = PopupContentView(frame: NSRect(origin: .zero, size: size))
+        contentView = content
+        for (i, item) in palette.items.enumerated() {
+            let r = i / cols, c = i % cols
+            let frame = NSRect(x: pad + CGFloat(c) * cell.width,
+                               y: size.height - pad - CGFloat(r + 1) * cell.height,
+                               width: cell.width, height: cell.height)
+            let v = PaletteCellView(item: item, look: .grid, frame: frame,
+                                    pointSize: palette.kind == .symbol ? 14 : 20)
+            v.onPick = { [weak self] item in self?.dismiss(); onPick(item) }
+            v.onHover = onHover
+            content.addSubview(v)
+            cells.append(v)
+        }
+        setAccessibilityLabel(palette.name)
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    /// Shows the panel with its top-left corner at `point` (screen coordinates).
+    func show(topLeft point: NSPoint, parent: NSWindow) {
+        // Keep the grid on the screen.
+        var p = point
+        if let screen = parent.screen?.visibleFrame {
+            p.x = min(max(p.x, screen.minX), screen.maxX - frame.width)
+            p.y = max(p.y, screen.minY + frame.height)
+        }
+        setFrameTopLeftPoint(p)
+        parent.addChildWindow(self, ordered: .above)
+        orderFront(nil)
+        // Close on a click elsewhere, on Esc, or when the app loses focus.
+        monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
+            let isKey = e.type == .keyDown
+            let isEscape = isKey && e.keyCode == KeyCodes.escape
+            let inPopup = e.window === self
+            let swallow = MainActor.assumeIsolated { () -> Bool in
+                guard let self else { return false }
+                if isEscape { self.dismiss(); return true }
+                if !isKey && !inPopup { self.dismiss() }
+                return false
+            }
+            return swallow ? nil : e
+        } as Any)
+        monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss() }
+        } as Any)
+    }
+
+    func dismiss() {
+        guard isVisible else { return }
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        parent?.removeChildWindow(self)
+        orderOut(nil)
+        onClose?()
+    }
+}
+
+/// White popup background with a thin gray border.
+private final class PopupContentView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(white: 0.97, alpha: 1).setFill()
+        bounds.fill()
+        PaletteMetrics.border.setStroke()
+        NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
+    }
+}
+
+/// The row of tabs above the tabbed bar.
+@MainActor
+final class TabStripView: NSView {
+    let names: [String]
+    var selected = 0 { didSet { needsDisplay = true; onSelect?(selected) } }
+    var onSelect: ((Int) -> Void)?
+
+    init(names: [String], frame: NSRect) {
+        self.names = names
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.tabGroup)
+        setAccessibilityLabel("Tabs")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func tabRect(_ i: Int) -> NSRect {
+        NSRect(x: CGFloat(i) * (PaletteMetrics.tabWidth - 1), y: 0, width: PaletteMetrics.tabWidth, height: bounds.height)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if let i = names.indices.first(where: { tabRect($0).contains(p) }), i != selected { selected = i }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let font = NSFont.systemFont(ofSize: 11)
+        for i in names.indices where i != selected { drawTab(i, font: font) }
+        drawTab(selected, font: font)
+    }
+
+    private func drawTab(_ i: Int, font: NSFont) {
+        let r = tabRect(i).insetBy(dx: 0.5, dy: 0.5)
+        let path = NSBezierPath(roundedRect: NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height + 4),
+                                xRadius: 4, yRadius: 4)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: r).addClip()
+        let isSel = i == selected
+        let g = isSel ? NSGradient(starting: PaletteMetrics.tabSelectedTop, ending: PaletteMetrics.tabSelectedBottom)
+                      : NSGradient(starting: PaletteMetrics.faceTop, ending: PaletteMetrics.faceBottom)
+        g?.draw(in: path, angle: -90)
+        (isSel ? NSColor(calibratedRed: 0.3, green: 0.45, blue: 0.7, alpha: 1) : PaletteMetrics.border).setStroke()
+        path.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+        let s = NSAttributedString(string: names[i], attributes: [
+            .font: font, .foregroundColor: NSColor.black,
+        ])
+        let sz = s.size()
+        s.draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2 + 1))
+    }
+
+    override func accessibilityValue() -> Any? { names[selected] }
+}
+
+/// The whole 6.x toolbar: palette rows 1 and 2, the small bar, the tabs and
+/// the large and small tabbed bars.
+@MainActor
+public final class PaletteToolbarView: NSView {
+    /// A pick from any palette or bar.
+    public var onPick: ((PaletteItem) -> Void)?
+    /// The item under the mouse (nil when the mouse leaves), for the status bar.
+    public var onHover: ((PaletteItem?) -> Void)?
+
+    public let tabs: [BarTab]
+    private(set) var buttons: [PaletteButton] = []
+    private(set) var barCells: [PaletteCellView] = []
+    private(set) var tabCells: [PaletteCellView] = []
+    private(set) var tabStrip: TabStripView!
+    private(set) var openPopup: PalettePopup?
+    private var tabBarTop: CGFloat = 0
+
+    public override var isFlipped: Bool { true }
+
+    public init(width: CGFloat = 520) {
+        tabs = PaletteCatalog.tabs
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.toolbar)
+        setAccessibilityLabel("Palettes")
+        build()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    static var height: CGFloat {
+        let m = PaletteMetrics.self
+        return m.margin + 2 * m.buttonSize.height + m.rowGap + m.sectionGap + m.smallCell.height + m.sectionGap
+            + m.tabHeight + m.largeCellHeight + m.rowGap + m.smallCell.height + m.margin + 1
+    }
+
+    /// Width the rows need.
+    static var minimumWidth: CGFloat {
+        let m = PaletteMetrics.self
+        return 2 * m.margin + 10 * m.buttonSize.width + 9 * m.buttonGap
+    }
+
+    public override var acceptsFirstResponder: Bool { false }
+
+    private func build() {
+        let m = PaletteMetrics.self
+        var y = m.margin
+        for palettes in [PaletteCatalog.symbolPalettes, PaletteCatalog.templatePalettes] {
+            for (i, p) in palettes.enumerated() {
+                let b = PaletteButton(palette: p, frame: NSRect(x: m.margin + CGFloat(i) * (m.buttonSize.width + m.buttonGap),
+                                                                y: y, width: m.buttonSize.width, height: m.buttonSize.height))
+                b.onOpen = { [weak self] in self?.toggle($0) }
+                addSubview(b)
+                buttons.append(b)
+            }
+            y += m.buttonSize.height + m.rowGap
+        }
+        y += m.sectionGap - m.rowGap
+        for (i, item) in PaletteCatalog.smallBar.enumerated() {
+            let c = cell(item, NSRect(x: m.margin + CGFloat(i) * (m.smallCell.width - 1), y: y,
+                                      width: m.smallCell.width, height: m.smallCell.height))
+            barCells.append(c)
+        }
+        y += m.smallCell.height + m.sectionGap
+        let strip = TabStripView(names: tabs.map(\.name),
+                                 frame: NSRect(x: m.margin + 2, y: y, width: CGFloat(tabs.count) * m.tabWidth, height: m.tabHeight))
+        strip.onSelect = { [weak self] in self?.showTab($0) }
+        addSubview(strip)
+        tabStrip = strip
+        tabBarTop = y + m.tabHeight
+        showTab(0)
+    }
+
+    private func cell(_ item: PaletteItem, _ frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize) -> PaletteCellView {
+        let c = PaletteCellView(item: item, look: .bar, frame: frame, pointSize: pointSize)
+        c.onPick = { [weak self] in self?.onPick?($0) }
+        c.onHover = { [weak self] in self?.onHover?($0) }
+        addSubview(c)
+        return c
+    }
+
+    /// Brings tab `index` to the front: fills the large and small tabbed bars.
+    func showTab(_ index: Int) {
+        let m = PaletteMetrics.self
+        tabCells.forEach { $0.removeFromSuperview() }
+        tabCells = []
+        let tab = tabs[index]
+        var x = m.margin
+        let y = tabBarTop
+        for item in tab.large {
+            let natural = PaletteIconRenderer.naturalSize(item.icon, pointSize: m.largeIconSize)
+            let w = max(m.largeCellMinWidth, ceil(natural.width) + 8)
+            tabCells.append(cell(item, NSRect(x: x, y: y, width: w, height: m.largeCellHeight), pointSize: m.largeIconSize))
+            x += w - 1
+        }
+        let y2 = y + m.largeCellHeight + m.rowGap
+        var x2 = m.margin
+        for item in tab.small {
+            let natural = PaletteIconRenderer.naturalSize(item.icon, pointSize: m.iconSize)
+            let w = max(m.smallCell.width, ceil(natural.width) + 6)
+            tabCells.append(cell(item, NSRect(x: x2, y: y2, width: w, height: m.smallCell.height)))
+            x2 += w - 1
+        }
+        needsDisplay = true
+    }
+
+    var selectedTab: Int { tabStrip.selected }
+
+    func selectTab(_ i: Int) { tabStrip.selected = i }
+
+    private func toggle(_ button: PaletteButton) {
+        let wasOpen = openPopup?.palette == button.palette
+        openPopup?.dismiss()
+        guard !wasOpen, let window else { return }
+        let popup = PalettePopup(palette: button.palette,
+                                 onPick: { [weak self] in self?.onPick?($0) },
+                                 onHover: { [weak self] in self?.onHover?($0) })
+        popup.onClose = { [weak self, weak button, weak popup] in
+            button?.isOpen = false
+            if let self, self.openPopup === popup { self.openPopup = nil; self.onHover?(nil) }
+        }
+        let r = window.convertToScreen(button.convert(button.bounds, to: nil))
+        button.isOpen = true
+        openPopup = popup
+        popup.show(topLeft: NSPoint(x: r.minX, y: r.minY), parent: window)
+    }
+
+    func closePopup() { openPopup?.dismiss() }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        PaletteMetrics.drawPinstripe(bounds)
+        // A line under the tabs, and the bottom edge.
+        PaletteMetrics.border.setFill()
+        NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+    }
+}
