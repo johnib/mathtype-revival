@@ -79,6 +79,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             guard let pasteboard = self?.host.copyPasteboard else { return }
             EquationClipboard.write(pdf, to: pasteboard)
         }
+        equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() { equationView.load(eq) }
         settings.onChange = { [weak self] in
             guard let self else { return }
@@ -107,6 +108,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(EquationView.makeSmaller(_:)), #selector(EquationView.makeLarger(_:)),
         #selector(EquationView.resetSmallerLarger(_:)),
         #selector(EquationView.undo(_:)), #selector(EquationView.redo(_:)), #selector(EquationView.copy(_:)),
+        #selector(EquationView.cut(_:)), #selector(EquationView.paste(_:)), #selector(EquationView.selectAll(_:)),
         // Format: Align and Matrix (M4).
         #selector(EquationView.alignLeft(_:)), #selector(EquationView.alignCenter(_:)),
         #selector(EquationView.alignRight(_:)), #selector(EquationView.addRowAbove(_:)),
@@ -171,6 +173,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func undo(_ sender: Any?) { route(#selector(EquationView.undo(_:)), sender) }
     @objc public func redo(_ sender: Any?) { route(#selector(EquationView.redo(_:)), sender) }
     @objc public func copy(_ sender: Any?) { route(#selector(EquationView.copy(_:)), sender) }
+    @objc public func cut(_ sender: Any?) { route(#selector(EquationView.cut(_:)), sender) }
+    @objc public func paste(_ sender: Any?) { route(#selector(EquationView.paste(_:)), sender) }
+    @objc public override func selectAll(_ sender: Any?) { route(#selector(EquationView.selectAll(_:)), sender) }
     @objc public func alignLeft(_ sender: Any?) { route(#selector(EquationView.alignLeft(_:)), sender) }
     @objc public func alignCenter(_ sender: Any?) { route(#selector(EquationView.alignCenter(_:)), sender) }
     @objc public func alignRight(_ sender: Any?) { route(#selector(EquationView.alignRight(_:)), sender) }

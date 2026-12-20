@@ -20,8 +20,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var layoutEngine = LinearLayout() { didSet { relayout() } }
     /// Called after each edit or caret move.
     public var onChange: ((EquationView) -> Void)?
-    /// Called by Edit > Copy.
+    /// Called by Edit > Copy and Cut.
     public var onCopy: ((EquationPDF) -> Void)?
+    /// Edit > Paste reads here (the editor sets the host's copy pasteboard).
+    public var pasteboard: NSPasteboard = .general
 
     /// The layout of the whole equation.
     public private(set) var row: RowLayout
@@ -331,6 +333,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let ok = validateStyleSize(item) { return ok }
         if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
+        if let ok = validateEditMenu(item) { return ok }
         if item.action == #selector(undo(_:)) { return state.canUndo }
         if item.action == #selector(redo(_:)) { return state.canRedo }
         let matrixActions: [Selector] = [#selector(addRowAbove(_:)), #selector(addRowBelow(_:)),
