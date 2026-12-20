@@ -94,8 +94,13 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// Shown and not closed yet (hidden during a native insert still counts). Tests show the
+    /// window offscreen, where `window.isVisible` stays false (#86).
+    public private(set) var isOpen = false
+
     public override func showWindow(_ sender: Any?) {
-        super.showWindow(sender)
+        isOpen = true
+        if let window { Presentation.presenter.show(window) }
         window?.makeFirstResponder(equationView)
         bindMenuTargets()
     }
@@ -289,6 +294,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func windowWillClose(_ notification: Notification) {
+        isOpen = false
         unbindMenuTargets()
         let pdf = currentPDF()
         onClose?(self)

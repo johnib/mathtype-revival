@@ -34,18 +34,26 @@ private func editorWithEquation() -> (EditorWindowController, NSPasteboard, () -
     return (c, pb, { closes })
 }
 
+/// Makes editor windows: offscreen, and none may stay visible (#86).
+@Suite(.noVisibleWindows) struct NativeInsertFlowTests {}
+
+extension NativeInsertFlowTests {
+
 /// #64: a failed native insert must leave the equation in the editor, and the editor open.
 @MainActor
 @Test func failedNativeInsertKeepsTheEquation() async throws {
     let (c, pb, closes) = editorWithEquation()
-    defer { pb.releaseGlobally(); c.window?.orderOut(nil) }
+    defer { pb.releaseGlobally() }
+    let shown = NoVisibleWindows.presenter.shown.filter { $0 === c.window }.count
     let before = c.equationView.state.equation
     let fake = FakeInserter(failingWith: PagesBridgeError.axElementNotFound("Insert > Equation dialog"))
     fake.editor = c
     await #expect(throws: PagesBridgeError.self) { try await NativeInsertFlow.run(c, inserter: fake) }
     #expect(c.equationView.state.equation == before)
     #expect(closes() == 0)
-    #expect(c.window?.isVisible == true)
+    #expect(c.isOpen)
+    // The editor came back on the screen.
+    #expect(NoVisibleWindows.presenter.shown.filter { $0 === c.window }.count == shown + 1)
     #expect(fake.editorEquationDuringInsert == before)
     // Nothing was committed as a picture either.
     #expect(pb.data(forType: .pdf) == nil)
@@ -61,7 +69,8 @@ private func editorWithEquation() -> (EditorWindowController, NSPasteboard, () -
     try await NativeInsertFlow.run(c, inserter: fake)
     #expect(fake.inserted == [before])
     #expect(closes() == 1)
-    #expect(c.window?.isVisible == false)
+    #expect(!c.isOpen)
     await c.commitTask?.value
     #expect(pb.data(forType: .pdf) == nil) // closed without the picture commit
+}
 }

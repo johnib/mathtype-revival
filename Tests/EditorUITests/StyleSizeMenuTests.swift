@@ -31,6 +31,11 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
 
 // MARK: Menus and shortcuts
 
+/// Makes editor windows: offscreen, and none may stay visible (#86).
+@Suite(.noVisibleWindows) struct StyleSizeMenuTests {}
+
+extension StyleSizeMenuTests {
+
 @MainActor
 @Test func styleMenuItemsAndShortcutsFollowTheSpec() throws {
     let m = try submenu("Style")
@@ -403,4 +408,5 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     let undo = try #require(edit.item(withTitle: "Undo"))
     #expect(app.sendAction(undo.action!, to: undo.target, from: undo))
     #expect(c.equationView.state.equation.root.items.isEmpty)
+}
 }

@@ -19,6 +19,11 @@ private func type(_ s: String, in c: EditorWindowController) {
     c.equationView.insertText(s, replacementRange: NSRange(location: NSNotFound, length: 0))
 }
 
+/// Makes editor windows: offscreen, and none may stay visible (#86).
+@Suite(.noVisibleWindows) struct HostFlowTests {}
+
+extension HostFlowTests {
+
 @MainActor
 @Test func closeCommitsTheEquation() async throws {
     let host = RecordingHost()
@@ -43,7 +48,7 @@ private func type(_ s: String, in c: EditorWindowController) {
     await c.commitTask?.value
     #expect(c.commitTask == nil)
     #expect(host.commits.isEmpty)
-    #expect(c.window?.isVisible == false)
+    #expect(!c.isOpen)
 }
 
 @MainActor
@@ -58,8 +63,7 @@ private func type(_ s: String, in c: EditorWindowController) {
     await c.commitTask?.value
     #expect(host.commits.count == 1)
     #expect(updated == 1)
-    #expect(c.window?.isVisible == true)
-    c.window?.orderOut(nil)
+    #expect(c.isOpen)
 }
 
 @MainActor
@@ -100,4 +104,5 @@ private func type(_ s: String, in c: EditorWindowController) {
     c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
     let file = try #require(app.mainMenu?.item(withTitle: "File")?.submenu)
     #expect(file.items.first?.title == "Close and Return to Test")
+}
 }

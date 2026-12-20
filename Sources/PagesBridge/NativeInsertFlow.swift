@@ -31,7 +31,6 @@ public enum NativeInsertFlow {
             try await inserter.insertNative(equation)
         } catch {
             editor.showWindow(nil)
-            editor.window?.makeKeyAndOrderFront(nil)
             throw error
         }
         editor.equationView.load(.init())

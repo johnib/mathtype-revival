@@ -104,7 +104,10 @@ public class DefineDialog: NSObject {
     /// Opens the dialog as a sheet on `window` (or as a panel if there is none).
     public func show(on window: NSWindow?) {
         fill()
-        if let window { window.beginSheet(panel) } else { panel.center(); panel.makeKeyAndOrderFront(nil) }
+        if let window { Presentation.presenter.beginSheet(panel, on: window) } else {
+            panel.center()
+            Presentation.presenter.show(panel)
+        }
     }
 
     func close() {
