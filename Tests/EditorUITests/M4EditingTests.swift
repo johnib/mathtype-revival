@@ -248,3 +248,17 @@ private func m4Settings(_ name: String = #function) -> EditorSettings {
     app.sendAction(right.action!, to: right.target, from: right)
     #expect(c.equationView.state.equation.root.items[0].template?.alignment(column: 0) == .right)
 }
+
+/// #44: the best-guess Sets, Trig and Geometry cells insert their expressions.
+@MainActor
+@Test func bestGuessTabCellsInsertTheirExpressions() {
+    let expected: [(String, String)] = [
+        ("unionFamily", "⋃_(i=1)^(n)(A_(i))"), ("intersectionFamily", "⋂_(i=1)^(n)(A_(i))"),
+        ("arcsin", "sin^(−1)x"), ("lineAB", "overDoubleArrow(AB)"), ("arcAB", "arc(AB)"),
+    ]
+    for (id, text) in expected {
+        let v = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        #expect(PaletteRouter.perform(.expression(id), on: v), "\(id)")
+        #expect(v.state.equation.linearText == text, "\(id)")
+    }
+}

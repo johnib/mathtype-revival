@@ -37,6 +37,8 @@ public extension KeyBindingTable {
     static let templatePrefix = KeyStroke.letter("t", .command)     // ⌘T
     static let matrixPrefix = KeyStroke.letter("m", .control)       // ⌃M (Control on Mac too, verified)
     static let greekPrefixStroke = KeyStroke.letter("g", .command)  // ⌘G
+    static let integralPrefix = KeyStroke.letter("i", [.command, .shift]) // ⌘⇧I (K7 Ctrl+Shift+I)
+    static let barPrefix = KeyStroke.char("^", .command)               // ⌘^ = ⌘⇧6 (K7 Ctrl+^)
 
     // Spaces. macOS conflict: Control+Space is the system shortcut "Select the
     // previous input source" (System Settings > Keyboard > Keyboard Shortcuts >
@@ -88,6 +90,85 @@ public extension KeyBindingTable {
             KeyBinding([templatePrefix, .letter("o")], .template(.largeOperator(.overUnder))),
             KeyBinding([templatePrefix, .letter("o", .shift)], .template(.largeOperator(.over))),
             KeyBinding([templatePrefix, .letter("o", .control)], .template(.largeOperator(.under))),
+
+            // The rest of the MathType 7 template shortcuts (K7). Best guess, not verified on
+            // 6.7h: Windows Ctrl -> Cmd; a Windows Alt second key -> Control, as K7 notes for
+            // Cmd+T, Alt+/ / L / O / S / P / C / U, applied to the rows K7 leaves without a Mac
+            // column (Cmd+T, Alt+I and arrows; Cmd+Shift+I, Alt+...; Cmd+^, Alt+...).
+            KeyBinding([templatePrefix, .char("?")], .template(.reducedDiagonalFraction)),
+            KeyBinding([templatePrefix, .letter("l", .shift)], .template(.limit(.over))),
+            KeyBinding([templatePrefix, .letter("l")], .template(.limit(.overUnder))),
+            KeyBinding([templatePrefix, .letter("p", .shift)], .template(.bigOperator(.product, .none))),
+            KeyBinding([templatePrefix, .letter("c", .shift)], .template(.bigOperator(.coproduct, .none))),
+            KeyBinding([templatePrefix, .letter("c")], .template(.bigOperator(.coproduct, .underOver))),
+            KeyBinding([templatePrefix, .letter("i", .shift)], .template(.bigOperator(.intersection, .none))),
+            KeyBinding([templatePrefix, .letter("i", .control)], .template(.bigOperator(.intersection, .under))),
+            KeyBinding([templatePrefix, .letter("i")], .template(.bigOperator(.intersection, .underOver))),
+            KeyBinding([templatePrefix, .letter("u", .shift)], .template(.bigOperator(.union, .none))),
+            KeyBinding([templatePrefix, .letter("u")], .template(.bigOperator(.union, .underOver))),
+            // Labeled arrows: Shift = upper label, Control = lower label, plain = both.
+            // macOS conflict: Control+Left/Right is "Move a space" in Mission Control when on.
+            KeyBinding([templatePrefix, .code(KeyCodes.rightArrow, .shift)], .template(.labeledArrow(.right, .upper))),
+            KeyBinding([templatePrefix, .code(KeyCodes.rightArrow, .control)], .template(.labeledArrow(.right, .lower))),
+            KeyBinding([templatePrefix, .code(KeyCodes.rightArrow)], .template(.labeledArrow(.right, .both))),
+            KeyBinding([templatePrefix, .code(KeyCodes.leftArrow, .shift)], .template(.labeledArrow(.left, .upper))),
+            KeyBinding([templatePrefix, .code(KeyCodes.leftArrow, .control)], .template(.labeledArrow(.left, .lower))),
+            KeyBinding([templatePrefix, .code(KeyCodes.leftArrow)], .template(.labeledArrow(.left, .both))),
+            KeyBinding([templatePrefix, .code(KeyCodes.upArrow, .shift)], .template(.labeledArrow(.both, .upper))),
+            KeyBinding([templatePrefix, .code(KeyCodes.upArrow, .control)], .template(.labeledArrow(.both, .lower))),
+            KeyBinding([templatePrefix, .code(KeyCodes.upArrow)], .template(.labeledArrow(.both, .both))),
+
+            // Integrals: Cmd+Shift+I, then a key (K7 "Ctrl+Shift+I"). Shift / symbol = no
+            // limits, plain = under limit, Control = subscript limit.
+            KeyBinding([integralPrefix, .char("!")], .template(.bigOperator(.integral, .none))),
+            KeyBinding([integralPrefix, .letter("s")], .template(.bigOperator(.integral, .underOver))),
+            KeyBinding([integralPrefix, .letter("s", .control)], .template(.bigOperator(.integral, .under))),
+            KeyBinding([integralPrefix, .digit("1", .control)], .template(.bigOperator(.integral, .sub))),
+            KeyBinding([integralPrefix, .char("@")], .template(.bigOperator(.doubleIntegral, .none))),
+            KeyBinding([integralPrefix, .digit("2")], .template(.bigOperator(.doubleIntegral, .under))),
+            KeyBinding([integralPrefix, .digit("2", .control)], .template(.bigOperator(.doubleIntegral, .sub))),
+            KeyBinding([integralPrefix, .char("#")], .template(.bigOperator(.tripleIntegral, .none))),
+            KeyBinding([integralPrefix, .digit("3")], .template(.bigOperator(.tripleIntegral, .under))),
+            KeyBinding([integralPrefix, .digit("3", .control)], .template(.bigOperator(.tripleIntegral, .sub))),
+            KeyBinding([integralPrefix, .letter("c", .shift)], .template(.bigOperator(.contourIntegral, .none))),
+            KeyBinding([integralPrefix, .letter("c")], .template(.bigOperator(.contourIntegral, .under))),
+            KeyBinding([integralPrefix, .letter("c", .control)], .template(.bigOperator(.contourIntegral, .sub))),
+            KeyBinding([integralPrefix, .letter("a", .shift)], .template(.bigOperator(.areaIntegral, .none))),
+            KeyBinding([integralPrefix, .letter("a")], .template(.bigOperator(.areaIntegral, .under))),
+            KeyBinding([integralPrefix, .letter("a", .control)], .template(.bigOperator(.areaIntegral, .sub))),
+            KeyBinding([integralPrefix, .letter("v", .shift)], .template(.bigOperator(.volumeIntegral, .none))),
+            KeyBinding([integralPrefix, .letter("v")], .template(.bigOperator(.volumeIntegral, .under))),
+            KeyBinding([integralPrefix, .letter("v", .control)], .template(.bigOperator(.volumeIntegral, .sub))),
+            KeyBinding([integralPrefix, .code(KeyCodes.leftArrow, .shift)],
+                       .template(.bigOperator(.counterClockwiseIntegral, .none))),
+            KeyBinding([integralPrefix, .code(KeyCodes.leftArrow)], .template(.bigOperator(.counterClockwiseIntegral, .under))),
+            KeyBinding([integralPrefix, .code(KeyCodes.leftArrow, .control)],
+                       .template(.bigOperator(.counterClockwiseIntegral, .sub))),
+            KeyBinding([integralPrefix, .code(KeyCodes.rightArrow, .shift)], .template(.bigOperator(.clockwiseIntegral, .none))),
+            KeyBinding([integralPrefix, .code(KeyCodes.rightArrow)], .template(.bigOperator(.clockwiseIntegral, .under))),
+            KeyBinding([integralPrefix, .code(KeyCodes.rightArrow, .control)], .template(.bigOperator(.clockwiseIntegral, .sub))),
+
+            // Underbars and overbars: Cmd+^ (Cmd+Shift+6), then a key (K7 "Ctrl+^").
+            KeyBinding([barPrefix, .char("~")], .template(.accent(.tilde))),
+            KeyBinding([barPrefix, .digit("6")], .template(.accent(.hat))),
+            KeyBinding([barPrefix, .digit("9")], .template(.accent(.arc))),
+            KeyBinding([barPrefix, .letter("j")], .template(.box([.top, .right]))),
+            KeyBinding([barPrefix, .char("-")], .template(.bar(.over))),
+            KeyBinding([barPrefix, .letter("d")], .template(.bar(.overDouble))),
+            KeyBinding([barPrefix, .char("_")], .template(.bar(.under))),
+            KeyBinding([barPrefix, .letter("d", .shift)], .template(.bar(.underDouble))),
+            KeyBinding([barPrefix, .code(KeyCodes.rightArrow)], .template(.accent(.overRightArrow))),
+            KeyBinding([barPrefix, .code(KeyCodes.leftArrow)], .template(.accent(.overLeftArrow))),
+            KeyBinding([barPrefix, .code(KeyCodes.rightArrow, .control)], .template(.accent(.overRightHarpoon))),
+            KeyBinding([barPrefix, .code(KeyCodes.upArrow)], .template(.accent(.overDoubleArrow))),
+            KeyBinding([barPrefix, .code(KeyCodes.rightArrow, .shift)], .template(.accent(.underRightArrow))),
+            KeyBinding([barPrefix, .code(KeyCodes.leftArrow, .shift)], .template(.accent(.underLeftArrow))),
+            KeyBinding([barPrefix, .code(KeyCodes.rightArrow, [.control, .shift])], .template(.accent(.underRightHarpoon))),
+            KeyBinding([barPrefix, .code(KeyCodes.upArrow, .shift)], .template(.accent(.underDoubleArrow))),
+            KeyBinding([barPrefix, .char("-", .control)], .template(.bar(.strikeHorizontal))),
+            KeyBinding([barPrefix, .letter("x")], .template(.bar(.strikeX))),
+            KeyBinding([barPrefix, .char("/")], .template(.bar(.strikeUp))),
+            KeyBinding([barPrefix, .char("\\")], .template(.bar(.strikeDown))),
 
             // Matrices
             KeyBinding([matrixPrefix, .digit("2")], .matrix(rows: 2, columns: 2)),

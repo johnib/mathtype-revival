@@ -14,6 +14,8 @@ enum Keys {
         ",": (43, false), "<": (43, true),
         ".": (47, false), ">": (47, true),
         "=": (24, false), "+": (24, true),
+        "-": (27, false), "_": (27, true), "`": (50, false), "~": (50, true),
+        "!": (18, true), "@": (19, true), "#": (20, true), "^": (22, true),
     ]
 
     static func flags(_ m: M) -> NSEvent.ModifierFlags {

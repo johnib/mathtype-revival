@@ -6,6 +6,9 @@ public enum Confidence: String, Sendable, Hashable {
     case verified
     /// Seen in Mac 5.x, or in 7.x / Windows docs.
     case inferred
+    /// No 6.x, 5.x or 7.x source for the contents: our documented best guess,
+    /// not verified on 6.7h (docs/reference/mathtype6-mac-ui.md, "Best-guess values").
+    case bestGuess
     /// No source found; the contents are our placeholder.
     case unknown
 }
