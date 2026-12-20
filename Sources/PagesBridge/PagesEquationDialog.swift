@@ -9,8 +9,14 @@ import MathExport
 /// all through key events and the Accessibility API.
 ///
 /// Element lookup uses English titles ("Insert", "Equation…"), like `BaselineShifter`.
+/// Inserts LaTeX as a native equation at the Pages caret. Tests use a fake.
 @MainActor
-public struct PagesEquationDialog {
+public protocol NativeEquationDialog {
+    func insert(latex: String, pid: pid_t) async throws
+}
+
+@MainActor
+public struct PagesEquationDialog: NativeEquationDialog {
     public static let menuTitle = "Insert as Pages Equation (LaTeX)"
     public static let insertButtonTitle = "Insert"
     public static let insertMenuTitle = "Insert"
@@ -111,15 +117,14 @@ public struct PagesEquationDialog {
 extension PagesHost {
     /// The fallback: the equation as a native Pages equation, in the place where `commit`
     /// would put the picture (the selected picture of edit again is replaced).
-    public func insertNativeEquation(_ equation: Equation, dialog: PagesEquationDialog = PagesEquationDialog()) async throws {
-        guard !app.isTerminated else { throw PagesBridgeError.pagesNotRunning }
-        guard AccessibilityPermission.isGranted else { throw PagesBridgeError.noAccessibilityPermission }
-        try await activatePages()
-        switch target {
-        case .lastInsert: try keys.send(.shiftLeft)
-        case .object: try keys.send(.backspace)
-        case .caret, .selection: break
-        }
+    /// The key that selects or deletes the old picture updates `target` (#76), so after a
+    /// failed dialog step the next commit does not send it again.
+    public func insertNativeEquation(_ equation: Equation,
+                                     dialog: any NativeEquationDialog = PagesEquationDialog()) async throws {
+        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
+        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        try await bringPagesToFront()
+        try selectTarget()
         try await dialog.insert(latex: LaTeXWriter.latex(equation), pid: app.processIdentifier)
     }
 }
