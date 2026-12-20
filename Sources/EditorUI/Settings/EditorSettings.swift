@@ -101,6 +101,13 @@ public final class EditorSettings {
         .extraMath: StyleFont("STIX Two Math"), .user1: StyleFont("Courier"), .user2: StyleFont("Times"),
     ]
 
+    /// Font families for the popups: the installed ones plus the factory families
+    /// (macOS 27 lists Times and Courier under neither name, but they load).
+    public static var fontFamilies: [String] {
+        let all = Set(NSFontManager.shared.availableFontFamilies).union(factoryStyles.values.map(\.family))
+        return all.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
     public static let factorySizes = SizeTable()
 
     public static var factorySpacing: [SpacingDimension: Double] {

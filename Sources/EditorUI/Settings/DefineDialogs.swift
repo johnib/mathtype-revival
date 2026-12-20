@@ -235,7 +235,7 @@ public final class DefineStylesDialog: DefineDialog {
         _ = label("Font", frame: NSRect(x: 140, y: top - Self.rowHeight + 3, width: 180, height: 18), bold: true)
         _ = label("Bold", frame: NSRect(x: 340, y: top - Self.rowHeight + 3, width: 40, height: 18), bold: true)
         _ = label("Italic", frame: NSRect(x: 390, y: top - Self.rowHeight + 3, width: 50, height: 18), bold: true)
-        let families = NSFontManager.shared.availableFontFamilies
+        let families = EditorSettings.fontFamilies
         for (i, style) in EditorSettings.styleOrder.enumerated() {
             let y = top - CGFloat(i + 2) * Self.rowHeight
             _ = label(style.displayName, frame: NSRect(x: 20, y: y + 3, width: 120, height: 18))
@@ -296,7 +296,7 @@ public final class OtherStyleDialog: DefineDialog {
         applyButton.isHidden = true
         _ = label("Font:", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 50, height: 18))
         font.frame = NSRect(x: 70, y: top - Self.rowHeight, width: 220, height: 24)
-        font.addItems(withTitles: NSFontManager.shared.availableFontFamilies)
+        font.addItems(withTitles: EditorSettings.fontFamilies)
         bold.frame = NSRect(x: 70, y: top - 2 * Self.rowHeight, width: 80, height: 18)
         italic.frame = NSRect(x: 160, y: top - 2 * Self.rowHeight, width: 80, height: 18)
         [font, bold, italic].forEach { panel.contentView!.addSubview($0) }
