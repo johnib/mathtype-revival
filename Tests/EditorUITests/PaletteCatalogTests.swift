@@ -50,8 +50,8 @@ import Testing
     #expect(tabs.map(\.name) == ["Algebra", "Derivs", "Statistics", "Matrices", "Sets", "Trig",
                                  "Geometry", "Tab 8", "Tab 9"])
     #expect(tabs[0].confidence == .verified && tabs[0].large.count == 6 && tabs[0].small.count == 14)
-    // Unknown tabs carry placeholders, marked in the data.
-    #expect(tabs[4...6].allSatisfy { $0.confidence == .unknown && !$0.large.isEmpty && !$0.small.isEmpty })
+    // Sets, Trig, Geometry: best-guess contents (no public source), marked in the data.
+    #expect(tabs[4...6].allSatisfy { $0.confidence == .bestGuess && $0.large.count == 6 && !$0.small.isEmpty })
     #expect(tabs[7...8].allSatisfy { $0.large.isEmpty && $0.small.isEmpty })
     #expect(tabs.allSatisfy { $0.large.count <= 8 }) // the large bar holds at most 8
 }
