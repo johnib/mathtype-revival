@@ -333,3 +333,17 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     half.pick()
     #expect(c.equationView.state.equation.linearText == "(1)/(2)")
 }
+
+@MainActor
+@Test func dialogButtonsDoNotOverlap() {
+    let settings = freshSettings()
+    let dialogs: [DefineDialog] = [DefineSizesDialog(settings: settings), DefineSpacingDialog(settings: settings),
+                                   DefineStylesDialog(settings: settings)]
+    for d in dialogs {
+        let frames = [d.factoryButton, d.applyButton, d.cancelButton, d.okButton].map { $0!.frame }
+        for i in frames.indices { for j in frames.indices where i < j {
+            #expect(!frames[i].intersects(frames[j]), "\(d.panel.title) \(i) \(j)")
+        } }
+        #expect(frames.allSatisfy { d.panel.contentView!.bounds.contains($0) }, "\(d.panel.title)")
+    }
+}

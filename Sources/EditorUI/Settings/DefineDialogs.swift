@@ -19,7 +19,11 @@ public class DefineDialog: NSObject {
     static let rowHeight: CGFloat = 24
     static let buttonBar: CGFloat = 48
 
-    init(title: String, settings: EditorSettings, contentHeight: CGFloat, width: CGFloat = 420) {
+    /// Narrowest panel where Factory Settings does not run into Apply.
+    static let minimumWidth: CGFloat = 440
+
+    init(title: String, settings: EditorSettings, contentHeight: CGFloat, width: CGFloat = minimumWidth) {
+        let width = max(width, Self.minimumWidth)
         self.settings = settings
         let height = contentHeight + Self.buttonBar + 16
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
