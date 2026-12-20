@@ -13,6 +13,8 @@ import MathExport
 @MainActor
 public protocol NativeEquationDialog {
     func insert(latex: String, pid: pid_t) async throws
+    /// Closes the dialog if it is still open (after a failed insert).
+    func cancel(pid: pid_t)
 }
 
 @MainActor
@@ -57,6 +59,22 @@ public struct PagesEquationDialog: NativeEquationDialog {
         log?("native equation inserted: \(latex)")
     }
 
+    public static let cancelButtonTitle = "Cancel"
+
+    /// Presses the open dialog's Cancel button, else AXCancel on its sheet (#98). Nothing
+    /// when no dialog is open.
+    public func cancel(pid: pid_t) {
+        let app = AXElement.application(pid: pid, messagingTimeout: Float(timeout))
+        guard let sheet = Self.findSheet(in: app) else { return }
+        if let b = sheet.find(maxDepth: 2, {
+            $0.role == kAXButtonRole && $0.string(kAXTitleAttribute) == Self.cancelButtonTitle
+        }), (try? b.perform(kAXPressAction, "Cancel")) != nil {
+            log?("equation dialog cancelled")
+            return
+        }
+        try? sheet.perform(kAXCancelAction, "equation dialog")
+    }
+
     /// Puts the text in the dialog's text box: AX value first; if Pages does not take it,
     /// a paste (the user's clipboard is put back).
     private func fill(_ text: AXElement, with latex: String) async throws {
@@ -81,16 +99,26 @@ public struct PagesEquationDialog: NativeEquationDialog {
     /// a text area. Only sheets and popovers are searched: the document window itself has
     /// other text fields (the inspector's font size) that must not get the LaTeX (#60).
     static func findDialog(in app: AXElement) -> (insert: AXElement, text: AXElement)? {
+        guard let root = findSheet(in: app), let insert = insertButton(in: root),
+              let text = root.find(maxDepth: 6, { $0.role == kAXTextAreaRole }) else { return nil }
+        return (insert, text)
+    }
+
+    /// The sheet or popover of the dialog: the one with an Insert button and a text area.
+    static func findSheet(in app: AXElement) -> AXElement? {
         let windows = (app.value(kAXWindowsAttribute) as? [AXUIElement] ?? []).map(AXElement.init)
         for w in windows {
             for root in w.children where root.role == kAXSheetRole || root.role == "AXPopover" {
-                guard let insert = root.find(maxDepth: 2, {
-                    $0.role == kAXButtonRole && $0.string(kAXTitleAttribute) == insertButtonTitle
-                }), let text = root.find(maxDepth: 6, { $0.role == kAXTextAreaRole }) else { continue }
-                return (insert, text)
+                if insertButton(in: root) != nil, root.find(maxDepth: 6, { $0.role == kAXTextAreaRole }) != nil {
+                    return root
+                }
             }
         }
         return nil
+    }
+
+    static func insertButton(in root: AXElement) -> AXElement? {
+        root.find(maxDepth: 2, { $0.role == kAXButtonRole && $0.string(kAXTitleAttribute) == insertButtonTitle })
     }
 
     static func pressMenu(_ app: AXElement) throws {
@@ -127,6 +155,12 @@ extension PagesHost {
         let saved = PasteboardSnapshot(pasteboard)
         defer { saved.restore(to: pasteboard) }
         try await selectTarget()
-        try await dialog.insert(latex: LaTeXWriter.latex(equation), pid: app.processIdentifier)
+        do {
+            try await dialog.insert(latex: LaTeXWriter.latex(equation), pid: app.processIdentifier)
+        } catch {
+            // Do not leave the dialog open in Pages (#98): the next paste would go into it.
+            dialog.cancel(pid: app.processIdentifier)
+            throw error
+        }
     }
 }

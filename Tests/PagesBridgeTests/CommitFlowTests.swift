@@ -22,10 +22,21 @@ private struct FakeShifter: BaselineShifting {
 }
 
 @MainActor
-private struct FailingDialog: NativeEquationDialog {
+private final class FailingDialog: NativeEquationDialog {
+    var cancels = 0
     func insert(latex: String, pid: pid_t) async throws {
         throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
     }
+    func cancel(pid: pid_t) { cancels += 1 }
+}
+
+private let objectType = NSPasteboard.PasteboardType(PagesSelection.objectTypePrefix + "0123abcd")
+
+/// What Pages writes for Cmd+C on a clicked picture: the original PDF in a resource type.
+@MainActor
+private func pagesObjectCopy(_ pdf: Data, to pb: NSPasteboard) {
+    pb.clearContents()
+    pb.setData(pdf, forType: objectType)
 }
 
 private let tspType = NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12")
@@ -55,6 +66,8 @@ private final class Fake {
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     var lastPasted: Data?
     var caretMoved = false
+    /// What Cmd+C copies, when set (else the picture before the caret).
+    var onCopy: (() -> Void)?
 
     init(target: PagesHost.Target? = nil) {
         host = PagesHost(app: .current, editing: target == nil ? nil : Equation(root: Slot(text: "a")), target: target)
@@ -69,7 +82,9 @@ private final class Fake {
         keys.onSend = { [unowned self] key in
             if key == .paste { lastPasted = pasteboard.data(forType: .pdf) }
             if key == .copy {
-                if caretMoved {
+                if let onCopy {
+                    onCopy()
+                } else if caretMoved {
                     pagesCopy(rich: "n", plain: "n", pdf: nil, to: pasteboard)
                 } else {
                     pagesCopy(rich: "\u{FFFC}", plain: " ", pdf: lastPasted, to: pasteboard)
@@ -116,12 +131,14 @@ private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equa
 @Test func failedNativeInsertOnObjectDoesNotDeleteAgain() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
+    let original = try pdf("a").data
+    f.onCopy = { pagesObjectCopy(original, to: f.pasteboard) }
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
     }
-    #expect(f.keys.sent == [.backspace])
+    #expect(f.keys.sent == [.copy, .backspace])
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == [.backspace] + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + commitKeys)
 }
 
 /// #76, after File > Update: the failed native insert already sent Shift+Left (the picture
@@ -213,4 +230,63 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     #expect(gate.task == nil)
     #expect(gate.start {})
     await gate.task?.value
+}
+
+/// #97: edit again on a clicked picture. Before Backspace, Cmd+C must give that picture
+/// (an object selection with our equation).
+@MainActor
+@Test func closeOnTheClickedPictureDeletesItFirst() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    let original = try pdf("a").data
+    f.onCopy = { pagesObjectCopy(original, to: f.pasteboard) }
+    try await f.host.commit(pdf("b"))
+    #expect(f.keys.sent == [.copy, .backspace] + commitKeys)
+}
+
+/// #97: the user selected some text in Pages while the editor was open. Backspace would
+/// delete it: send no key, and say so (the editor comes back with the equation, #75).
+@MainActor
+@Test func closeAfterTheUserSelectedTextDoesNotDeleteIt() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "word", plain: "word", pdf: nil, to: f.pasteboard) }
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("b")) }
+    #expect(f.keys.sent == [.copy])
+    #expect(f.host.target == .caret)
+}
+
+/// #97: the user clicked into the text (a caret, nothing selected): Cmd+C copies nothing.
+/// The equation goes in at the caret, nothing is deleted.
+@MainActor
+@Test func closeAfterTheUserClickedIntoTheTextInsertsAtTheCaret() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = {}
+    try await f.host.commit(pdf("b"))
+    #expect(f.keys.sent == [.copy] + commitKeys)
+}
+
+/// #97: another picture (not ours, or another equation) is selected: do not delete it.
+@MainActor
+@Test func closeWithAnotherPictureSelectedDoesNotDeleteIt() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    let other = try pdf("zz").data
+    f.onCopy = { pagesObjectCopy(other, to: f.pasteboard) }
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("b")) }
+    #expect(f.keys.sent == [.copy])
+}
+
+/// #98: the fallback failed after the Insert > Equation dialog opened: cancel the dialog,
+/// so it does not stay open in Pages (and the next paste does not go into it).
+@MainActor
+@Test func failedNativeInsertCancelsTheDialog() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let dialog = FailingDialog()
+    await #expect(throws: PagesBridgeError.self) {
+        try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: dialog)
+    }
+    #expect(dialog.cancels == 1)
 }

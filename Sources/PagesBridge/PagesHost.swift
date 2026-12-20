@@ -115,6 +115,11 @@ public final class PagesHost: EquationHost {
     /// `.lastInsert`: Shift+Left, then Cmd+C must give the picture the last commit put in.
     /// If not (the user clicked elsewhere in Pages, #79), Right puts the caret back and the
     /// commit goes in at the caret. Uses `pasteboard`; the caller restores it.
+    ///
+    /// `.object`: Cmd+C must give the clicked picture (our equation, as an object) before
+    /// Backspace (#97). With no selection the commit goes in at the caret; with another
+    /// selection nothing is sent and `selectionChanged` is thrown (the next commit goes in at
+    /// the caret).
     func selectTarget() async throws {
         switch target {
         case .lastInsert:
@@ -129,8 +134,19 @@ public final class PagesHost: EquationHost {
                 return
             }
         case .object:
-            try keys.send(.backspace)
+            // Cmd+C first: Backspace must only delete our clicked picture (#97).
+            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: copyTimeout)
             target = .caret
+            guard copied else {
+                log?("the picture is no longer selected (a caret): insert at the caret")
+                return
+            }
+            guard let found = PagesSelection.equationPDF(on: pasteboard), found.isObjectSelection,
+                  found.contents.equation == original else {
+                log?("the selection in Pages changed: nothing deleted")
+                throw PagesBridgeError.selectionChanged
+            }
+            try keys.send(.backspace)
         case .caret, .selection: break
         }
     }
