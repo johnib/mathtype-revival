@@ -8,6 +8,7 @@ import MathExport
 /// picture is selected as an object, and as one of `com.apple.iWork.TSPData.*` when it is
 /// selected as text (docs/phase1-results.md). Only those types count: a `com.adobe.pdf` with
 /// our payload did not come from Pages (another app, or our own Edit > Copy, #35).
+/// Lives in EditorUI so Edit > Paste can read it too (#70); PagesBridge uses it for edit again.
 public enum PagesSelection {
     public static let objectTypePrefix = "com.apple.apps.content-language.resource-"
     public static let typePrefixes = [objectTypePrefix, "com.apple.iWork.TSPData"]
