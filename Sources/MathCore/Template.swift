@@ -488,3 +488,20 @@ extension Template: Codable {
         if !alignments.isEmpty { try c.encode(alignments, forKey: .align) }
     }
 }
+
+extension TemplateKind: CaseIterable {
+    /// Every kind with each parameter value, for exhaustive checks (writers, tests).
+    /// Matrices and fences take any size or characters; a few samples stand for them.
+    public static var allCases: [TemplateKind] {
+        simpleKinds
+            + [.fence(open: "\u{27E8}", close: "\u{27E9}"), .fence(open: "\u{230A}", close: "\u{230B}"),
+               .fence(open: "{", close: nil), .fence(open: nil, close: "|")]
+            + BigOperator.allCases.flatMap { op in Limits.allCases.map { TemplateKind.bigOperator(op, $0) } }
+            + BarKind.allCases.map { .bar($0) }
+            + AccentKind.allCases.map { .accent($0) }
+            + ArrowKind.allCases.flatMap { a in ArrowLabels.allCases.map { TemplateKind.labeledArrow(a, $0) } }
+            + [.matrix(rows: 2, columns: 2), .matrix(rows: 1, columns: 3), .pile]
+            + [.box(.all), .box([.bottom, .left]), .box([.top, .right])]
+            + ScriptPlacement.allCases.map { .limit($0) }
+    }
+}

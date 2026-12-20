@@ -13,7 +13,10 @@ public enum MathMLWriter {
     /// nil for other kinds) and each slot as one `<mrow>`, in slot (MTEF) order.
     public typealias TemplateMapping = @Sendable (_ base: String?, _ slots: [String]) -> String
 
-    public static let templates: [TemplateKind: TemplateMapping] = [
+    /// The mapping of each template kind (M2 kinds from `simple`, M4 kinds from `m4Mapping`).
+    public static let templates = TemplateTable<TemplateMapping> { simple[$0] ?? m4Mapping($0) }
+
+    static let simple: [TemplateKind: TemplateMapping] = [
         .fraction: { _, s in "<mfrac>\(s[0])\(s[1])</mfrac>" },
         .reducedFraction: { _, s in "<mstyle scriptlevel=\"1\"><mfrac>\(s[0])\(s[1])</mfrac></mstyle>" },
         .diagonalFraction: { _, s in "<mfrac bevelled=\"true\">\(s[0])\(s[1])</mfrac>" },
@@ -87,7 +90,7 @@ public enum MathMLWriter {
                     }
                     out.append("<mtext>\(escape(run))</mtext>")
                 } else {
-                    out.append(element(for: c.scalar, style: style))
+                    out.append(embellished(element(for: c.scalar, style: style), c.embellishments))
                     i += 1
                 }
             }

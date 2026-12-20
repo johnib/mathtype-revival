@@ -12,7 +12,10 @@ public enum LaTeXWriter {
     /// adds `{}` when there is no base on the left.
     public typealias TemplateMapping = @Sendable (_ slots: [String]) -> String
 
-    public static let templates: [TemplateKind: TemplateMapping] = [
+    /// The mapping of each template kind (M2 kinds from `simple`, M4 kinds from `m4Mapping`).
+    public static let templates = TemplateTable<TemplateMapping> { simple[$0] ?? m4Mapping($0) }
+
+    static let simple: [TemplateKind: TemplateMapping] = [
         .fraction: { "\\frac{\($0[0])}{\($0[1])}" },
         .reducedFraction: { "\\tfrac{\($0[0])}{\($0[1])}" },
         .diagonalFraction: { "{}^{\($0[0])}/_{\($0[1])}" },
@@ -67,7 +70,7 @@ public enum LaTeXWriter {
                     }
                     out.append(s == .text ? "\\text{\(run)}" : "\\mathbf{\(run)}")
                 } else {
-                    out.append(token(for: c.scalar))
+                    out.append(embellished(token(for: c.scalar), c.embellishments))
                     i += 1
                 }
             }
@@ -143,6 +146,7 @@ public enum LaTeXWriter {
     public static var knownCommands: Set<String> {
         var s: Set<String> = ["frac", "tfrac", "sqrt", "left", "right", "text", "mathbf", "mathrm", "circ",
                               "textbackslash", "textasciicircum", "textasciitilde", "hat"]
+        s.formUnion(m4Commands)
         s.formUnion(AutoStyle.functionNames)
         for t in Array(symbols.values) + Array(greek.values) {
             for w in controlWords(in: t) { s.insert(w) }
