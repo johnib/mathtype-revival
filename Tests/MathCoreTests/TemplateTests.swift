@@ -32,7 +32,7 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
     #expect(s.cursor == Cursor(path: path((5, 0)), index: 1))
 }
 
-@Test func tabOrderIsDepthFirst() {
+@Test func slotPathsAreDepthFirst() {
     // (a/b)^(c) + root3(x): root, fence, num, den, sup, radicand, index.
     var s = EditorState()
     s.apply(.insertTemplate(.parentheses))
@@ -51,23 +51,81 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
     let expected = [SlotPath.root, path((0, 0)), path((0, 0), (0, 0)), path((0, 0), (0, 1)),
                     path((1, 0)), path((3, 0)), path((3, 1))]
     #expect(s.equation.slotPaths == expected)
+}
 
-    // Tab visits them in that order, ending each time at the end of the slot, then wraps.
-    s.setCursor(Cursor(path: .root, index: 0))
-    var seen: [SlotPath] = []
-    for _ in 0..<expected.count {
-        s.apply(.nextSlot)
-        seen.append(s.cursor.path)
-        #expect(s.cursor.index == s.currentSlot.items.count)
-    }
-    #expect(seen == Array(expected.dropFirst()) + [.root])
-    // Shift+Tab goes back.
-    var back: [SlotPath] = []
-    for _ in 0..<expected.count {
-        s.apply(.previousSlot)
-        back.append(s.cursor.path)
-    }
-    #expect(back == Array(expected.reversed()))
+// MARK: Tab (#83): next slot of the current template, then out of it
+
+@Test func tabFromASuperscriptInANumeratorStaysInTheNumerator() {
+    // Cmd+F, p, Cmd+E 2, Tab, +1: MathType puts +1 after p² in the numerator.
+    let s = run([.tpl(.fraction), .type("p"), .tpl(.superscript), .type("2"), .cmd(.nextSlot), .type("+1")])
+    #expect(s.equation.linearText == "(p^(2)+1)/()")
+    #expect(s.cursor.path == path((0, 0)))
+}
+
+@Test func tabOutOfParenthesesThenToTheDenominator() {
+    // Cmd+F, Cmd+9 n+1 Tab, Cmd+9 n+2 Tab, Tab, 2: (n+1)(n+2)/2.
+    let s = run([.tpl(.fraction), .tpl(.parentheses), .type("n+1"), .cmd(.nextSlot),
+                 .tpl(.parentheses), .type("n+2"), .cmd(.nextSlot), .cmd(.nextSlot), .type("2")])
+    #expect(s.equation.linearText == "((n+1)(n+2))/(2)")
+}
+
+@Test func tabInANumeratorAfterAScriptGoesToTheDenominator() {
+    // Cmd+F, b, Cmd+E 2, Right, -4ac, Tab: the denominator, not back into b's superscript.
+    let s = run([.tpl(.fraction), .type("b"), .tpl(.superscript), .type("2"), .cmd(.moveRight),
+                 .type("-4ac"), .cmd(.nextSlot)])
+    #expect(s.cursor == Cursor(path: path((0, 1)), index: 0))
+}
+
+@Test func tabInASummandGoesToTheLowerLimit() {
+    // Sum, i, Cmd+E 2, Right, Tab: the lower limit, not back into i's superscript.
+    let s = run([.tpl(.bigOperator(.sum, .underOver)), .type("i"), .tpl(.superscript), .type("2"),
+                 .cmd(.moveRight), .cmd(.nextSlot), .type("i=1"), .cmd(.nextSlot), .type("n"),
+                 .cmd(.nextSlot), .type("+1")])
+    #expect(s.equation.linearText == "∑_(i=1)^(n)(i^(2))+1")
+    #expect(s.cursor == Cursor(path: .root, index: 3))
+}
+
+@Test func tabLeavesASubscriptRightAfterIt() {
+    // Caret after x in x=(1)/(2), Cmd+L 1,2, Tab: back after x₁,₂, not into a later slot.
+    var s = run([.type("x="), .tpl(.fraction), .type("1"), .cmd(.nextSlot), .type("2")])
+    s.setCursor(Cursor(path: .root, index: 1))
+    s.apply(.insertTemplate(.subscript))
+    s.insert(text: "1,2")
+    s.apply(.nextSlot)
+    #expect(s.cursor == Cursor(path: .root, index: 2))
+    s.insert(text: "y")
+    #expect(s.equation.linearText == "x_(1,2)y=(1)/(2)")
+}
+
+@Test func tabInTheTopSlotDoesNothing() {
+    // At the end of the main line Tab must not wrap into an earlier slot.
+    var s = run([.type("x"), .tpl(.subscript), .type("i"), .cmd(.moveRight), .type("+1")])
+    let before = s.cursor
+    let tab = s.apply(.nextSlot), backTab = s.apply(.previousSlot)
+    #expect(!tab && !backTab)
+    #expect(s.cursor == before)
+}
+
+@Test func shiftTabMirrorsTab() {
+    // From the denominator: the end of the numerator; from the numerator: just before the fraction.
+    var s = run([.type("a"), .tpl(.fraction), .type("12"), .cmd(.nextSlot), .type("3")])
+    s.apply(.previousSlot)
+    #expect(s.cursor == Cursor(path: path((1, 0)), index: 2))
+    s.apply(.previousSlot)
+    #expect(s.cursor == Cursor(path: .root, index: 1))
+    // Tab from the denominator: just after the fraction.
+    s.setCursor(Cursor(path: path((1, 1)), index: 0))
+    s.apply(.nextSlot)
+    #expect(s.cursor == Cursor(path: .root, index: 2))
+}
+
+@Test func tabClearsTheSelection() {
+    var s = run([.tpl(.fraction), .type("ab")])
+    s.apply(.selectLeft)
+    #expect(s.selection != nil)
+    s.apply(.nextSlot)
+    #expect(s.selection == nil)
+    #expect(s.cursor == Cursor(path: path((0, 1)), index: 0))
 }
 
 @Test func slotSizesFollowTheParent() {

@@ -177,7 +177,7 @@ public struct Equation: Equatable, Sendable {
 
     /// Every slot path in depth-first order: a slot, then the slots of each of
     /// its templates from left to right, each template's slots in slot order.
-    /// The root comes first. This is the Tab order.
+    /// The root comes first. (Tab does not walk this list; see `EditorState.tab`.)
     public var slotPaths: [SlotPath] {
         var out: [SlotPath] = []
         func walk(_ slot: Slot, _ path: SlotPath) {
