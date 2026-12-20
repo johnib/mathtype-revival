@@ -22,6 +22,9 @@ public final class EditorWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 320, height: 160)
         window.backgroundColor = .white
+        // The equation area is white like MathType's, so the whole window stays light;
+        // in Dark Mode the status label would be light gray on white (#20).
+        window.appearance = NSAppearance(named: .aqua)
 
         let content = window.contentView!
         let h = Self.statusHeight
