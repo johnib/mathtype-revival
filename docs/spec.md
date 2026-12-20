@@ -105,3 +105,4 @@ Not done: access to it.
 ## Open questions
 - The exact 6.7h Mac shortcuts (Control or Command for nudge, for Cmd+T second keys, and for matrices).
 - The exact 6.x default tab contents and the Define Spacing values.
+- Until the reference machine answers these, the code uses documented best guesses: see "Best-guess values (not verified on 6.7h)" in [reference/mathtype6-mac-ui.md](reference/mathtype6-mac-ui.md).
