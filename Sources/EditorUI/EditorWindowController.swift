@@ -118,7 +118,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     public func windowDidBecomeKey(_ notification: Notification) {
         // File > Close and Return carries the host's name ("Close and Return to Pages").
-        for top in NSApp.mainMenu?.items ?? [] {
+        for top in NSApp?.mainMenu?.items ?? [] {
             for item in top.submenu?.items ?? [] where item.action == #selector(NSWindow.performClose(_:)) {
                 item.title = host.returnTitle
             }

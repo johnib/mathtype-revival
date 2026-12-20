@@ -92,11 +92,12 @@ private func type(_ s: String, in c: EditorWindowController) {
 
 @MainActor
 @Test func closeItemTakesTheHostTitle() throws {
-    let saved = NSApp.mainMenu
-    defer { NSApp.mainMenu = saved }
-    NSApp.mainMenu = MainMenu.make()
+    let app = NSApplication.shared // NSApp is nil until this runs (CI runs this test first).
+    let saved = app.mainMenu
+    defer { app.mainMenu = saved }
+    app.mainMenu = MainMenu.make()
     let c = EditorWindowController(host: RecordingHost())
     c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
-    let file = try #require(NSApp.mainMenu?.item(withTitle: "File")?.submenu)
+    let file = try #require(app.mainMenu?.item(withTitle: "File")?.submenu)
     #expect(file.items.first?.title == "Close and Return to Test")
 }
