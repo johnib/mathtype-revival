@@ -54,6 +54,8 @@ public final class EditorWindowController: NSWindowController {
         equationView.onCopy = { [weak self] pdf in self?.host.commit(pdf) }
         if let eq = host.load() { equationView.load(eq) }
         statusLabel.stringValue = StatusText.make(state: equationView.state, zoom: equationView.zoom)
+        installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
+        window.center()
     }
 
     @available(*, unavailable)
