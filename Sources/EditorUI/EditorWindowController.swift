@@ -87,6 +87,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         updateStatus()
         installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
         window.center()
+        bindMenuTargets()
     }
 
     @available(*, unavailable)
@@ -95,7 +96,73 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     public override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         window?.makeFirstResponder(equationView)
+        bindMenuTargets()
     }
+
+    // MARK: Menu targets
+
+    /// Actions the equation view does. The controller passes them on (see `route`).
+    static let viewActions: Set<Selector> = [
+        #selector(EquationView.setStyleFromMenu(_:)), #selector(EquationView.setSizeFromMenu(_:)),
+        #selector(EquationView.makeSmaller(_:)), #selector(EquationView.makeLarger(_:)),
+        #selector(EquationView.resetSmallerLarger(_:)),
+        #selector(EquationView.undo(_:)), #selector(EquationView.redo(_:)), #selector(EquationView.copy(_:)),
+    ]
+
+    /// Actions the controller does itself.
+    static let ownActions: Set<Selector> = CopyAsText.actions.union([
+        #selector(updateHost(_:)), #selector(otherStyle(_:)), #selector(otherSize(_:)),
+        #selector(defineStyles(_:)), #selector(defineSizes(_:)), #selector(defineSpacing(_:)),
+    ])
+
+    /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
+    /// controller. Items that already have a target are left alone.
+    ///
+    /// With no target, AppKit looks for one from the key window (then the main window). When the
+    /// editor opens while another app or a system dialog is in front, it is neither, so these
+    /// items were gray with no check mark until a click in the equation made it key (#57, #63).
+    func bindMenuTargets(in menu: NSMenu? = NSApp?.mainMenu) {
+        let actions = Self.viewActions.union(Self.ownActions)
+        for top in menu?.items ?? [] {
+            for item in top.submenu?.items ?? [] where item.target == nil {
+                if let a = item.action, actions.contains(a) { item.target = self }
+            }
+        }
+    }
+
+    /// Back to the responder chain when the window closes.
+    func unbindMenuTargets(in menu: NSMenu? = NSApp?.mainMenu) {
+        for top in menu?.items ?? [] {
+            for item in top.submenu?.items ?? [] where item.target === self { item.target = nil }
+        }
+    }
+
+    /// Who does a view action: what the responder chain finds (a text field in an open dialog
+    /// keeps Cmd+C and Cmd+Z), else the equation view when no window of ours is key.
+    private func routeTarget(_ action: Selector, from sender: Any?) -> AnyObject {
+        if let t = NSApp?.target(forAction: action, to: nil, from: sender) as AnyObject?, t !== self { return t }
+        return equationView
+    }
+
+    private func route(_ action: Selector, _ sender: Any?) {
+        NSApp?.sendAction(action, to: routeTarget(action, from: sender), from: sender)
+    }
+
+    private func validateRouted(_ item: NSMenuItem, action: Selector) -> Bool {
+        let t = routeTarget(action, from: item)
+        if let v = t as? NSMenuItemValidation { return v.validateMenuItem(item) }
+        if let v = t as? NSUserInterfaceValidations { return v.validateUserInterfaceItem(item) }
+        return true
+    }
+
+    @objc public func setStyleFromMenu(_ sender: NSMenuItem) { route(#selector(EquationView.setStyleFromMenu(_:)), sender) }
+    @objc public func setSizeFromMenu(_ sender: NSMenuItem) { route(#selector(EquationView.setSizeFromMenu(_:)), sender) }
+    @objc public func makeSmaller(_ sender: Any?) { route(#selector(EquationView.makeSmaller(_:)), sender) }
+    @objc public func makeLarger(_ sender: Any?) { route(#selector(EquationView.makeLarger(_:)), sender) }
+    @objc public func resetSmallerLarger(_ sender: Any?) { route(#selector(EquationView.resetSmallerLarger(_:)), sender) }
+    @objc public func undo(_ sender: Any?) { route(#selector(EquationView.undo(_:)), sender) }
+    @objc public func redo(_ sender: Any?) { route(#selector(EquationView.redo(_:)), sender) }
+    @objc public func copy(_ sender: Any?) { route(#selector(EquationView.copy(_:)), sender) }
 
     /// Sets the title for the document the editor was opened from (nil: "Equation").
     public func setDocumentName(_ name: String?) {
@@ -147,6 +214,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         if item.action == #selector(updateHost(_:)) {
             return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
         }
+        if let a = item.action, Self.viewActions.contains(a) { return validateRouted(item, action: a) }
         if let a = item.action, CopyAsText.actions.contains(a) {
             return openDialog == nil && !equationView.state.equation.root.items.isEmpty
         }
@@ -198,6 +266,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func windowWillClose(_ notification: Notification) {
+        unbindMenuTargets()
         let pdf = currentPDF()
         onClose?(self)
         // An empty equation inserts nothing.
