@@ -1,0 +1,71 @@
+# Phase 3 results: the Pages flow
+
+Test date: 2026-12-21. macOS 27.3, Pages (Creator Studio). App signed with the local identity
+"MathType Revival Local Signing" (Accessibility allowed). All runs are real runs on screen.
+
+## Flow
+```
+Pages, Cmd+E
+   │  Cmd+C in Pages: our picture selected?
+   ├─ yes ─► editor with that equation
+   └─ no  ─► empty editor
+   ▼
+Cmd+W / Cmd+S
+   │  RTFD+PDF on the pasteboard, Cmd+V,
+   │  Backspace (U+200B), Shift+Left,
+   │  Baseline Shift = -descent, Right,
+   │  Baseline Shift = 0 at the caret
+   ▼
+picture inline, on the baseline;
+clipboard put back
+```
+
+## Results
+| Test | Result |
+|---|---|
+| Cmd+E in Pages, type, Cmd+W | Works. The picture goes in at the caret, on the baseline; the caret is after it. |
+| M2 equation x² + 1/2 (descent 11 pt), insert and edit again | Works. On the baseline both times. |
+| Text typed after the picture | Was too low: it took the picture's Baseline Shift (#31). Fixed: the shift is set back to 0 at the caret. |
+| Equation with a fractional descent (y+1, 3.6 pt) | Failed: the Baseline Shift field takes whole points (-2.5 reads -3) (#34). Fixed: the PDF descent is rounded up to whole points. |
+| Close with an empty equation | Nothing goes in. |
+| File > Update (Cmd+S), more typing, Cmd+W | Works. Update puts the picture in and the editor comes back to the front; the close replaces that picture (one picture in the text). |
+| Edit again, caret right after the picture | Works. Shift+Left selects the picture as text; Cmd+C gives `com.apple.iWork.TSPData*` with the original PDF; the close pastes over it. |
+| Edit again, picture clicked (object selection) | The editor opens it (`content-language.resource-*`). Pages ignores a paste over an object selection, so the close sends Delete first, then pastes. Works. |
+| Caret after normal text, Cmd+E | An empty editor; Right puts the caret back. |
+| An equation from our own Edit > Copy on the clipboard | Was taken as the selection (#35). Fixed: only Pages' own types count. |
+| Clipboard | The text on the clipboard is the same after insert and after edit again. |
+| Cmd+E in TextEdit | TextEdit keeps it; our editor does not open. |
+| `open` on the running app | A new editor opens (#25). |
+| Editor from the status menu or a reopen | The File menu says "Close and Return"; the close copies the equation (RTFD + PDF). |
+| App not trusted for Accessibility (an ad-hoc copy) | Cmd+E shows an alert with "Open System Settings". On macOS 27.3 the link opens Privacy & Security > System & App Protection Override, where the app is listed. |
+| Two running copies | Each one registered Cmd+E; the last one won (#47). Fixed: a second launch hands over (reopen) and quits. |
+
+## Fonts, sizes and line spacing (#2)
+Body text "Ag y", then the equation y+1, then "gy". Fonts Helvetica Neue, Times New Roman and
+Georgia at 10, 12 and 24 pt; line spacing 1.0, then 1.5 for the whole text.
+
+| | 10 pt | 12 pt | 24 pt |
+|---|---|---|---|
+| Helvetica Neue | baseline ✓ | baseline ✓ | baseline ✓ |
+| Times New Roman | baseline ✓ | baseline ✓ | baseline ✓ |
+| Georgia | baseline ✓ | baseline ✓ | baseline ✓ |
+
+Line spacing 1.5 gives the same result: every equation sits on its line's baseline. The Baseline
+Shift is relative to the line's baseline, so the font, size and spacing do not change it.
+
+Size decision: match MathType. MathType inserted the equation at its own size (Size > Full, 12 pt
+by default) and did not scale it to the body text. We do the same, so the picture is 12 pt in a
+10 pt or 24 pt paragraph. Scaling to the body size can be a later preference.
+
+## Decisions
+- Edit again works both with the picture clicked and with the caret right after it.
+- If the selection is not one of our equations, the editor opens empty and the insert replaces the
+  selection, like any paste.
+- After File > Update, the next commit replaces the picture just put in (Shift+Left from the
+  caret). This assumes the caret did not move in Pages in between.
+- Only Cmd+E from Pages opens a Pages host. New Equation in the status menu and a reopen open a
+  standalone editor (copy on close).
+- When the editor is already open, Cmd+E brings it to the front.
+- The app puts the user's clipboard back after each insert and edit again.
+- When macOS ignores `NSApp.activate()` (after the Cmd+C round trip and after Update), the app
+  activates itself through AXFrontmost.
