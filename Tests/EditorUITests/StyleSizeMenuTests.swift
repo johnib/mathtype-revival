@@ -152,6 +152,29 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     #expect(b.state.currentSlot.items[1].char == Char(MathSpace.thin, style: .text))
 }
 
+/// #90: every MathType space has its own width: 0, 1 pt, 1/6, 1/3 and 1 em.
+@MainActor
+@Test func everySpaceHasItsMathTypeWidth() {
+    let a = view("ab")
+    let cases: [(EditorCommand, Unicode.Scalar, Double)] = [
+        (.zeroSpace, MathSpace.zero, 0), (.onePointSpace, MathSpace.onePoint, 1),
+        (.thinSpace, MathSpace.thin, 2), (.thickSpace, MathSpace.thick, 4), (.emSpace, MathSpace.em, 12),
+    ]
+    for (command, scalar, width) in cases {
+        let v = view("a")
+        #expect(v.perform(command), "\(command)")
+        type(v, "b")
+        #expect(v.state.currentSlot.items[1].char == Char(scalar, style: .text), "\(command)")
+        #expect(abs((v.row.width - a.row.width) - width) < 0.01, "\(command): \(v.row.width - a.row.width)")
+    }
+    // The 1-point space stays 1 pt in a subscript; the em space follows the size.
+    let s = view("x")
+    s.perform(EditorCommand.subscript)
+    type(s, "a"); s.perform(EditorCommand.onePointSpace); type(s, "b")
+    let s0 = view("x"); s0.perform(EditorCommand.subscript); type(s0, "ab")
+    #expect(abs((s.row.width - s0.row.width) - 1) < 0.01)
+}
+
 // MARK: Status bar
 
 @MainActor
