@@ -131,3 +131,17 @@ private func requestedHeight(_ f: MathFont, _ g: CGGlyph, _ k: Double) -> Double
     CGImageDestinationAddImage(dest, try #require(ctx.makeImage()), nil)
     #expect(CGImageDestinationFinalize(dest))
 }
+
+/// Issue #33: a text position left in the text matrix (by CTLineDraw) must not move the glyph.
+@Test func drawIgnoresTextPositionLeftByEarlierText() throws {
+    let f = try MathFont(size: pointSize)
+    let g = try #require(f.glyph(for: "("))
+    let c = f.verticalVariant(for: g, minHeight: 0)
+    let b = f.bounds(of: c)
+    let ctx = bitmap(width: Int((b.width + 4) * pixelsPerPoint), height: Int((b.height + 4) * pixelsPerPoint))
+    ctx.textMatrix = .identity
+    ctx.textPosition = CGPoint(x: 500, y: 500) // what CTLineDraw leaves behind
+    f.draw(c, at: CGPoint(x: 2 - b.minX, y: 2 - b.minY), in: ctx)
+    #expect(emptyInkRows(ctx) != [-1], "no ink: the glyph was drawn off the bitmap")
+    #expect(ctx.textPosition == CGPoint(x: 500, y: 500), "the caller's text matrix is restored")
+}
