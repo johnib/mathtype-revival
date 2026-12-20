@@ -67,3 +67,10 @@ import Testing
     #expect(pb.data(forType: .pdf) == pdf.data)
     #expect(pb.data(forType: .rtfd) != nil)
 }
+
+@Test func documentNameDropsTheEditedSuffix() {
+    #expect(DocumentName.clean("Thesis — Edited") == "Thesis")
+    #expect(DocumentName.clean("Report.pages") == "Report.pages")
+    #expect(DocumentName.clean("A - B") == "A - B")
+    #expect(DocumentName.clean("  ") == nil)
+}
