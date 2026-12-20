@@ -344,7 +344,7 @@ extension LinearLayout {
         if let mf {
             for e in marks where e.placement == .before { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
         }
-        let charInk = run(String(Character(ch.scalar)), fonts.font(for: ch, style: style, points: points), style, inkMetrics: false)
+        let charInk = run(String(Character(AutoStyle.displayScalar(ch))), fonts.font(for: ch, style: style, points: points), style, inkMetrics: false)
         guard let mf else { p.width = x; return p }
         for e in marks where e.placement == .after { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
 

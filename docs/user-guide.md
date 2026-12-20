@@ -96,6 +96,10 @@ Cmd+E.
 | Shift+Cmd+F | Function style |
 | Shift+Cmd+= | Math style (automatic) |
 
+In the Math style the - key types a minus sign (−), with space around it as for +. In the Text
+style it types a hyphen. Equations saved before this change keep their hyphen in the file, but
+the editor draws it as a minus and the exports write it as one.
+
 ## Known limits
 
 - A double-click on an equation in Pages does not open it. Click it once and press Cmd+E.
