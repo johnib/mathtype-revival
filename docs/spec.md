@@ -47,7 +47,7 @@ A port of the old binary is not possible. It is a 32-bit Carbon app, and the sou
 | Baseline alignment | An inline picture can sit too high or too low in the line. See [phase1-results.md](phase1-results.md). |
 
 ## UI specification (mostly MathType 7 Mac data, 6.7h not verified)
-Mac rule: use Cmd where Windows uses Ctrl. Some second keys in Cmd+T sequences use Control.
+Mac rule: use Cmd where Windows uses Ctrl. In Cmd+T sequences, Control replaces the Windows Alt (example: slash fraction = Cmd+T, then Control+/). See [reference/mathtype6-mac-ui.md](reference/mathtype6-mac-ui.md).
 
 | Function | Mac shortcut |
 |---|---|
@@ -59,18 +59,19 @@ Mac rule: use Cmd where Windows uses Ctrl. Some second keys in Cmd+T sequences u
 | Absolute value | Cmd+T, \| |
 | Sum with both limits | Cmd+T, S |
 | Integral with limits | Cmd+I |
-| Matrix 2x2 / 3x3 | Ctrl+M, 2 / Ctrl+M, 3 (Cmd or Control not clear) |
+| Matrix 2x2 / 3x3 / 4x4 / dialog | Control+M, then 2 / 3 / 4 / N (verified, Mac menu screenshot) |
 | Styles: Math, Text, Function, Variable, Greek, Vector-Matrix | Cmd+Shift+= / E / F / V / G / B |
 | Greek one character | Cmd+G, then the letter |
 | Smaller / larger | Cmd+< / Cmd+> |
 | Next / previous slot | Tab / Shift+Tab |
-| Thin space / thick space | Cmd+Space / Cmd+Shift+Space |
+| Thin space / thick space | Control+Space / Control+Shift+Space |
+| Nudge | Cmd+arrow keys |
 
 Cmd+E opens the editor from Pages. Inside the editor, Cmd+E is superscript. This agrees with the old app, because the hotkey is active only in Pages.
 
 Toolbar, from top to bottom:
 - Row 1: 10 symbol palettes. Order: relational (≤≠≈), spaces and ellipses, embellishments, operators (±•⊗), arrows (→⇔↓), logical (∴∀∃), set theory (∉∩⊂), miscellaneous (∂∞ℓ), Greek lower case (λωθ), Greek upper case (ΛΩΘ).
-- Row 2: template palettes. Order: fences, fractions and radicals, subscripts and superscripts, sums, integrals, underbars and overbars, labeled arrows, products and set theory, matrices.
+- Row 2: template palettes. Order: fences, fractions and radicals, subscripts and superscripts, sums, integrals, underbars and overbars, labeled arrows, products and set theory, matrices, boxes (10 palettes).
 - Row 3: the small bar.
 - Row 4: the tabbed bar: Algebra, Derivs, Statistics, Matrices, Sets, Trig, Geometry, Tab 8, Tab 9.
 - Under the bars: the ruler. The status bar shows Style, Size, Zoom and Color.
@@ -79,7 +80,7 @@ Fonts per style: Text, Function, Number = Times, plain. Variable = Times italic.
 
 Sizes: Full 12 pt, Subscript 58%, Sub-subscript 42%, Symbol 150%, Sub-symbol 100%.
 
-Menus: File, Edit, View, Format, Style, Size, Preferences (in the app menu), Window, Help.
+Menus: File, Edit, View, Format, Style, Size, Preferences (a separate menu, verified), Window, Help.
 File > "Close and Return to Pages" (Cmd+W). File > Update (Cmd+S) puts the equation in the document.
 
 Sources:
