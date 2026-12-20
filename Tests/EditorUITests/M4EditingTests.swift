@@ -220,3 +220,35 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     #expect(under.origin.y < -base.descent + 0.01 || under.origin.y < 0)
     #expect(under.size == .sub)
 }
+
+@MainActor
+private func m4Settings(_ name: String = #function) -> EditorSettings {
+    let suite = "MTRTests.\(name)"
+    UserDefaults().removePersistentDomain(forName: suite)
+    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+}
+
+/// #67: Format > Align and Format > Matrix follow the #57 targeting: they work while the
+/// editor window is not key (opened behind another app or a system dialog).
+@MainActor
+@Test func formatMatrixItemsWorkWhenEditorWindowIsNotKey() throws {
+    let app = NSApplication.shared
+    let saved = app.mainMenu
+    defer { app.mainMenu = saved }
+    app.mainMenu = MainMenu.make()
+    let c = EditorWindowController(host: StandaloneHost(), settings: m4Settings())
+    #expect(app.keyWindow !== c.window)
+    c.equationView.perform(EditorCommand.matrix(rows: 2, columns: 2))
+    let format = try #require(app.mainMenu?.item(withTitle: "Format")?.submenu)
+    let matrix = try #require(format.item(withTitle: "Matrix")?.submenu)
+    let addRow = try #require(matrix.items.first { $0.action == #selector(EquationView.addRowBelow(_:)) })
+    #expect(addRow.target === c)
+    matrix.update()
+    #expect(addRow.isEnabled)
+    app.sendAction(addRow.action!, to: addRow.target, from: addRow)
+    #expect(c.equationView.state.equation.root.items[0].template?.kind == .matrix(rows: 3, columns: 2))
+    let right = try #require(format.items.first { $0.action == #selector(EquationView.alignRight(_:)) })
+    #expect(right.target === c)
+    app.sendAction(right.action!, to: right.target, from: right)
+    #expect(c.equationView.state.equation.root.items[0].template?.alignment(column: 0) == .right)
+}

@@ -107,6 +107,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(EquationView.makeSmaller(_:)), #selector(EquationView.makeLarger(_:)),
         #selector(EquationView.resetSmallerLarger(_:)),
         #selector(EquationView.undo(_:)), #selector(EquationView.redo(_:)), #selector(EquationView.copy(_:)),
+        // Format: Align and Matrix (M4).
+        #selector(EquationView.alignLeft(_:)), #selector(EquationView.alignCenter(_:)),
+        #selector(EquationView.alignRight(_:)), #selector(EquationView.addRowAbove(_:)),
+        #selector(EquationView.addRowBelow(_:)), #selector(EquationView.addColumnLeft(_:)),
+        #selector(EquationView.addColumnRight(_:)), #selector(EquationView.deleteRow(_:)),
+        #selector(EquationView.deleteColumn(_:)), #selector(EquationView.changeMatrix(_:)),
     ]
 
     /// Actions the controller does itself.
@@ -123,18 +129,20 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// items were gray with no check mark until a click in the equation made it key (#57, #63).
     func bindMenuTargets(in menu: NSMenu? = NSApp?.mainMenu) {
         let actions = Self.viewActions.union(Self.ownActions)
-        for top in menu?.items ?? [] {
-            for item in top.submenu?.items ?? [] where item.target == nil {
-                if let a = item.action, actions.contains(a) { item.target = self }
-            }
+        for item in Self.menuItems(menu) where item.target == nil {
+            if let a = item.action, actions.contains(a) { item.target = self }
         }
     }
 
     /// Back to the responder chain when the window closes.
     func unbindMenuTargets(in menu: NSMenu? = NSApp?.mainMenu) {
-        for top in menu?.items ?? [] {
-            for item in top.submenu?.items ?? [] where item.target === self { item.target = nil }
-        }
+        for item in Self.menuItems(menu) where item.target === self { item.target = nil }
+    }
+
+    /// The items of each top-level menu and of their submenus (Format > Matrix), depth first.
+    static func menuItems(_ menu: NSMenu?) -> [NSMenuItem] {
+        func walk(_ m: NSMenu) -> [NSMenuItem] { m.items.flatMap { [$0] + ($0.submenu.map(walk) ?? []) } }
+        return (menu?.items ?? []).flatMap { $0.submenu.map(walk) ?? [] }
     }
 
     /// Who does a view action: what the responder chain finds (a text field in an open dialog
@@ -163,6 +171,16 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func undo(_ sender: Any?) { route(#selector(EquationView.undo(_:)), sender) }
     @objc public func redo(_ sender: Any?) { route(#selector(EquationView.redo(_:)), sender) }
     @objc public func copy(_ sender: Any?) { route(#selector(EquationView.copy(_:)), sender) }
+    @objc public func alignLeft(_ sender: Any?) { route(#selector(EquationView.alignLeft(_:)), sender) }
+    @objc public func alignCenter(_ sender: Any?) { route(#selector(EquationView.alignCenter(_:)), sender) }
+    @objc public func alignRight(_ sender: Any?) { route(#selector(EquationView.alignRight(_:)), sender) }
+    @objc public func addRowAbove(_ sender: Any?) { route(#selector(EquationView.addRowAbove(_:)), sender) }
+    @objc public func addRowBelow(_ sender: Any?) { route(#selector(EquationView.addRowBelow(_:)), sender) }
+    @objc public func addColumnLeft(_ sender: Any?) { route(#selector(EquationView.addColumnLeft(_:)), sender) }
+    @objc public func addColumnRight(_ sender: Any?) { route(#selector(EquationView.addColumnRight(_:)), sender) }
+    @objc public func deleteRow(_ sender: Any?) { route(#selector(EquationView.deleteRow(_:)), sender) }
+    @objc public func deleteColumn(_ sender: Any?) { route(#selector(EquationView.deleteColumn(_:)), sender) }
+    @objc public func changeMatrix(_ sender: Any?) { route(#selector(EquationView.changeMatrix(_:)), sender) }
 
     /// Sets the title for the document the editor was opened from (nil: "Equation").
     public func setDocumentName(_ name: String?) {
