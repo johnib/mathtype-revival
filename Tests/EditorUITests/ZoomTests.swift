@@ -83,13 +83,16 @@ private func zoomMenu(_ main: NSMenu) throws -> NSMenu {
 @Test func otherZoomTakesAPercentFrom25To800() throws {
     let c = EditorWindowController(settings: zoomSettings(#function))
     c.otherZoom(nil)
-    let bad = try #require(c.openDialog as? OtherZoomDialog)
-    #expect(bad.field.stringValue == "200")
-    bad.field.stringValue = "900" // out of range: beep, no change
-    bad.pressOK()
-    #expect(c.equationView.zoom == 2)
-    c.otherZoom(nil)
     let d = try #require(c.openDialog as? OtherZoomDialog)
+    #expect(d.field.stringValue == "200")
+    // Out of range: beep, no change, and the dialog stays open with the field selected (#93).
+    for bad in ["900", "10", "abc"] {
+        d.field.stringValue = bad
+        d.pressOK()
+        #expect(c.openDialog === d, "\(bad)")
+        #expect(d.field.currentEditor() != nil, "\(bad): the field is not selected")
+        #expect(c.equationView.zoom == 2)
+    }
     d.field.stringValue = "300"
     d.pressOK()
     #expect(c.openDialog == nil)

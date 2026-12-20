@@ -265,6 +265,13 @@ extension StyleSizeMenuTests {
     v.perform(.selectLeft)
     c.otherSize(nil)
     let ds = try #require(c.openDialog as? OtherSizeDialog)
+    // Not a size: beep, and the dialog stays open with the field selected (#93).
+    for bad in ["abc", "0"] {
+        ds.field.stringValue = bad
+        ds.pressOK()
+        #expect(c.openDialog === ds, "\(bad)")
+        #expect(ds.field.currentEditor() != nil, "\(bad): the field is not selected")
+    }
     ds.field.stringValue = "20"
     ds.pressOK()
     #expect(c.openDialog == nil)

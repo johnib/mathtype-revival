@@ -90,12 +90,27 @@ public class DefineDialog: NSObject {
     func fillFactory() {}
     /// Writes the fields to the settings.
     public func apply() {}
+    /// The field whose value OK or Apply cannot take, if any (nil: all good).
+    func invalidField() -> NSTextField? { nil }
 
     // MARK: Buttons
 
     @objc func factoryPressed(_ sender: Any?) { fillFactory() }
-    @objc func applyPressed(_ sender: Any?) { apply() }
-    @objc func okPressed(_ sender: Any?) { apply(); close() }
+    @objc func applyPressed(_ sender: Any?) { if accepted() { apply() } }
+    @objc func okPressed(_ sender: Any?) {
+        guard accepted() else { return }
+        apply()
+        close()
+    }
+
+    /// A bad value: beep, and the dialog stays open with that field selected (#93).
+    private func accepted() -> Bool {
+        guard let field = invalidField() else { return true }
+        NSSound.beep()
+        panel.makeFirstResponder(field)
+        field.selectText(nil)
+        return false
+    }
     @objc func cancelPressed(_ sender: Any?) { close() }
 
     public func pressFactorySettings() { factoryPressed(nil) }
@@ -337,6 +352,11 @@ public final class OtherSizeDialog: DefineDialog {
         field.stringValue = Self.format(initial)
     }
 
+    override func invalidField() -> NSTextField? {
+        guard let v = Self.number(field), v > 0 else { return field }
+        return nil
+    }
+
     public override func apply() {
         guard let v = Self.number(field), v > 0 else { NSSound.beep(); return }
         onChoose?(v)
@@ -360,6 +380,11 @@ public final class OtherZoomDialog: DefineDialog {
         field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherZoom")
         _ = label("%", frame: NSRect(x: 146, y: top - Self.rowHeight + 3, width: 30, height: 18))
         field.stringValue = Self.format((initial * 100).rounded())
+    }
+
+    override func invalidField() -> NSTextField? {
+        guard let v = Self.number(field), EditorSettings.zoomRange.contains(CGFloat(v) / 100) else { return field }
+        return nil
     }
 
     public override func apply() {
