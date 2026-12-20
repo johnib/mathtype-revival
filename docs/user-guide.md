@@ -48,6 +48,12 @@ typing. An empty equation puts nothing in. Your clipboard is kept.
 File > Update (Cmd+S) puts the equation into Pages and keeps the editor open. The next Update or
 Cmd+W replaces that equation. Do not move the caret in Pages between the two.
 
+## Cut, Paste and Select All
+
+Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on
+the clipboard as an equation and removes it. Edit > Paste (Cmd+V) inserts an equation copied
+from the editor at the insertion point; plain text goes in as characters (spaces are dropped).
+
 ## Copy as LaTeX or MathML
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
