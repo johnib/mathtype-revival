@@ -6,6 +6,17 @@ Press Cmd+E in Pages. Build the equation with palettes and the keyboard. Close t
 
 Status: Phase 1 (feasibility test) is done. Phase 2 (editor): linear math with Math auto styles, Edit > Copy as an inline PDF (M1). Phase 3 (Pages flow): Cmd+E, insert on close, File > Update and edit again.
 
+## How to use
+
+1. Open MathTypeRevival.app. It lives in the menu bar.
+2. Allow it once in System Settings > Privacy & Security > Accessibility.
+3. In Pages, press Cmd+E. Type the equation. Press Cmd+W. The equation goes in at the caret.
+4. To change it: click it, press Cmd+E.
+
+Edit > Copy as LaTeX and Copy as MathML put the equation on the clipboard as text. File > Insert
+as Pages Equation (LaTeX) makes a native Pages equation instead. Full guide:
+[docs/user-guide.md](docs/user-guide.md).
+
 ## Build
 
 ```
@@ -51,8 +62,13 @@ signs ad-hoc, and you must allow the app again after every build. To make the lo
 4. Delete the key and `.p12` files you made; keep them out of the repository.
 5. Run `scripts/bundle.sh`, open the app, and allow it once in Accessibility.
 
-CLI: `swift run mtr render eq.json out.pdf` (or `.png`) and `swift run mtr dump in.pdf` (payload JSON and descent).
+CLI: `swift run mtr render eq.json out.pdf` (or `.png`), `swift run mtr dump in.pdf` (payload JSON and descent),
+`swift run mtr latex eq.json` and `swift run mtr mathml eq.json` (also read an equation PDF).
 
+Release package: `scripts/release.sh` builds and signs the app (as `scripts/bundle.sh` does), zips it into
+`build/MathTypeRevival-<version>.zip` and prints the SHA-256. It installs nothing.
+
+- [User guide](docs/user-guide.md)
 - [Specification](docs/spec.md)
 - [Phase 1 results](docs/phase1-results.md)
 - [Phase 3 results](docs/phase3-results.md)
