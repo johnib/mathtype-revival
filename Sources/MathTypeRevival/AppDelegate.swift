@@ -12,7 +12,7 @@ private func note(_ msg: String) {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var statusItem: NSStatusItem?
     private var editor: EditorWindowController?
     /// Start of the last open request, for the open-time log.
@@ -39,6 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editorDebug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)),
                             keyEquivalent: "").target = self
         mainMenu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = editorDebug
+        // The fallback (docs/spec.md): a native Pages equation from the LaTeX.
+        if let file = mainMenu.item(withTitle: "File")?.submenu {
+            let at = (file.items.firstIndex { $0.title == MainMenu.updateTitle } ?? file.items.count - 1) + 1
+            file.insertItem(.separator(), at: at)
+            file.insertItem(withTitle: PagesEquationDialog.menuTitle, action: #selector(insertAsPagesEquation(_:)),
+                            keyEquivalent: "", at: at + 1).target = self
+        }
         NSApp.mainMenu = mainMenu
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -156,6 +163,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Activation.activateSelf()
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(insertAsPagesEquation(_:)) {
+            guard let editor, editor.window?.isVisible == true, editor.commitTask == nil else { return false }
+            return editor.host is PagesHost && !editor.equationView.state.equation.root.items.isEmpty
+        }
+        return true
+    }
+
+    /// File > Insert as Pages Equation (LaTeX): closes the editor without a commit, then
+    /// types the LaTeX into Pages' Insert > Equation dialog.
+    @objc func insertAsPagesEquation(_ sender: Any?) {
+        guard let editor, let host = editor.host as? PagesHost, let window = editor.window else { return }
+        let equation = editor.equationView.state.equation
+        guard !equation.root.items.isEmpty else { NSSound.beep(); return }
+        editor.equationView.load(.init())
+        window.performClose(nil)
+        Task { @MainActor in
+            do {
+                var dialog = PagesEquationDialog()
+                dialog.log = { note($0) }
+                try await host.insertNativeEquation(equation, dialog: dialog)
+            } catch {
+                commitFailed(error)
+            }
+        }
     }
 
     /// Closes the editor without a commit (its equation is cleared), then inserts the fixed

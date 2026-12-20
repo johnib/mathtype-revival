@@ -1,0 +1,125 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import MathCore
+import MathExport
+
+/// The fallback (docs/spec.md): put the equation into Pages as a native Pages equation.
+/// Opens Insert > Equation (Cmd+Option+E), puts the LaTeX in its text box and presses Insert,
+/// all through key events and the Accessibility API.
+///
+/// Element lookup uses English titles ("Insert", "Equation…"), like `BaselineShifter`.
+@MainActor
+public struct PagesEquationDialog {
+    public static let menuTitle = "Insert as Pages Equation (LaTeX)"
+    public static let insertButtonTitle = "Insert"
+    public static let insertMenuTitle = "Insert"
+    public static let equationMenuTitle = "Equation\u{2026}"
+    public static let openKey = KeySender.Key(kVK_ANSI_E, [.maskCommand, .maskAlternate])
+
+    public var keys = KeySender()
+    public var timeout: TimeInterval = 3.0
+    public var log: (@MainActor (String) -> Void)?
+
+    public init() {}
+
+    /// Pages must be in front with a text caret (or selection) in a document.
+    public func insert(latex: String, pid: pid_t) async throws {
+        guard AccessibilityPermission.isGranted else { throw PagesBridgeError.noAccessibilityPermission }
+        let app = AXElement.application(pid: pid, messagingTimeout: Float(timeout))
+        try keys.send(Self.openKey)
+        var dialog = try? await wait("equation dialog", timeout: timeout) { Self.findDialog(in: app) }
+        if dialog == nil {
+            // The shortcut can be changed by the user: use the menu.
+            log?("Cmd+Option+E did not open the dialog; trying Insert > Equation…")
+            try Self.pressMenu(app)
+            dialog = try await wait("equation dialog", timeout: timeout) { Self.findDialog(in: app) }
+        }
+        guard let dialog else { throw PagesBridgeError.axElementNotFound("Insert > Equation dialog") }
+        try await fill(dialog.text, with: latex)
+        // Pages renders the preview and enables Insert once the LaTeX parses.
+        let insert = try await wait("Insert button enabled", timeout: timeout) { () -> AXElement? in
+            let b = Self.findDialog(in: app)?.insert
+            return (b?.value(kAXEnabledAttribute) as? Bool) == true ? b : nil
+        }
+        try insert.perform(kAXPressAction, "Insert")
+        do {
+            try await wait("equation dialog to close", timeout: timeout) { Self.findDialog(in: app) == nil ? true : nil }
+        } catch {
+            throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
+        }
+        log?("native equation inserted: \(latex)")
+    }
+
+    /// Puts the text in the dialog's text box: AX value first; if Pages does not take it,
+    /// a paste (the user's clipboard is put back).
+    private func fill(_ text: AXElement, with latex: String) async throws {
+        try? text.set(kAXFocusedAttribute, kCFBooleanTrue, "equation text focus")
+        try? text.set(kAXValueAttribute, latex as CFString, "equation text")
+        try await Task.sleep(for: .milliseconds(150))
+        if text.string(kAXValueAttribute) == latex { return }
+        log?("AX value not taken; pasting the LaTeX")
+        let saved = PasteboardSnapshot()
+        defer { saved.restore() }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(latex, forType: .string)
+        try keys.send(KeySender.Key(kVK_ANSI_A, .maskCommand))
+        try keys.send(.paste)
+        try await Task.sleep(for: .milliseconds(250))
+        guard text.string(kAXValueAttribute) == latex else {
+            throw PagesBridgeError.valueMismatch(expected: latex, actual: text.string(kAXValueAttribute))
+        }
+    }
+
+    /// The dialog ("Edit Equation"): a sheet on a document window with an "Insert" button and
+    /// a text area. Only sheets and popovers are searched: the document window itself has
+    /// other text fields (the inspector's font size) that must not get the LaTeX (#60).
+    static func findDialog(in app: AXElement) -> (insert: AXElement, text: AXElement)? {
+        let windows = (app.value(kAXWindowsAttribute) as? [AXUIElement] ?? []).map(AXElement.init)
+        for w in windows {
+            for root in w.children where root.role == kAXSheetRole || root.role == "AXPopover" {
+                guard let insert = root.find(maxDepth: 2, {
+                    $0.role == kAXButtonRole && $0.string(kAXTitleAttribute) == insertButtonTitle
+                }), let text = root.find(maxDepth: 6, { $0.role == kAXTextAreaRole }) else { continue }
+                return (insert, text)
+            }
+        }
+        return nil
+    }
+
+    static func pressMenu(_ app: AXElement) throws {
+        guard let bar = app.element(kAXMenuBarAttribute),
+              let menu = bar.children.first(where: { $0.string(kAXTitleAttribute) == insertMenuTitle }),
+              let item = menu.find(maxDepth: 3, {
+                  $0.role == kAXMenuItemRole && $0.string(kAXTitleAttribute) == equationMenuTitle
+              })
+        else { throw PagesBridgeError.axElementNotFound("Insert > \(equationMenuTitle)") }
+        try item.perform(kAXPressAction, "Insert > \(equationMenuTitle)")
+    }
+
+    @discardableResult
+    private func wait<T>(_ what: String, timeout: TimeInterval, _ f: () -> T?) async throws -> T {
+        let end = ContinuousClock.now + .seconds(timeout)
+        repeat {
+            if let v = f() { return v }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < end
+        throw PagesBridgeError.axTimeout(what)
+    }
+}
+
+extension PagesHost {
+    /// The fallback: the equation as a native Pages equation, in the place where `commit`
+    /// would put the picture (the selected picture of edit again is replaced).
+    public func insertNativeEquation(_ equation: Equation, dialog: PagesEquationDialog = PagesEquationDialog()) async throws {
+        guard !app.isTerminated else { throw PagesBridgeError.pagesNotRunning }
+        guard AccessibilityPermission.isGranted else { throw PagesBridgeError.noAccessibilityPermission }
+        try await activatePages()
+        switch target {
+        case .lastInsert: try keys.send(.shiftLeft)
+        case .object: try keys.send(.backspace)
+        case .caret, .selection: break
+        }
+        try await dialog.insert(latex: LaTeXWriter.latex(equation), pid: app.processIdentifier)
+    }
+}
