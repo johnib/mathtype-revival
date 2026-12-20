@@ -142,7 +142,7 @@ public struct LinearLayout: Sendable {
         var itemInk: [CGRect] = []
 
         for (i, item) in slot.items.enumerated() {
-            let (before, after) = space(around: i, resolved)
+            let (before, after) = space(around: i, resolved, in: slot.size)
             x += before * full / 100
             switch item {
             case .char(let ch):
@@ -419,10 +419,16 @@ public struct LinearLayout: Sendable {
     }
 
     /// Space before and after item i, in percent of full size.
-    private func space(around i: Int, _ r: [ResolvedChar]) -> (Double, Double) {
+    /// Relations and binary operators get their space only in a slot that is not reduced:
+    /// "these spaces are not used when the operator is in a reduced-size slot such as a
+    /// subscript" (MathType 5 Mac manual p.103). So `i=1` under a sum is set tight.
+    private func space(around i: Int, _ r: [ResolvedChar], in size: SizeRole) -> (Double, Double) {
+        let reduced = size == .sub || size == .subSub
         switch r[i].mathClass {
-        case .binary: return (spacing.binary, spacing.binary)
-        case .relation: return (i == 0 ? 0 : spacing.relation, i == r.count - 1 ? 0 : spacing.relation)
+        case .binary: return reduced ? (0, 0) : (spacing.binary, spacing.binary)
+        case .relation:
+            if reduced { return (0, 0) }
+            return (i == 0 ? 0 : spacing.relation, i == r.count - 1 ? 0 : spacing.relation)
         case .punctuation: return (0, i == r.count - 1 ? 0 : spacing.punctuation)
         default:
             // sin x: space after the name when an operand follows.

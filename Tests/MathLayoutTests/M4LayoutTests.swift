@@ -185,3 +185,27 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     let ink = CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds)
     #expect(close(Double(r.strokes[0].from.x), Double(ink.minX)) && close(Double(r.strokes[0].to.y), Double(ink.maxY)))
 }
+
+// MARK: Operator spacing in reduced slots (#55)
+
+@Test func relationInALimitSlotHasNoOperatorSpace() throws {
+    // MathType 5 Mac manual p.103: thick spaces around relations and operators in full-size
+    // slots, "not used when the operator is in a reduced-size slot such as a subscript".
+    let r = engine.layout(eq(tpl(.bigOperator(.sum, .underOver), Slot(text: "x"), Slot(text: "i=1"), Slot(text: "n"))))
+    let lower = try #require(r.frame(for: path((0, 1))))
+    #expect(lower.size == .sub)
+    // The same three characters side by side at the Subscript size, with no space between them.
+    let tight = ["i", "=", "1"].map { engine.layout(Slot(text: $0, size: .sub)).width }.reduce(0, +)
+    #expect(close(lower.width, tight), "i=1 in a limit: \(lower.width), unspaced: \(tight)")
+    // A full-size slot keeps its relation spaces.
+    let full = engine.layout(Slot(text: "i=1")).width
+    let fullTight = ["i", "=", "1"].map { engine.layout(Slot(text: $0)).width }.reduce(0, +)
+    #expect(close(full, fullTight + 2 * engine.spacing.relation * 12 / 100))
+}
+
+@Test func binaryOperatorInAScriptHasNoOperatorSpace() throws {
+    let r = engine.layout(eq(.char(Char("x")), tpl(.superscript, Slot(text: "n+1"))))
+    let sup = try #require(r.frame(for: path((1, 0))))
+    let tight = ["n", "+", "1"].map { engine.layout(Slot(text: $0, size: .sub)).width }.reduce(0, +)
+    #expect(close(sup.width, tight))
+}

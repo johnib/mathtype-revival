@@ -113,5 +113,6 @@ scripts/bundle.sh        release build, .app bundle (LSUIElement), ad-hoc sign
 | Matrix edits | ^M,A/B/L/R/D/^D add/delete rows and columns around the caret cell; ^M,C and ^M,N use a simple Rows/Columns dialog. A matrix keeps at least 1 x 1. |
 | Embellishments | Go on the character left of the caret (each selected character with a selection); not on templates. Marks over/under are placed by ink, stacked outward; primes add width. |
 | JSON | Format version 3; versions 1 and 2 still read. New kinds: `{"kind":"bigOperator","operator":"sum","limits":"underOver",…}`. |
+| Operator spacing | Space around relations and binary operators (% of Full) only in slots that are not reduced. Subscript and Sub-subscript slots (scripts, limits, labels) get none: "these spaces are not used when the operator is in a reduced-size slot such as a subscript" (MathType 5 Mac manual p.103). TeX does the same in script style. Issue #55. |
 | Over/under-scripts | `limit` template: base, under, over (MTEF order), centered, MATH limit gaps; Cmd+T, Control+L. |
 | Still pending | Bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator, variable row/column. |
