@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var hotKey: AppGatedHotKey?
     /// The app that was in front when the editor opened; Close and Return goes back to it.
     private var returnApp: NSRunningApplication?
+    /// The edit-again read of a Cmd+E; a second Cmd+E during it is ignored.
+    private let editAgain = EditAgainGate()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy hands over to the running one and quits (#47).
@@ -111,7 +113,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             showAccessibilityAlert()
             return
         }
-        Task { @MainActor in
+        let started = editAgain.start { [weak self] in
+            guard let self else { return }
+            // A Close and Return may still be pasting into Pages: let it finish first.
+            await self.editor?.commitTask?.value
+            if let editor = self.editor, editor.window?.isVisible == true {
+                // That commit failed and the editor came back (#75).
+                self.openEditor(returnTo: front, host: editor.host)
+                return
+            }
             var host = PagesHost(app: front)
             do {
                 if let found = try await PagesHost.editSelection(in: front) {
@@ -120,12 +130,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 } else {
                     note("no equation selected: new equation")
                 }
+            } catch PagesBridgeError.selectionNotOnlyEquation {
+                // The close would paste over the text in the selection too.
+                note("edit again: the selection has text besides the equation; select only the equation")
+                NSSound.beep()
+                return
             } catch {
                 note("edit again: \(error)")
             }
             host.log = { note($0) }
-            openEditor(returnTo: front, host: host)
+            self.openEditor(returnTo: front, host: host)
         }
+        if !started { note("edit again already running: Cmd+E ignored") }
     }
 
     @objc func newEquation(_ sender: Any?) {
@@ -152,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 Activation.activateSelf()
                 c.window?.makeKeyAndOrderFront(nil)
             }
-            controller.onCommitError = { [weak self] _, error in self?.commitFailed(error) }
+            controller.onCommitError = { [weak self] c, error in self?.commitFailed(error, editor: c) }
             editor = controller
         }
         // Regular policy while the editor is open, so the main menu shows.
@@ -214,8 +230,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func commitFailed(_ error: Error) {
+    private func commitFailed(_ error: Error, editor c: EditorWindowController? = nil) {
         note("commit failed: \(error)")
+        if let c, c.window?.isVisible == true, NSApp.activationPolicy() != .regular {
+            // A failed Close and Return: the editor is back with the equation (#75). Menu bar
+            // and Dock icon as at open; the next close returns to Pages again.
+            NSApp.setActivationPolicy(.regular)
+            NSApp.applicationIconImage = appIcon
+            if let pages = (c.host as? PagesHost)?.app, !pages.isTerminated { returnApp = pages }
+        }
         Activation.activateSelf()
         if case PagesBridgeError.noAccessibilityPermission = error {
             showAccessibilityAlert()
@@ -224,6 +247,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let alert = NSAlert()
         alert.messageText = "The equation could not be put into the document."
         alert.informativeText = String(describing: error)
+        if let c, c.window?.isVisible == true {
+            alert.informativeText += "\n\nThe equation is still in the editor. Close it again to put it in."
+        }
         alert.runModal()
     }
 
