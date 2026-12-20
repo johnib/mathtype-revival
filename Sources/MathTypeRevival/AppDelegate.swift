@@ -12,7 +12,7 @@ private func note(_ msg: String) {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var editor: EditorWindowController?
     /// Start of the last open request, for the open-time log.
@@ -24,6 +24,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var returnApp: NSRunningApplication?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A second copy hands over to the running one and quits (#47).
+        if let other = SingleInstance.otherInstance() {
+            note("already running (pid \(other.processIdentifier)): hand over and quit")
+            SingleInstance.handOver(to: other) {
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+            return
+        }
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.
@@ -59,35 +67,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         gate.start()
         hotKey = gate
         if let error = gate.lastError { note("hot key: \(error)") }
+        note("Accessibility: \(AccessibilityPermission.isGranted ? "granted" : "not granted")")
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
+                                               queue: .main) { [weak self] note in
+            let window = note.object as? NSWindow
+            MainActor.assumeIsolated { self?.windowDidBecomeKey(window) }
+        }
 
         // Test hook: `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at once,
         // for scripted checks when the status item cannot be reached (#25).
         if UserDefaults.standard.bool(forKey: "MTROpenEditorAtLaunch") { newEquation(nil) }
     }
 
+    /// `open` on the running app (Finder, Dock, Spotlight, `open -a`): a new equation. This is
+    /// the way in when the status item is hidden in a full menu bar (#25).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        note("reopen")
+        newEquation(nil)
+        return false
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// Cmd+E in Pages: edit the selected equation, or a new one.
     private func hotKeyPressed() {
         let front = NSWorkspace.shared.frontmostApplication
         note("hot key Cmd+E (front: \(front?.bundleIdentifier ?? "none"))")
-        openEditor(returnTo: front)
+        if let editor, editor.window?.isVisible == true {
+            note("editor already open: bring it to the front")
+            openEditor(returnTo: front, host: editor.host)
+            return
+        }
+        guard let front, front.bundleIdentifier == Pages.bundleID else { return }
+        guard AccessibilityPermission.isGranted else {
+            Activation.activateSelf()
+            showAccessibilityAlert()
+            return
+        }
+        Task { @MainActor in
+            var host = PagesHost(app: front)
+            do {
+                if let found = try await PagesHost.editSelection(in: front) {
+                    host = found
+                    note("edit again: equation found in the selection")
+                } else {
+                    note("no equation selected: new equation")
+                }
+            } catch {
+                note("edit again: \(error)")
+            }
+            host.log = { note($0) }
+            openEditor(returnTo: front, host: host)
+        }
     }
 
     @objc func newEquation(_ sender: Any?) {
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = NSWorkspace.shared.frontmostApplication
-        openEditor(returnTo: front == .current ? nil : front)
+        if let editor, editor.window?.isVisible == true {
+            openEditor(returnTo: nil, host: editor.host)
+            return
+        }
+        openEditor(returnTo: front == .current ? nil : front, host: StandaloneHost())
     }
 
-    private func openEditor(returnTo front: NSRunningApplication?) {
+    private func openEditor(returnTo front: NSRunningApplication?, host: EquationHost) {
         openStart = .now
-        if front != .current { returnApp = front }
-        let controller = editor ?? {
-            let c = EditorWindowController()
-            c.window?.delegate = self
-            editor = c
-            return c
-        }()
+        if let front, front != .current { returnApp = front }
+        let controller: EditorWindowController
+        if let editor, editor.host === host {
+            controller = editor
+        } else {
+            controller = EditorWindowController(host: host)
+            controller.onClose = { [weak self] _ in self?.editorWillClose() }
+            controller.onUpdated = { c in
+                // File > Update gave the focus to Pages; take it back to keep editing.
+                Activation.activateSelf()
+                c.window?.makeKeyAndOrderFront(nil)
+            }
+            controller.onCommitError = { [weak self] _, error in self?.commitFailed(error) }
+            editor = controller
+        }
         // Regular policy while the editor is open, so the main menu shows.
         NSApp.setActivationPolicy(.regular)
         // The bundle has no icon file, so the Dock shows a blank icon unless we set one
@@ -98,39 +158,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controller.window?.makeKeyAndOrderFront(nil)
     }
 
-    /// Closes the editor (Close and Return gives Pages the caret back), then inserts a fixed
-    /// test PDF at the Pages caret. Stand-in for the M1 commit path.
+    /// Closes the editor without a commit (its equation is cleared), then inserts the fixed
+    /// test equation at the Pages caret.
     @objc func insertTestEquation(_ sender: Any?) {
-        if let window = editor?.window, window.isVisible { window.performClose(nil) }
+        if let editor, let window = editor.window, window.isVisible {
+            editor.equationView.load(.init())
+            window.performClose(nil)
+        }
         Task { @MainActor in
             do {
                 let host = try PagesHost()
+                host.log = { note($0) }
                 try await host.commit(TestEquation.make())
                 note("test equation inserted")
-            } catch PagesBridgeError.noAccessibilityPermission {
-                note("insert test equation: no Accessibility permission, asking")
-                AccessibilityPermission.request()
             } catch {
-                note("insert test equation failed: \(error)")
-                let alert = NSAlert()
-                alert.messageText = "Insert Test Equation failed"
-                alert.informativeText = String(describing: error)
-                alert.runModal()
+                commitFailed(error)
             }
         }
     }
 
-    // MARK: NSWindowDelegate
+    private func commitFailed(_ error: Error) {
+        note("commit failed: \(error)")
+        Activation.activateSelf()
+        if case PagesBridgeError.noAccessibilityPermission = error {
+            showAccessibilityAlert()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "The equation could not be put into the document."
+        alert.informativeText = String(describing: error)
+        alert.runModal()
+    }
 
-    func windowDidBecomeKey(_ notification: Notification) {
-        guard let start = openStart else { return }
+    /// PagesHost needs Accessibility (key events and the Baseline Shift field). macOS does not
+    /// always show its own prompt (#26), so say what to turn on and open the right pane.
+    private func showAccessibilityAlert() {
+        let alert = NSAlert()
+        alert.messageText = "\(AppInfo.name) needs Accessibility permission"
+        alert.informativeText = """
+        To put equations into Pages, \(AppInfo.name) types Cmd+V and sets the baseline for you. \
+        Turn on \(AppInfo.name) in System Settings > Privacy & Security > Accessibility \
+        (on macOS 27: System & App Protection Override), then try again.
+        """
+        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn {
+            AccessibilityPermission.openSettings()
+        }
+    }
+
+    private func windowDidBecomeKey(_ window: NSWindow?) {
+        guard let start = openStart, window === editor?.window else { return }
         openStart = nil
         let ms = (ContinuousClock.now - start) / .milliseconds(1)
         note(String(format: "editor key after %.1f ms (app active: %@)", ms, NSApp.isActive ? "yes" : "no"))
     }
 
-    func windowWillClose(_ notification: Notification) {
-        // Back to menu-bar-only. The window object is kept for the next open.
+    private func editorWillClose() {
+        // Back to menu-bar-only.
         NSApp.setActivationPolicy(.accessory)
         // Close and Return: give the caret back to the app we came from.
         if let app = returnApp, !app.isTerminated {

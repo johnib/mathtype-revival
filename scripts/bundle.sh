@@ -1,5 +1,8 @@
 #!/bin/bash
-# Release build -> build/MathTypeRevival.app (menu bar app, ad-hoc signed).
+# Release build -> build/MathTypeRevival.app (menu bar app).
+# Signing: the identity "MathType Revival Local Signing" if the keychain has it (see README),
+# else ad-hoc. Accessibility permission follows a stable signature, so with the local identity
+# the permission stays across rebuilds; an ad-hoc build must be allowed again each time (#26).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -42,6 +45,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-codesign --force --sign - --timestamp=none "$APP"
+SIGN_IDENTITY="MathType Revival Local Signing"
+if security find-identity -p codesigning | grep -qF "\"$SIGN_IDENTITY\""; then
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
+    echo "signed with \"$SIGN_IDENTITY\""
+else
+    codesign --force --sign - --timestamp=none "$APP"
+    echo "signed ad-hoc (no \"$SIGN_IDENTITY\" identity; Accessibility must be allowed again after each build)"
+fi
 codesign --verify --strict "$APP"
 echo "built $APP ($APP_NAME $VERSION)"
