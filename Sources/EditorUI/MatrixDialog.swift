@@ -6,7 +6,7 @@ import AppKit
 @MainActor
 public enum MatrixDialog {
     /// Largest rows or columns the dialog accepts.
-    public static let maximum = 32
+    nonisolated public static let maximum = 32
 
     /// Shows the dialog modally. Returns nil on Cancel.
     public static func run(rows: Int, columns: Int) -> (rows: Int, columns: Int)? {
@@ -30,7 +30,7 @@ public enum MatrixDialog {
     }
 
     /// The size from the two fields, or nil if either is not a number in 1...maximum.
-    public static func parse(rows: String, columns: String) -> (rows: Int, columns: Int)? {
+    nonisolated public static func parse(rows: String, columns: String) -> (rows: Int, columns: Int)? {
         guard let r = Int(rows.trimmingCharacters(in: .whitespaces)),
               let c = Int(columns.trimmingCharacters(in: .whitespaces)),
               (1...maximum).contains(r), (1...maximum).contains(c) else { return nil }
