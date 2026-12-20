@@ -93,6 +93,21 @@ public final class PagesHost: EquationHost {
         log?("baseline shift at the caret: \(r.before) -> \(r.after)")
     }
 
+    /// The editor closed with an empty equation: delete our picture, as MathType deletes an
+    /// equation whose window closes empty (#85). `.lastInsert`: Shift+Left selects the picture
+    /// that File > Update put in, then Backspace. `.selection` / `.object` (edit again): the
+    /// picture is still selected, Backspace. `.caret`: nothing of ours is in Pages.
+    public func removeEquation() async throws {
+        guard target != .caret else { return }
+        guard !app.isTerminated else { throw PagesBridgeError.pagesNotRunning }
+        guard AccessibilityPermission.isGranted else { throw PagesBridgeError.noAccessibilityPermission }
+        try await activatePages()
+        if target == .lastInsert { try keys.send(.shiftLeft) }
+        try keys.send(.backspace)
+        target = .caret
+        log?("empty equation: picture removed")
+    }
+
     /// Activates Pages and waits until it is the front app.
     public func activatePages() async throws {
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }

@@ -34,6 +34,6 @@ public enum NativeInsertFlow {
             throw error
         }
         editor.equationView.load(.init())
-        editor.window?.performClose(nil)
+        editor.closeWithoutCommit()
     }
 }

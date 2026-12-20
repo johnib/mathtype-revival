@@ -6,7 +6,9 @@ import MathExport
 ///
 /// It is its window's delegate. Closing the window (File > Close and Return, Cmd+W, or the
 /// close button) commits a non-empty equation to the host; File > Update (Cmd+S) commits it and
-/// keeps the window open.
+/// keeps the window open. Closing with an empty equation asks the host to remove its picture
+/// (one put in by Update, or the one opened for editing), as MathType deletes an equation whose
+/// window closes empty (#85).
 @MainActor
 public final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     public static let windowTitle = "Equation"
@@ -99,8 +101,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// window offscreen, where `window.isVisible` stays false (#86).
     public private(set) var isOpen = false
 
+    /// False for a close by `closeWithoutCommit`.
+    private var commitsOnClose = true
+
     public override func showWindow(_ sender: Any?) {
         isOpen = true
+        commitsOnClose = true
         if let window { Presentation.presenter.show(window) }
         window?.makeFirstResponder(equationView)
         bindMenuTargets()
@@ -298,6 +304,28 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         startCommit(pdf) { c in c.onUpdated?(c) }
     }
 
+    /// Closes the window with no commit and no removal: the equation went into the document
+    /// another way (a native Pages equation).
+    public func closeWithoutCommit() {
+        commitsOnClose = false
+        window?.performClose(nil)
+    }
+
+    /// An empty equation on close: the host takes out its picture, after a running commit.
+    private func startRemove() {
+        let host = host
+        let previous = commitTask
+        commitTask = Task { @MainActor [weak self] in
+            await previous?.value
+            do {
+                try await host.removeEquation()
+            } catch {
+                if let self { onCommitError?(self, error) }
+            }
+            self?.commitTask = nil
+        }
+    }
+
     private func startCommit(_ pdf: EquationPDF, then done: @escaping @MainActor (EditorWindowController) -> Void) {
         let host = host
         commitTask = Task { @MainActor [weak self] in
@@ -327,7 +355,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         unbindMenuTargets()
         let pdf = currentPDF()
         onClose?(self)
-        // An empty equation inserts nothing.
-        if let pdf { startCommit(pdf) { _ in } }
+        guard commitsOnClose else { return }
+        // An empty equation inserts nothing and removes the host's picture (#85).
+        if let pdf { startCommit(pdf) { _ in } } else { startRemove() }
     }
 }

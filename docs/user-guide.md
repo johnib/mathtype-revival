@@ -37,6 +37,9 @@ again.
 The equation goes in at the caret, on the text baseline. The caret is after it, so you can go on
 typing. An empty equation puts nothing in. Your clipboard is kept.
 
+To delete an equation from the editor, empty it (Cmd+A, Delete) and close: the equation that
+File > Update put in, or the one you opened to edit, is taken out of Pages.
+
 ## Edit an equation again
 
 1. Click the equation in Pages once, or put the caret right after it.

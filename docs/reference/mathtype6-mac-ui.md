@@ -154,6 +154,12 @@ Shortcuts below: K7/MN7 Mac column unless noted. `^` = Control.
 | Window | Minimize ⌘M; Zoom; Bring All to Front; open windows | Inferred (7.x) |
 | Help | MathType Help ⌘?; MathType Tutorials; MathType on the Web ▸; Unlock/Register MathType | Inferred (7.x) |
 
+Close with an empty equation (#85): M5 p.70 says only that closing the MathType window updates
+the document with the window's equation; it does not cover an empty window. We apply that rule:
+the document gets what the window holds, so an empty window deletes the equation (the picture
+put in by File > Update, or the one opened for editing), with no alert. A new equation that was
+never put in leaves nothing. Confidence: Inferred (M5 p.70); the exact 6.x behavior is a gap.
+
 ## 5. Keyboard shortcuts (Mac)
 
 Rule: Mac uses Cmd where Windows uses Ctrl, with these exceptions.
@@ -304,5 +310,6 @@ Rows (2), Columns (2); [ ] Equal column widths; Column alignment: Left / Center 
 - Mac 6.x pictures of Define Spacing, Define Sizes, Matrix, Workspace Preferences (we have Windows 7.x pictures and a Mac 5.x Define Styles).
 - Labels of Define Spacing rows 8-30.
 - Default window size and default zoom.
+- What 6.x does when an equation window from a document closes empty (we delete the equation, #85).
 - Whether 6.7h changed any default shortcut versus 7.x (for example Delete Column ^M,^D in the Mac picture vs ^M,Shift+D in 7.x docs).
 - The 2013 MacBook (issue #5) can close all of these in one session.
