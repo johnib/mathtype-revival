@@ -24,10 +24,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     public var onClose: ((EditorWindowController) -> Void)?
     /// Called after File > Update committed (the host may have taken the focus).
     public var onUpdated: ((EditorWindowController) -> Void)?
-    /// Called when a commit fails.
+    /// Called when a commit fails. After a failed Close and Return the window is open again
+    /// with the equation (#75).
     public var onCommitError: ((EditorWindowController, Error) -> Void)?
-    /// The running commit, if any (tests and the app wait on it).
+    /// The running commit, or the last queued one (tests and the app wait on it).
     public private(set) var commitTask: Task<Void, Never>?
+    private var commitGeneration = 0
 
     /// "Equation in <document>" when the host names a document, else "Equation" (#41).
     public static func title(document: String?) -> String {
@@ -261,19 +263,40 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// File > Update: commit and keep editing.
     @objc public func updateHost(_ sender: Any?) {
         guard commitTask == nil, let pdf = currentPDF() else { NSSound.beep(); return }
-        startCommit(pdf) { c in c.onUpdated?(c) }
+        startCommit(pdf, reopenOnError: false) { c in
+            // A close while the commit ran: the window stays closed.
+            if c.window?.isVisible == true { c.onUpdated?(c) }
+        }
     }
 
-    private func startCommit(_ pdf: EquationPDF, then done: @escaping @MainActor (EditorWindowController) -> Void) {
+    /// Commits are serialized: one waits for the one before it (#74). A close during File >
+    /// Update then commits after it, against the picture that Update put in, and each commit
+    /// takes and restores the user's clipboard on its own.
+    ///
+    /// `reopenOnError` (Close and Return): if the commit fails, the window comes back with the
+    /// equation before `onCommitError`, so nothing is lost (#75).
+    private func startCommit(_ pdf: EquationPDF, reopenOnError: Bool,
+                             then done: @escaping @MainActor (EditorWindowController) -> Void) {
         let host = host
+        let previous = commitTask
+        commitGeneration += 1
+        let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
+            await previous?.value
             do {
                 try await host.commit(pdf)
                 if let self { done(self) }
             } catch {
-                if let self { onCommitError?(self, error) }
+                if let self {
+                    if reopenOnError {
+                        self.showWindow(nil)
+                        self.window?.makeKeyAndOrderFront(nil)
+                    }
+                    self.onCommitError?(self, error)
+                }
             }
-            self?.commitTask = nil
+            // A later commit may be queued: leave its task in place.
+            if let self, self.commitGeneration == generation { self.commitTask = nil }
         }
     }
 
@@ -293,6 +316,6 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let pdf = currentPDF()
         onClose?(self)
         // An empty equation inserts nothing.
-        if let pdf { startCommit(pdf) { _ in } }
+        if let pdf { startCommit(pdf, reopenOnError: true) { _ in } }
     }
 }
