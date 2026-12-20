@@ -180,19 +180,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return true
     }
 
-    /// File > Insert as Pages Equation (LaTeX): closes the editor without a commit, then
-    /// types the LaTeX into Pages' Insert > Equation dialog.
+    /// File > Insert as Pages Equation (LaTeX): types the LaTeX into Pages' Insert > Equation
+    /// dialog, then closes the editor without a commit. On failure the editor keeps the
+    /// equation (#64).
     @objc func insertAsPagesEquation(_ sender: Any?) {
-        guard let editor, let host = editor.host as? PagesHost, let window = editor.window else { return }
-        let equation = editor.equationView.state.equation
-        guard !equation.root.items.isEmpty else { NSSound.beep(); return }
-        editor.equationView.load(.init())
-        window.performClose(nil)
+        guard let editor, let host = editor.host as? PagesHost else { return }
         Task { @MainActor in
             do {
-                var dialog = PagesEquationDialog()
-                dialog.log = { note($0) }
-                try await host.insertNativeEquation(equation, dialog: dialog)
+                try await NativeInsertFlow.run(editor, inserter: host)
+                note("native equation inserted")
             } catch {
                 commitFailed(error)
             }
