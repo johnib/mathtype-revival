@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let window = note.object as? NSWindow
             MainActor.assumeIsolated { self?.windowDidBecomeKey(window) }
         }
+
+        // Test hook: `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at once,
+        // for scripted checks when the status item cannot be reached (#25).
+        if UserDefaults.standard.bool(forKey: "MTROpenEditorAtLaunch") { newEquation(nil) }
     }
 
     /// `open` on the running app (Finder, Dock, Spotlight, `open -a`): a new equation. This is

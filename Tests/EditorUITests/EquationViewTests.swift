@@ -99,8 +99,8 @@ private func makeView() -> EquationView {
     #expect(v.accessibilityValue() as? String == "x\u{3B1}")
     #expect(v.state.currentSlot.resolved().last?.style == .lcGreek)
     #expect(!c.statusLabel.stringValue.hasSuffix("…"))
-    // Cmd+F (fraction, M2) is consumed but changes nothing yet.
-    #expect(v.performKeyEquivalent(with: Keys.letter("f", .command)))
+    // Cmd+I (integral, M4) is consumed but changes nothing yet.
+    #expect(v.performKeyEquivalent(with: Keys.letter("i", .command)))
     #expect(v.accessibilityValue() as? String == "x\u{3B1}")
     // Cmd+C is not a shortcut: it goes on to the Edit menu.
     #expect(!v.performKeyEquivalent(with: Keys.letter("c", .command)))

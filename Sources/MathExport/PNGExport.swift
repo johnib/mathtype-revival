@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// Renders an equation to PNG with the same renderer as the screen and the PDF.
 public enum PNGWriter {
     public static func make(_ equation: Equation, scale: Double = 4, background: CGColor? = CGColor(gray: 1, alpha: 1),
-                            layout engine: LinearLayout = LinearLayout()) throws -> Data {
+                            layout engine: LinearLayout = LinearLayout(), showEmptySlots: Bool = false) throws -> Data {
         let row = engine.layout(equation.root)
         let page = PageGeometry(row)
         let pw = max(1, Int(ceil(page.size.width * scale))), ph = max(1, Int(ceil(page.size.height * scale)))
@@ -22,7 +22,7 @@ public enum PNGWriter {
             ctx.fill(CGRect(x: 0, y: 0, width: pw, height: ph))
         }
         ctx.scaleBy(x: scale, y: scale)
-        Renderer.draw(row, in: ctx, at: page.origin)
+        Renderer.draw(row, in: ctx, at: page.origin, showEmptySlots: showEmptySlots)
         guard let image = ctx.makeImage() else { throw CocoaError(.fileWriteUnknown) }
         let out = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else {

@@ -36,22 +36,31 @@ extension Char: Codable {
     }
 }
 
-/// An element of a slot. Templates and spaces come in M2 and later.
+/// An element of a slot: a character or a template.
 public enum Item: Equatable, Sendable {
     case char(Char)
+    case template(Template)
 
     public var char: Char? {
-        switch self { case .char(let c): c }
+        if case .char(let c) = self { return c }
+        return nil
+    }
+
+    public var template: Template? {
+        if case .template(let t) = self { return t }
+        return nil
     }
 }
 
 extension Item: Codable {
-    private enum CodingKeys: String, CodingKey { case char }
+    private enum CodingKeys: String, CodingKey { case char, template }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if c.contains(.char) {
             self = .char(try c.decode(Char.self, forKey: .char))
+        } else if c.contains(.template) {
+            self = .template(try c.decode(Template.self, forKey: .template))
         } else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                                                     debugDescription: "unknown item kind"))
@@ -62,6 +71,7 @@ extension Item: Codable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .char(let ch): try c.encode(ch, forKey: .char)
+        case .template(let t): try c.encode(t, forKey: .template)
         }
     }
 }
@@ -85,7 +95,8 @@ public struct Slot: Equatable, Codable, Sendable {
 /// An equation document.
 public struct Equation: Equatable, Sendable {
     /// Version of the JSON format. Bump it when the encoding changes.
-    public static let currentFormatVersion = 1
+    /// 1: characters only (M1). 2: templates (M2).
+    public static let currentFormatVersion = 2
 
     public var formatVersion: Int
     public var root: Slot
@@ -97,15 +108,50 @@ public struct Equation: Equatable, Sendable {
 
     /// The slot at `path`, or nil if the path does not exist.
     public func slot(at path: SlotPath) -> Slot? {
-        path.steps.isEmpty ? root : nil // No templates before M2.
+        var slot = root
+        for step in path.steps {
+            guard step.item >= 0, step.item < slot.items.count, let t = slot.items[step.item].template,
+                  step.slot >= 0, step.slot < t.slots.count else { return nil }
+            slot = t.slots[step.slot]
+        }
+        return slot
     }
 
     /// Runs `body` on the slot at `path`. Returns false if the path does not exist.
     @discardableResult
     public mutating func modifySlot(at path: SlotPath, _ body: (inout Slot) -> Void) -> Bool {
-        guard path.steps.isEmpty else { return false }
-        body(&root)
+        guard slot(at: path) != nil else { return false }
+        Self.modify(&root, path.steps[...], body)
         return true
+    }
+
+    private static func modify(_ slot: inout Slot, _ steps: ArraySlice<SlotPath.Step>, _ body: (inout Slot) -> Void) {
+        guard let step = steps.first else { body(&slot); return }
+        guard case .template(var t) = slot.items[step.item] else { return }
+        modify(&t.slots[step.slot], steps.dropFirst(), body)
+        slot.items[step.item] = .template(t)
+    }
+
+    /// The template that holds the slot at `path` (nil for the root).
+    public func template(holding path: SlotPath) -> Template? {
+        guard let parent = path.parent else { return nil }
+        return slot(at: parent.path)?.items[parent.item].template
+    }
+
+    /// Every slot path in depth-first order: a slot, then the slots of each of
+    /// its templates from left to right, each template's slots in slot order.
+    /// The root comes first. This is the Tab order.
+    public var slotPaths: [SlotPath] {
+        var out: [SlotPath] = []
+        func walk(_ slot: Slot, _ path: SlotPath) {
+            out.append(path)
+            for (i, item) in slot.items.enumerated() {
+                guard let t = item.template else { continue }
+                for (k, s) in t.slots.enumerated() { walk(s, path.appending(item: i, slot: k)) }
+            }
+        }
+        walk(root, .root)
+        return out
     }
 }
 
@@ -123,4 +169,34 @@ extension Equation: Codable {
         try c.encode(formatVersion, forKey: .formatVersion)
         try c.encode(root, forKey: .root)
     }
+}
+
+extension Slot {
+    /// True when the slot has no items.
+    public var isEmpty: Bool { items.isEmpty }
+
+    /// A plain-text form for tests and accessibility, e.g. `x^(2)+(1)/(2)`.
+    public var linearText: String {
+        items.map { item -> String in
+            switch item {
+            case .char(let c): return String(Character(c.scalar))
+            case .template(let t): return t.linearText
+            }
+        }.joined()
+    }
+
+    /// Sets this slot's size and the sizes of all nested slots from the template rules.
+    public mutating func resize(to size: SizeRole) {
+        self.size = size
+        for i in items.indices {
+            guard case .template(var t) = items[i] else { continue }
+            let sizes = t.kind.slotSizes(in: size)
+            for k in t.slots.indices { t.slots[k].resize(to: sizes[k]) }
+            items[i] = .template(t)
+        }
+    }
+}
+
+extension Equation {
+    public var linearText: String { root.linearText }
 }

@@ -2,40 +2,110 @@ import CoreText
 import Foundation
 import MathCore
 
-/// One drawn character: a CoreText line at a pen position on the baseline.
+/// One drawn character: a CoreText line at a pen position on a baseline.
 public struct GlyphRun: @unchecked Sendable {
     public var line: CTLine
     public var font: CTFont
     public var style: Style
     /// Pen x of the glyph (after any space before it).
     public var x: Double
+    /// Baseline y of the glyph (0 for the root slot, y up).
+    public var y: Double = 0
     public var advance: Double
     public var ascent: Double
     public var descent: Double
 }
 
-/// A laid-out row. Baseline at y = 0, y goes up.
+/// A filled rectangle: fraction bars and radical overbars.
+public struct Rule: Equatable, Sendable {
+    public var rect: CGRect
+}
+
+/// A stretchy glyph from the MATH table (fence, radical), drawn at `origin`.
+public struct StretchedGlyph: @unchecked Sendable {
+    public var font: MathFont
+    public var construction: GlyphConstruction
+    /// Glyph origin (baseline-left), y up.
+    public var origin: CGPoint
+    /// Ink bounds at `origin`.
+    public var bounds: CGRect
+}
+
+/// A straight stroke: the bar of a diagonal fraction.
+public struct Stroke: Equatable, Sendable {
+    public var from: CGPoint
+    public var to: CGPoint
+    public var width: Double
+}
+
+/// Where a slot sits in the layout. All values in layout points, y up.
+public struct SlotFrame: Equatable, Sendable {
+    public var path: SlotPath
+    public var size: SizeRole
+    /// Baseline-left point of the slot.
+    public var origin: CGPoint
+    public var width: Double
+    public var ascent: Double
+    public var descent: Double
+    /// Insertion point x (absolute) for each gap 0 ... items.count.
+    public var caretX: [Double]
+    /// The dotted box of an empty slot (absolute), or nil if the slot has items.
+    public var emptyBox: CGRect?
+
+    public var rect: CGRect {
+        CGRect(x: origin.x, y: origin.y - descent, width: width, height: ascent + descent)
+    }
+}
+
+/// A laid-out equation (or one slot as the root). Baseline at y = 0, y goes up.
 public struct RowLayout: @unchecked Sendable {
     public var runs: [GlyphRun]
-    /// Insertion point x for each gap 0 ... items.count.
+    /// Insertion point x for each gap of the root slot.
     public var caretX: [Double]
     public var width: Double
     public var ascent: Double
     public var descent: Double
-    /// Union of the glyph outlines (may stick out of the advance box, e.g. italic f).
+    /// Union of everything drawn (glyph outlines, rules, stretchy glyphs, empty
+    /// slot boxes). May stick out of the advance box, e.g. italic f.
     public var inkBounds: CGRect
+    public var rules: [Rule] = []
+    public var glyphs: [StretchedGlyph] = []
+    public var strokes: [Stroke] = []
+    /// Every slot, in depth-first (Tab) order; the root is first.
+    public var slots: [SlotFrame] = []
 
     public var box: Box { Box(width: width, ascent: ascent, descent: descent) }
 
-    /// The gap index nearest to `x`.
-    public func hitTest(x: Double) -> Int {
+    public func frame(for path: SlotPath) -> SlotFrame? { slots.first { $0.path == path } }
+
+    /// The gap index of the root slot nearest to `x`.
+    public func hitTest(x: Double) -> Int { Self.nearest(caretX, x) }
+
+    /// The insertion point for a point in layout coordinates: the smallest slot
+    /// that contains the point (else the nearest slot), and its nearest gap.
+    public func hitTest(_ p: CGPoint) -> Cursor {
+        let containing = slots.filter { $0.rect.insetBy(dx: -0.5, dy: -0.5).contains(p) }
+        let frame = containing.min { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }
+            ?? slots.min { Self.distance(p, $0.rect) < Self.distance(p, $1.rect) }
+        guard let frame else { return Cursor(index: 0) }
+        return Cursor(path: frame.path, index: Self.nearest(frame.caretX, Double(p.x)))
+    }
+
+    /// Index of the value in `xs` nearest to `x` (the first on a tie).
+    public static func nearest(_ xs: [Double], _ x: Double) -> Int {
         var best = 0
-        for i in caretX.indices where abs(caretX[i] - x) < abs(caretX[best] - x) { best = i }
+        for i in xs.indices where abs(xs[i] - x) < abs(xs[best] - x) { best = i }
         return best
+    }
+
+    private static func distance(_ p: CGPoint, _ r: CGRect) -> Double {
+        let dx = max(r.minX - p.x, 0, p.x - r.maxX), dy = max(r.minY - p.y, 0, p.y - r.maxY)
+        return Double(dx * dx + dy * dy)
     }
 }
 
-/// Lays out one slot as a single row (M1: characters only).
+/// Lays out an equation: characters with auto styles and spacing, and the M2
+/// templates with the STIX Two Math MATH constants at the slot's size.
 public struct LinearLayout: Sendable {
     public var fonts: FontTable
     public var sizes: SizeTable
@@ -47,50 +117,298 @@ public struct LinearLayout: Sendable {
         self.spacing = spacing
     }
 
+    public func layout(_ equation: Equation) -> RowLayout { layout(equation.root) }
+
     public func layout(_ slot: Slot) -> RowLayout {
+        let p = layoutSlot(slot, path: .root)
+        return RowLayout(runs: p.runs, caretX: p.slots[0].caretX, width: p.width, ascent: p.ascent,
+                         descent: p.descent, inkBounds: p.ink.isNull ? .zero : p.ink, rules: p.rules,
+                         glyphs: p.glyphs, strokes: p.strokes, slots: p.slots)
+    }
+
+    /// The MATH-table font at the size of a role. Constants come from it.
+    public func mathFont(_ role: SizeRole) -> MathFont { MathFontCache.font(size: sizes.points(role)) }
+
+    // MARK: Slots
+
+    private func layoutSlot(_ slot: Slot, path: SlotPath) -> Piece {
         let resolved = slot.resolved()
         let full = sizes.fullPoints
-        var runs: [GlyphRun] = []
+        let points = sizes.points(slot.size)
+        var piece = Piece()
         var caretX: [Double] = [0]
         var x = 0.0
-        var ascent = 0.0, descent = 0.0
-        var ink = CGRect.null
+        var children = Piece()
+        var itemInk: [CGRect] = []
 
         for (i, item) in slot.items.enumerated() {
-            let ch = item.char!
-            let r = resolved[i]
-            let points = sizes.points(ch.size ?? slot.size)
-            let font = fonts.font(for: r.style, points: points)
-            let attrs: [NSAttributedString.Key: Any] = [
-                NSAttributedString.Key(kCTFontAttributeName as String): font,
-                // Fill with the context color, so the renderer can pick the color.
-                NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
-            ]
-            let line = CTLineCreateWithAttributedString(
-                NSAttributedString(string: String(Character(ch.scalar)), attributes: attrs))
-            var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
-            let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
-
             let (before, after) = space(around: i, resolved)
             x += before * full / 100
-            runs.append(GlyphRun(line: line, font: font, style: r.style, x: x, advance: advance,
-                                 ascent: Double(a), descent: Double(d)))
-            let glyphInk = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-            if !glyphInk.isEmpty { ink = ink.union(glyphInk.offsetBy(dx: x, dy: 0)) }
-            x += advance + after * full / 100
+            switch item {
+            case .char(let ch):
+                let r = resolved[i]
+                let font = fonts.font(for: r.style, points: sizes.points(ch.size ?? slot.size))
+                let line = Self.line(String(Character(ch.scalar)), font)
+                var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
+                let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
+                piece.runs.append(GlyphRun(line: line, font: font, style: r.style, x: x, advance: advance,
+                                           ascent: Double(a), descent: Double(d)))
+                let glyphInk = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+                let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: 0)
+                piece.ink = piece.ink.union(placed)
+                itemInk.append(placed)
+                piece.ascent = max(piece.ascent, Double(a))
+                piece.descent = max(piece.descent, Double(d))
+                x += advance
+            case .template(let t):
+                let base = i > 0 ? itemInk[i - 1] : nil
+                var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base)
+                tp.translate(dx: x, dy: 0)
+                itemInk.append(tp.ink)
+                piece.ink = piece.ink.union(tp.ink)
+                piece.ascent = max(piece.ascent, tp.ascent)
+                piece.descent = max(piece.descent, tp.descent)
+                x += tp.width
+                children.merge(tp)
+            }
+            x += after * full / 100
             caretX.append(x)
-            ascent = max(ascent, Double(a))
-            descent = max(descent, Double(d))
         }
 
+        var emptyBox: CGRect?
+        // An empty slot is as tall as a Variable letter at the slot size.
+        let v = fonts.font(for: .variable, points: points)
         if slot.items.isEmpty {
-            // An empty slot is as tall as a Variable letter at the slot size.
-            let font = fonts.font(for: .variable, points: sizes.points(slot.size))
-            ascent = Double(CTFontGetAscent(font))
-            descent = Double(CTFontGetDescent(font))
+            piece.ascent = Double(CTFontGetAscent(v))
+            piece.descent = Double(CTFontGetDescent(v))
+            x = spacing.emptySlotWidth * points / 100
+            let inset = spacing.emptySlotInset * points / 100
+            let box = CGRect(x: inset, y: 0, width: x - 2 * inset, height: spacing.emptySlotHeight * points / 100)
+            emptyBox = box
+            piece.ink = box
+        } else if !slot.items.contains(where: { $0.char != nil }) {
+            // Only templates: keep at least the line height of the slot, so the caret has a size.
+            piece.ascent = max(piece.ascent, Double(CTFontGetAscent(v)))
+            piece.descent = max(piece.descent, Double(CTFontGetDescent(v)))
         }
-        return RowLayout(runs: runs, caretX: caretX, width: x, ascent: ascent, descent: descent,
-                         inkBounds: ink.isNull ? .zero : ink)
+        piece.width = x
+        piece.slots = [SlotFrame(path: path, size: slot.size, origin: .zero, width: x, ascent: piece.ascent,
+                                 descent: piece.descent, caretX: caretX, emptyBox: emptyBox)]
+        piece.merge(children)
+        return piece
+    }
+
+    // MARK: Templates
+
+    /// Lays out template `t` (item `item` of the slot at `path`). x = 0 is the template's left edge.
+    private func layoutTemplate(_ t: Template, path: SlotPath, item: Int, slotSize: SizeRole,
+                                baseInk: CGRect?) -> Piece {
+        let slots = t.slots.indices.map { layoutSlot(t.slots[$0], path: path.appending(item: item, slot: $0)) }
+        let points = sizes.points(slotSize)
+        let mf = mathFont(slotSize)
+        let c = mf.constants
+        switch t.kind {
+        case .fraction, .reducedFraction:
+            return fraction(num: slots[0], den: slots[1], c: c, points: points,
+                            display: t.kind == .fraction && spacing.fullFractionUsesDisplayGaps)
+        case .diagonalFraction:
+            return diagonalFraction(num: slots[0], den: slots[1], c: c)
+        case .slashFraction:
+            return slashFraction(num: slots[0], den: slots[1], slotSize: slotSize)
+        case .superscript, .subscript, .subSuperscript:
+            return scripts(t.kind, slots, c: c, baseInk: baseInk ?? .zero)
+        case .squareRoot:
+            return radical(slots[0], index: nil, slotSize: slotSize, font: mf)
+        case .nthRoot:
+            return radical(slots[0], index: slots[1], slotSize: slotSize, font: mf)
+        case .parentheses, .brackets, .braces, .absoluteValue:
+            return fence(t.kind, slots[0], font: mf, points: points)
+        }
+    }
+
+    private func fraction(num: Piece, den: Piece, c: MathConstants, points: Double, display: Bool) -> Piece {
+        var num = num, den = den
+        let rule = c.fractionRuleThickness, axis = c.axisHeight
+        let shiftUp = display ? c.fractionNumeratorDisplayStyleShiftUp : c.fractionNumeratorShiftUp
+        let shiftDown = display ? c.fractionDenominatorDisplayStyleShiftDown : c.fractionDenominatorShiftDown
+        let gapNum = display ? c.fractionNumDisplayStyleGapMin : c.fractionNumeratorGapMin
+        let gapDen = display ? c.fractionDenomDisplayStyleGapMin : c.fractionDenominatorGapMin
+        // Shifts from the MATH table, raised so the ink keeps the minimum gap to the bar.
+        let u = max(shiftUp, axis + rule / 2 + gapNum - Double(num.ink.minY))
+        let v = max(shiftDown, Double(den.ink.maxY) + gapDen + rule / 2 - axis)
+        let overhang = spacing.fractionBarOverhang * points / 100
+        let w = max(num.width, den.width) + 2 * overhang
+        num.translate(dx: (w - num.width) / 2, dy: u)
+        den.translate(dx: (w - den.width) / 2, dy: -v)
+        var p = Piece()
+        p.width = w
+        p.addRule(CGRect(x: 0, y: axis - rule / 2, width: w, height: rule))
+        p.merge(num)
+        p.merge(den)
+        return p
+    }
+
+    private func diagonalFraction(num: Piece, den: Piece, c: MathConstants) -> Piece {
+        var num = num, den = den
+        let axis = c.axisHeight, gap = c.skewedFractionVerticalGap, hgap = c.skewedFractionHorizontalGap
+        // Numerator ink just above the axis, denominator ink just below it.
+        num.translate(dx: 0, dy: axis + gap / 2 - Double(num.ink.minY))
+        den.translate(dx: num.width + hgap, dy: axis - gap / 2 - Double(den.ink.maxY))
+        var p = Piece()
+        p.width = num.width + hgap + den.width
+        let bottom = Double(den.ink.minY), top = Double(num.ink.maxY)
+        let x0 = num.width + hgap * 0.15, x1 = num.width + hgap * 0.85
+        p.addStroke(Stroke(from: CGPoint(x: x0, y: bottom), to: CGPoint(x: x1, y: top),
+                           width: c.fractionRuleThickness))
+        p.merge(num)
+        p.merge(den)
+        return p
+    }
+
+    private func slashFraction(num: Piece, den: Piece, slotSize: SizeRole) -> Piece {
+        var num = num, den = den
+        let points = sizes.points(slotSize)
+        let font = fonts.font(for: .text, points: points)
+        let line = Self.line("/", font)
+        var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
+        let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
+        let gap = spacing.slashGap * points / 100
+        var p = Piece()
+        let slashX = num.width + gap
+        p.runs.append(GlyphRun(line: line, font: font, style: .text, x: slashX, advance: advance,
+                               ascent: Double(a), descent: Double(d)))
+        p.ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds).offsetBy(dx: slashX, dy: 0)
+        p.ascent = Double(a)
+        p.descent = Double(d)
+        den.translate(dx: slashX + advance + gap, dy: 0)
+        p.width = slashX + advance + gap + den.width
+        p.merge(num)
+        p.merge(den)
+        return p
+    }
+
+    private func scripts(_ kind: TemplateKind, _ slots: [Piece], c: MathConstants, baseInk: CGRect) -> Piece {
+        var p = Piece()
+        let sub: Piece? = kind == .superscript ? nil : slots[0]
+        let sup: Piece? = kind == .subscript ? nil : slots[kind == .subSuperscript ? 1 : 0]
+        var u = 0.0, v = 0.0
+        if let s = sup {
+            u = max(c.superscriptShiftUp, Double(baseInk.maxY) - c.superscriptBaselineDropMax,
+                    c.superscriptBottomMin - Double(s.ink.minY))
+        }
+        if let s = sub {
+            v = max(c.subscriptShiftDown, Double(s.ink.maxY) - c.subscriptTopMax,
+                    c.subscriptBaselineDropMin - Double(baseInk.minY))
+        }
+        if let a = sup, let b = sub {
+            // Keep the minimum gap between the superscript bottom and the subscript top.
+            let gap = (u + Double(a.ink.minY)) - (Double(b.ink.maxY) - v)
+            if gap < c.subSuperscriptGapMin {
+                let need = c.subSuperscriptGapMin - gap
+                // First raise the superscript up to its limit, then lower the subscript.
+                let raise = max(0, min(need, c.superscriptBottomMaxWithSubscript - (u + Double(a.ink.minY))))
+                u += raise
+                v += need - raise
+            }
+        }
+        var w = 0.0
+        if var s = sup { s.translate(dx: 0, dy: u); w = max(w, s.width); p.merge(s) }
+        if var s = sub { s.translate(dx: 0, dy: -v); w = max(w, s.width); p.merge(s) }
+        p.width = w + c.spaceAfterScript
+        return p
+    }
+
+    private func radical(_ radicand: Piece, index: Piece?, slotSize: SizeRole, font mf: MathFont) -> Piece {
+        var rad = radicand
+        let c = mf.constants
+        let points = sizes.points(slotSize)
+        let cap = Double(CTFontGetCapHeight(fonts.font(for: .text, points: points)))
+        let rule = c.radicalRuleThickness
+        var gap = slotSize == .full ? c.radicalDisplayStyleVerticalGap : c.radicalVerticalGap
+        // Content height: the ink, but at least the cap height, so √x and √b match.
+        let top = max(Double(rad.ink.maxY), cap), bottom = min(Double(rad.ink.minY), 0)
+        let need = top - bottom + gap + rule
+        let g = mf.glyph(for: "\u{221A}") ?? 0
+        let cons = mf.verticalVariant(for: g, minHeight: need)
+        let b = mf.bounds(of: cons)
+        // Extra glyph height goes half above, half below (OpenType MATH spec).
+        if Double(b.height) > need { gap += (Double(b.height) - need) / 2 }
+        let glyphTop = top + gap + rule
+
+        var p = Piece()
+        var x = 0.0
+        var idx = index
+        if var d = idx {
+            // Index: kern before, raised from the radical bottom, kern after (negative: overlaps the sign).
+            let glyphBottom = glyphTop - Double(b.height)
+            let raise = Double(c.radicalDegreeBottomRaisePercent) / 100 * Double(b.height)
+            d.translate(dx: c.radicalKernBeforeDegree, dy: glyphBottom + raise - Double(d.ink.minY))
+            x = max(0, c.radicalKernBeforeDegree + d.width + c.radicalKernAfterDegree)
+            idx = d
+        }
+        let origin = CGPoint(x: x - Double(b.minX), y: glyphTop - Double(b.maxY))
+        let placed = b.offsetBy(dx: origin.x, dy: origin.y)
+        p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin, bounds: placed))
+        let hgap = spacing.radicalHorizontalGap * points / 100
+        let radX = Double(placed.maxX) + hgap
+        rad.translate(dx: radX, dy: 0)
+        let end = radX + rad.width + hgap
+        // The overbar starts inside the sign's top stroke, so they join without a seam.
+        p.addRule(CGRect(x: Double(placed.maxX) - rule, y: glyphTop - rule,
+                         width: end - Double(placed.maxX) + rule, height: rule))
+        p.ascent = max(p.ascent, glyphTop + c.radicalExtraAscender)
+        p.width = end
+        p.merge(rad)
+        if let d = idx {
+            p.merge(d)
+            p.width = max(p.width, d.width + c.radicalKernBeforeDegree)
+        }
+        return p
+    }
+
+    private func fence(_ kind: TemplateKind, _ content: Piece, font mf: MathFont, points: Double) -> Piece {
+        var content = content
+        let c = mf.constants
+        let axis = c.axisHeight
+        let chars = kind.fenceCharacters!
+        let over = spacing.fenceOverhang * points / 100
+        // Symmetric about the axis, covering the content ink plus the overhang.
+        let half = max(Double(content.ink.maxY) - axis, axis - Double(content.ink.minY)) + over
+        let need = 2 * half
+
+        var p = Piece()
+        func place(_ s: Unicode.Scalar, at x: Double) -> Double {
+            let g = mf.glyph(for: Character(s)) ?? 0
+            let cons = mf.verticalVariant(for: g, minHeight: need)
+            let b = mf.bounds(of: cons)
+            var first = cons.glyphs.first?.glyph ?? g
+            let advance = Double(CTFontGetAdvancesForGlyphs(mf.ctFont, .horizontal, &first, nil, 1))
+            // Center the ink on the math axis.
+            let origin = CGPoint(x: x, y: axis - Double(b.midY))
+            let placed = b.offsetBy(dx: origin.x, dy: origin.y)
+            p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin, bounds: placed))
+            p.ascent = max(p.ascent, Double(placed.maxY))
+            p.descent = max(p.descent, -Double(placed.minY))
+            return max(advance, Double(placed.maxX) - x)
+        }
+        let gap = spacing.fenceGap * points / 100
+        let left = place(chars.open, at: 0)
+        content.translate(dx: left + gap, dy: 0)
+        let right = place(chars.close, at: left + gap + content.width + gap)
+        p.width = left + gap + content.width + gap + right
+        p.merge(content)
+        return p
+    }
+
+    // MARK: Helpers
+
+    static func line(_ s: String, _ font: CTFont) -> CTLine {
+        let attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            // Fill with the context color, so the renderer can pick the color.
+            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+        ]
+        return CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: attrs))
     }
 
     /// Space before and after item i, in percent of full size.
@@ -106,6 +424,97 @@ public struct LinearLayout: Sendable {
                 return (0, spacing.functionArgument)
             }
             return (0, 0)
+        }
+    }
+}
+
+/// A laid-out part (a slot or a template) in its own coordinates.
+struct Piece {
+    var runs: [GlyphRun] = []
+    var rules: [Rule] = []
+    var glyphs: [StretchedGlyph] = []
+    var strokes: [Stroke] = []
+    var slots: [SlotFrame] = []
+    var width = 0.0
+    var ascent = 0.0
+    var descent = 0.0
+    var ink = CGRect.null
+
+    mutating func translate(dx: Double, dy: Double) {
+        for i in runs.indices { runs[i].x += dx; runs[i].y += dy }
+        for i in rules.indices { rules[i].rect = rules[i].rect.offsetBy(dx: dx, dy: dy) }
+        for i in glyphs.indices {
+            glyphs[i].origin.x += dx; glyphs[i].origin.y += dy
+            glyphs[i].bounds = glyphs[i].bounds.offsetBy(dx: dx, dy: dy)
+        }
+        for i in strokes.indices {
+            strokes[i].from.x += dx; strokes[i].from.y += dy
+            strokes[i].to.x += dx; strokes[i].to.y += dy
+        }
+        for i in slots.indices {
+            slots[i].origin.x += dx; slots[i].origin.y += dy
+            slots[i].caretX = slots[i].caretX.map { $0 + dx }
+            slots[i].emptyBox = slots[i].emptyBox?.offsetBy(dx: dx, dy: dy)
+        }
+        if !ink.isNull { ink = ink.offsetBy(dx: dx, dy: dy) }
+        ascent += dy
+        descent -= dy
+    }
+
+    /// Adds the drawing and slots of `other` (already placed) and grows the box.
+    /// Width is not changed: the caller sets it.
+    mutating func merge(_ other: Piece) {
+        runs += other.runs
+        rules += other.rules
+        glyphs += other.glyphs
+        strokes += other.strokes
+        slots += other.slots
+        ink = ink.union(other.ink)
+        ascent = max(ascent, other.ascent)
+        descent = max(descent, other.descent)
+    }
+
+    mutating func addRule(_ r: CGRect) {
+        rules.append(Rule(rect: r))
+        ink = ink.union(r)
+        ascent = max(ascent, Double(r.maxY))
+        descent = max(descent, -Double(r.minY))
+    }
+
+    mutating func addGlyph(_ g: StretchedGlyph) {
+        glyphs.append(g)
+        ink = ink.union(g.bounds)
+        ascent = max(ascent, Double(g.bounds.maxY))
+        descent = max(descent, -Double(g.bounds.minY))
+    }
+
+    mutating func addStroke(_ s: Stroke) {
+        strokes.append(s)
+        let r = CGRect(x: min(s.from.x, s.to.x), y: min(s.from.y, s.to.y),
+                       width: abs(s.to.x - s.from.x), height: abs(s.to.y - s.from.y))
+            .insetBy(dx: -s.width / 2, dy: -s.width / 2)
+        ink = ink.union(r)
+        ascent = max(ascent, Double(r.maxY))
+        descent = max(descent, -Double(r.minY))
+    }
+}
+
+/// One MathFont per point size, shared (the MATH table is parsed once per font file).
+enum MathFontCache {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var fonts: [Double: MathFont] = [:]
+
+    static func font(size: Double) -> MathFont {
+        lock.lock()
+        defer { lock.unlock() }
+        if let f = fonts[size] { return f }
+        do {
+            let f = try MathFont(size: size)
+            fonts[size] = f
+            return f
+        } catch {
+            // STIX Two Math ships with macOS (docs/phase2-plan.md); without it no template can be laid out.
+            fatalError("STIX Two Math not loadable: \(error)")
         }
     }
 }
