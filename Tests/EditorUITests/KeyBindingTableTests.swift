@@ -17,7 +17,8 @@ import Testing
 @Test func prefixesAreNotAlsoSingleShortcuts() {
     let table = KeyBindingTable.standard
     #expect(table.prefixes == [KeyBindingTable.templatePrefix, KeyBindingTable.matrixPrefix,
-                               KeyBindingTable.greekPrefixStroke])
+                               KeyBindingTable.greekPrefixStroke, KeyBindingTable.integralPrefix,
+                               KeyBindingTable.barPrefix])
     let singles = Set(table.bindings.filter { $0.sequence.count == 1 }.map { $0.sequence[0] })
     #expect(singles.isDisjoint(with: table.prefixes))
     #expect(table.bindings.allSatisfy { (1...2).contains($0.sequence.count) })
@@ -93,4 +94,36 @@ import Testing
     for (latin, code) in expected {
         #expect(GreekKeyMap.greek(for: latin)?.unicodeScalars.first?.value == code, "\(latin)")
     }
+}
+
+/// #6: the K7 template shortcut families, Mac keys (best guess, not verified on 6.7h).
+@Test func templateShortcutFamiliesMatch() {
+    func input(_ code: UInt16, _ m: KeyStroke.Modifiers, _ chars: String) -> KeyInput {
+        KeyInput(keyCode: code, modifiers: m, characters: chars, charactersIgnoringModifiers: chars)
+    }
+    func run(_ inputs: [KeyInput]) -> KeySequenceMatcher.Result {
+        var m = KeySequenceMatcher()
+        var last = KeySequenceMatcher.Result.unmatched
+        for i in inputs { last = m.feed(i) }
+        return last
+    }
+    let cmdShiftI = input(KeyCodes.letters["i"]!, [.command, .shift], "I")
+    let cmdCaret = input(KeyCodes.digits["6"]!, [.command, .shift], "^")
+    let cmdT = input(KeyCodes.letters["t"]!, .command, "t")
+    // Cmd+Shift+I, ! (Shift+1): integral without limits.
+    #expect(run([cmdShiftI, input(KeyCodes.digits["1"]!, .shift, "!")])
+        == .command(.template(.bigOperator(.integral, .none))))
+    // Cmd+Shift+I, Control+2: double integral with a subscript limit.
+    #expect(run([cmdShiftI, input(KeyCodes.digits["2"]!, .control, "2")])
+        == .command(.template(.bigOperator(.doubleIntegral, .sub))))
+    // Cmd+^, - : over-bar; Cmd+^, _ (Shift+-): under-bar; Cmd+^, Control+- : mid strike.
+    let minus: UInt16 = 27 // kVK_ANSI_Minus
+    #expect(run([cmdCaret, input(minus, [], "-")]) == .command(.template(.bar(.over))))
+    #expect(run([cmdCaret, input(minus, .shift, "_")]) == .command(.template(.bar(.under))))
+    #expect(run([cmdCaret, input(minus, .control, "-")]) == .command(.template(.bar(.strikeHorizontal))))
+    // Cmd+T, Control+Right: right arrow with a lower label; Cmd+T, Control+I: intersection under.
+    #expect(run([cmdT, input(KeyCodes.rightArrow, .control, "")])
+        == .command(.template(.labeledArrow(.right, .lower))))
+    #expect(run([cmdT, input(KeyCodes.letters["i"]!, .control, "i")])
+        == .command(.template(.bigOperator(.intersection, .under))))
 }
