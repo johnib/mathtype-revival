@@ -72,17 +72,25 @@ enum BarExpressions {
         "sigmaX": m("σ") + [sub(m("X"))],
         "varX": m("σ") + [subSup(m("X"), m("2"))],
 
-        // Sets, Trig, Geometry: our placeholder contents (MathType defaults Unknown).
+        // Sets, Trig, Geometry: best guess, not verified on 6.7h (MathType defaults not
+        // found in any public source; see docs/reference/mathtype6-mac-ui.md).
         "setBuilder": [t(.braces, m("x|x∈A"))],
         "unionAB": m("A∪B"),
         "intersectionAB": m("A∩B"),
         "complement": m("A") + [sup(m("c"))],
+        "unionFamily": [t(.bigOperator(.union, .underOver), m("A") + [sub(m("i"))], m("i=1"), m("n"))],
+        "intersectionFamily": [t(.bigOperator(.intersection, .underOver), m("A") + [sub(m("i"))], m("i=1"), m("n"))],
         "pythagoreanIdentity": m("sin") + [squared] + m("θ+cos") + [squared] + m("θ=1"),
         "tanIdentity": m("tanθ=") + [frac(m("sinθ"), m("cosθ"))],
         "sinSum": m("sin") + [paren(m("α+β"))],
+        "arcsin": m("sin") + [sup(m("−1"))] + m("x"),
+        "lawOfCosines": m("c") + [squared] + m("=a") + [squared] + m("+b") + [squared] + m("−2abcosC"),
+        "doubleAngle": m("sin2θ=2sinθcosθ"),
         "sin": m("sin"), "cos": m("cos"), "tan": m("tan"), "cot": m("cot"), "sec": m("sec"), "csc": m("csc"),
         "segmentAB": [t(.bar(.over), m("AB"))],
         "rayAB": [t(.accent(.overRightArrow), m("AB"))],
+        "lineAB": [t(.accent(.overDoubleArrow), m("AB"))],
+        "arcAB": [t(.accent(.arc), m("AB"))],
         "triangleABC": [sym("△", .extraMath)] + m("ABC"),
         "angleABC": [sym("∠")] + m("ABC"),
     ]
