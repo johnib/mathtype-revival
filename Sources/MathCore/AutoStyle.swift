@@ -1,0 +1,116 @@
+/// Spacing class of a character (like TeX atom classes).
+public enum MathClass: Equatable, Sendable {
+    case ordinary, binary, relation, open, close, punctuation
+}
+
+/// The Math style: picks the style of characters typed without an explicit style.
+public enum AutoStyle {
+    /// Names that become Function style when typed as consecutive Math-style letters.
+    /// Longest names first, so "sinh" wins over "sin".
+    public static let functionNames: [String] = [
+        "arcsin", "arccos", "arctan",
+        "sinh", "cosh", "tanh", "coth",
+        "sin", "cos", "tan", "cot", "sec", "csc",
+        "log", "exp", "lim", "max", "min", "sup", "inf", "det", "gcd", "deg", "dim", "ker", "arg",
+        "lg", "ln",
+    ].sorted { $0.count > $1.count }
+
+    static let binaryOperators: Set<Unicode.Scalar> = [
+        "+", "\u{2212}", "\u{00B1}", "\u{2213}", "\u{00D7}", "\u{00F7}", "\u{22C5}", "\u{2022}",
+        "\u{2217}", "\u{2295}", "\u{2297}", "*",
+    ]
+    static let relations: Set<Unicode.Scalar> = [
+        "=", "<", ">", "\u{2264}", "\u{2265}", "\u{2260}", "\u{2248}", "\u{2261}", "\u{223C}",
+        "\u{221D}", "\u{2192}", "\u{21D2}", "\u{21D4}", "\u{2208}", "\u{2209}", "\u{2282}", "\u{2283}",
+    ]
+
+    /// Style for one character in the Math style (without the function-name rule).
+    public static func style(for s: Unicode.Scalar) -> Style {
+        switch s.value {
+        case 0x30...0x39: return .number
+        case 0x3B1...0x3C9, 0x3D1, 0x3D5, 0x3D6: return .lcGreek
+        case 0x391...0x3A9: return .ucGreek
+        default: break
+        }
+        if binaryOperators.contains(s) || relations.contains(s) { return .symbol }
+        if s.properties.isAlphabetic { return .variable }
+        return .text
+    }
+
+    public static func mathClass(for s: Unicode.Scalar) -> MathClass {
+        if binaryOperators.contains(s) || s == "-" { return .binary }
+        if relations.contains(s) { return .relation }
+        switch s {
+        case "(", "[", "{": return .open
+        case ")", "]", "}", "!": return .close
+        case ",", ";": return .punctuation
+        default: return .ordinary
+        }
+    }
+
+    static func isFunctionLetter(_ s: Unicode.Scalar) -> Bool {
+        (0x41...0x5A).contains(s.value) || (0x61...0x7A).contains(s.value)
+    }
+}
+
+/// A character with its style and spacing class worked out.
+public struct ResolvedChar: Equatable, Sendable {
+    public var style: Style
+    public var mathClass: MathClass
+    /// True for the last letter of a function name (e.g. the "n" of "sin").
+    public var endsFunction: Bool
+
+    public init(style: Style, mathClass: MathClass, endsFunction: Bool = false) {
+        self.style = style
+        self.mathClass = mathClass
+        self.endsFunction = endsFunction
+    }
+}
+
+extension Slot {
+    /// Style and class for each item, in order. Math-style letters that spell a
+    /// known function name become Function. A binary operator with no left
+    /// operand (e.g. a leading minus) is ordinary.
+    public func resolved() -> [ResolvedChar] {
+        var out: [ResolvedChar] = items.map { item in
+            let c = item.char!
+            return ResolvedChar(style: c.style ?? AutoStyle.style(for: c.scalar),
+                                mathClass: AutoStyle.mathClass(for: c.scalar))
+        }
+
+        // Function names inside runs of Math-style ASCII letters, greedy from the left.
+        var i = 0
+        while i < items.count {
+            guard let c = items[i].char, c.style == nil, AutoStyle.isFunctionLetter(c.scalar) else {
+                i += 1
+                continue
+            }
+            var end = i
+            while end < items.count, let d = items[end].char, d.style == nil,
+                  AutoStyle.isFunctionLetter(d.scalar) { end += 1 }
+            let run = items[i..<end].map { Character($0.char!.scalar) }
+            var k = 0
+            while k < run.count {
+                let rest = String(run[k...])
+                if let name = AutoStyle.functionNames.first(where: { rest.hasPrefix($0) }) {
+                    for j in 0..<name.count { out[i + k + j].style = .function }
+                    out[i + k + name.count - 1].endsFunction = true
+                    k += name.count
+                } else {
+                    k += 1
+                }
+            }
+            i = end
+        }
+
+        // Binary operators without a left operand are unary.
+        for j in out.indices where out[j].mathClass == .binary {
+            let prev = j == 0 ? nil : out[j - 1].mathClass
+            switch prev {
+            case nil, .binary?, .relation?, .open?, .punctuation?: out[j].mathClass = .ordinary
+            default: break
+            }
+        }
+        return out
+    }
+}

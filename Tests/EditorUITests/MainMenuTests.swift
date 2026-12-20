@@ -56,3 +56,15 @@ import Testing
     #expect((brightness(40, 45) ?? 1) < 0.5) // radical top bar
     #expect(rep.colorAt(x: 0, y: 0)?.alphaComponent == 0) // transparent corner
 }
+
+@MainActor
+@Test func editorWindowIsLightInDarkMode() {
+    let c = EditorWindowController()
+    #expect(c.window?.appearance?.name == .aqua)
+    // The status label must be dark on the white window.
+    var brightness: CGFloat = 1
+    c.window?.appearance?.performAsCurrentDrawingAppearance {
+        brightness = c.statusLabel.textColor?.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 1
+    }
+    #expect(brightness < 0.6)
+}
