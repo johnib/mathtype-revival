@@ -97,13 +97,35 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
     #expect(s.equation.linearText == "x_(1,2)y=(1)/(2)")
 }
 
-@Test func tabInTheTopSlotDoesNothing() {
-    // At the end of the main line Tab must not wrap into an earlier slot.
-    var s = run([.type("x"), .tpl(.subscript), .type("i"), .cmd(.moveRight), .type("+1")])
-    let before = s.cursor
-    let tab = s.apply(.nextSlot), backTab = s.apply(.previousSlot)
-    #expect(!tab && !backTab)
-    #expect(s.cursor == before)
+@Test func tabInTheTopSlotCyclesToTheFirstSlot() {
+    // Issue case 6: at the end of the main line Tab "cycles through every slot" (M5 p.16):
+    // to the end of the first slot of the equation, not to a later nested slot.
+    var s = run([.type("x"), .tpl(.subscript), .type("i"), .cmd(.moveRight), .type("+"),
+                 .tpl(.fraction), .type("1"), .cmd(.nextSlot), .type("2"), .cmd(.nextSlot), .type("y")])
+    #expect(s.cursor == Cursor(path: .root, index: 5))
+    s.apply(.nextSlot)
+    #expect(s.cursor == Cursor(path: path((1, 0)), index: 1))
+    // Shift+Tab from the top slot wraps the other way: the end of the last slot.
+    s.setCursor(Cursor(path: .root, index: 0))
+    s.apply(.previousSlot)
+    #expect(s.cursor == Cursor(path: path((3, 1)), index: 1))
+    // A full cycle: every slot, then the top slot just after each template, then around.
+    s.setCursor(Cursor(path: .root, index: 5))
+    var seen: [Cursor] = []
+    for _ in 0..<6 { s.apply(.nextSlot); seen.append(s.cursor) }
+    #expect(seen == [Cursor(path: path((1, 0)), index: 1), Cursor(path: .root, index: 2),
+                     Cursor(path: path((3, 0)), index: 1), Cursor(path: path((3, 1)), index: 1),
+                     Cursor(path: .root, index: 4), Cursor(path: path((1, 0)), index: 1)])
+    // Shift+Tab walks the same stops backwards.
+    var back: [Cursor] = []
+    for _ in 0..<5 { s.apply(.previousSlot); back.append(s.cursor) }
+    #expect(back == [Cursor(path: .root, index: 1), Cursor(path: path((3, 1)), index: 1),
+                     Cursor(path: path((3, 0)), index: 1), Cursor(path: .root, index: 3),
+                     Cursor(path: path((1, 0)), index: 1)])
+    // No templates: nothing to go to.
+    var plain = run([.type("x+1")])
+    let moved = plain.apply(.nextSlot)
+    #expect(!moved)
 }
 
 @Test func shiftTabMirrorsTab() {

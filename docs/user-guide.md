@@ -90,7 +90,7 @@ Cmd+E.
 | Cmd+9, Cmd+[, Cmd+{ | Parentheses, brackets, braces |
 | Cmd+T, then \| | Absolute value |
 | Cmd+G, then a letter | Greek letter (Cmd+G, A gives α) |
-| Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. Does nothing in the top slot. |
+| Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. In the top slot: into the next (previous) template, and from the end around to the first slot (Shift+Tab: the last). |
 | Arrow keys | Move the caret |
 | Shift+Cmd+E | Text style |
 | Shift+Cmd+F | Function style |
