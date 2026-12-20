@@ -14,6 +14,7 @@ public struct KeySender: Sendable {
         }
 
         public static let paste = Key(kVK_ANSI_V, .maskCommand)
+        public static let copy = Key(kVK_ANSI_C, .maskCommand)
         public static let backspace = Key(kVK_Delete)
         public static let shiftLeft = Key(kVK_LeftArrow, .maskShift)
         public static let right = Key(kVK_RightArrow)

@@ -3,22 +3,30 @@ import MathCore
 import MathExport
 
 /// Where an equation comes from and goes to (docs/phase2-plan.md, section 1).
-/// Phase 2 uses `StandaloneHost`; Phase 3 adds a host for Pages.
+/// `StandaloneHost` has no document; `PagesHost` (PagesBridge) inserts into Pages.
 @MainActor
 public protocol EquationHost: AnyObject {
     /// Title of File > Close and Return.
     var returnTitle: String { get }
+    /// Edit > Copy writes here (the general pasteboard unless a host says otherwise).
+    var copyPasteboard: NSPasteboard { get }
     /// The equation to edit, or nil for a new one.
     func load() -> Equation?
-    /// Hands the finished picture to the host.
-    func commit(_ pdf: EquationPDF)
+    /// Hands the finished picture to the host: File > Update and Close and Return.
+    /// The editor never calls it with an empty equation.
+    func commit(_ pdf: EquationPDF) async throws
 }
 
-/// No document: commit puts the picture on the pasteboard (Edit > Copy uses it).
+public extension EquationHost {
+    var copyPasteboard: NSPasteboard { .general }
+}
+
+/// No document: commit puts the picture on the pasteboard, like Edit > Copy.
 @MainActor
 public final class StandaloneHost: EquationHost {
     public let pasteboard: NSPasteboard
-    public var returnTitle: String { "Close and Return" }
+    public var returnTitle: String { MainMenu.closeAndReturnTitle }
+    public var copyPasteboard: NSPasteboard { pasteboard }
 
     public init(pasteboard: NSPasteboard = .general) { self.pasteboard = pasteboard }
 

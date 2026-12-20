@@ -13,7 +13,7 @@ let package = Package(
         .target(name: "MathLayout", dependencies: ["MathCore"]),
         .target(name: "MathExport", dependencies: ["MathCore", "MathLayout"]),
         .target(name: "EditorUI", dependencies: ["MathCore", "MathLayout", "MathExport"]),
-        .target(name: "PagesBridge", dependencies: ["MathCore"]),
+        .target(name: "PagesBridge", dependencies: ["MathCore", "MathExport", "EditorUI"]),
         .executableTarget(name: "MathTypeRevival", dependencies: ["EditorUI", "PagesBridge"]),
         .executableTarget(name: "mtr", dependencies: ["MathCore", "MathLayout", "MathExport"]),
         .testTarget(name: "MathCoreTests", dependencies: ["MathCore"]),
@@ -21,6 +21,6 @@ let package = Package(
         // Golden PNGs are read by path (#filePath), not as bundle resources.
         .testTarget(name: "MathExportTests", dependencies: ["MathExport"], exclude: ["Golden"]),
         .testTarget(name: "EditorUITests", dependencies: ["EditorUI"]),
-        .testTarget(name: "PagesBridgeTests", dependencies: ["PagesBridge"]),
+        .testTarget(name: "PagesBridgeTests", dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI"]),
     ]
 )

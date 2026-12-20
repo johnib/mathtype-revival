@@ -78,9 +78,15 @@ public struct BaselineShifter: Sendable {
         try? field.set(kAXFocusedAttribute, kCFBooleanTrue, "Baseline Shift focus")
         try field.set(kAXValueAttribute, text as CFString, "Baseline Shift")
         try field.perform(kAXConfirmAction, "Baseline Shift")
-        let after = try AXElement.wait("Baseline Shift value", timeout: timeout) { () -> String? in
-            let v = field.string(kAXValueAttribute)
-            return Self.parse(v) == Self.parse(text) ? v : nil
+        var last = before
+        let after: String
+        do {
+            after = try AXElement.wait("Baseline Shift value", timeout: timeout) { () -> String? in
+                last = field.string(kAXValueAttribute)
+                return Self.parse(last) == Self.parse(text) ? last : nil
+            }
+        } catch {
+            throw PagesBridgeError.valueMismatch(expected: text, actual: "\(last) (was \(before))")
         }
         return (before, after)
     }

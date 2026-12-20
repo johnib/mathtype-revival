@@ -7,6 +7,7 @@ public enum MainMenu {
     public static let titles = ["File", "Edit", "View", "Format", "Style", "Size", "Window", "Help"]
 
     public static let closeAndReturnTitle = "Close and Return"
+    public static let updateTitle = "Update"
 
     public static func make(appName: String = AppInfo.name) -> NSMenu {
         let main = NSMenu(title: "Main")
@@ -50,6 +51,7 @@ public enum MainMenu {
     private static func fileMenu() -> NSMenu {
         let m = NSMenu()
         m.addItem(withTitle: closeAndReturnTitle, action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        m.addItem(withTitle: updateTitle, action: #selector(EditorWindowController.updateHost(_:)), keyEquivalent: "s")
         return m
     }
 
