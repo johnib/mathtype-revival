@@ -1,14 +1,39 @@
 /// Edit commands that the keyboard and menus send.
 public enum EditCommand: Equatable, Sendable {
     case insert(Unicode.Scalar)
+    /// Inserts a template. With a selection, the selection goes into the first slot.
+    case insertTemplate(TemplateKind)
     case deleteBackward, deleteForward
+    /// Left / Right walk every insertion point in depth-first order: into a
+    /// template's slots and out again.
     case moveLeft, moveRight, moveHome, moveEnd
+    /// Up / Down between numerator and denominator, sub and sup, radicand and index.
+    case moveUp, moveDown
+    /// Tab / Shift+Tab: the end of the next / previous slot in depth-first order (wraps).
+    case nextSlot, previousSlot
+    /// Shift+Left / Shift+Right: grow or shrink the selection; at a slot edge the
+    /// selection grows to the whole template.
+    case selectLeft, selectRight
 }
 
-/// An equation plus the insertion point. All edits go through `apply`.
+/// An equation, the insertion point, an optional selection and the undo history.
+/// All edits go through `apply`.
 public struct EditorState: Equatable, Sendable {
     public private(set) var equation: Equation
     public private(set) var cursor: Cursor
+    /// The fixed end of the selection, in the cursor's slot. Nil: no selection.
+    public private(set) var anchor: Int?
+
+    private struct Snapshot: Equatable, Sendable {
+        var equation: Equation
+        var cursor: Cursor
+        var anchor: Int?
+    }
+
+    private var undoStack: [Snapshot] = []
+    private var redoStack: [Snapshot] = []
+    /// The last edit was typing: the next typed character joins its undo step.
+    private var coalescingTyping = false
 
     /// The cursor starts at the end of the root slot.
     public init(equation: Equation = Equation()) {
@@ -18,36 +43,120 @@ public struct EditorState: Equatable, Sendable {
 
     public var currentSlot: Slot { equation.slot(at: cursor.path) ?? equation.root }
 
+    /// The selected range in the cursor's slot, or nil.
+    public var selection: Range<Int>? {
+        guard let a = anchor, a != cursor.index else { return nil }
+        return min(a, cursor.index)..<max(a, cursor.index)
+    }
+
+    public var canUndo: Bool { !undoStack.isEmpty }
+    public var canRedo: Bool { !redoStack.isEmpty }
+
+    // MARK: Commands
+
     /// Applies a command. Returns false when it did nothing (e.g. Backspace at the start).
     @discardableResult
     public mutating func apply(_ command: EditCommand) -> Bool {
+        let before = snapshot
+        let typing: Bool
+        if case .insert = command { typing = true } else { typing = false }
+        guard perform(command) else { return false }
+        if equation != before.equation {
+            if !(typing && coalescingTyping) { undoStack.append(before) }
+            redoStack.removeAll()
+            coalescingTyping = typing
+        } else {
+            coalescingTyping = false
+        }
+        return true
+    }
+
+    private var snapshot: Snapshot { Snapshot(equation: equation, cursor: cursor, anchor: anchor) }
+
+    private mutating func restore(_ s: Snapshot) {
+        equation = s.equation
+        cursor = s.cursor
+        anchor = s.anchor
+    }
+
+    @discardableResult
+    public mutating func undo() -> Bool {
+        guard let s = undoStack.popLast() else { return false }
+        redoStack.append(snapshot)
+        restore(s)
+        coalescingTyping = false
+        return true
+    }
+
+    @discardableResult
+    public mutating func redo() -> Bool {
+        guard let s = redoStack.popLast() else { return false }
+        undoStack.append(snapshot)
+        restore(s)
+        coalescingTyping = false
+        return true
+    }
+
+    private mutating func perform(_ command: EditCommand) -> Bool {
         let count = currentSlot.items.count
         let i = cursor.index
         switch command {
         case .insert(let s):
             // The Math style ignores the space bar, like MathType: spacing is automatic.
             if s.properties.isWhitespace || s.properties.generalCategory == .control { return false }
-            equation.modifySlot(at: cursor.path) { $0.items.insert(.char(Char(s)), at: i) }
+            deleteSelection()
+            equation.modifySlot(at: cursor.path) { $0.items.insert(.char(Char(s)), at: cursor.index) }
             cursor.index += 1
+        case .insertTemplate(let kind):
+            insertTemplate(kind)
         case .deleteBackward:
-            guard i > 0 else { return false }
+            if deleteSelection() { return true }
+            guard i > 0 else { return deleteEmptyTemplateAroundCursor() }
+            if let t = currentSlot.items[i - 1].template, !t.isAllEmpty {
+                // A filled template is selected first; the next Backspace deletes it.
+                anchor = i
+                cursor.index = i - 1
+                return true
+            }
             equation.modifySlot(at: cursor.path) { $0.items.remove(at: i - 1) }
             cursor.index -= 1
         case .deleteForward:
+            if deleteSelection() { return true }
             guard i < count else { return false }
+            if let t = currentSlot.items[i].template, !t.isAllEmpty {
+                anchor = i
+                cursor.index = i + 1
+                return true
+            }
             equation.modifySlot(at: cursor.path) { _ = $0.items.remove(at: i) }
         case .moveLeft:
-            guard i > 0 else { return false }
-            cursor.index -= 1
+            if let r = selection { anchor = nil; cursor.index = r.lowerBound; return true }
+            anchor = nil
+            guard let c = step(from: cursor, forward: false) else { return false }
+            cursor = c
         case .moveRight:
-            guard i < count else { return false }
-            cursor.index += 1
+            if let r = selection { anchor = nil; cursor.index = r.upperBound; return true }
+            anchor = nil
+            guard let c = step(from: cursor, forward: true) else { return false }
+            cursor = c
         case .moveHome:
-            guard i != 0 else { return false }
+            let had = selection != nil
+            anchor = nil
+            guard i != 0 || had else { return false }
             cursor.index = 0
         case .moveEnd:
-            guard i != count else { return false }
+            let had = selection != nil
+            anchor = nil
+            guard i != count || had else { return false }
             cursor.index = count
+        case .moveUp, .moveDown:
+            // Without geometry: the end of the target slot (the view passes the caret x).
+            let eq = equation
+            return moveVertically(up: command == .moveUp) { eq.slot(at: $0)?.items.count ?? 0 }
+        case .nextSlot, .previousSlot:
+            return tab(forward: command == .nextSlot)
+        case .selectLeft, .selectRight:
+            return extendSelection(forward: command == .selectRight)
         }
         return true
     }
@@ -62,6 +171,145 @@ public struct EditorState: Equatable, Sendable {
 
     /// Moves the insertion point to `index` in the current slot (clamped).
     public mutating func setCursor(index: Int) {
+        anchor = nil
+        coalescingTyping = false
         cursor.index = min(max(index, 0), currentSlot.items.count)
+    }
+
+    /// Moves the insertion point to a slot and gap (a click). Returns false if the path does not exist.
+    @discardableResult
+    public mutating func setCursor(_ c: Cursor) -> Bool {
+        guard let slot = equation.slot(at: c.path) else { return false }
+        anchor = nil
+        coalescingTyping = false
+        cursor = Cursor(path: c.path, index: min(max(c.index, 0), slot.items.count))
+        return true
+    }
+
+    /// Up / Down. `index` picks the gap in the target slot (the view uses the caret x).
+    @discardableResult
+    public mutating func moveVertically(up: Bool, index: (SlotPath) -> Int) -> Bool {
+        var path = cursor.path
+        while let p = path.parent {
+            if let t = equation.slot(at: p.path)?.items[p.item].template,
+               let target = t.kind.verticalNeighbor(of: p.slot, up: up) {
+                let dest = p.path.appending(item: p.item, slot: target)
+                let count = equation.slot(at: dest)?.items.count ?? 0
+                anchor = nil
+                coalescingTyping = false
+                cursor = Cursor(path: dest, index: min(max(index(dest), 0), count))
+                return true
+            }
+            path = p.path
+        }
+        return false
+    }
+
+    // MARK: Helpers
+
+    /// Removes the selected items. Returns true if there was a selection.
+    @discardableResult
+    private mutating func deleteSelection() -> Bool {
+        guard let r = selection else { anchor = nil; return false }
+        equation.modifySlot(at: cursor.path) { $0.items.removeSubrange(r) }
+        cursor.index = r.lowerBound
+        anchor = nil
+        return true
+    }
+
+    /// Backspace at the start of a slot: removes the template if all its slots are empty.
+    private mutating func deleteEmptyTemplateAroundCursor() -> Bool {
+        guard let p = cursor.path.parent, let t = equation.template(holding: cursor.path), t.isAllEmpty else {
+            return false
+        }
+        equation.modifySlot(at: p.path) { $0.items.remove(at: p.item) }
+        cursor = Cursor(path: p.path, index: p.item)
+        return true
+    }
+
+    private mutating func insertTemplate(_ kind: TemplateKind) {
+        let size = currentSlot.size
+        var t = Template(kind, in: size)
+        let at: Int
+        if let r = selection {
+            var first = Slot(items: Array(currentSlot.items[r]))
+            first.resize(to: t.slots[0].size)
+            t.slots[0] = first
+            equation.modifySlot(at: cursor.path) { $0.items.removeSubrange(r) }
+            at = r.lowerBound
+        } else {
+            at = cursor.index
+        }
+        anchor = nil
+        equation.modifySlot(at: cursor.path) { $0.items.insert(.template(t), at: at) }
+        let base = cursor.path
+        if t.slots[0].isEmpty {
+            cursor = Cursor(path: base.appending(item: at, slot: 0), index: 0)
+        } else if t.slots.count > 1 {
+            // MathType: the selection fills the first slot; typing goes on in the next one.
+            cursor = Cursor(path: base.appending(item: at, slot: 1), index: 0)
+        } else {
+            cursor = Cursor(path: base.appending(item: at, slot: 0), index: t.slots[0].items.count)
+        }
+    }
+
+    /// One step of Left / Right through all insertion points, depth-first.
+    func step(from c: Cursor, forward: Bool) -> Cursor? {
+        guard let slot = equation.slot(at: c.path) else { return nil }
+        if forward {
+            if c.index < slot.items.count {
+                if slot.items[c.index].template != nil {
+                    return Cursor(path: c.path.appending(item: c.index, slot: 0), index: 0)
+                }
+                return Cursor(path: c.path, index: c.index + 1)
+            }
+            guard let p = c.path.parent, let t = equation.template(holding: c.path) else { return nil }
+            if p.slot + 1 < t.slots.count {
+                return Cursor(path: p.path.appending(item: p.item, slot: p.slot + 1), index: 0)
+            }
+            return Cursor(path: p.path, index: p.item + 1)
+        } else {
+            if c.index > 0 {
+                if let t = slot.items[c.index - 1].template {
+                    let last = t.slots.count - 1
+                    return Cursor(path: c.path.appending(item: c.index - 1, slot: last),
+                                  index: t.slots[last].items.count)
+                }
+                return Cursor(path: c.path, index: c.index - 1)
+            }
+            guard let p = c.path.parent, let t = equation.template(holding: c.path) else { return nil }
+            if p.slot > 0 {
+                return Cursor(path: p.path.appending(item: p.item, slot: p.slot - 1),
+                              index: t.slots[p.slot - 1].items.count)
+            }
+            return Cursor(path: p.path, index: p.item)
+        }
+    }
+
+    private mutating func tab(forward: Bool) -> Bool {
+        let paths = equation.slotPaths
+        guard let k = paths.firstIndex(of: cursor.path) else { return false }
+        let next = paths[(k + (forward ? 1 : paths.count - 1)) % paths.count]
+        let end = equation.slot(at: next)?.items.count ?? 0
+        let target = Cursor(path: next, index: end)
+        guard target != cursor || anchor != nil else { return false }
+        anchor = nil
+        cursor = target
+        return true
+    }
+
+    private mutating func extendSelection(forward: Bool) -> Bool {
+        let a = anchor ?? cursor.index
+        let focus = cursor.index + (forward ? 1 : -1)
+        if (0...currentSlot.items.count).contains(focus) {
+            cursor.index = focus
+            anchor = a
+            return true
+        }
+        // At the slot edge: select the whole template in the parent slot.
+        guard let p = cursor.path.parent else { return false }
+        cursor = Cursor(path: p.path, index: forward ? p.item + 1 : p.item)
+        anchor = forward ? p.item : p.item + 1
+        return true
     }
 }

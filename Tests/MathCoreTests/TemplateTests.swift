@@ -1,0 +1,296 @@
+import Foundation
+import Testing
+@testable import MathCore
+
+private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .init(item: $0.0, slot: $0.1) }) }
+
+/// Runs commands; `type` strings are typed character by character.
+private enum Op { case type(String), cmd(EditCommand), tpl(TemplateKind) }
+
+private func run(_ ops: [Op], on start: EditorState = EditorState()) -> EditorState {
+    var s = start
+    for op in ops {
+        switch op {
+        case .type(let t): s.insert(text: t)
+        case .cmd(let c): s.apply(c)
+        case .tpl(let k): s.apply(.insertTemplate(k))
+        }
+    }
+    return s
+}
+
+/// x, Cmd+E, 2, Right, +, Cmd+F, 1, Tab, 2, Right, +, Cmd+R, y — the on-screen check.
+private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.moveRight), .type("+"),
+                          .tpl(.fraction), .type("1"), .cmd(.nextSlot), .type("2"), .cmd(.moveRight),
+                          .type("+"), .tpl(.squareRoot), .type("y")]
+
+// MARK: Model and slot order
+
+@Test func demoSequenceBuildsNestedTemplates() {
+    let s = run(demo)
+    #expect(s.equation.linearText == "x^(2)+(1)/(2)+√(y)")
+    #expect(s.cursor == Cursor(path: path((5, 0)), index: 1))
+}
+
+@Test func tabOrderIsDepthFirst() {
+    // (a/b)^(c) + root3(x): root, fence, num, den, sup, radicand, index.
+    var s = EditorState()
+    s.apply(.insertTemplate(.parentheses))
+    s.apply(.insertTemplate(.fraction))
+    s.insert(text: "a")
+    s.apply(.moveDown)
+    s.insert(text: "b")
+    s.apply(.moveRight); s.apply(.moveRight)
+    #expect(s.cursor == Cursor(path: .root, index: 1))
+    s.apply(.insertTemplate(.superscript))
+    s.insert(text: "c")
+    s.apply(.moveRight)
+    s.insert(text: "+")
+    s.apply(.insertTemplate(.nthRoot))
+    s.insert(text: "x")
+    let expected = [SlotPath.root, path((0, 0)), path((0, 0), (0, 0)), path((0, 0), (0, 1)),
+                    path((1, 0)), path((3, 0)), path((3, 1))]
+    #expect(s.equation.slotPaths == expected)
+
+    // Tab visits them in that order, ending each time at the end of the slot, then wraps.
+    s.setCursor(Cursor(path: .root, index: 0))
+    var seen: [SlotPath] = []
+    for _ in 0..<expected.count {
+        s.apply(.nextSlot)
+        seen.append(s.cursor.path)
+        #expect(s.cursor.index == s.currentSlot.items.count)
+    }
+    #expect(seen == Array(expected.dropFirst()) + [.root])
+    // Shift+Tab goes back.
+    var back: [SlotPath] = []
+    for _ in 0..<expected.count {
+        s.apply(.previousSlot)
+        back.append(s.cursor.path)
+    }
+    #expect(back == Array(expected.reversed()))
+}
+
+@Test func slotSizesFollowTheParent() {
+    #expect(TemplateKind.fraction.slotSizes(in: .full) == [.full, .full])
+    #expect(TemplateKind.reducedFraction.slotSizes(in: .full) == [.sub, .sub])
+    #expect(TemplateKind.superscript.slotSizes(in: .full) == [.sub])
+    #expect(TemplateKind.superscript.slotSizes(in: .sub) == [.subSub])
+    #expect(TemplateKind.superscript.slotSizes(in: .subSub) == [.subSub]) // floor
+    #expect(TemplateKind.nthRoot.slotSizes(in: .full) == [.full, .sub])
+    // A superscript inside a superscript is Sub-sub.
+    let s = run([.type("x"), .tpl(.superscript), .type("y"), .tpl(.superscript), .type("z")])
+    #expect(s.equation.slot(at: path((1, 0)))?.size == .sub)
+    #expect(s.equation.slot(at: path((1, 0), (1, 0)))?.size == .subSub)
+}
+
+@Test func slotLookupRejectsBadPaths() {
+    let s = run(demo)
+    #expect(s.equation.slot(at: path((0, 0))) == nil) // item 0 is a char
+    #expect(s.equation.slot(at: path((3, 2))) == nil) // a fraction has 2 slots
+    #expect(s.equation.slot(at: path((9, 0))) == nil)
+    #expect(s.equation.slot(at: path((3, 1)))?.linearText == "2")
+}
+
+// MARK: Cursor
+
+@Test func leftAndRightWalkEveryInsertionPoint() {
+    let s0 = run([.type("a"), .tpl(.fraction), .type("1"), .cmd(.nextSlot), .type("2"), .cmd(.moveRight), .type("b")])
+    #expect(s0.equation.linearText == "a(1)/(2)b")
+    let expected: [Cursor] = [
+        Cursor(path: .root, index: 0), Cursor(path: .root, index: 1),
+        Cursor(path: path((1, 0)), index: 0), Cursor(path: path((1, 0)), index: 1),
+        Cursor(path: path((1, 1)), index: 0), Cursor(path: path((1, 1)), index: 1),
+        Cursor(path: .root, index: 2), Cursor(path: .root, index: 3),
+    ]
+    var s = s0
+    s.setCursor(Cursor(path: .root, index: 0))
+    var forward = [s.cursor]
+    while s.apply(.moveRight) { forward.append(s.cursor) }
+    #expect(forward == expected)
+    var backward = [s.cursor]
+    while s.apply(.moveLeft) { backward.append(s.cursor) }
+    #expect(backward == expected.reversed())
+}
+
+@Test func upAndDownMoveBetweenNumeratorAndDenominator() {
+    var s = run([.tpl(.fraction), .type("12")])
+    do { let ok = s.apply(.moveUp); #expect(!ok) } // already in the numerator
+    do { let ok = s.apply(.moveDown); #expect(ok) }
+    #expect(s.cursor.path == path((0, 1)))
+    do { let ok = s.apply(.moveDown); #expect(!ok) }
+    do { let ok = s.apply(.moveUp); #expect(ok) }
+    #expect(s.cursor == Cursor(path: path((0, 0)), index: 2))
+    // From a slot nested in the numerator, Up/Down use the nearest fraction around it.
+    s.apply(.insertTemplate(.parentheses))
+    do { let ok = s.apply(.moveDown); #expect(ok) }
+    #expect(s.cursor.path == path((0, 1)))
+}
+
+@Test func upAndDownInScriptsAndRoots() {
+    var s = run([.type("x"), .tpl(.subSuperscript), .type("i")])
+    #expect(s.cursor.path == path((1, 0))) // subscript first (MTEF order)
+    do { let ok = s.apply(.moveUp); #expect(ok) }
+    #expect(s.cursor.path == path((1, 1)))
+    do { let ok = s.apply(.moveDown); #expect(ok) }
+    #expect(s.cursor.path == path((1, 0)))
+    var r = run([.tpl(.nthRoot), .type("x")])
+    do { let ok = r.apply(.moveUp); #expect(ok) }
+    #expect(r.cursor.path == path((0, 1)))
+}
+
+// MARK: Selection
+
+@Test func shiftArrowsSelectInsideASlotThenGrowToTheTemplate() {
+    var s = run([.type("a"), .tpl(.fraction), .type("12")])
+    s.apply(.selectLeft)
+    #expect(s.cursor.path == path((1, 0)))
+    #expect(s.selection == 1..<2)
+    s.apply(.selectLeft)
+    #expect(s.selection == 0..<2)
+    // At the slot edge the selection becomes the whole fraction, in the root.
+    s.apply(.selectLeft)
+    #expect(s.cursor.path == .root)
+    #expect(s.selection == 1..<2)
+    s.apply(.selectLeft)
+    #expect(s.selection == 0..<2)
+    do { let ok = s.apply(.selectLeft); #expect(!ok) } // root edge
+    s.apply(.selectRight)
+    #expect(s.selection == 1..<2)
+}
+
+@Test func shiftRightAtTheSlotEndSelectsTheTemplate() {
+    var s = run([.tpl(.squareRoot), .type("x")])
+    s.apply(.selectRight)
+    #expect(s.cursor.path == .root)
+    #expect(s.selection == 0..<1)
+}
+
+@Test func typingReplacesTheSelection() {
+    var s = run([.type("abc")])
+    s.apply(.selectLeft); s.apply(.selectLeft)
+    s.insert(text: "z")
+    #expect(s.equation.linearText == "az")
+    #expect(s.selection == nil)
+}
+
+@Test func templateTakesTheSelectionIntoItsFirstSlot() {
+    var s = run([.type("x+1")])
+    s.apply(.selectLeft); s.apply(.selectLeft); s.apply(.selectLeft)
+    s.apply(.insertTemplate(.fraction))
+    #expect(s.equation.linearText == "(x+1)/()")
+    // Typing goes on in the denominator.
+    #expect(s.cursor == Cursor(path: path((0, 1)), index: 0))
+    // A one-slot template: the cursor ends after the selection, in the slot.
+    var r = run([.type("ab")])
+    r.apply(.selectLeft)
+    r.apply(.insertTemplate(.superscript))
+    #expect(r.equation.linearText == "a^(b)")
+    #expect(r.cursor == Cursor(path: path((1, 0)), index: 1))
+    #expect(r.equation.slot(at: path((1, 0)))?.size == .sub)
+}
+
+@Test func selectedTemplateMovesIntoANewTemplateAndIsResized() {
+    // Select a full fraction and press Cmd+E: the fraction moves into the superscript at Sub size.
+    var s = run([.type("x"), .tpl(.fraction), .type("1")])
+    s.apply(.selectRight); s.apply(.selectRight) // grow out of the numerator: the fraction is selected
+    #expect(s.selection == 1..<2)
+    s.apply(.insertTemplate(.superscript))
+    #expect(s.equation.linearText == "x^((1)/())")
+    #expect(s.equation.slot(at: path((1, 0), (0, 0)))?.size == .sub)
+}
+
+// MARK: Delete
+
+@Test func backspaceSelectsAFilledTemplateThenDeletesIt() {
+    var s = run([.type("a"), .tpl(.fraction), .type("1"), .cmd(.nextSlot), .type("2"), .cmd(.moveRight)])
+    #expect(s.cursor == Cursor(path: .root, index: 2))
+    s.apply(.deleteBackward)
+    #expect(s.selection == 1..<2)
+    #expect(s.equation.linearText == "a(1)/(2)")
+    s.apply(.deleteBackward)
+    #expect(s.equation.linearText == "a")
+}
+
+@Test func backspaceInAnEmptyTemplateRemovesIt() {
+    var s = run([.type("a"), .tpl(.squareRoot)])
+    do { let ok = s.apply(.deleteBackward); #expect(ok) }
+    #expect(s.equation.linearText == "a")
+    #expect(s.cursor == Cursor(path: .root, index: 1))
+}
+
+// MARK: Undo
+
+@Test func everyEditIsUndoableAndRedoable() {
+    var s = EditorState()
+    var history: [Equation] = [s.equation]
+    let edits: [EditCommand] = [.insert("x"), .insertTemplate(.superscript), .insert("2"), .moveRight,
+                                .insertTemplate(.fraction), .insert("1"), .nextSlot, .insert("2"),
+                                .deleteBackward, .moveRight, .moveRight, .selectLeft, .deleteBackward]
+    for e in edits {
+        let before = s.equation
+        s.apply(e)
+        if s.equation != before { history.append(s.equation) }
+    }
+    #expect(history.count == 9) // the moves are not undo steps
+    // Typed characters in different slots are separate steps here (moves split them).
+    for expected in history.reversed().dropFirst() {
+        do { let ok = s.undo(); #expect(ok) }
+        #expect(s.equation == expected)
+    }
+    do { let ok = s.undo(); #expect(!ok) }
+    for expected in history.dropFirst() {
+        do { let ok = s.redo(); #expect(ok) }
+        #expect(s.equation == expected)
+    }
+    do { let ok = s.redo(); #expect(!ok) }
+}
+
+@Test func undoRestoresTheCursorAndTypingIsOneStep() {
+    var s = run([.type("ab")])
+    s.apply(.insertTemplate(.fraction))
+    s.insert(text: "123")
+    s.undo()
+    #expect(s.equation.linearText == "ab()/()")
+    #expect(s.cursor == Cursor(path: path((2, 0)), index: 0))
+    s.undo()
+    #expect(s.equation.linearText == "ab")
+    #expect(s.cursor == Cursor(path: .root, index: 2))
+    s.redo()
+    #expect(s.cursor == Cursor(path: path((2, 0)), index: 0))
+}
+
+@Test func aNewEditClearsRedo() {
+    var s = run([.type("a")])
+    s.undo()
+    #expect(s.canRedo)
+    s.insert(text: "b")
+    #expect(!s.canRedo)
+    #expect(s.equation.linearText == "b")
+}
+
+// MARK: JSON
+
+@Test func nestedTemplatesJSONRoundTrip() throws {
+    let s = run(demo + [.cmd(.moveRight), .tpl(.parentheses), .tpl(.reducedFraction), .type("a"),
+                        .tpl(.subSuperscript), .type("i"), .cmd(.moveUp), .type("2"),
+                        .cmd(.moveDown), .cmd(.nextSlot), .tpl(.nthRoot), .type("b"), .cmd(.nextSlot), .type("3"),
+                        .cmd(.moveRight), .cmd(.moveRight), .tpl(.absoluteValue), .tpl(.diagonalFraction),
+                        .tpl(.slashFraction), .tpl(.brackets), .tpl(.braces), .tpl(.subscript)])
+    let data = try EquationCodec.encode(s.equation)
+    let back = try EquationCodec.decode(data)
+    #expect(back == s.equation)
+    #expect(back.linearText.contains("root(3)(b)"))
+    for kind in TemplateKind.allCases {
+        #expect(String(decoding: data, as: UTF8.self).contains("\"\(kind.rawValue)\""), "\(kind)")
+    }
+}
+
+@Test func templateWithWrongSlotCountIsRejected() {
+    let json = Data(#"{"formatVersion":2,"root":{"items":[{"template":{"kind":"fraction","slots":[{"items":[],"size":"full"}]}}],"size":"full"}}"#.utf8)
+    #expect(throws: DecodingError.self) { try EquationCodec.decode(json) }
+}
+
+@Test func version1JSONStillReads() throws {
+    let json = Data(#"{"formatVersion":1,"root":{"items":[{"char":{"ch":"x"}}],"size":"full"}}"#.utf8)
+    #expect(try EquationCodec.decode(json).linearText == "x")
+}

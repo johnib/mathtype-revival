@@ -59,6 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         gate.start()
         hotKey = gate
         if let error = gate.lastError { note("hot key: \(error)") }
+
+        // Test hook: `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at once,
+        // for scripted checks when the status item cannot be reached (#25).
+        if UserDefaults.standard.bool(forKey: "MTROpenEditorAtLaunch") { newEquation(nil) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
