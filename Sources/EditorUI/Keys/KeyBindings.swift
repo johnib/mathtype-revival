@@ -55,6 +55,9 @@ public extension KeyBindingTable {
             KeyBinding([templatePrefix, .char("/", .control)], .slashFraction),
             KeyBinding([.letter("r", .command)], .squareRoot),
             KeyBinding([templatePrefix, .letter("n")], .nthRoot),
+            // Long division: Cmd+T, D / Shift+D (MathType 7 shortcut list, Inferred).
+            KeyBinding([templatePrefix, .letter("d")], .template(.longDivision)),
+            KeyBinding([templatePrefix, .letter("d", .shift)], .template(.longDivisionWithQuotient)),
 
             // Scripts
             KeyBinding([.letter("e", .command)], .superscript),
@@ -80,6 +83,11 @@ public extension KeyBindingTable {
             KeyBinding([templatePrefix, .letter("c", .control)], .template(.bigOperator(.coproduct, .under))),
             KeyBinding([templatePrefix, .letter("u", .control)], .template(.bigOperator(.union, .under))),
             KeyBinding([templatePrefix, .letter("l", .control)], .template(.limit(.under))),
+            // Generic big operator with limits over / under: Cmd+T, O (both), Shift+O (over),
+            // Control+O (under) (MathType 7 shortcut list, Inferred).
+            KeyBinding([templatePrefix, .letter("o")], .template(.largeOperator(.overUnder))),
+            KeyBinding([templatePrefix, .letter("o", .shift)], .template(.largeOperator(.over))),
+            KeyBinding([templatePrefix, .letter("o", .control)], .template(.largeOperator(.under))),
 
             // Matrices
             KeyBinding([matrixPrefix, .digit("2")], .matrix(rows: 2, columns: 2)),

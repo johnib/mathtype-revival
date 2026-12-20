@@ -48,6 +48,12 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     ("⌘T ⌃C", [Keys.letter("t", .command), Keys.letter("c", .control)], .template(.bigOperator(.coproduct, .under))),
     ("⌘T ⌃U", [Keys.letter("t", .command), Keys.letter("u", .control)], .template(.bigOperator(.union, .under))),
     ("⌘T ⌃L", [Keys.letter("t", .command), Keys.letter("l", .control)], .template(.limit(.under))),
+    // Long division and generic big operator (MathType 7 list, #69).
+    ("⌘T D", [Keys.letter("t", .command), Keys.letter("d")], .template(.longDivision)),
+    ("⌘T ⇧D", [Keys.letter("t", .command), Keys.letter("d", .shift)], .template(.longDivisionWithQuotient)),
+    ("⌘T O", [Keys.letter("t", .command), Keys.letter("o")], .template(.largeOperator(.overUnder))),
+    ("⌘T ⇧O", [Keys.letter("t", .command), Keys.letter("o", .shift)], .template(.largeOperator(.over))),
+    ("⌘T ⌃O", [Keys.letter("t", .command), Keys.letter("o", .control)], .template(.largeOperator(.under))),
     ("⌘⇧=", [Keys.punct("+", .command)], .style(.math)),
     ("⌘⇧E", [Keys.letter("e", [.command, .shift])], .style(.text)),
     ("⌘⇧F", [Keys.letter("f", [.command, .shift])], .style(.function)),

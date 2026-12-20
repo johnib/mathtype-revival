@@ -107,7 +107,7 @@ extension LinearLayout {
 
     /// Over- and under-scripts centered on a base (lim under a function name),
     /// with the MATH limit gaps.
-    private func limit(_ p: ScriptPlacement, _ slots: [Piece], slotSize: SizeRole) -> Piece {
+    func limit(_ p: ScriptPlacement, _ slots: [Piece], slotSize: SizeRole) -> Piece {
         let c = mathFont(slotSize).constants
         var base = slots[0]
         let under: Piece? = p == .over ? nil : slots[1]

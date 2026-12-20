@@ -159,7 +159,10 @@ public struct LinearLayout: Sendable {
                 children.strokes += cp.strokes
             case .template(let t):
                 let base = i > 0 ? itemInk[i - 1] : nil
-                var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base)
+                // Left scripts sit on the item on their right: measure it first.
+                let next = t.kind.isLeftScript && i + 1 < slot.items.count
+                    ? inkOfItem(slot.items[i + 1], resolved[i + 1], path: path, item: i + 1, slotSize: slot.size) : nil
+                var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base, nextInk: next)
                 tp.translate(dx: x, dy: 0)
                 itemInk.append(tp.ink)
                 piece.ink = piece.ink.union(tp.ink)
@@ -195,13 +198,25 @@ public struct LinearLayout: Sendable {
         return piece
     }
 
+    /// The ink of one item laid out alone at x = 0 (the base of left scripts).
+    private func inkOfItem(_ item: Item, _ r: ResolvedChar, path: SlotPath, item i: Int, slotSize: SizeRole) -> CGRect {
+        switch item {
+        case .char(let ch): return charPiece(ch, style: r.style, points: sizes.points(for: ch, in: slotSize)).ink
+        case .template(let t):
+            return layoutTemplate(t, path: path, item: i, slotSize: slotSize, baseInk: nil, nextInk: nil).ink
+        }
+    }
+
     // MARK: Templates
 
     /// Lays out template `t` (item `item` of the slot at `path`). x = 0 is the template's left edge.
+    /// `baseInk` is the ink of the item on the left (scripts), `nextInk` of the item on the right
+    /// (left scripts).
     private func layoutTemplate(_ t: Template, path: SlotPath, item: Int, slotSize: SizeRole,
-                                baseInk: CGRect?) -> Piece {
+                                baseInk: CGRect?, nextInk: CGRect?) -> Piece {
         let slots = t.slots.indices.map { layoutSlot(t.slots[$0], path: path.appending(item: item, slot: $0)) }
         if let p = layoutM4(t, slots, slotSize: slotSize) { return p }
+        if let p = layoutMore(t, slots, slotSize: slotSize, nextInk: nextInk ?? .zero) { return p }
         let points = sizes.points(slotSize)
         let mf = mathFont(slotSize)
         let c = mf.constants
@@ -209,7 +224,7 @@ public struct LinearLayout: Sendable {
         case .fraction, .reducedFraction:
             return fraction(num: slots[0], den: slots[1], c: c, points: points,
                             display: t.kind == .fraction && spacing.fullFractionUsesDisplayGaps)
-        case .diagonalFraction:
+        case .diagonalFraction, .reducedDiagonalFraction:
             return diagonalFraction(num: slots[0], den: slots[1], c: c)
         case .slashFraction:
             return slashFraction(num: slots[0], den: slots[1], slotSize: slotSize)

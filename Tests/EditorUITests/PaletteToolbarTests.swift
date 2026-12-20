@@ -57,7 +57,7 @@ import Testing
 @Test func pendingAndUnhandledPicksAreNoOps() {
     let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
     let before = view.state
-    #expect(!PaletteRouter.perform(.pending("fence.braKet"), on: view))
+    #expect(!PaletteRouter.perform(.pending("example.pending"), on: view))
     #expect(view.state == before)
     // Commands of later milestones (nudge) do nothing and do not crash.
     #expect(!PaletteRouter.perform(.command(.nudge(.left)), on: view))

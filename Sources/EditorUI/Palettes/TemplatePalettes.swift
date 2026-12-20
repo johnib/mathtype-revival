@@ -4,8 +4,7 @@ import MathCore
 /// section 2 (MathType 7 order, Inferred). Grid shapes are Unknown (no picture of an open
 /// template palette), so the column counts are ours.
 ///
-/// A template with an `EditorCommand` sends it; the rest are `.pending` until the
-/// editor has the template.
+/// Every item sends an `EditorCommand`; `pend` is for an item the editor cannot do yet.
 enum TemplatePalettes {
     typealias I = PaletteIcon
 
@@ -58,7 +57,7 @@ enum TemplatePalettes {
         tpl("Right double bar", f("", "‖"), .fence(open: nil, close: "‖")),
         tpl("Left open bracket", f("⟦", ""), .fence(open: "⟦", close: nil)),
         tpl("Right open bracket", f("", "⟧"), .fence(open: nil, close: "⟧")),
-        pend("fence.braKet", "Bra-ket", .fence("⟨", "⟩", .row([.slot, .text("|"), .slot]))),
+        tpl("Bra-ket", .fence("⟨", "⟩", .row([.slot, .text("|"), .slot])), .braKet),
         tpl("Upper horizontal brace", .accent(.slot, "⏞", below: false, stretch: true), .accent(.overBrace)),
         tpl("Lower horizontal brace", .accent(.slot, "⏟", below: true, stretch: true), .accent(.underBrace)),
         tpl("Upper horizontal bracket", .accent(.slot, "⎴", below: false, stretch: true), .accent(.overBracket)),
@@ -72,12 +71,12 @@ enum TemplatePalettes {
         cmd("Full-size fraction", .fraction(.slot, .slot, reduced: false), .fraction),
         cmd("Reduced-size fraction", .fraction(.slot, .slot, reduced: true), .reducedFraction),
         cmd("Full-size diagonal fraction", .diagonal(.slot, .slot, reduced: false), .diagonalFraction),
-        pend("fraction.reducedDiagonal", "Reduced-size diagonal fraction", .diagonal(.slot, .slot, reduced: true)),
+        tpl("Reduced-size diagonal fraction", .diagonal(.slot, .slot, reduced: true), .reducedDiagonalFraction),
         cmd("Slash fraction", .row([.slot, .text("/"), .slot]), .slashFraction),
         cmd("Square root", .radical(index: nil, .slot), .squareRoot),
         cmd("Nth root", .radical(index: .slot, .slot), .nthRoot),
-        pend("radical.longDivision", "Long division", .longDivision(quotient: false)),
-        pend("radical.longDivisionQuotient", "Long division with quotient", .longDivision(quotient: true)),
+        tpl("Long division", .longDivision(quotient: false), .longDivision),
+        tpl("Long division with quotient", .longDivision(quotient: true), .longDivisionWithQuotient),
     ])
 
     // MARK: 3 Subscripts and superscripts (15)
@@ -89,18 +88,18 @@ enum TemplatePalettes {
         cmd("Superscript", .scripts(.slot, sup: .slot, sub: nil, pre: false), .superscript),
         cmd("Subscript", .scripts(.slot, sup: nil, sub: .slot, pre: false), .subscript),
         cmd("Subscript and superscript", .scripts(.slot, sup: .slot, sub: .slot, pre: false), .subSuperscript),
-        pend("script.leftSup", "Left superscript", .scripts(.slot, sup: .slot, sub: nil, pre: true)),
-        pend("script.leftSub", "Left subscript", .scripts(.slot, sup: nil, sub: .slot, pre: true)),
-        pend("script.leftSubSup", "Left subscript and superscript", .scripts(.slot, sup: .slot, sub: .slot, pre: true)),
+        tpl("Left superscript", .scripts(.slot, sup: .slot, sub: nil, pre: true), .leftSuperscript),
+        tpl("Left subscript", .scripts(.slot, sup: nil, sub: .slot, pre: true), .leftSubscript),
+        tpl("Left subscript and superscript", .scripts(.slot, sup: .slot, sub: .slot, pre: true), .leftSubSuperscript),
         tpl("Over-script", .limits(.slot, over: .slot, under: nil), .limit(.over)),
         tpl("Under-script", .limits(.slot, over: nil, under: .slot), .limit(.under)),
         tpl("Over- and under-script", .limits(.slot, over: .slot, under: .slot), .limit(.overUnder)),
-        pend("bigop.sup", "Big operator, superscript limit", .scripts(.box(.slot, .all), sup: .slot, sub: nil, pre: false)),
-        pend("bigop.sub", "Big operator, subscript limit", .scripts(.box(.slot, .all), sup: nil, sub: .slot, pre: false)),
-        pend("bigop.subSup", "Big operator, subscript and superscript limits", .scripts(.box(.slot, .all), sup: .slot, sub: .slot, pre: false)),
-        pend("bigop.over", "Big operator, upper limit", .limits(.box(.slot, .all), over: .slot, under: nil)),
-        pend("bigop.under", "Big operator, lower limit", .limits(.box(.slot, .all), over: nil, under: .slot)),
-        pend("bigop.overUnder", "Big operator, upper and lower limits", .limits(.box(.slot, .all), over: .slot, under: .slot)),
+        tpl("Big operator, superscript limit", .scripts(.box(.slot, .all), sup: .slot, sub: nil, pre: false), .largeOperator(.sup)),
+        tpl("Big operator, subscript limit", .scripts(.box(.slot, .all), sup: nil, sub: .slot, pre: false), .largeOperator(.sub)),
+        tpl("Big operator, subscript and superscript limits", .scripts(.box(.slot, .all), sup: .slot, sub: .slot, pre: false), .largeOperator(.subSup)),
+        tpl("Big operator, upper limit", .limits(.box(.slot, .all), over: .slot, under: nil), .largeOperator(.over)),
+        tpl("Big operator, lower limit", .limits(.box(.slot, .all), over: nil, under: .slot), .largeOperator(.under)),
+        tpl("Big operator, upper and lower limits", .limits(.box(.slot, .all), over: .slot, under: .slot), .largeOperator(.overUnder)),
     ])
 
     // MARK: Big operator families
@@ -242,8 +241,8 @@ enum TemplatePalettes {
     static let matrices = palette("matrices", "Matrix templates",
         face: .row([.grid(rows: 1, columns: 3), .grid(rows: 3, columns: 3)]), columns: 6, [
         m(1, 2), m(2, 1), m(2, 2), m(1, 3), m(3, 1), m(3, 3), m(1, 4), m(4, 1), m(4, 4),
-        pend("matrix.variableRow", "Variable-size row", .row([.slot, .slot, .text("⋯"), .slot])),
-        pend("matrix.variableColumn", "Variable-size column", .grid(rows: 3, columns: 1)),
+        cmd("Variable-size row", .row([.slot, .slot, .text("⋯"), .slot]), .vectorDialog(row: true)),
+        cmd("Variable-size column", .grid(rows: 3, columns: 1), .vectorDialog(row: false)),
         cmd("Variable-size matrix or table", .box(.grid(rows: 2, columns: 2), .all), .matrixDialog),
     ])
 

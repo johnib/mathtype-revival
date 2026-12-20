@@ -44,6 +44,16 @@ private let latexGolden: [(String, Equation, String)] = [
     ("m4-arrow", eq(chars("A"), [S.t(.labeledArrow(.right, .both), S.s("f"), S.s("g"))], chars("B")), "A\\xrightarrow[g]{f}B"),
     ("m4-embellishments", eq([S.ce("x", .prime), S.ce("v", .rightArrow), S.ce("y", .dot2)]), "x'\\vec{v}\\ddot{y}"),
     ("m4-bars", eq([S.t(.bar(.over), S.s("AB")), S.t(.accent(.underBrace), S.s("x"))]), "\\overline{AB}\\underbrace{x}"),
+    // #69
+    ("braket", eq([S.t(.braKet, S.s("a"), S.s("b"))]), "\\left\\langle a\\middle|b\\right\\rangle"),
+    ("reduced-diagonal", eq([S.t(.reducedDiagonalFraction, S.s("1"), S.s("2"))]),
+     "{}^{\\scriptscriptstyle 1}/_{\\scriptscriptstyle 2}"),
+    ("long-division", eq(chars("3"), [S.t(.longDivisionWithQuotient, S.s("126"), S.s("42"))]),
+     "3\\overset{42}{\\left)\\overline{126}\\right.}"),
+    ("left-scripts", eq([S.t(.leftSubSuperscript, S.s("6"), S.s("14"))], chars("C")), "{}_{6}^{14}C"),
+    ("generic-operator", eq([S.t(.largeOperator(.subSup), S.s("\u{2295}"), S.s("i"), S.s("n"))], chars("V")),
+     "\\mathop{\\oplus}\\nolimits_{i}^{n}V"),
+    ("generic-operator-over", eq([S.t(.largeOperator(.over), S.s("\u{2295}"), S.s("n"))]), "\\mathop{\\oplus}\\limits^{n}"),
     ("vector-function", eq(styled("v", .vectorMatrix), chars("="), styled("Re", .function), chars("z")),
      "\\mathbf{v}=\\mathrm{Re}z"),
 ]
@@ -141,6 +151,17 @@ private let mathMLGolden: [(String, Equation, String)] = [
     ("m4-dot", eq([S.ce("x", .dot)]), "<mrow><mover accent=\"true\"><mi>x</mi><mo>\u{02D9}</mo></mover></mrow>"),
     ("script-without-base", eq([S.t(.subSuperscript, S.s("i"), S.s("2"))]),
      "<mrow><msubsup><mrow/><mrow><mi>i</mi></mrow><mrow><mn>2</mn></mrow></msubsup></mrow>"),
+    // #69: left scripts take the next element as their base.
+    ("left-scripts", eq([S.t(.leftSubSuperscript, S.s("6"), S.s("14"))], chars("C+")),
+     "<mrow><mmultiscripts><mi>C</mi><mprescripts/><mrow><mn>6</mn></mrow><mrow><mn>14</mn></mrow></mmultiscripts><mo>+</mo></mrow>"),
+    ("left-sup-at-end", eq(chars("a"), [S.t(.leftSuperscript, S.s("2"))]),
+     "<mrow><mi>a</mi><mmultiscripts><mrow/><mprescripts/><none/><mrow><mn>2</mn></mrow></mmultiscripts></mrow>"),
+    ("long-division", eq(chars("3"), [S.t(.longDivision, S.s("126"))]),
+     "<mrow><mn>3</mn><menclose notation=\"longdiv\"><mrow><mn>126</mn></mrow></menclose></mrow>"),
+    ("braket", eq([S.t(.braKet, S.s("a"), S.s("b"))]),
+     "<mrow><mrow><mo fence=\"true\" stretchy=\"true\">\u{27E8}</mo><mrow><mi>a</mi></mrow><mo stretchy=\"true\">|</mo><mrow><mi>b</mi></mrow><mo fence=\"true\" stretchy=\"true\">\u{27E9}</mo></mrow></mrow>"),
+    ("generic-operator", eq([S.t(.largeOperator(.under), S.s("\u{2295}"), S.s("i"))]),
+     "<mrow><munder><mstyle displaystyle=\"true\"><mrow><mo>\u{2295}</mo></mrow></mstyle><mrow><mi>i</mi></mrow></munder></mrow>"),
 ]
 
 @Test(arguments: mathMLGolden.map(\.0))
@@ -159,7 +180,8 @@ private func mathMLProblems(_ s: String) -> String? {
         }
         let known: Set<String> = ["math", "mrow", "mi", "mn", "mo", "mtext", "mspace", "mfrac", "msup", "msub",
                                   "msubsup", "msqrt", "mroot", "mstyle",
-                                  "mover", "munder", "munderover", "mtable", "mtr", "mtd", "menclose"]
+                                  "mover", "munder", "munderover", "mtable", "mtr", "mtd", "menclose",
+                                  "mmultiscripts", "mprescripts", "none"]
         var stack: [XMLNode] = [root]
         while let n = stack.popLast() {
             if let e = n as? XMLElement {

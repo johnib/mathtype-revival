@@ -275,12 +275,15 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
                         .tpl(.subSuperscript), .type("i"), .cmd(.moveUp), .type("2"),
                         .cmd(.moveDown), .cmd(.nextSlot), .tpl(.nthRoot), .type("b"), .cmd(.nextSlot), .type("3"),
                         .cmd(.moveRight), .cmd(.moveRight), .tpl(.absoluteValue), .tpl(.diagonalFraction),
-                        .tpl(.slashFraction), .tpl(.brackets), .tpl(.braces), .tpl(.subscript)])
+                        .tpl(.slashFraction), .tpl(.brackets), .tpl(.braces), .tpl(.subscript),
+                        // #69 kinds, each in the first slot of the one before.
+                        .tpl(.reducedDiagonalFraction), .tpl(.leftSuperscript), .tpl(.leftSubscript),
+                        .tpl(.leftSubSuperscript), .tpl(.longDivision), .tpl(.longDivisionWithQuotient), .tpl(.braKet)])
     let data = try EquationCodec.encode(s.equation)
     let back = try EquationCodec.decode(data)
     #expect(back == s.equation)
     #expect(back.linearText.contains("root(3)(b)"))
-    for kind in TemplateKind.simpleKinds {
+    for kind in TemplateKind.simpleKinds + TemplateKind.moreSimpleKinds {
         #expect(String(decoding: data, as: UTF8.self).contains("\"\(kind.name)\""), "\(kind)")
     }
 }

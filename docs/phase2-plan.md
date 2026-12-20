@@ -115,4 +115,15 @@ scripts/bundle.sh        release build, .app bundle (LSUIElement), ad-hoc sign
 | JSON | Format version 3; versions 1 and 2 still read. New kinds: `{"kind":"bigOperator","operator":"sum","limits":"underOver",…}`. |
 | Operator spacing | Space around relations and binary operators (% of Full) only in slots that are not reduced. Subscript and Sub-subscript slots (scripts, limits, labels) get none: "these spaces are not used when the operator is in a reduced-size slot such as a subscript" (MathType 5 Mac manual p.103). TeX does the same in script style. Issue #55. |
 | Over/under-scripts | `limit` template: base, under, over (MTEF order), centered, MATH limit gaps; Cmd+T, Control+L. |
-| Still pending | Bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator, variable row/column. |
+| Still pending | None since #69 (see below). |
+
+## Last palette templates (#69)
+| Item | Decision |
+|---|---|
+| Bra-ket | `braKet`, slots bra, ket. ⟨, \| and ⟩ stretch over both slots, centered on the axis like other fences. LaTeX `\left\langle a\middle\|b\right\rangle`. |
+| Reduced diagonal fraction | `reducedDiagonalFraction`: the diagonal fraction layout with both slots one size down. |
+| Long division | `longDivision` (dividend) and `longDivisionWithQuotient` (dividend, quotient): MTEF has no divisor slot, the divisor is typed on the left. A stretched ")" and a bar over the dividend; the quotient sits over the bar, left aligned with the dividend. Cmd+T, D / Cmd+T, Shift+D (MathType 7 list). |
+| Left scripts | `leftSuperscript`, `leftSubscript`, `leftSubSuperscript` (slots sub, sup): right aligned, touching the item on their right, with the same shifts as right scripts on that item. LaTeX `{}_{6}^{14}C`, MathML `<mmultiscripts>` with the next element as the base. |
+| Generic big operator | `largeOperator(limits)`, limits `sup, sub, subSup, over, under, overUnder`; slots operator, lower, upper. The operator is a slot at the Symbol size (Sub-symbol in smaller slots) for any character; its ink is centered on the axis. No operand slot: the operand is typed after it, after the big operator gap. Cmd+T, O / Shift+O / Control+O for over+under / over / under (MathType 7 list). |
+| Variable-size row / column | A dialog asks for the length (start 3), then inserts a 1 x n or n x 1 matrix. The 6.7h behavior is Unknown. |
+| JSON | Format version 4 (1-3 still read). New kinds: `{"kind":"braKet",…}`, `{"kind":"largeOperator","limits":"subSup",…}`. |

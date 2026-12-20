@@ -22,7 +22,7 @@ extension LaTeXWriter {
         "leftharpoonup", "overbrace", "underbrace", "overbracket", "underbracket",
         "xrightarrow", "xleftarrow", "xleftrightarrow", "xrightleftharpoons", "rightleftarrows",
         "begin", "end", "matrix", "array", "boxed", "dot", "ddot", "dddot", "ddddot", "bar", "tilde", "vec",
-        "breve", "not", "prime", "backprime",
+        "breve", "not", "prime", "backprime", "mathop",
     ]
 
     static func fenceToken(_ s: Unicode.Scalar?) -> String {
@@ -141,6 +141,13 @@ extension LaTeXWriter {
             case .under: return { "\\underset{\($0[1])}{\($0[0])}" }
             case .over: return { "\\overset{\($0[1])}{\($0[0])}" }
             case .overUnder: return { "\\overset{\($0[2])}{\\underset{\($0[1])}{\($0[0])}}" }
+            }
+        case .largeOperator(let l):
+            let mode = l.isOverUnder ? "\\limits" : "\\nolimits"
+            return { s in
+                let lower = l.hasLower ? "_{\(s[1])}" : ""
+                let upper = l.hasUpper ? "^{\(s[l.hasLower ? 2 : 1])}" : ""
+                return "\\mathop{\(s[0])}\(mode)\(lower)\(upper)"
             }
         default:
             return nil
@@ -280,6 +287,16 @@ extension MathMLWriter {
             case .under: return { _, s in "<munder>\(s[0])\(s[1])</munder>" }
             case .over: return { _, s in "<mover>\(s[0])\(s[1])</mover>" }
             case .overUnder: return { _, s in "<munderover>\(s[0])\(s[1])\(s[2])</munderover>" }
+            }
+        case .largeOperator(let l):
+            let op: @Sendable ([String]) -> String = { s in "<mstyle displaystyle=\"true\">\(s[0])</mstyle>" }
+            switch l {
+            case .sup: return { _, s in "<msup>\(op(s))\(s[1])</msup>" }
+            case .sub: return { _, s in "<msub>\(op(s))\(s[1])</msub>" }
+            case .subSup: return { _, s in "<msubsup>\(op(s))\(s[1])\(s[2])</msubsup>" }
+            case .over: return { _, s in "<mover>\(op(s))\(s[1])</mover>" }
+            case .under: return { _, s in "<munder>\(op(s))\(s[1])</munder>" }
+            case .overUnder: return { _, s in "<munderover>\(op(s))\(s[1])\(s[2])</munderover>" }
             }
         default:
             return nil

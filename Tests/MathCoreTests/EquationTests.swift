@@ -150,7 +150,7 @@ func functionNamesBecomeFunction(name: String) {
 @Test func jsonShapeIsStable() throws {
     let eq = Equation(root: Slot(items: [.char(Char("x")), .char(Char("2", style: .text))]))
     let json = String(decoding: try EquationCodec.encode(eq), as: UTF8.self)
-    #expect(json == #"{"formatVersion":3,"root":{"items":[{"char":{"ch":"x"}},{"char":{"ch":"2","style":"text"}}],"size":"full"}}"#)
+    #expect(json == #"{"formatVersion":4,"root":{"items":[{"char":{"ch":"x"}},{"char":{"ch":"2","style":"text"}}],"size":"full"}}"#)
 }
 
 @Test func newerFormatVersionIsRejected() {
