@@ -41,11 +41,15 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     }
 }
 
-@Test func emptySlotHasLineHeightAndOneCaret() {
+@Test func emptySlotHasLineHeightOneCaretAndADottedBox() {
     let r = engine.layout(Slot())
-    #expect(r.width == 0)
+    let points = engine.sizes.points(.full)
+    #expect(abs(r.width - engine.spacing.emptySlotWidth * points / 100) < 1e-9)
     #expect(r.caretX == [0])
     #expect(r.ascent > 8 && r.descent > 2)
+    let box = try! #require(r.slots[0].emptyBox)
+    #expect(box.minX > 0 && Double(box.maxX) < r.width)
+    #expect(box.minY == 0 && abs(Double(box.height) - engine.spacing.emptySlotHeight * points / 100) < 1e-9)
 }
 
 @Test func caretPositionsAreAdvanceSums() {

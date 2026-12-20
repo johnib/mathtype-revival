@@ -82,3 +82,21 @@ scripts/bundle.sh        release build, .app bundle (LSUIElement), ad-hoc sign
 - Activation policy change can fail to bring the window to the front; test in M0.
 - Times vs Times New Roman metrics; the reported descent must match the PDF box exactly.
 - Large payloads: compress into XMP if needed.
+
+## M2 decisions (templates, slots, Tab, selection, undo)
+| Item | Decision |
+|---|---|
+| Slot order | MTEF order: fraction num, den; sub+sup = sub, sup; nth root = radicand, index. This is the Tab order inside a template. |
+| Tab / Shift+Tab | Depth-first list of all slots, root first. The caret goes to the end of the next / previous slot and wraps around. |
+| Left / Right | Walk every insertion point depth-first: into a template's first slot, from slot to slot, out after the template. |
+| Up / Down | Numerator and denominator, sub and sup, radicand and index. The view keeps the caret x. |
+| Selection | Shift+arrows inside one slot. At a slot edge the selection becomes the whole template in the parent slot. |
+| Template with a selection | The selection goes into the first slot. The caret goes to the second slot, or the end of the first if there is one slot. |
+| Backspace | A filled template on the left is selected first; the next Backspace deletes it. Backspace at the start of an all-empty template removes it. |
+| Undo | One snapshot per edit; typed characters in a row are one step; moves are not steps. |
+| Sizes | Scripts, root index and reduced fraction go one size down (Full > Sub > Sub-sub, the floor). Full fraction keeps the size. |
+| Layout | STIX Two Math MATH constants at the slot size: fraction shifts, gaps and rule (display style for a Full fraction), axis, sup/sub shifts, radical gaps and degree. Fences and radicals stretch with the MATH variants. Other numbers are in `Spacing` (one table, Phase 4 tunes it). |
+| Empty slot | Green dotted box, 55% x 70% of the slot size, in the editor only. PDF and PNG exports do not draw it but keep its space. |
+| Insertion point | L shape: bar as tall as the slot, line along the slot bottom as wide as the slot. |
+| JSON | Format version 2 (version 1 still reads): `{"template":{"kind":…,"slots":[…]}}`. |
+| Test hook | `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at launch, for scripted screen checks. |

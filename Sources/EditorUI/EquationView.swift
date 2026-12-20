@@ -5,6 +5,9 @@ import MathLayout
 
 /// Shows the equation at a zoom, with a blinking insertion point, and takes
 /// keyboard input through NSTextInputClient.
+///
+/// The insertion point is MathType's L shape: a vertical bar as tall as the
+/// current slot and a line along the slot's bottom, as wide as the slot.
 @MainActor
 public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMenuItemValidation {
     public private(set) var state = EditorState() {
@@ -20,6 +23,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Called by Edit > Copy.
     public var onCopy: ((EquationPDF) -> Void)?
 
+    /// The layout of the whole equation.
     public private(set) var row: RowLayout
     public private(set) var caretVisible = true
     private var blinkTimer: Timer?
@@ -45,21 +49,60 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         CGPoint(x: margin.x, y: bounds.height - margin.y - CGFloat(row.ascent) * zoom)
     }
 
-    /// The insertion point bar in view coordinates: the height of the slot.
-    public var caretRect: CGRect {
-        let o = baselineOrigin
-        let x = o.x + CGFloat(row.caretX[state.cursor.index]) * zoom
-        return CGRect(x: x.rounded(.down), y: o.y - CGFloat(row.descent) * zoom,
-                      width: 1, height: CGFloat(row.ascent + row.descent) * zoom)
+    /// The frame of the slot that holds the insertion point.
+    public var currentFrame: SlotFrame {
+        row.frame(for: state.cursor.path) ?? row.slots[0]
     }
 
-    /// Gap index for a point in view coordinates.
+    /// Converts a rect in layout points to view coordinates.
+    public func viewRect(_ r: CGRect) -> CGRect {
+        let o = baselineOrigin
+        return CGRect(x: o.x + r.minX * zoom, y: o.y + r.minY * zoom, width: r.width * zoom, height: r.height * zoom)
+    }
+
+    /// The vertical bar of the insertion point in view coordinates: the height of the slot.
+    public var caretRect: CGRect {
+        let f = currentFrame
+        let o = baselineOrigin
+        let x = o.x + CGFloat(f.caretX[state.cursor.index]) * zoom
+        return CGRect(x: x.rounded(.down), y: o.y + CGFloat(f.origin.y - f.descent) * zoom,
+                      width: 1, height: CGFloat(f.ascent + f.descent) * zoom)
+    }
+
+    /// The bottom line of the insertion point: along the bottom of the slot.
+    public var caretBaseRect: CGRect {
+        let f = viewRect(currentFrame.rect)
+        let bar = caretRect
+        let left = min(f.minX, bar.minX).rounded(.down)
+        return CGRect(x: left, y: bar.minY, width: max(f.maxX, bar.maxX).rounded(.up) - left, height: 1)
+    }
+
+    /// Highlight of the selected items in view coordinates, or nil.
+    public var selectionRect: CGRect? {
+        guard let r = state.selection else { return nil }
+        let f = currentFrame
+        let lo = f.caretX[r.lowerBound], hi = f.caretX[r.upperBound]
+        return viewRect(CGRect(x: lo, y: f.origin.y - f.descent, width: hi - lo, height: f.ascent + f.descent))
+    }
+
+    /// Layout point for a point in view coordinates.
+    public func layoutPoint(_ point: CGPoint) -> CGPoint {
+        let o = baselineOrigin
+        return CGPoint(x: (point.x - o.x) / zoom, y: (point.y - o.y) / zoom)
+    }
+
+    /// Gap index in the root slot for a point in view coordinates.
     public func index(at point: CGPoint) -> Int {
         row.hitTest(x: Double((point.x - baselineOrigin.x) / zoom))
     }
 
+    /// Insertion point (slot and gap) for a point in view coordinates.
+    public func position(at point: CGPoint) -> Cursor {
+        row.hitTest(layoutPoint(point))
+    }
+
     private func relayout() {
-        row = layoutEngine.layout(state.currentSlot)
+        row = layoutEngine.layout(state.equation)
         restartBlink()
         needsDisplay = true
         onChange?(self)
@@ -73,17 +116,25 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         NSColor.white.setFill()
         dirtyRect.fill()
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        if let sel = selectionRect {
+            Self.selectionColor.setFill()
+            sel.fill()
+        }
         let o = baselineOrigin
         ctx.saveGState()
         ctx.translateBy(x: o.x, y: o.y)
         ctx.scaleBy(x: zoom, y: zoom)
-        Renderer.draw(row, in: ctx, at: .zero)
+        Renderer.draw(row, in: ctx, at: .zero, showEmptySlots: true, emptySlotLineWidth: Double(1 / zoom))
         ctx.restoreGState()
-        if caretVisible && isActiveFirstResponder {
+        if caretVisible && isActiveFirstResponder && state.selection == nil {
             NSColor.black.setFill()
             caretRect.fill()
+            caretBaseRect.fill()
         }
     }
+
+    /// Light blue (aqua) selection, like MathType.
+    public static let selectionColor = NSColor(calibratedRed: 0.70, green: 0.84, blue: 1.0, alpha: 1)
 
     private var isActiveFirstResponder: Bool {
         window?.firstResponder === self && window?.isKeyWindow == true
@@ -105,7 +156,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     private func blink() {
         caretVisible.toggle()
-        setNeedsDisplay(caretRect.insetBy(dx: -2, dy: -2))
+        setNeedsDisplay(caretRect.union(caretBaseRect).insetBy(dx: -2, dy: -2))
     }
 
     public override func viewDidMoveToWindow() {
@@ -127,7 +178,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        state.setCursor(index: index(at: convert(event.locationInWindow, from: nil)))
+        var s = state
+        s.setCursor(position(at: convert(event.locationInWindow, from: nil)))
+        state = s
     }
 
     /// MathType shortcuts and key sequences (Cmd+T…, Cmd+G…).
@@ -155,16 +208,29 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         }
     }
 
-    /// Runs a shortcut command. M1 executes Greek characters; the template,
-    /// style, size, nudge and space commands come in later milestones and do nothing yet.
+    /// The template each M2 shortcut inserts.
+    static let templates: [EditorCommand: TemplateKind] = [
+        .fraction: .fraction, .reducedFraction: .reducedFraction,
+        .diagonalFraction: .diagonalFraction, .slashFraction: .slashFraction,
+        .squareRoot: .squareRoot, .nthRoot: .nthRoot,
+        .superscript: .superscript, .subscript: .subscript, .subSuperscript: .subSuperscript,
+        .parentheses: .parentheses, .brackets: .brackets, .braces: .braces, .absoluteValue: .absoluteValue,
+    ]
+
+    /// Runs a shortcut command: Greek characters, the M2 templates and Tab / Shift+Tab.
+    /// Style, size, nudge, space, big operator and matrix commands come in later
+    /// milestones and do nothing yet.
     @discardableResult
     public func perform(_ command: EditorCommand) -> Bool {
+        if let kind = Self.templates[command] { return perform(.insertTemplate(kind)) }
         switch command {
         case .greekCharacter(let c):
             var s = state
             guard s.insert(text: String(c)) else { return false }
             state = s
             return true
+        case .nextSlot: return perform(EditCommand.nextSlot)
+        case .previousSlot: return perform(EditCommand.previousSlot)
         default:
             return false
         }
@@ -174,9 +240,35 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     @discardableResult
     public func perform(_ command: EditCommand) -> Bool {
         var s = state
-        guard s.apply(command) else { NSSound.beep(); return false }
+        let ok: Bool
+        switch command {
+        case .moveUp, .moveDown:
+            // Keep the caret x: the nearest gap in the target slot.
+            let x = currentFrame.caretX[state.cursor.index]
+            let row = self.row
+            ok = s.moveVertically(up: command == .moveUp) { path in
+                row.frame(for: path).map { RowLayout.nearest($0.caretX, x) } ?? 0
+            }
+        default:
+            ok = s.apply(command)
+        }
+        guard ok else { NSSound.beep(); return false }
         state = s
         return true
+    }
+
+    // MARK: Undo
+
+    @objc public func undo(_ sender: Any?) {
+        var s = state
+        guard s.undo() else { NSSound.beep(); return }
+        state = s
+    }
+
+    @objc public func redo(_ sender: Any?) {
+        var s = state
+        guard s.redo() else { NSSound.beep(); return }
+        state = s
     }
 
     // MARK: Edit menu
@@ -192,6 +284,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
+        if item.action == #selector(undo(_:)) { return state.canUndo }
+        if item.action == #selector(redo(_:)) { return state.canRedo }
         return true
     }
 
@@ -209,6 +303,12 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             #selector(deleteForward(_:)): .deleteForward,
             #selector(moveLeft(_:)): .moveLeft,
             #selector(moveRight(_:)): .moveRight,
+            #selector(moveUp(_:)): .moveUp,
+            #selector(moveDown(_:)): .moveDown,
+            #selector(moveLeftAndModifySelection(_:)): .selectLeft,
+            #selector(moveRightAndModifySelection(_:)): .selectRight,
+            #selector(insertTab(_:)): .nextSlot,
+            #selector(insertBacktab(_:)): .previousSlot,
             #selector(moveToBeginningOfLine(_:)): .moveHome,
             #selector(moveToLeftEndOfLine(_:)): .moveHome,
             #selector(scrollToBeginningOfDocument(_:)): .moveHome, // Home key
@@ -237,6 +337,6 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     // MARK: Accessibility
 
     public override func accessibilityValue() -> Any? {
-        String(String.UnicodeScalarView(state.equation.root.items.compactMap { $0.char?.scalar }))
+        state.equation.linearText
     }
 }

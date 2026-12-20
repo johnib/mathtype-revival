@@ -44,9 +44,15 @@ public struct FontTable: Sendable {
     }
 }
 
-/// Space between items, in percent of the full size. Placeholder values until the
-/// MathType 6.7h Define Spacing values are known (issue #6).
+/// All spacing numbers of the layout, in one table, in percent of a point size.
+/// Phase 4 tunes them against the reference machine (issue #6).
+///
+/// The vertical template metrics (shifts, gaps, rule thickness, axis) come
+/// from the STIX Two Math MATH constants at the slot's size; this table holds
+/// only what the MATH table does not give, plus MathType values from Define
+/// Spacing (docs/reference/mathtype6-mac-ui.md section 6) where they apply.
 public struct Spacing: Equatable, Sendable {
+    // Between items, % of the Full size. Placeholders until the 6.7h values are known.
     /// Each side of a binary operator (+, −, ±).
     public var binary: Double
     /// Each side of a relation (=, <, ≤).
@@ -55,6 +61,28 @@ public struct Spacing: Equatable, Sendable {
     public var functionArgument: Double
     /// After a comma or semicolon.
     public var punctuation: Double
+
+    // Templates, % of the template's slot size.
+    /// Fraction bar overhang on each side (Define Spacing 12, FractBarOver 8%).
+    public var fractionBarOverhang: Double = 8
+    /// A Full fraction (Cmd+F) uses the MATH display-style shifts and gaps; a
+    /// reduced fraction uses the text-style ones.
+    public var fullFractionUsesDisplayGaps: Bool = true
+    /// Space each side of the slash in a slash fraction.
+    public var slashGap: Double = 4
+    /// Space between the radical sign and the radicand, and after the radicand
+    /// (Define Spacing 22, HorizRadGap 8%).
+    public var radicalHorizontalGap: Double = 8
+    /// Fence height beyond the content ink, above and below (Define Spacing 16, FenceOver 8%).
+    public var fenceOverhang: Double = 8
+    /// Space between a fence and its content.
+    public var fenceGap: Double = 4
+
+    // Empty slot (dotted box), % of the slot size.
+    public var emptySlotWidth: Double = 55
+    public var emptySlotHeight: Double = 70
+    /// Space left and right of the dotted box inside the slot width.
+    public var emptySlotInset: Double = 6
 
     public static let standard = Spacing(binary: 17, relation: 22, functionArgument: 17, punctuation: 17)
 

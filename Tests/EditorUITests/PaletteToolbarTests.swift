@@ -59,9 +59,9 @@ import Testing
     let before = view.state
     #expect(!PaletteRouter.perform(.pending("box.full"), on: view))
     #expect(view.state == before)
-    // Template commands go to the view; until M2 runs them they do nothing (and do not crash).
-    PaletteRouter.perform(.command(.fraction), on: view)
-    PaletteRouter.perform(.command(.matrix(rows: 2, columns: 2)), on: view)
+    // Commands of later milestones (matrices: M4) do nothing and do not crash.
+    #expect(!PaletteRouter.perform(.command(.matrix(rows: 2, columns: 2)), on: view))
+    #expect(view.state == before)
     let fresh = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
     #expect(PaletteRouter.perform(.command(.greekCharacter("α")), on: fresh))
     #expect(fresh.accessibilityValue() as? String == "α")
@@ -87,4 +87,35 @@ import Testing
     #expect(popup.cells[4].frame.minX == popup.cells[0].frame.minX)
     #expect(popup.cells[4].frame.minY < popup.cells[0].frame.minY)
     #expect(popup.cells[1].frame.minX > popup.cells[0].frame.minX)
+}
+
+/// Issue #36: a palette symbol keeps its MathType style instead of the automatic one.
+@MainActor
+@Test func paletteSymbolsInsertWithTheirOwnStyle() throws {
+    let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+    let items = PaletteCatalog.symbolPalettes.flatMap(\.items)
+    let reals = try #require(items.first { $0.name == "Real numbers" })
+    #expect(PaletteRouter.perform(reals.action, on: view))
+    let ch = try #require(view.state.equation.root.items.last?.char)
+    #expect(ch.scalar == "ℝ")
+    #expect(ch.style == .extraMath)
+    #expect(view.state.currentSlot.resolved().last?.style == .extraMath) // not Variable
+    #expect(StatusText.make(state: view.state, zoom: 2).hasPrefix("Style: Extra Math "))
+    // An item without a style still takes the Math style.
+    let le = PaletteCatalog.symbolPalettes[0].items[0]
+    #expect(PaletteRouter.perform(le.action, on: view))
+    #expect(view.state.equation.root.items.last?.char?.style == nil)
+}
+
+/// The M2 template palette items insert their templates.
+@MainActor
+@Test func paletteTemplateItemsInsertM2Templates() {
+    let byCommand = Dictionary(EquationView.templates.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
+    let items = PaletteCatalog.templatePalettes.flatMap(\.items).filter { $0.action.command.map { byCommand[$0] != nil } ?? false }
+    #expect(Set(items.compactMap { $0.action.command }).count == TemplateKind.allCases.count)
+    for item in items {
+        let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        #expect(PaletteRouter.perform(item.action, on: view), "\(item.name)")
+        #expect(view.state.equation.root.items.first?.template?.kind == byCommand[item.action.command!], "\(item.name)")
+    }
 }

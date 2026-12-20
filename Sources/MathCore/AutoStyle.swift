@@ -73,7 +73,8 @@ extension Slot {
     /// operand (e.g. a leading minus) is ordinary.
     public func resolved() -> [ResolvedChar] {
         var out: [ResolvedChar] = items.map { item in
-            let c = item.char!
+            // A template is an ordinary operand; its style is not used.
+            guard let c = item.char else { return ResolvedChar(style: .text, mathClass: .ordinary) }
             return ResolvedChar(style: c.style ?? AutoStyle.style(for: c.scalar),
                                 mathClass: AutoStyle.mathClass(for: c.scalar))
         }

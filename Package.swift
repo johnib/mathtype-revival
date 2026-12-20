@@ -18,7 +18,8 @@ let package = Package(
         .executableTarget(name: "mtr", dependencies: ["MathCore", "MathLayout", "MathExport"]),
         .testTarget(name: "MathCoreTests", dependencies: ["MathCore"]),
         .testTarget(name: "MathLayoutTests", dependencies: ["MathLayout"]),
-        .testTarget(name: "MathExportTests", dependencies: ["MathExport"]),
+        // Golden PNGs are read by path (#filePath), not as bundle resources.
+        .testTarget(name: "MathExportTests", dependencies: ["MathExport"], exclude: ["Golden"]),
         .testTarget(name: "EditorUITests", dependencies: ["EditorUI"]),
         .testTarget(name: "PagesBridgeTests", dependencies: ["PagesBridge"]),
     ]

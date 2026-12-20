@@ -148,7 +148,12 @@ public final class MathFont: @unchecked Sendable {
     public func draw(_ c: GlyphConstruction, at p: CGPoint, in context: CGContext) {
         let glyphs = c.glyphs.map(\.glyph)
         let pos = positions(c, at: p)
+        // CTFontDrawGlyphs applies the text matrix to the positions; a text
+        // position left by CTLineDraw would move the glyphs (issue #33).
+        let saved = context.textMatrix
+        context.textMatrix = .identity
         CTFontDrawGlyphs(ctFont, glyphs, pos, glyphs.count, context)
+        context.textMatrix = saved
     }
 }
 
