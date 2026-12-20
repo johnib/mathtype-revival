@@ -78,6 +78,43 @@ public struct Spacing: Equatable, Sendable {
     /// Space between a fence and its content.
     public var fenceGap: Double = 4
 
+    // M4 templates, % of the template's slot size unless noted.
+    /// Smallest big operator glyph height. The glyph is the smallest MATH variant of at
+    /// least this height at the Symbol size (Sub-symbol in a script slot), so 100 keeps the
+    /// nominal glyph of the 150% Symbol size.
+    public var bigOperatorMinHeight: Double = 100
+    /// Space between a big operator (with its limits) and its operand.
+    public var bigOperatorGap: Double = 8
+    /// Baseline to baseline of pile lines (Define Spacing 1, Line spacing 150%).
+    public var lineSpacing: Double = 150
+    /// Baseline to baseline of matrix rows (Define Spacing 2, Matrix row spacing 150%).
+    public var matrixRowSpacing: Double = 150
+    /// Gap between matrix columns (Define Spacing 3, Matrix column spacing 100%).
+    public var matrixColumnSpacing: Double = 100
+    /// Least ink gap between pile lines and matrix rows (Define Spacing 20, MinGap 8%).
+    public var minimumGap: Double = 8
+    /// Gap between a character and its marks, and between a slot and its accent
+    /// (Define Spacing 24, EmbellGap 12.5%).
+    public var embellishmentGap: Double = 12.5
+    /// A stretchy mark on a character (bar, arrow) is at least this % of the character's ink width.
+    public var embellishmentStretch: Double = 75
+    /// Box lines (Define Spacing 26, BoxStrokeThick 5%).
+    public var boxStrokeThickness: Double = 5
+    /// Space between the content and the box lines.
+    public var boxGap: Double = 10
+    /// Strike lines (Define Spacing 27, StrikeThruThick 5%).
+    public var strikeThickness: Double = 5
+    /// Labeled arrow length beyond the widest label, each side.
+    public var labeledArrowPadding: Double = 15
+    /// Shortest labeled arrow.
+    public var labeledArrowMinLength: Double = 150
+    /// Gap between the two arrows of a double labeled arrow.
+    public var arrowStackGap: Double = 10
+    /// Gap between a labeled arrow and its labels.
+    public var arrowLabelGap: Double = 8
+    /// Space left and right of a labeled arrow.
+    public var arrowSideSpace: Double = 10
+
     // Empty slot (dotted box), % of the slot size.
     public var emptySlotWidth: Double = 55
     public var emptySlotHeight: Double = 70

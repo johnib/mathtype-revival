@@ -1,5 +1,144 @@
-/// The M2 templates. Slot order follows MathType's (MTEF) order and is the Tab order.
-public enum TemplateKind: String, Codable, CaseIterable, Sendable {
+/// Big operators (sums, products, set operators, integrals). The glyph comes
+/// from the math font at the Symbol size.
+public enum BigOperator: String, Codable, CaseIterable, Sendable {
+    case sum, product, coproduct, union, intersection
+    case integral, doubleIntegral, tripleIntegral, contourIntegral, areaIntegral, volumeIntegral
+    case clockwiseIntegral, counterClockwiseIntegral
+
+    public var scalar: Unicode.Scalar {
+        switch self {
+        case .sum: "\u{2211}"
+        case .product: "\u{220F}"
+        case .coproduct: "\u{2210}"
+        case .union: "\u{22C3}"
+        case .intersection: "\u{22C2}"
+        case .integral: "\u{222B}"
+        case .doubleIntegral: "\u{222C}"
+        case .tripleIntegral: "\u{222D}"
+        case .contourIntegral: "\u{222E}"
+        case .areaIntegral: "\u{222F}"
+        case .volumeIntegral: "\u{2230}"
+        case .clockwiseIntegral: "\u{2232}"
+        case .counterClockwiseIntegral: "\u{2233}"
+        }
+    }
+
+    public var isIntegral: Bool {
+        switch self {
+        case .sum, .product, .coproduct, .union, .intersection: false
+        default: true
+        }
+    }
+}
+
+/// Where the limits of a big operator go.
+public enum Limits: String, Codable, CaseIterable, Sendable {
+    /// No limits: one slot (the operand).
+    case none
+    /// A lower limit under the operator.
+    case under
+    /// Lower and upper limits under and over the operator.
+    case underOver
+    /// A lower limit at the subscript position.
+    case sub
+    /// Lower and upper limits at the subscript and superscript positions.
+    case subSup
+
+    /// Slots after the operand: 0, 1 (lower) or 2 (lower, upper).
+    public var limitCount: Int {
+        switch self {
+        case .none: 0
+        case .under, .sub: 1
+        case .underOver, .subSup: 2
+        }
+    }
+
+    /// True for limits under / over the operator, false for limits at the script positions.
+    public var isUnderOver: Bool { self == .under || self == .underOver }
+}
+
+/// Lines over, under or through a slot.
+public enum BarKind: String, Codable, CaseIterable, Sendable {
+    case over, overDouble, under, underDouble
+    case strikeHorizontal, strikeX, strikeUp, strikeDown
+}
+
+/// A stretchy mark over or under a slot (Underbar and overbar palette, horizontal braces).
+public enum AccentKind: String, Codable, CaseIterable, Sendable {
+    case tilde, hat, arc
+    case overRightArrow, overLeftArrow, overRightHarpoon, overDoubleArrow
+    case underRightArrow, underLeftArrow, underRightHarpoon, underDoubleArrow
+    case overBrace, underBrace, overBracket, underBracket
+
+    /// The math font character that stretches horizontally.
+    public var scalar: Unicode.Scalar {
+        switch self {
+        case .tilde: "\u{0303}"
+        case .hat: "\u{0302}"
+        case .arc: "\u{23DC}"
+        case .overRightArrow, .underRightArrow: "\u{20D7}"
+        case .overLeftArrow, .underLeftArrow: "\u{20D6}"
+        case .overRightHarpoon, .underRightHarpoon: "\u{20D1}"
+        case .overDoubleArrow, .underDoubleArrow: "\u{20E1}"
+        case .overBrace: "\u{23DE}"
+        case .underBrace: "\u{23DF}"
+        case .overBracket: "\u{23B4}"
+        case .underBracket: "\u{23B5}"
+        }
+    }
+
+    public var isBelow: Bool {
+        switch self {
+        case .underRightArrow, .underLeftArrow, .underRightHarpoon, .underDoubleArrow, .underBrace, .underBracket: true
+        default: false
+        }
+    }
+}
+
+/// The arrows of the Labeled arrows palette.
+public enum ArrowKind: String, Codable, CaseIterable, Sendable {
+    case right, left, both, double, largeOverSmall, smallOverLarge, harpoons
+    case largeOverSmallHarpoon, smallOverLargeHarpoon
+
+    /// The stretchy arrows, top first, and the length of each (1 = full).
+    public var parts: [(scalar: Unicode.Scalar, length: Double)] {
+        switch self {
+        case .right: [("\u{2192}", 1)]
+        case .left: [("\u{2190}", 1)]
+        case .both: [("\u{2194}", 1)]
+        case .double: [("\u{2192}", 1), ("\u{2190}", 1)]
+        case .largeOverSmall: [("\u{2192}", 1), ("\u{2190}", 0.6)]
+        case .smallOverLarge: [("\u{2192}", 0.6), ("\u{2190}", 1)]
+        case .harpoons: [("\u{21C0}", 1), ("\u{21BD}", 1)]
+        case .largeOverSmallHarpoon: [("\u{21C0}", 1), ("\u{21BD}", 0.6)]
+        case .smallOverLargeHarpoon: [("\u{21C0}", 0.6), ("\u{21BD}", 1)]
+        }
+    }
+}
+
+/// Which labels a labeled arrow has.
+public enum ArrowLabels: String, Codable, CaseIterable, Sendable {
+    case upper, lower, both
+}
+
+/// The sides of a box template.
+public struct BoxSides: OptionSet, Hashable, Codable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let top = BoxSides(rawValue: 1)
+    public static let bottom = BoxSides(rawValue: 2)
+    public static let left = BoxSides(rawValue: 4)
+    public static let right = BoxSides(rawValue: 8)
+    public static let all: BoxSides = [.top, .bottom, .left, .right]
+}
+
+/// Horizontal alignment of pile lines and matrix columns.
+public enum HAlignment: String, Codable, CaseIterable, Sendable {
+    case left, center, right
+}
+
+/// The templates. Slot order follows MathType's (MTEF) order and is the Tab order.
+public enum TemplateKind: Hashable, Sendable {
     /// Slots: numerator, denominator. Full size, like the parent slot.
     case fraction
     /// Slots: numerator, denominator, one size smaller (Cmd+T, Shift+F).
@@ -19,54 +158,139 @@ public enum TemplateKind: String, Codable, CaseIterable, Sendable {
     /// Slots: radicand, index (MTEF order).
     case nthRoot
     case parentheses, brackets, braces, absoluteValue
+    /// Any other fence; nil is a missing side (one-sided fences). Slot: the content.
+    case fence(open: Unicode.Scalar?, close: Unicode.Scalar?)
+    /// Slots: operand, then lower limit, then upper limit (MTEF order), as `Limits` says.
+    case bigOperator(BigOperator, Limits)
+    /// Slot: the content.
+    case bar(BarKind)
+    /// Slot: the content.
+    case accent(AccentKind)
+    /// Slots: upper label, lower label (as `ArrowLabels` says).
+    case labeledArrow(ArrowKind, ArrowLabels)
+    /// Slots: the cells, row by row.
+    case matrix(rows: Int, columns: Int)
+    /// Slots: the lines, top first (a vertical stack; Return adds a line).
+    case pile
+    /// Slot: the content.
+    case box(BoxSides)
 
+    /// The M2 kinds, which have no parameters. Their JSON name is the case name.
+    public static let simpleKinds: [TemplateKind] = [
+        .fraction, .reducedFraction, .diagonalFraction, .slashFraction, .superscript, .subscript,
+        .subSuperscript, .squareRoot, .nthRoot, .parentheses, .brackets, .braces, .absoluteValue,
+    ]
+
+    /// The JSON name of the kind.
+    public var name: String {
+        switch self {
+        case .fraction: "fraction"
+        case .reducedFraction: "reducedFraction"
+        case .diagonalFraction: "diagonalFraction"
+        case .slashFraction: "slashFraction"
+        case .superscript: "superscript"
+        case .subscript: "subscript"
+        case .subSuperscript: "subSuperscript"
+        case .squareRoot: "squareRoot"
+        case .nthRoot: "nthRoot"
+        case .parentheses: "parentheses"
+        case .brackets: "brackets"
+        case .braces: "braces"
+        case .absoluteValue: "absoluteValue"
+        case .fence: "fence"
+        case .bigOperator: "bigOperator"
+        case .bar: "bar"
+        case .accent: "accent"
+        case .labeledArrow: "labeledArrow"
+        case .matrix: "matrix"
+        case .pile: "pile"
+        case .box: "box"
+        }
+    }
+
+    /// Slots of a new template. A pile starts with 2 lines; it can have any number >= 1.
     public var slotCount: Int {
         switch self {
         case .fraction, .reducedFraction, .diagonalFraction, .slashFraction, .subSuperscript, .nthRoot: 2
+        case .bigOperator(_, let l): 1 + l.limitCount
+        case .labeledArrow(_, let l): l == .both ? 2 : 1
+        case .matrix(let r, let c): r * c
+        case .pile: 2
         default: 1
         }
     }
 
-    public var isScript: Bool { self == .superscript || self == .subscript || self == .subSuperscript }
-
-    public var isFence: Bool {
-        switch self {
-        case .parentheses, .brackets, .braces, .absoluteValue: true
-        default: false
-        }
+    /// True if a template of this kind may have `n` slots.
+    public func accepts(slotCount n: Int) -> Bool {
+        if case .pile = self { return n >= 1 }
+        if case .matrix(let r, let c) = self { return r >= 1 && c >= 1 && n == r * c }
+        return n == slotCount
     }
 
-    /// Opening and closing characters of a fence.
-    public var fenceCharacters: (open: Unicode.Scalar, close: Unicode.Scalar)? {
+    public var isScript: Bool { self == .superscript || self == .subscript || self == .subSuperscript }
+
+    public var isFence: Bool { fenceCharacters != nil }
+
+    /// Opening and closing characters of a fence (nil for a missing side).
+    public var fenceCharacters: (open: Unicode.Scalar?, close: Unicode.Scalar?)? {
         switch self {
         case .parentheses: ("(", ")")
         case .brackets: ("[", "]")
         case .braces: ("{", "}")
         case .absoluteValue: ("|", "|")
+        case .fence(let o, let c): (o, c)
         default: nil
         }
     }
 
     /// Size role of each slot when the template sits in a slot of size `parent`.
-    /// Scripts, root indexes and reduced fractions go one size down; nothing goes
-    /// below Sub-subscript (docs/reference/mathtype6-mac-ui.md section 7).
+    /// Scripts, root indexes, reduced fractions, limits and arrow labels go one
+    /// size down; nothing goes below Sub-subscript (docs/reference/mathtype6-mac-ui.md section 7).
     public func slotSizes(in parent: SizeRole) -> [SizeRole] {
         let smaller = parent.smaller
         switch self {
-        case .superscript, .subscript, .reducedFraction: return Array(repeating: smaller, count: slotCount)
-        case .subSuperscript: return [smaller, smaller]
+        case .superscript, .subscript, .reducedFraction, .subSuperscript, .labeledArrow:
+            return Array(repeating: smaller, count: slotCount)
         case .nthRoot: return [parent, smaller]
+        case .bigOperator(_, let l): return [parent] + Array(repeating: smaller, count: l.limitCount)
         default: return Array(repeating: parent, count: slotCount)
         }
     }
 
+    /// Size roles for `n` slots (piles have a variable count).
+    public func slotSizes(in parent: SizeRole, count n: Int) -> [SizeRole] {
+        let s = slotSizes(in: parent)
+        return s.count == n ? s : Array(repeating: s.first ?? parent, count: n)
+    }
+
     /// The slot that Up (true) or Down (false) goes to from `slot`, if any.
-    public func verticalNeighbor(of slot: Int, up: Bool) -> Int? {
+    /// `count` is the template's slot count (piles).
+    public func verticalNeighbor(of slot: Int, up: Bool, count: Int? = nil) -> Int? {
         switch self {
         case .fraction, .reducedFraction, .diagonalFraction, .slashFraction:
             return up ? (slot == 1 ? 0 : nil) : (slot == 0 ? 1 : nil)
         case .subSuperscript, .nthRoot:
             return up ? (slot == 0 ? 1 : nil) : (slot == 1 ? 0 : nil)
+        case .bigOperator(_, let l):
+            // 0 operand, 1 lower, 2 upper.
+            let hasUpper = l.limitCount == 2, hasLower = l.limitCount >= 1
+            switch (slot, up) {
+            case (0, true): return hasUpper ? 2 : nil
+            case (0, false): return hasLower ? 1 : nil
+            case (1, true): return hasUpper ? 2 : 0
+            case (2, false): return 1
+            default: return nil
+            }
+        case .labeledArrow(_, let l):
+            guard l == .both else { return nil }
+            return up ? (slot == 1 ? 0 : nil) : (slot == 0 ? 1 : nil)
+        case .matrix(let rows, let columns):
+            let r = slot / columns + (up ? -1 : 1)
+            return (0..<rows).contains(r) ? r * columns + slot % columns : nil
+        case .pile:
+            let n = count ?? slotCount
+            let k = slot + (up ? -1 : 1)
+            return (0..<n).contains(k) ? k : nil
         default:
             return nil
         }
@@ -84,14 +308,17 @@ extension SizeRole {
 }
 
 /// A template: a kind and its slots.
-public struct Template: Equatable, Codable, Sendable {
+public struct Template: Equatable, Sendable {
     public var kind: TemplateKind
     public var slots: [Slot]
+    /// Pile: one alignment for all lines. Matrix: one per column. Empty: the default.
+    public var alignments: [HAlignment] = []
 
-    public init(kind: TemplateKind, slots: [Slot]) {
-        precondition(slots.count == kind.slotCount, "\(kind) has \(kind.slotCount) slots")
+    public init(kind: TemplateKind, slots: [Slot], alignments: [HAlignment] = []) {
+        precondition(kind.accepts(slotCount: slots.count), "\(kind) cannot have \(slots.count) slots")
         self.kind = kind
         self.slots = slots
+        self.alignments = alignments
     }
 
     /// A template with empty slots, sized for a parent slot of size `parent`.
@@ -101,23 +328,29 @@ public struct Template: Equatable, Codable, Sendable {
     }
 
     /// A template with the given slot contents, sized for `parent`.
-    public init(_ kind: TemplateKind, _ contents: [Slot], in parent: SizeRole = .full) {
-        self.init(kind: kind, slots: contents)
-        let sizes = kind.slotSizes(in: parent)
+    public init(_ kind: TemplateKind, _ contents: [Slot], in parent: SizeRole = .full,
+                alignments: [HAlignment] = []) {
+        self.init(kind: kind, slots: contents, alignments: alignments)
+        let sizes = kind.slotSizes(in: parent, count: slots.count)
         for k in slots.indices { slots[k].resize(to: sizes[k]) }
     }
 
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        kind = try c.decode(TemplateKind.self, forKey: .kind)
-        slots = try c.decode([Slot].self, forKey: .slots)
-        guard slots.count == kind.slotCount else {
-            throw DecodingError.dataCorruptedError(forKey: .slots, in: c,
-                                                   debugDescription: "\(kind) needs \(kind.slotCount) slots")
+    public var isAllEmpty: Bool { slots.allSatisfy(\.isEmpty) }
+
+    /// Default line alignment of a pile. Unknown for 6.7h; MathType 7 starts piles left aligned.
+    public static let defaultPileAlignment = HAlignment.left
+    /// Default matrix column alignment (Matrix dialog default: Center).
+    public static let defaultColumnAlignment = HAlignment.center
+
+    /// Alignment of a pile's lines, or of matrix column `column`.
+    public func alignment(column: Int = 0) -> HAlignment {
+        switch kind {
+        case .pile: return alignments.first ?? Self.defaultPileAlignment
+        case .matrix:
+            return column < alignments.count ? alignments[column] : Self.defaultColumnAlignment
+        default: return .left
         }
     }
-
-    public var isAllEmpty: Bool { slots.allSatisfy(\.isEmpty) }
 
     var linearText: String {
         let s = slots.map { "(" + $0.linearText + ")" }
@@ -129,9 +362,101 @@ public struct Template: Equatable, Codable, Sendable {
         case .subSuperscript: return "_" + s[0] + "^" + s[1]
         case .squareRoot: return "√" + s[0]
         case .nthRoot: return "root" + s[1] + s[0]
-        case .parentheses, .brackets, .braces, .absoluteValue:
+        case .parentheses, .brackets, .braces, .absoluteValue, .fence:
             let f = kind.fenceCharacters!
-            return String(Character(f.open)) + slots[0].linearText + String(Character(f.close))
+            return (f.open.map { String(Character($0)) } ?? "") + slots[0].linearText
+                + (f.close.map { String(Character($0)) } ?? "")
+        case .bigOperator(let op, let l):
+            let o = String(Character(op.scalar))
+            switch l {
+            case .none: return o + s[0]
+            case .under, .sub: return o + "_" + s[1] + s[0]
+            case .underOver, .subSup: return o + "_" + s[1] + "^" + s[2] + s[0]
+            }
+        case .bar(let b): return b.rawValue + s[0]
+        case .accent(let a): return a.rawValue + s[0]
+        case .labeledArrow(let a, let l):
+            switch l {
+            case .upper: return a.rawValue + "^" + s[0]
+            case .lower: return a.rawValue + "_" + s[0]
+            case .both: return a.rawValue + "^" + s[0] + "_" + s[1]
+            }
+        case .matrix(let rows, let columns):
+            let r = (0..<rows).map { row in
+                (0..<columns).map { slots[row * columns + $0].linearText }.joined(separator: ",")
+            }
+            return "[" + r.joined(separator: ";") + "]"
+        case .pile: return "{" + slots.map(\.linearText).joined(separator: ";") + "}"
+        case .box: return "box" + s[0]
         }
+    }
+}
+
+extension Template: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case kind, slots, open, close, `operator`, limits, bar, accent, arrow, labels, rows, columns, sides, align
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let name = try c.decode(String.self, forKey: .kind)
+        func scalar(_ key: CodingKeys) throws -> Unicode.Scalar? {
+            guard let s = try c.decodeIfPresent(String.self, forKey: key) else { return nil }
+            guard s.unicodeScalars.count == 1 else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "one scalar")
+            }
+            return s.unicodeScalars.first
+        }
+        switch name {
+        case "fence": kind = .fence(open: try scalar(.open), close: try scalar(.close))
+        case "bigOperator":
+            kind = .bigOperator(try c.decode(BigOperator.self, forKey: .operator),
+                                try c.decode(Limits.self, forKey: .limits))
+        case "bar": kind = .bar(try c.decode(BarKind.self, forKey: .bar))
+        case "accent": kind = .accent(try c.decode(AccentKind.self, forKey: .accent))
+        case "labeledArrow":
+            kind = .labeledArrow(try c.decode(ArrowKind.self, forKey: .arrow),
+                                 try c.decode(ArrowLabels.self, forKey: .labels))
+        case "matrix":
+            kind = .matrix(rows: try c.decode(Int.self, forKey: .rows), columns: try c.decode(Int.self, forKey: .columns))
+        case "pile": kind = .pile
+        case "box": kind = .box(BoxSides(rawValue: try c.decode(Int.self, forKey: .sides)))
+        default:
+            guard let k = TemplateKind.simpleKinds.first(where: { $0.name == name }) else {
+                throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown kind \(name)")
+            }
+            kind = k
+        }
+        slots = try c.decode([Slot].self, forKey: .slots)
+        alignments = try c.decodeIfPresent([HAlignment].self, forKey: .align) ?? []
+        guard kind.accepts(slotCount: slots.count) else {
+            throw DecodingError.dataCorruptedError(forKey: .slots, in: c,
+                                                   debugDescription: "\(name) cannot have \(slots.count) slots")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind.name, forKey: .kind)
+        switch kind {
+        case .fence(let o, let cl):
+            try c.encodeIfPresent(o.map { String(Character($0)) }, forKey: .open)
+            try c.encodeIfPresent(cl.map { String(Character($0)) }, forKey: .close)
+        case .bigOperator(let op, let l):
+            try c.encode(op, forKey: .operator)
+            try c.encode(l, forKey: .limits)
+        case .bar(let b): try c.encode(b, forKey: .bar)
+        case .accent(let a): try c.encode(a, forKey: .accent)
+        case .labeledArrow(let a, let l):
+            try c.encode(a, forKey: .arrow)
+            try c.encode(l, forKey: .labels)
+        case .matrix(let r, let cols):
+            try c.encode(r, forKey: .rows)
+            try c.encode(cols, forKey: .columns)
+        case .box(let s): try c.encode(s.rawValue, forKey: .sides)
+        default: break
+        }
+        try c.encode(slots, forKey: .slots)
+        if !alignments.isEmpty { try c.encode(alignments, forKey: .align) }
     }
 }

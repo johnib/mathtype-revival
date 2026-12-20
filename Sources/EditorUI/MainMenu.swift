@@ -16,6 +16,7 @@ public enum MainMenu {
             switch title {
             case "File": menu = fileMenu()
             case "Edit": menu = editMenu()
+            case "Format": menu = formatMenu()
             case "Window": menu = windowMenu()
             case "Help": menu = helpMenu(appName: appName)
             default: menu = NSMenu(title: title)
@@ -64,6 +65,36 @@ public enum MainMenu {
         m.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         return m
     }
+
+    /// Format: the alignment items and the Matrix submenu (docs/reference/mathtype6-mac-ui.md
+    /// section 4). Two-key shortcuts (^M,A…) are in the key table; the menu names them in the title.
+    private static func formatMenu() -> NSMenu {
+        let m = NSMenu()
+        let left = m.addItem(withTitle: "Align Left", action: #selector(EquationView.alignLeft(_:)), keyEquivalent: "l")
+        left.keyEquivalentModifierMask = [.command, .shift]
+        let center = m.addItem(withTitle: "Align Center", action: #selector(EquationView.alignCenter(_:)), keyEquivalent: "j")
+        center.keyEquivalentModifierMask = [.command, .shift]
+        let right = m.addItem(withTitle: "Align Right", action: #selector(EquationView.alignRight(_:)), keyEquivalent: "r")
+        right.keyEquivalentModifierMask = [.command, .shift]
+        m.addItem(.separator())
+        let matrix = NSMenu(title: "Matrix")
+        for (title, action) in matrixItems { matrix.addItem(withTitle: title, action: action, keyEquivalent: "") }
+        matrix.insertItem(.separator(), at: 4)
+        matrix.insertItem(.separator(), at: 7)
+        m.addItem(submenuItem(matrix, title: "Matrix"))
+        return m
+    }
+
+    /// Format > Matrix items, in menu order, with the MathType shortcut text.
+    public static let matrixItems: [(String, Selector)] = [
+        ("Add Row Above    ^M,A", #selector(EquationView.addRowAbove(_:))),
+        ("Add Row Below    ^M,B", #selector(EquationView.addRowBelow(_:))),
+        ("Add Column To Left    ^M,L", #selector(EquationView.addColumnLeft(_:))),
+        ("Add Column To Right    ^M,R", #selector(EquationView.addColumnRight(_:))),
+        ("Delete Row    ^M,D", #selector(EquationView.deleteRow(_:))),
+        ("Delete Column    ^M,^D", #selector(EquationView.deleteColumn(_:))),
+        ("Change Matrix…    ^M,C", #selector(EquationView.changeMatrix(_:))),
+    ]
 
     private static func windowMenu() -> NSMenu {
         let m = NSMenu()

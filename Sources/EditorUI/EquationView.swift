@@ -217,12 +217,29 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         .parentheses: .parentheses, .brackets: .brackets, .braces: .braces, .absoluteValue: .absoluteValue,
     ]
 
-    /// Runs a shortcut command: Greek characters, the M2 templates and Tab / Shift+Tab.
-    /// Style, size, nudge, space, big operator and matrix commands come in later
-    /// milestones and do nothing yet.
+    /// Asks for a matrix size (Control+M, N and Change Matrix…), starting from the given size.
+    /// Nil: cancelled. Tests replace it; the default shows `MatrixDialog`.
+    public var matrixSizePrompt: (_ rows: Int, _ columns: Int) -> (rows: Int, columns: Int)? = {
+        MatrixDialog.run(rows: $0, columns: $1)
+    }
+
+    /// The template a command inserts, if any.
+    public static func templateKind(for command: EditorCommand) -> TemplateKind? {
+        if let kind = templates[command] { return kind }
+        switch command {
+        case .sumWithLimits: return .bigOperator(.sum, .underOver)
+        case .integralWithLimits: return .bigOperator(.integral, .subSup)
+        case .matrix(let r, let c): return .matrix(rows: r, columns: c)
+        case .template(let k): return k
+        default: return nil
+        }
+    }
+
+    /// Runs a shortcut, palette or menu command. Style, size, nudge and space
+    /// commands come in later milestones and do nothing yet.
     @discardableResult
     public func perform(_ command: EditorCommand) -> Bool {
-        if let kind = Self.templates[command] { return perform(.insertTemplate(kind)) }
+        if let kind = Self.templateKind(for: command) { return perform(.insertTemplate(kind)) }
         switch command {
         case .greekCharacter(let c):
             var s = state
@@ -231,10 +248,34 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             return true
         case .nextSlot: return perform(EditCommand.nextSlot)
         case .previousSlot: return perform(EditCommand.previousSlot)
+        case .embellish(let e): return perform(EditCommand.embellish(e))
+        case .removeEmbellishments: return perform(EditCommand.removeEmbellishments)
+        case .matrixEdit(let e): return perform(EditCommand.matrix(e))
+        case .align(let a): return perform(EditCommand.align(a))
+        case .matrixDialog:
+            guard let size = matrixSizePrompt(2, 2) else { return false }
+            return perform(.insertTemplate(.matrix(rows: size.rows, columns: size.columns)))
+        case .changeMatrix:
+            guard let current = state.currentMatrixSize else { NSSound.beep(); return false }
+            guard let size = matrixSizePrompt(current.rows, current.columns) else { return false }
+            return perform(EditCommand.resizeMatrix(rows: size.rows, columns: size.columns))
         default:
             return false
         }
     }
+
+    // MARK: Format menu
+
+    @objc public func alignLeft(_ sender: Any?) { perform(EditorCommand.align(.left)) }
+    @objc public func alignCenter(_ sender: Any?) { perform(EditorCommand.align(.center)) }
+    @objc public func alignRight(_ sender: Any?) { perform(EditorCommand.align(.right)) }
+    @objc public func addRowAbove(_ sender: Any?) { perform(EditorCommand.matrixEdit(.addRowAbove)) }
+    @objc public func addRowBelow(_ sender: Any?) { perform(EditorCommand.matrixEdit(.addRowBelow)) }
+    @objc public func addColumnLeft(_ sender: Any?) { perform(EditorCommand.matrixEdit(.addColumnLeft)) }
+    @objc public func addColumnRight(_ sender: Any?) { perform(EditorCommand.matrixEdit(.addColumnRight)) }
+    @objc public func deleteRow(_ sender: Any?) { perform(EditorCommand.matrixEdit(.deleteRow)) }
+    @objc public func deleteColumn(_ sender: Any?) { perform(EditorCommand.matrixEdit(.deleteColumn)) }
+    @objc public func changeMatrix(_ sender: Any?) { perform(EditorCommand.changeMatrix) }
 
     /// Applies one edit command (also the entry point for tests).
     @discardableResult
@@ -286,6 +327,14 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
         if item.action == #selector(undo(_:)) { return state.canUndo }
         if item.action == #selector(redo(_:)) { return state.canRedo }
+        let matrixActions: [Selector] = [#selector(addRowAbove(_:)), #selector(addRowBelow(_:)),
+                                         #selector(addColumnLeft(_:)), #selector(addColumnRight(_:)),
+                                         #selector(deleteRow(_:)), #selector(deleteColumn(_:)), #selector(changeMatrix(_:))]
+        if let action = item.action, matrixActions.contains(action) {
+            guard let size = state.currentMatrixSize else { return false }
+            if action == #selector(deleteRow(_:)) { return size.rows > 1 }
+            if action == #selector(deleteColumn(_:)) { return size.columns > 1 }
+        }
         return true
     }
 
@@ -309,6 +358,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             #selector(moveRightAndModifySelection(_:)): .selectRight,
             #selector(insertTab(_:)): .nextSlot,
             #selector(insertBacktab(_:)): .previousSlot,
+            #selector(insertNewline(_:)): .newLine,
             #selector(moveToBeginningOfLine(_:)): .moveHome,
             #selector(moveToLeftEndOfLine(_:)): .moveHome,
             #selector(scrollToBeginningOfDocument(_:)): .moveHome, // Home key

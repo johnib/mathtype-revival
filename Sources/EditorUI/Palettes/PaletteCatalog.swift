@@ -78,8 +78,11 @@ public enum PaletteCatalog {
             sym("⋱", "Down-right diagonal ellipsis"),
         ])
 
+    /// An embellishment item: adds the mark to the character left of the insertion point.
     static func emb(_ id: String, _ name: String, _ icon: PaletteIcon) -> PaletteItem {
-        pending("embellishment." + id, name, icon)
+        if id == "removeAll" { return PaletteItem(name, icon, .command(.removeEmbellishments)) }
+        guard let e = Embellishment(rawValue: id) else { return pending("embellishment." + id, name, icon) }
+        return PaletteItem(name, icon, .command(.embellish(e)))
     }
 
     static func over(_ mark: String, stretch: Bool = false) -> PaletteIcon {

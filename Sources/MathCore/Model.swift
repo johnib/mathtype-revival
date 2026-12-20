@@ -5,16 +5,20 @@ public struct Char: Equatable, Sendable {
     public var style: Style?
     /// nil means the size of the slot.
     public var size: SizeRole?
+    /// Marks on the character (primes, dots, bars...), innermost first.
+    public var embellishments: [Embellishment]
 
-    public init(_ scalar: Unicode.Scalar, style: Style? = nil, size: SizeRole? = nil) {
+    public init(_ scalar: Unicode.Scalar, style: Style? = nil, size: SizeRole? = nil,
+                embellishments: [Embellishment] = []) {
         self.scalar = scalar
         self.style = style
         self.size = size
+        self.embellishments = embellishments
     }
 }
 
 extension Char: Codable {
-    private enum CodingKeys: String, CodingKey { case ch, style, size }
+    private enum CodingKeys: String, CodingKey { case ch, style, size, emb }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -26,6 +30,7 @@ extension Char: Codable {
         self.scalar = scalar
         style = try c.decodeIfPresent(Style.self, forKey: .style)
         size = try c.decodeIfPresent(SizeRole.self, forKey: .size)
+        embellishments = try c.decodeIfPresent([Embellishment].self, forKey: .emb) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -33,6 +38,7 @@ extension Char: Codable {
         try c.encode(String(Character(scalar)), forKey: .ch)
         try c.encodeIfPresent(style, forKey: .style)
         try c.encodeIfPresent(size, forKey: .size)
+        if !embellishments.isEmpty { try c.encode(embellishments, forKey: .emb) }
     }
 }
 
@@ -95,8 +101,9 @@ public struct Slot: Equatable, Codable, Sendable {
 /// An equation document.
 public struct Equation: Equatable, Sendable {
     /// Version of the JSON format. Bump it when the encoding changes.
-    /// 1: characters only (M1). 2: templates (M2).
-    public static let currentFormatVersion = 2
+    /// 1: characters only (M1). 2: templates (M2). 3: M4 templates (big operators,
+    /// matrices, piles, bars, accents, labeled arrows, boxes, fences) and embellishments.
+    public static let currentFormatVersion = 3
 
     public var formatVersion: Int
     public var root: Slot
@@ -179,7 +186,7 @@ extension Slot {
     public var linearText: String {
         items.map { item -> String in
             switch item {
-            case .char(let c): return String(Character(c.scalar))
+            case .char(let c): return String(Character(c.scalar)) + c.embellishments.map(\.linearSuffix).joined()
             case .template(let t): return t.linearText
             }
         }.joined()
@@ -190,7 +197,7 @@ extension Slot {
         self.size = size
         for i in items.indices {
             guard case .template(var t) = items[i] else { continue }
-            let sizes = t.kind.slotSizes(in: size)
+            let sizes = t.kind.slotSizes(in: size, count: t.slots.count)
             for k in t.slots.indices { t.slots[k].resize(to: sizes[k]) }
             items[i] = .template(t)
         }

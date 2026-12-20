@@ -31,7 +31,59 @@ enum Samples {
     /// Empty slots: a fraction and a superscript with nothing typed.
     static let empty = eq(c("x"), t(.superscript, Slot()), c("+"), t(.fraction, Slot(), Slot()))
 
+    static func ce(_ ch: Unicode.Scalar, _ e: Embellishment...) -> Item { .char(Char(ch, embellishments: e)) }
+    static func tpl(_ k: TemplateKind, _ slots: [Slot], in size: SizeRole = .full, align: [HAlignment] = []) -> Item {
+        .template(Template(k, slots, in: size, alignments: align))
+    }
+
+    // M4
+    /// Σ_{i=1}^{n} i² = n(n+1)/2: a sum with limits under and over.
+    static let sum = eq(t(.bigOperator(.sum, .underOver), s(c("i"), t(.superscript, s("2"))), s("i=1"), s("n")),
+                        c("="), t(.fraction, s("n(n+1)"), s("2")))
+    /// ∫_0^1 x dx + ∮_C f: integrals with limits at the script positions.
+    static let integrals = eq(t(.bigOperator(.integral, .subSup), s("xdx"), s("0"), s("1")), c("+"),
+                              t(.bigOperator(.contourIntegral, .sub), s("f"), s("C")), c("+"),
+                              t(.bigOperator(.doubleIntegral, .under), s("g"), s("D")))
+    /// ∏, ∐, ⋃, ⋂ with the five limit forms.
+    static let products = eq(t(.bigOperator(.product, .none), s("a")), t(.bigOperator(.coproduct, .under), s("b"), s("k")),
+                             t(.bigOperator(.union, .sub), s("A"), s("i")),
+                             t(.bigOperator(.intersection, .subSup), s("B"), s("j"), s("m")))
+    /// A 2x2 matrix in parentheses and a 2x3 matrix with left / center / right columns.
+    static let matrix = eq(t(.parentheses, s(t(.matrix(rows: 2, columns: 2), s("a"), s("b"), s("c"), s("d")))), c("+"),
+                           t(.brackets, s(tpl(.matrix(rows: 2, columns: 3), [s("1"), s("2"), s("3"), s("100"), s("200"), s("300")],
+                                              align: [.left, .center, .right]))))
+    /// A pile of three lines, right aligned, next to x.
+    static let pile = eq(c("x"), c("="), t(.braces, s(tpl(.pile, [s("1"), s("a+b"), s("\u{2212}c")], align: [.right]))))
+    /// Over-bar, double under-bar, strikes.
+    static let bars = eq(t(.bar(.over), s("AB")), c("+"), t(.bar(.underDouble), s("x")), c("+"),
+                         t(.bar(.strikeX), s("y")), c("+"), t(.bar(.strikeHorizontal), s("z")))
+    /// Accents over and under slots, and horizontal braces.
+    static let accents = eq(t(.accent(.overRightArrow), s("AB")), c("+"), t(.accent(.tilde), s("xy")), c("+"),
+                            t(.accent(.hat), s("w")), c("+"), t(.accent(.underBrace), s("a+b")),
+                            c("+"), t(.accent(.arc), s("PQ")))
+    /// Labeled arrows: right with an upper label, harpoons with both labels.
+    static let arrows = eq(c("A"), t(.labeledArrow(.right, .upper), s("f")), c("B"),
+                           t(.labeledArrow(.harpoons, .both), s("k1"), s("k2")), c("C"),
+                           t(.labeledArrow(.left, .lower), s("g")), c("D"))
+    /// Embellished characters: x′, y″, ẋ, ÿ, x̄, v⃗, â, ñ, a struck-through q.
+    static let embellishments = eq(ce("x", .prime), c(","), ce("y", .doublePrime), c(","), ce("x", .dot), c(","),
+                                   ce("y", .dot2), c(","), ce("x", .overBar), c(","), ce("v", .rightArrow), c(","),
+                                   ce("a", .hat), c(","), ce("n", .tilde), c(","), ce("q", .not))
+    /// Boxes and the new fences: ⟨a⟩, ‖v‖, ⌊x⌋, ⌈y⌉, a one-sided brace, a full box.
+    static let boxesAndFences = eq(t(.fence(open: "\u{27E8}", close: "\u{27E9}"), s("a")),
+                                   t(.fence(open: "\u{2016}", close: "\u{2016}"), s("v")),
+                                   t(.fence(open: "\u{230A}", close: "\u{230B}"), s("x")),
+                                   t(.fence(open: "\u{2308}", close: "\u{2309}"), s("y")), c("+"),
+                                   t(.box(.all), s("E")), t(.box([.bottom, .left]), s("F")),
+                                   c("+"), t(.fence(open: "{", close: nil), s(t(.pile, s("1"), s("0")))))
+    /// Empty M4 templates, as the editor shows them right after insertion.
+    static let emptyM4 = eq(t(.bigOperator(.sum, .underOver), Slot(), Slot(size: .sub), Slot(size: .sub)), c("+"),
+                            t(.matrix(rows: 2, columns: 2), Slot(), Slot(), Slot(), Slot()))
+
     static let all: [(String, Equation)] = [
+        ("m4-sum", sum), ("m4-integrals", integrals), ("m4-products", products), ("m4-matrix", matrix),
+        ("m4-pile", pile), ("m4-bars", bars), ("m4-accents", accents), ("m4-arrows", arrows),
+        ("m4-embellishments", embellishments), ("m4-boxes-fences", boxesAndFences), ("m4-empty", emptyM4),
         ("demo", demo), ("fenced-fraction", fencedFraction), ("nested-fraction", nestedFraction),
         ("roots", roots), ("scripts", scripts), ("fences", fences), ("other-fractions", otherFractions),
         ("empty-slots", empty),

@@ -57,10 +57,13 @@ import Testing
 @Test func pendingAndUnhandledPicksAreNoOps() {
     let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
     let before = view.state
-    #expect(!PaletteRouter.perform(.pending("box.full"), on: view))
+    #expect(!PaletteRouter.perform(.pending("fence.braKet"), on: view))
     #expect(view.state == before)
-    // Commands of later milestones (matrices: M4) do nothing and do not crash.
-    #expect(!PaletteRouter.perform(.command(.matrix(rows: 2, columns: 2)), on: view))
+    // Commands of later milestones (styles: M3/M6) do nothing and do not crash.
+    #expect(!PaletteRouter.perform(.command(.style(.text)), on: view))
+    #expect(view.state == before)
+    // Matrix edits outside a matrix do nothing.
+    #expect(!PaletteRouter.perform(.command(.matrixEdit(.addRowBelow)), on: view))
     #expect(view.state == before)
     let fresh = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
     #expect(PaletteRouter.perform(.command(.greekCharacter("α")), on: fresh))
@@ -112,7 +115,7 @@ import Testing
 @Test func paletteTemplateItemsInsertM2Templates() {
     let byCommand = Dictionary(EquationView.templates.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
     let items = PaletteCatalog.templatePalettes.flatMap(\.items).filter { $0.action.command.map { byCommand[$0] != nil } ?? false }
-    #expect(Set(items.compactMap { $0.action.command }).count == TemplateKind.allCases.count)
+    #expect(Set(items.compactMap { $0.action.command }).count == TemplateKind.simpleKinds.count)
     for item in items {
         let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
         #expect(PaletteRouter.perform(item.action, on: view), "\(item.name)")
