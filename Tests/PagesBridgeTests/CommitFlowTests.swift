@@ -5,8 +5,8 @@ import MathExport
 import Testing
 @testable import PagesBridge
 
-/// The Pages side, faked: keys are recorded, the Baseline Shift and activation succeed, the
-/// caret is what the test says.
+/// The Pages side, faked: keys are recorded, the Baseline Shift and activation succeed.
+/// Cmd+C gives what `copied` says.
 @MainActor
 final class FakeKeys: KeySending {
     var sent: [KeySender.Key] = []
@@ -22,40 +22,67 @@ private struct FakeShifter: BaselineShifting {
 }
 
 @MainActor
-final class FakeCaret: CaretReading {
-    var caret: Caret? = Caret(location: 5, length: 0, afterPicture: true)
-    func caret(pid: pid_t) -> Caret? { caret }
-}
-
-@MainActor
 private struct FailingDialog: NativeEquationDialog {
     func insert(latex: String, pid: pid_t) async throws {
         throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
     }
 }
 
+private let tspType = NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12")
+
+/// What Pages writes for Cmd+C on a text selection: our original PDF (if a picture of ours
+/// is in it) as TSPData, the rich text (U+FFFC for each picture) as flat RTFD, and plain
+/// text where a picture is a space.
 @MainActor
-private struct Fake {
+private func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard) {
+    let item = NSPasteboardItem()
+    if let pdf { item.setData(pdf, forType: tspType) }
+    let s = NSAttributedString(string: rich)
+    if let d = s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:]) {
+        item.setData(d, forType: PagesHost.flatRTFD)
+    }
+    item.setString(plain, forType: .string)
+    pb.clearContents()
+    pb.writeObjects([item])
+}
+
+/// A fake Pages document: Cmd+V puts the clipboard's picture before the caret; Cmd+C after
+/// Shift+Left copies it back, unless the user moved the caret (then a letter is copied).
+@MainActor
+private final class Fake {
     let host: PagesHost
     let keys = FakeKeys()
-    let caret = FakeCaret()
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    var lastPasted: Data?
+    var caretMoved = false
 
     init(target: PagesHost.Target? = nil) {
         host = PagesHost(app: .current, editing: target == nil ? nil : Equation(root: Slot(text: "a")), target: target)
         host.keys = keys
         host.shifter = FakeShifter()
-        host.caretReader = caret
         host.pasteboard = pasteboard
         host.isTrusted = { true }
         host.isRunning = { _ in true }
         host.activator = {}
         host.pasteSettle = 0
+        host.copyTimeout = 0.2
+        keys.onSend = { [unowned self] key in
+            if key == .paste { lastPasted = pasteboard.data(forType: .pdf) }
+            if key == .copy {
+                if caretMoved {
+                    pagesCopy(rich: "n", plain: "n", pdf: nil, to: pasteboard)
+                } else {
+                    pagesCopy(rich: "\u{FFFC}", plain: " ", pdf: lastPasted, to: pasteboard)
+                }
+            }
+        }
     }
 }
 
 /// What one commit sends when nothing has to be selected or deleted first.
 private let commitKeys: [KeySender.Key] = [.paste, .backspace, .shiftLeft, .right]
+/// After File > Update: select the picture before the caret and check it (Cmd+C).
+private let reselect: [KeySender.Key] = [.shiftLeft, .copy]
 
 @MainActor
 private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equation(root: Slot(text: text))) }
@@ -77,7 +104,7 @@ private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equa
     await Task.yield()
     c.window?.performClose(nil)
     await c.commitTask?.value
-    #expect(f.keys.sent == commitKeys + [.shiftLeft] + commitKeys)
+    #expect(f.keys.sent == commitKeys + reselect + commitKeys)
     #expect(f.pasteboard.string(forType: .string) == "user text")
     #expect(f.pasteboard.data(forType: .pdf) == nil)
     #expect(updated == 0)
@@ -109,84 +136,60 @@ private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equa
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
     }
-    #expect(f.keys.sent == [.shiftLeft])
+    #expect(f.keys.sent == reselect)
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == [.shiftLeft] + commitKeys)
+    #expect(f.keys.sent == reselect + commitKeys)
 }
 
-/// After File > Update the user clicked elsewhere in Pages: the next commit goes in at the
-/// new caret. Shift+Left there would select (and the paste replace) the user's character.
+/// #79: after File > Update the user clicked elsewhere in Pages. Shift+Left there selects
+/// the user's letter; the check sees it is not our picture, Right puts the caret back, and
+/// the commit goes in at the caret (the letter stays).
 @MainActor
 @Test func commitAfterTheCaretMovedInsertsAtTheCaret() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.commit(pdf("x"))
     f.keys.sent = []
-    f.caret.caret = Caret(location: 12, length: 0, afterPicture: false)
+    f.caretMoved = true
     try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == commitKeys)
+    #expect(f.keys.sent == reselect + [.right] + commitKeys)
 }
 
+/// Cmd+C gives nothing (Pages did not answer): do not paste over the selection.
 @MainActor
-@Test func commitAfterTheUserSelectedTextInsertsAtTheCaret() async throws {
+@Test func commitWhenTheCheckCopyFailsInsertsAtTheCaret() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.commit(pdf("x"))
     f.keys.sent = []
-    f.caret.caret = Caret(location: 5, length: 3, afterPicture: true)
+    f.keys.onSend = nil
     try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == commitKeys)
-}
-
-/// AX gives no caret: do not guess (no Shift+Left).
-@MainActor
-@Test func commitWithAnUnknownCaretInsertsAtTheCaret() async throws {
-    let f = Fake()
-    defer { f.pasteboard.releaseGlobally() }
-    try await f.host.commit(pdf("x"))
-    f.keys.sent = []
-    f.caret.caret = nil
-    try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == commitKeys)
-}
-
-private let tspType = NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12")
-
-/// What Pages writes for Cmd+C on a text selection with our picture: the original PDF in a
-/// TSPData type, and the plain text (U+FFFC for the picture).
-@MainActor
-private func pagesCopy(_ text: String, to pb: NSPasteboard) throws {
-    let item = NSPasteboardItem()
-    item.setData(try pdf("a").data, forType: tspType)
-    item.setString(text, forType: .string)
-    pb.clearContents()
-    pb.writeObjects([item])
+    #expect(f.keys.sent == reselect + [.right] + commitKeys)
 }
 
 @MainActor
-private func editSelection(copying text: String, selected length: Int) async throws -> PagesHost? {
+private func editSelection(rich: String, plain: String) async throws -> PagesHost? {
     let keys = FakeKeys()
-    let caret = FakeCaret()
-    caret.caret = Caret(location: 9, length: length, afterPicture: nil)
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
-    keys.onSend = { if $0 == .copy { try? pagesCopy(text, to: pb) } }
-    return try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, caretReader: caret,
-                                             isTrusted: true)
+    let data = try pdf("a").data
+    keys.onSend = { if $0 == .copy { pagesCopy(rich: rich, plain: plain, pdf: data, to: pb) } }
+    return try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, isTrusted: true)
 }
 
-/// Cmd+E on "see \u{FFFC} here" selected: the close would paste over all of it. Refuse.
+/// #78: Cmd+E on "see <picture> here" selected: the close would paste over all of it. Refuse.
+/// Pasteboards as Pages 27 writes them (checked on screen).
 @MainActor
 @Test func editAgainRefusesASelectionWithTextBesidesTheEquation() async throws {
     await #expect(throws: PagesBridgeError.selectionNotOnlyEquation) {
-        _ = try await editSelection(copying: "see \u{FFFC} here", selected: 10)
+        _ = try await editSelection(rich: "see \u{FFFC} here", plain: "see   here")
     }
-    // AX does not give the length: the copied text tells.
+    // Pages drops the pictures at the ends of the plain text ("d" for picture, d, picture).
     await #expect(throws: PagesBridgeError.selectionNotOnlyEquation) {
-        _ = try await editSelection(copying: "x\u{FFFC}", selected: 1)
+        _ = try await editSelection(rich: "\u{FFFC}d\u{FFFC}", plain: "d")
     }
-    // Only the picture: edit it.
-    let host = try await editSelection(copying: "\u{FFFC}", selected: 1)
+    // Only the picture (plain text: a space): edit it.
+    let host = try await editSelection(rich: "\u{FFFC}", plain: " ")
     #expect(host?.target == .selection)
 }
 

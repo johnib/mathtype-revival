@@ -27,7 +27,8 @@ public enum Pages {
 ///   caret in its place.
 /// - `.lastInsert`: after a commit (File > Update) the caret is right after our picture;
 ///   Shift+Left selects it again, so the next commit replaces it. The caret is checked first
-///   (AX): if the user moved it, the next commit goes in at the new caret instead.
+///   with Cmd+C: if the selection is not that picture (the user moved the caret), Right
+///   puts the caret back and the commit goes in at the caret instead.
 ///
 /// After the key that selects or deletes the old picture, `target` says what is left in Pages
 /// (`.selection` or `.caret`), so a failed step after it does not send that key again (#76).
@@ -41,15 +42,16 @@ public final class PagesHost: EquationHost {
     public let original: Equation?
     public var keys: any KeySending = KeySender()
     public var shifter: any BaselineShifting = BaselineShifter()
-    public var caretReader: any CaretReading = AXCaretReader()
     /// The pasteboard used for the paste (the user's clipboard is put back on it).
     public var pasteboard: NSPasteboard = .general
     public var isTrusted: @MainActor () -> Bool = { AccessibilityPermission.isGranted }
     public var isRunning: @MainActor (NSRunningApplication) -> Bool = { !$0.isTerminated }
     /// Brings Pages to the front before the keys (nil: `activatePages`).
     public var activator: (@MainActor () async throws -> Void)?
-    /// The caret right after the last commit (for `.lastInsert`).
-    public private(set) var lastInsertCaret: Caret?
+    /// The PDF the last commit put in (for `.lastInsert`).
+    private var lastInsertPDF: Data?
+    /// How long to wait for Pages to answer a Cmd+C.
+    public var copyTimeout: TimeInterval = 1.0
     public var activationTimeout: TimeInterval = 2.0
     /// Time for Pages to finish the paste before the next keys.
     public var pasteSettle: TimeInterval = 0.25
@@ -77,9 +79,9 @@ public final class PagesHost: EquationHost {
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
-        EquationClipboard.write(pdf, to: pb)
         try await bringPagesToFront()
-        try selectTarget()
+        try await selectTarget()
+        EquationClipboard.write(pdf, to: pb)
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
         try keys.send(.backspace)
@@ -92,16 +94,15 @@ public final class PagesHost: EquationHost {
             // The picture is in; do not leave it selected (the next key would replace it).
             try? keys.send(.right)
             target = .lastInsert
-            lastInsertCaret = caretReader.caret(pid: app.processIdentifier)
+            lastInsertPDF = pdf.data
             throw error
         }
         try keys.send(.right)
         target = .lastInsert
+        lastInsertPDF = pdf.data
         // The caret takes the attributes of the picture before it: set the shift back to 0
         // for the text typed next (#31).
         try await Task.sleep(for: .milliseconds(50))
-        lastInsertCaret = caretReader.caret(pid: app.processIdentifier)
-        log?("caret after the picture: \(lastInsertCaret.map { "\($0)" } ?? "unknown")")
         let r = try shifter.apply(points: 0, pid: app.processIdentifier)
         log?("baseline shift at the caret: \(r.before) -> \(r.after)")
     }
@@ -110,16 +111,23 @@ public final class PagesHost: EquationHost {
     /// what is left: the picture selected as text, or a caret in its place. So a commit or a
     /// native insert that fails after this does not send the key again into the user's text
     /// (#76).
-    func selectTarget() throws {
+    ///
+    /// `.lastInsert`: Shift+Left, then Cmd+C must give the picture the last commit put in.
+    /// If not (the user clicked elsewhere in Pages, #79), Right puts the caret back and the
+    /// commit goes in at the caret. Uses `pasteboard`; the caller restores it.
+    func selectTarget() async throws {
         switch target {
         case .lastInsert:
-            guard caretIsAfterLastInsert() else {
+            try keys.send(.shiftLeft)
+            target = .selection
+            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: copyTimeout)
+            guard copied, let last = lastInsertPDF.flatMap(PDFReader.read)?.equation,
+                  PagesSelection.equationPDF(on: pasteboard)?.contents.equation == last else {
                 log?("the caret moved since the last commit: insert at the caret")
+                try keys.send(.right)
                 target = .caret
                 return
             }
-            try keys.send(.shiftLeft)
-            target = .selection
         case .object:
             try keys.send(.backspace)
             target = .caret
@@ -127,11 +135,19 @@ public final class PagesHost: EquationHost {
         }
     }
 
-    /// The caret is still where the last commit left it, right after our picture. Unknown
-    /// counts as moved: a paste at the caret never deletes the user's text.
-    func caretIsAfterLastInsert() -> Bool {
-        guard let then = lastInsertCaret, let now = caretReader.caret(pid: app.processIdentifier) else { return false }
-        return now.length == 0 && now.location == then.location && now.afterPicture != false
+    /// Cmd+C; true when Pages wrote the pasteboard within `timeout`.
+    static func copySelection(keys: any KeySending, pasteboard pb: NSPasteboard,
+                              timeout: TimeInterval) async throws -> Bool {
+        let start = pb.changeCount
+        try keys.send(.copy)
+        let end = ContinuousClock.now + .seconds(timeout)
+        while pb.changeCount == start {
+            guard ContinuousClock.now < end else { return false }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // Pages may write the types in steps; give it a moment.
+        try await Task.sleep(for: .milliseconds(50))
+        return true
     }
 
     func bringPagesToFront() async throws {
@@ -163,7 +179,6 @@ public final class PagesHost: EquationHost {
     /// `selectionNotOnlyEquation`: the commit would paste over all of it and delete the text.
     public static func editSelection(in app: NSRunningApplication, keys: any KeySending = KeySender(),
                                      pasteboard pb: NSPasteboard = .general,
-                                     caretReader: any CaretReading = AXCaretReader(),
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
                                      copyTimeout: TimeInterval = 0.3) async throws -> PagesHost? {
         guard isTrusted else { throw PagesBridgeError.noAccessibilityPermission }
@@ -171,24 +186,12 @@ public final class PagesHost: EquationHost {
         defer { saved.restore(to: pb) }
 
         func copy() async throws -> Bool {
-            let start = pb.changeCount
-            try keys.send(.copy)
-            let end = ContinuousClock.now + .seconds(copyTimeout)
-            while pb.changeCount == start {
-                guard ContinuousClock.now < end else { return false }
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            // Pages may write the types in steps; give it a moment.
-            try await Task.sleep(for: .milliseconds(50))
-            return true
+            try await copySelection(keys: keys, pasteboard: pb, timeout: copyTimeout)
         }
 
         if try await copy() {
             guard let found = PagesSelection.equationPDF(on: pb) else { return nil }
-            if !found.isObjectSelection {
-                let selected = caretReader.caret(pid: app.processIdentifier)?.length ?? 1
-                if selected > 1 || hasMoreThanThePicture(pb) { throw PagesBridgeError.selectionNotOnlyEquation }
-            }
+            if !found.isObjectSelection, hasMoreThanThePicture(pb) { throw PagesBridgeError.selectionNotOnlyEquation }
             return PagesHost(app: app, editing: found.contents.equation,
                              target: found.isObjectSelection ? .object : .selection)
         }
@@ -201,11 +204,17 @@ public final class PagesHost: EquationHost {
         return nil
     }
 
-    /// The plain text Pages copied has more than one picture character (U+FFFC): other text
-    /// or a second picture. The U+200B after our picture does not count.
+    /// The text Pages copied has more than our one picture: other text or a second picture.
+    /// The rich text (flat RTFD) has U+FFFC for each picture; the plain text is not reliable
+    /// (Pages writes a picture as a space, and drops it at the ends of a selection).
     static func hasMoreThanThePicture(_ pb: NSPasteboard) -> Bool {
-        guard let s = pb.string(forType: .string) else { return false }
+        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
+            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
+        guard let s = rich?.string ?? pb.string(forType: .string) else { return false }
         let rest = s.unicodeScalars.filter { $0 != "\u{200B}" }
-        return rest.count > 1 || (rest.count == 1 && rest.first != "\u{FFFC}")
+        if rich != nil { return rest.count > 1 || (rest.count == 1 && rest.first != "\u{FFFC}") }
+        return rest.count > 1
     }
+
+    static let flatRTFD = NSPasteboard.PasteboardType("com.apple.flat-rtfd")
 }

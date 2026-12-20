@@ -124,7 +124,9 @@ extension PagesHost {
         guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         try await bringPagesToFront()
-        try selectTarget()
+        let saved = PasteboardSnapshot(pasteboard)
+        defer { saved.restore(to: pasteboard) }
+        try await selectTarget()
         try await dialog.insert(latex: LaTeXWriter.latex(equation), pid: app.processIdentifier)
     }
 }
