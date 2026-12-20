@@ -40,6 +40,9 @@ public indirect enum PaletteIcon: Hashable, Sendable {
     case box(PaletteIcon, Edges)
     /// Two slots with a space of `em` between them, marked under the gap.
     case space(Double)
+    /// A matrix of entries: rows of icons, columns aligned and centered,
+    /// rows evenly spaced and centered on the math axis.
+    case matrix([[PaletteIcon]])
 
     public enum LineKind: Hashable, Sendable {
         case over, overDouble, under, underDouble, strikeHorizontal, strikeX, strikeUp, strikeDown
@@ -320,6 +323,31 @@ public enum PaletteIconRenderer {
                 ctx.setFillColor(CGColor(gray: 0.45, alpha: 1))
                 let y = o.y - s * 0.15
                 ctx.fill(CGRect(x: o.x + a.w, y: y, width: max(0.6, g), height: max(0.6, s * 0.05)))
+            }
+        case .matrix(let rows):
+            let es = s * 0.8
+            let boxes = rows.map { $0.map { layout($0, size: es) } }
+            let columns = boxes.map(\.count).max() ?? 0
+            guard columns > 0 else { return Box(w: 0, a: 0, d: 0) { _, _ in } }
+            var colW = [CGFloat](repeating: 0, count: columns)
+            for r in boxes { for (c, b) in r.enumerated() { colW[c] = max(colW[c], b.w) } }
+            let rowA = boxes.map { $0.map(\.a).max() ?? 0 }
+            let rowD = boxes.map { $0.map(\.d).max() ?? 0 }
+            let gx = s * 0.35, gy = s * 0.18
+            let w = colW.reduce(0, +) + gx * CGFloat(columns - 1)
+            let h = zip(rowA, rowD).reduce(0) { $0 + $1.0 + $1.1 } + gy * CGFloat(max(0, rows.count - 1))
+            let axis = s * 0.25
+            return Box(w: w, a: axis + h / 2, d: max(0, h / 2 - axis)) { ctx, o in
+                var top = o.y + axis + h / 2
+                for (ri, r) in boxes.enumerated() {
+                    let baseline = top - rowA[ri]
+                    var x = o.x
+                    for (c, b) in r.enumerated() {
+                        b.draw(ctx, CGPoint(x: x + (colW[c] - b.w) / 2, y: baseline))
+                        x += colW[c] + gx
+                    }
+                    top = baseline - rowD[ri] - gy
+                }
             }
         }
     }

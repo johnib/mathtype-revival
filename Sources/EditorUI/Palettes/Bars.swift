@@ -108,18 +108,24 @@ enum Bars {
         expr("xBar", "x bar", .lines(v("x"), .over)),
     ])
 
-    static func a(_ i: String) -> I { sb(v("a"), .text(i)) }
-    static func pm(_ rows: [[I]]) -> I {
-        // A small matrix drawn as rows of entries in parentheses.
-        func spaced(_ r: [I]) -> I { .row(Array(r.map { [$0, .gap(0.35)] }.joined().dropLast())) }
-        return .fence("(", ")", .limits(spaced(rows[0]), over: nil, under: spaced(rows[rows.count - 1])))
+    /// a with a subscript: digits upright, letters italic (a₁₁, a₁ₙ, aₘ₁).
+    static func a(_ i: String) -> I {
+        var runs: [(letters: Bool, text: String)] = []
+        for ch in i {
+            if let last = runs.last, last.letters == ch.isLetter { runs[runs.count - 1].text.append(ch) }
+            else { runs.append((ch.isLetter, String(ch))) }
+        }
+        let parts: [I] = runs.map { $0.letters ? v($0.text) : .text($0.text) }
+        return sb(v("a"), parts.count == 1 ? parts[0] : .row(parts))
     }
+    static func pm(_ rows: [[I]]) -> I { .fence("(", ")", .matrix(rows)) }
 
     static let matricesTab = BarTab(name: "Matrices", confidence: .inferred, large: [
         expr("matrix2", "2 by 2 matrix aᵢⱼ", pm([[a("11"), a("12")], [a("21"), a("22")]])),
-        expr("matrix3", "3 by 3 matrix aᵢⱼ", .fence("(", ")", .grid(rows: 3, columns: 3))),
-        expr("matrixMN", "m by n matrix", .fence("(", ")", .limits(row(a("11"), .gap(0.2), .text("⋯"), .gap(0.2), a("1n")), over: nil,
-                                                                  under: row(a("m1"), .gap(0.2), .text("⋯"), .gap(0.2), a("mn"))))),
+        expr("matrix3", "3 by 3 matrix aᵢⱼ", pm([[a("11"), a("12"), a("13")], [a("21"), a("22"), a("23")],
+                                                  [a("31"), a("32"), a("33")]])),
+        expr("matrixMN", "m by n matrix", pm([[a("11"), .text("⋯"), a("1n")], [.text("⋮"), .text("⋱"), .text("⋮")],
+                                              [a("m1"), .text("⋯"), a("mn")]])),
         expr("identity2", "2 by 2 identity matrix", pm([[.text("1"), .text("0")], [.text("0"), .text("1")]])),
     ], small: [
         sym("…", "Horizontal ellipsis"), sym("⋯", "Math-axis ellipsis"), sym("⋮", "Vertical ellipsis"),
