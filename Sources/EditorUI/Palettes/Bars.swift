@@ -132,42 +132,60 @@ enum Bars {
         sym("⋰", "Up-right diagonal ellipsis"), sym("⋱", "Down-right diagonal ellipsis"),
     ])
 
-    // Sets, Trig and Geometry: contents Unknown. Our placeholders until the
-    // reference machine (issue #5) gives the real ones.
+    // Sets, Trig and Geometry: best guess, not verified on 6.7h. No public 6.x, 5.x or
+    // 7.x picture or list shows these tabs (docs/reference/mathtype6-mac-ui.md section 3
+    // and "Best-guess values"). Built like the Verified Algebra tab: 6 expressions in the
+    // large bar, the subject's symbols (from the symbol palettes, same styles) in the small bar.
 
-    static let sets = BarTab(name: "Sets", confidence: .unknown, large: [
+    static let sets = BarTab(name: "Sets", confidence: .bestGuess, large: [
         expr("setBuilder", "Set builder {x | x ∈ A}", .fence("{", "}", row(v("x"), .text("|"), v("x"), .text("∈"), v("A")))),
         expr("unionAB", "A ∪ B", row(v("A"), .text("∪"), v("B"))),
         expr("intersectionAB", "A ∩ B", row(v("A"), .text("∩"), v("B"))),
         expr("complement", "A complement", .scripts(v("A"), sup: .text("c"), sub: nil, pre: false)),
+        expr("unionFamily", "Union of Aᵢ, i = 1 to n",
+             row(.limits(.text("⋃"), over: v("n"), under: row(v("i"), .text("=1"))), sb(v("A"), v("i")))),
+        expr("intersectionFamily", "Intersection of Aᵢ, i = 1 to n",
+             row(.limits(.text("⋂"), over: v("n"), under: row(v("i"), .text("=1"))), sb(v("A"), v("i")))),
     ], small: [
-        sym("∅", "Empty set"), sym("∈", "Element of"), sym("∉", "Not an element of"), sym("⊂", "Subset of"),
-        sym("⊆", "Subset of or equal to"), sym("∪", "Union"), sym("∩", "Intersection"),
+        sym("∅", "Empty set"), sym("∈", "Element of"), sym("∉", "Not an element of"),
+        sym("⊂", "Subset of"), sym("⊃", "Superset of"),
+        sym("⊆", "Subset of or equal to"), sym("⊇", "Superset of or equal to"),
+        sym("∪", "Union"), sym("∩", "Intersection"),
         sym("ℕ", "Natural numbers", style: .extraMath), sym("ℤ", "Integers", style: .extraMath),
         sym("ℚ", "Rational numbers", style: .extraMath), sym("ℝ", "Real numbers", style: .extraMath),
         sym("ℂ", "Complex numbers", style: .extraMath),
     ])
 
-    static let trig = BarTab(name: "Trig", confidence: .unknown, large: [
+    static let trig = BarTab(name: "Trig", confidence: .bestGuess, large: [
         expr("pythagoreanIdentity", "sin²θ + cos²θ = 1",
              row(sq(.text("sin")), .italic("θ"), .text("+"), sq(.text("cos")), .italic("θ"), .text("=1"))),
         expr("tanIdentity", "tan θ = sin θ / cos θ", row(.text("tan"), .italic("θ"), .text("="),
                                                          frac(row(.text("sin"), .italic("θ")), row(.text("cos"), .italic("θ"))))),
         expr("sinSum", "sin(α + β)", row(.text("sin"), .fence("(", ")", row(.italic("α"), .text("+"), .italic("β"))))),
+        expr("arcsin", "Inverse sine sin⁻¹x", row(sq(.text("sin"), "−1"), v("x"))),
+        expr("lawOfCosines", "Law of cosines c² = a² + b² − 2ab cos C",
+             row(sq(v("c")), .text("="), sq(v("a")), .text("+"), sq(v("b")), .text("−2"), v("ab"), .text("cos"), v("C"))),
+        expr("doubleAngle", "sin 2θ = 2 sin θ cos θ",
+             row(.text("sin2"), .italic("θ"), .text("=2sin"), .italic("θ"), .text("cos"), .italic("θ"))),
     ], small: [
         expr("sin", "sin", .text("sin")), expr("cos", "cos", .text("cos")), expr("tan", "tan", .text("tan")),
         expr("cot", "cot", .text("cot")), expr("sec", "sec", .text("sec")), expr("csc", "csc", .text("csc")),
-        S.greek("θ", "Theta"), S.greek("φ", "Phi"), sym("°", "Degree", style: .symbol),
+        S.greek("θ", "Theta"), S.greek("φ", "Phi"), S.greek("α", "Alpha"), S.greek("β", "Beta"),
+        sym("°", "Degree", style: .symbol),
     ])
 
-    static let geometry = BarTab(name: "Geometry", confidence: .unknown, large: [
+    static let geometry = BarTab(name: "Geometry", confidence: .bestGuess, large: [
         expr("segmentAB", "Segment AB", .lines(v("AB"), .over)),
         expr("rayAB", "Ray AB", .accent(v("AB"), "→", below: false, stretch: true)),
+        expr("lineAB", "Line AB", .accent(v("AB"), "↔", below: false, stretch: true)),
+        expr("arcAB", "Arc AB", .accent(v("AB"), "⌢", below: false, stretch: true)),
         expr("triangleABC", "Triangle ABC", row(.text("△"), v("ABC"))),
         expr("angleABC", "Angle ABC", row(.text("∠"), v("ABC"))),
     ], small: [
-        sym("∠", "Angle", style: .symbol), sym("△", "Triangle", style: .extraMath), sym("⊥", "Perpendicular", style: .symbol),
+        sym("∠", "Angle", style: .symbol), sym("∡", "Measured angle", style: .extraMath),
+        sym("△", "Triangle", style: .extraMath), sym("⊥", "Perpendicular", style: .symbol),
         sym("∥", "Parallel to", style: .extraMath), sym("≅", "Approximately equal to"), sym("∼", "Similar to"),
         sym("°", "Degree", style: .symbol), sym("○", "Circle", style: .extraMath),
+        sym("□", "Square", style: .extraMath), sym("▱", "Parallelogram", style: .extraMath),
     ])
 }
