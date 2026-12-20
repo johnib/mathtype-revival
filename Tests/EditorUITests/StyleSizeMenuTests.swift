@@ -152,6 +152,29 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     #expect(b.state.currentSlot.items[1].char == Char(MathSpace.thin, style: .text))
 }
 
+/// #90: every MathType space has its own width: 0, 1 pt, 1/6, 1/3 and 1 em.
+@MainActor
+@Test func everySpaceHasItsMathTypeWidth() {
+    let a = view("ab")
+    let cases: [(EditorCommand, Unicode.Scalar, Double)] = [
+        (.zeroSpace, MathSpace.zero, 0), (.onePointSpace, MathSpace.onePoint, 1),
+        (.thinSpace, MathSpace.thin, 2), (.thickSpace, MathSpace.thick, 4), (.emSpace, MathSpace.em, 12),
+    ]
+    for (command, scalar, width) in cases {
+        let v = view("a")
+        #expect(v.perform(command), "\(command)")
+        type(v, "b")
+        #expect(v.state.currentSlot.items[1].char == Char(scalar, style: .text), "\(command)")
+        #expect(abs((v.row.width - a.row.width) - width) < 0.01, "\(command): \(v.row.width - a.row.width)")
+    }
+    // The 1-point space stays 1 pt in a subscript; the em space follows the size.
+    let s = view("x")
+    s.perform(EditorCommand.subscript)
+    type(s, "a"); s.perform(EditorCommand.onePointSpace); type(s, "b")
+    let s0 = view("x"); s0.perform(EditorCommand.subscript); type(s0, "ab")
+    #expect(abs((s.row.width - s0.row.width) - 1) < 0.01)
+}
+
 // MARK: Status bar
 
 @MainActor
@@ -229,6 +252,32 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     #expect(settings.spacing[.fenceOverhang] == 8)
     #expect(settings.layout.spacing.fractionBarOverhang == 20)
     #expect(EditorSettings(defaults: settings.defaults).spacing[.fractionBarOverhang] == 20)
+}
+
+/// #88: every Define Spacing row the layout has a field for reaches the layout.
+@MainActor
+@Test func defineSpacingRowsReachTheLayout() throws {
+    let settings = freshSettings()
+    let values: [(SpacingDimension, KeyPath<Spacing, Double>, Double)] = [
+        (.lineSpacing, \.lineSpacing, 300), (.matrixRowSpacing, \.matrixRowSpacing, 250),
+        (.matrixColumnSpacing, \.matrixColumnSpacing, 210), (.minimumGap, \.minimumGap, 30),
+        (.embellishmentGap, \.embellishmentGap, 40), (.boxStrokeThickness, \.boxStrokeThickness, 15),
+        (.strikeThroughThickness, \.strikeThickness, 16), (.fractionBarOverhang, \.fractionBarOverhang, 20),
+        (.radicalGapHorizontal, \.radicalHorizontalGap, 21), (.fenceOverhang, \.fenceOverhang, 22),
+    ]
+    let d = DefineSpacingDialog(settings: settings)
+    d.show(on: nil)
+    for (dim, _, v) in values { d.fields[dim]?.stringValue = "\(Int(v))" }
+    d.pressOK()
+    for (dim, field, v) in values { #expect(settings.layout.spacing[keyPath: field] == v, "\(dim)") }
+
+    // End to end: a pile in the editor window gets the new line spacing.
+    let c = EditorWindowController(settings: settings)
+    let pile = Template(kind: .pile, slots: [Slot(text: "a"), Slot(text: "b")])
+    let r = c.equationView.layoutEngine.layout(Equation(root: Slot(items: [.template(pile)])))
+    let p0 = SlotPath([.init(item: 0, slot: 0)]), p1 = SlotPath([.init(item: 0, slot: 1)])
+    let f0 = try #require(r.frame(for: p0)), f1 = try #require(r.frame(for: p1))
+    #expect(abs((f0.origin.y - f1.origin.y) - 300 * settings.sizes.fullPoints / 100) < 0.01)
 }
 
 @MainActor
