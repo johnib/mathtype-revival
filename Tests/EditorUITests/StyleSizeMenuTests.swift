@@ -31,6 +31,11 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
 
 // MARK: Menus and shortcuts
 
+/// Makes editor windows: offscreen, and none may stay visible (#86).
+@Suite(.noVisibleWindows) struct StyleSizeMenuTests {}
+
+extension StyleSizeMenuTests {
+
 @MainActor
 @Test func styleMenuItemsAndShortcutsFollowTheSpec() throws {
     let m = try submenu("Style")
@@ -309,6 +314,13 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     v.perform(.selectLeft)
     c.otherSize(nil)
     let ds = try #require(c.openDialog as? OtherSizeDialog)
+    // Not a size: beep, and the dialog stays open with the field selected (#93).
+    for bad in ["abc", "0"] {
+        ds.field.stringValue = bad
+        ds.pressOK()
+        #expect(c.openDialog === ds, "\(bad)")
+        #expect(ds.field.currentEditor() != nil, "\(bad): the field is not selected")
+    }
     ds.field.stringValue = "20"
     ds.pressOK()
     #expect(c.openDialog == nil)
@@ -452,4 +464,5 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     let undo = try #require(edit.item(withTitle: "Undo"))
     #expect(app.sendAction(undo.action!, to: undo.target, from: undo))
     #expect(c.equationView.state.equation.root.items.isEmpty)
+}
 }

@@ -87,6 +87,11 @@ private let reselect: [KeySender.Key] = [.shiftLeft, .copy]
 @MainActor
 private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equation(root: Slot(text: text))) }
 
+/// Makes editor windows: offscreen, and none may stay visible (#86).
+@Suite(.noVisibleWindows) struct PagesCommitFlowTests {}
+
+extension PagesCommitFlowTests {
+
 /// #74: Cmd+S then Cmd+W at once. The close commit waits for the Update, then replaces the
 /// picture Update put in (Shift+Left first), and the user's clipboard is back afterwards.
 @MainActor
@@ -213,4 +218,57 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     #expect(gate.task == nil)
     #expect(gate.start {})
     await gate.task?.value
+}
+
+// MARK: Empty equation on close (#85)
+
+/// Update, then empty the equation and close: Shift+Left and Cmd+C find the updated picture,
+/// Backspace deletes it, and the user's clipboard is back.
+@MainActor
+@Test func emptyCloseAfterUpdateDeletesTheUpdatedPicture() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pasteboard.clearContents()
+    f.pasteboard.setString("user text", forType: .string)
+    let c = EditorWindowController(host: f.host)
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.updateHost(nil)
+    await c.commitTask?.value
+    c.equationView.load(.init())
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+    #expect(f.keys.sent == commitKeys + reselect + [.backspace])
+    #expect(f.host.target == .caret)
+    #expect(f.pasteboard.string(forType: .string) == "user text")
+}
+
+/// The caret moved after Update: the picture before the caret is not ours, nothing is deleted.
+@MainActor
+@Test func emptyCloseAfterTheCaretMovedDeletesNothing() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    try await f.host.commit(pdf("x"))
+    f.caretMoved = true
+    try await f.host.removeEquation()
+    #expect(f.keys.sent == commitKeys + reselect + [.right])
+    #expect(f.host.target == .caret)
+}
+
+/// Edit again (picture selected as text or as an object): Backspace deletes it. A new
+/// equation that never went in sends nothing.
+@MainActor
+@Test func emptyCloseOfAnEditedEquationDeletesIt() async throws {
+    for target in [PagesHost.Target.selection, .object] {
+        let f = Fake(target: target)
+        defer { f.pasteboard.releaseGlobally() }
+        try await f.host.removeEquation()
+        #expect(f.keys.sent == [.backspace], "\(target)")
+        #expect(f.host.target == .caret)
+    }
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    try await f.host.removeEquation()
+    #expect(f.keys.sent.isEmpty)
+}
 }

@@ -216,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func insertTestEquation(_ sender: Any?) {
         if let editor, let window = editor.window, window.isVisible {
             editor.equationView.load(.init())
-            window.performClose(nil)
+            editor.closeWithoutCommit()
         }
         Task { @MainActor in
             do {

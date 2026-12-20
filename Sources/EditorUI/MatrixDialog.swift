@@ -25,7 +25,7 @@ public enum MatrixDialog {
         rowsField.widthAnchor.constraint(equalToConstant: 60).isActive = true
         alert.accessoryView = grid
         alert.window.initialFirstResponder = rowsField
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
         return parse(rows: rowsField.stringValue, columns: columnsField.stringValue)
     }
 
@@ -41,7 +41,7 @@ public enum MatrixDialog {
         field.frame = NSRect(x: 0, y: 0, width: 60, height: 22)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
         return parse(length: field.stringValue)
     }
 

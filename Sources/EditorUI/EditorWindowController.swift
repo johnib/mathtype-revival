@@ -6,7 +6,9 @@ import MathExport
 ///
 /// It is its window's delegate. Closing the window (File > Close and Return, Cmd+W, or the
 /// close button) commits a non-empty equation to the host; File > Update (Cmd+S) commits it and
-/// keeps the window open.
+/// keeps the window open. Closing with an empty equation asks the host to remove its picture
+/// (one put in by Update, or the one opened for editing), as MathType deletes an equation whose
+/// window closes empty (#85).
 @MainActor
 public final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     public static let windowTitle = "Equation"
@@ -59,6 +61,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView = EquationView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h))
         equationView.autoresizingMask = [.width, .height]
         equationView.layoutEngine = settings.layout
+        equationView.zoom = settings.zoom
         statusLabel = NSTextField(labelWithString: "")
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.textColor = .secondaryLabelColor
@@ -96,8 +99,17 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// Shown and not closed yet (hidden during a native insert still counts). Tests show the
+    /// window offscreen, where `window.isVisible` stays false (#86).
+    public private(set) var isOpen = false
+
+    /// False for a close by `closeWithoutCommit`.
+    private var commitsOnClose = true
+
     public override func showWindow(_ sender: Any?) {
-        super.showWindow(sender)
+        isOpen = true
+        commitsOnClose = true
+        if let window { Presentation.presenter.show(window) }
         window?.makeFirstResponder(equationView)
         bindMenuTargets()
     }
@@ -123,6 +135,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     static let ownActions: Set<Selector> = CopyAsText.actions.union([
         #selector(updateHost(_:)), #selector(otherStyle(_:)), #selector(otherSize(_:)),
         #selector(defineStyles(_:)), #selector(defineSizes(_:)), #selector(defineSpacing(_:)),
+        #selector(setZoomFromMenu(_:)), #selector(otherZoom(_:)),
     ])
 
     /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
@@ -202,6 +215,26 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     func updateStatus() { statusLabel.stringValue = statusText }
 
+    // MARK: View > Zoom
+
+    /// Sets the equation zoom (1 = 100%), keeps it in user defaults and shows it (#84).
+    public func setZoom(_ zoom: CGFloat) {
+        settings.setZoom(zoom)
+        equationView.zoom = settings.zoom
+        ruler?.zoom = settings.zoom
+        updateStatus()
+    }
+
+    /// View > Zoom > 100%, 200%, 400%, 800% (the item tag is the percent).
+    @objc public func setZoomFromMenu(_ sender: NSMenuItem) { setZoom(CGFloat(sender.tag) / 100) }
+
+    /// View > Zoom > Other…
+    @objc public func otherZoom(_ sender: Any?) {
+        let d = OtherZoomDialog(settings: settings, initial: equationView.zoom)
+        d.onChoose = { [weak self] in self?.setZoom($0) }
+        present(d)
+    }
+
     // MARK: Define and Other dialogs
 
     private func present(_ dialog: DefineDialog) {
@@ -248,10 +281,17 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             if case .other? = equationView.currentStyleChoice { item.state = .on } else { item.state = .off }
         case #selector(otherSize(_:)):
             if case .other? = equationView.currentSizeChoice { item.state = .on } else { item.state = .off }
+        case #selector(setZoomFromMenu(_:)):
+            item.state = item.tag == zoomPercent ? .on : .off
+        case #selector(otherZoom(_:)):
+            item.state = MainMenu.zoomLevels.contains { $0.percent == zoomPercent } ? .off : .on
         default: break
         }
         return openDialog == nil
     }
+
+    /// The zoom in whole percent, as the status bar shows it.
+    var zoomPercent: Int { Int((equationView.zoom * 100).rounded()) }
 
     /// The picture of the current equation, or nil when it is empty.
     public func currentPDF() -> EquationPDF? {
@@ -265,7 +305,31 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         guard commitTask == nil, let pdf = currentPDF() else { NSSound.beep(); return }
         startCommit(pdf, reopenOnError: false) { c in
             // A close while the commit ran: the window stays closed.
-            if c.window?.isVisible == true { c.onUpdated?(c) }
+            if c.isOpen { c.onUpdated?(c) }
+        }
+    }
+
+    /// Closes the window with no commit and no removal: the equation went into the document
+    /// another way (a native Pages equation).
+    public func closeWithoutCommit() {
+        commitsOnClose = false
+        window?.performClose(nil)
+    }
+
+    /// An empty equation on close: the host takes out its picture, after a running commit.
+    private func startRemove() {
+        let host = host
+        let previous = commitTask
+        commitGeneration += 1
+        let generation = commitGeneration
+        commitTask = Task { @MainActor [weak self] in
+            await previous?.value
+            do {
+                try await host.removeEquation()
+            } catch {
+                if let self { onCommitError?(self, error) }
+            }
+            if let self, self.commitGeneration == generation { self.commitTask = nil }
         }
     }
 
@@ -288,10 +352,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
                 if let self { done(self) }
             } catch {
                 if let self {
-                    if reopenOnError {
-                        self.showWindow(nil)
-                        self.window?.makeKeyAndOrderFront(nil)
-                    }
+                    if reopenOnError { self.showWindow(nil) }
                     self.onCommitError?(self, error)
                 }
             }
@@ -312,10 +373,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func windowWillClose(_ notification: Notification) {
+        isOpen = false
         unbindMenuTargets()
         let pdf = currentPDF()
         onClose?(self)
-        // An empty equation inserts nothing.
-        if let pdf { startCommit(pdf, reopenOnError: true) { _ in } }
+        guard commitsOnClose else { return }
+        // An empty equation inserts nothing and removes the host's picture (#85).
+        if let pdf { startCommit(pdf, reopenOnError: true) { _ in } } else { startRemove() }
     }
 }

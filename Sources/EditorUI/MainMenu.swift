@@ -17,6 +17,7 @@ public enum MainMenu {
             switch title {
             case "File": menu = fileMenu()
             case "Edit": menu = editMenu()
+            case "View": menu = viewMenu()
             case "Format": menu = formatMenu()
             case "Style": menu = StyleSizeMenus.styleMenu()
             case "Size": menu = StyleSizeMenus.sizeMenu()
@@ -54,6 +55,24 @@ public enum MainMenu {
         let m = NSMenu()
         m.addItem(withTitle: closeAndReturnTitle, action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         m.addItem(withTitle: updateTitle, action: #selector(EditorWindowController.updateHost(_:)), keyEquivalent: "s")
+        return m
+    }
+
+    /// View > Zoom: the zoom levels with Cmd+1/2/4/8, and Other… (25%-800%)
+    /// (docs/reference/mathtype6-mac-ui.md sections 1 and 4, #84). The item tag is the percent.
+    public static let zoomTitle = "Zoom"
+    public static let zoomLevels: [(percent: Int, key: String)] = [(100, "1"), (200, "2"), (400, "4"), (800, "8")]
+    public static let otherZoomTitle = "Other…"
+
+    private static func viewMenu() -> NSMenu {
+        let m = NSMenu()
+        let zoom = NSMenu()
+        for (percent, key) in zoomLevels {
+            zoom.addItem(withTitle: "\(percent)%", action: #selector(EditorWindowController.setZoomFromMenu(_:)),
+                         keyEquivalent: key).tag = percent
+        }
+        zoom.addItem(withTitle: otherZoomTitle, action: #selector(EditorWindowController.otherZoom(_:)), keyEquivalent: "")
+        m.addItem(submenuItem(zoom, title: zoomTitle))
         return m
     }
 
