@@ -304,9 +304,9 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
     #expect(s.currentSlot.resolved()[0].style == .extraMath)
     s.insert(text: "x")
     #expect(s.currentSlot.items[1].char?.style == nil)
-    // A styled Text space is kept; a Math space is not.
-    s.insert(text: " ", style: .text)
+    // A Math space is not kept; a styled Text space is.
     s.insert(text: " ")
+    s.insert(text: " ", style: .text)
     #expect(s.currentSlot.items.count == 3)
     s.undo()
     #expect(s.currentSlot.items.isEmpty)

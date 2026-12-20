@@ -5,16 +5,39 @@ public struct Char: Equatable, Sendable {
     public var style: Style?
     /// nil means the size of the slot.
     public var size: SizeRole?
+    /// Size > Other...: an explicit point size in place of `size`.
+    public var pointSize: Double?
+    /// Size > Smaller / Larger: steps of the size increment (negative = smaller).
+    public var sizeSteps: Int
+    /// Style > Other...: an explicit font in place of the style's font.
+    public var font: FontChoice?
 
-    public init(_ scalar: Unicode.Scalar, style: Style? = nil, size: SizeRole? = nil) {
+    public init(_ scalar: Unicode.Scalar, style: Style? = nil, size: SizeRole? = nil,
+                pointSize: Double? = nil, sizeSteps: Int = 0, font: FontChoice? = nil) {
         self.scalar = scalar
         self.style = style
         self.size = size
+        self.pointSize = pointSize
+        self.sizeSteps = sizeSteps
+        self.font = font
+    }
+}
+
+/// A font picked with Style > Other...: a family name and its face.
+public struct FontChoice: Hashable, Codable, Sendable {
+    public var family: String
+    public var bold: Bool
+    public var italic: Bool
+
+    public init(family: String, bold: Bool = false, italic: Bool = false) {
+        self.family = family
+        self.bold = bold
+        self.italic = italic
     }
 }
 
 extension Char: Codable {
-    private enum CodingKeys: String, CodingKey { case ch, style, size }
+    private enum CodingKeys: String, CodingKey { case ch, style, size, pointSize, sizeSteps, font }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -26,6 +49,9 @@ extension Char: Codable {
         self.scalar = scalar
         style = try c.decodeIfPresent(Style.self, forKey: .style)
         size = try c.decodeIfPresent(SizeRole.self, forKey: .size)
+        pointSize = try c.decodeIfPresent(Double.self, forKey: .pointSize)
+        sizeSteps = try c.decodeIfPresent(Int.self, forKey: .sizeSteps) ?? 0
+        font = try c.decodeIfPresent(FontChoice.self, forKey: .font)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -33,6 +59,9 @@ extension Char: Codable {
         try c.encode(String(Character(scalar)), forKey: .ch)
         try c.encodeIfPresent(style, forKey: .style)
         try c.encodeIfPresent(size, forKey: .size)
+        try c.encodeIfPresent(pointSize, forKey: .pointSize)
+        if sizeSteps != 0 { try c.encode(sizeSteps, forKey: .sizeSteps) }
+        try c.encodeIfPresent(font, forKey: .font)
     }
 }
 
