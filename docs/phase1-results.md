@@ -41,4 +41,4 @@ copy out ─► original PDF ✓
 ## Open items
 - Make the Baseline Shift step reliable through the Accessibility API, not screen clicks.
 - Find if a hand-made `com.apple.iWork.TSPNativeData` paste can carry the baseline shift. It is a private format, so it can break with a Pages update.
-- Test with other body fonts, sizes, and line spacing.
+- Test with other body fonts, sizes, and line spacing. Done: see [phase3-results.md](phase3-results.md).

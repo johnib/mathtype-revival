@@ -1,9 +1,14 @@
 import AppKit
 import MathCore
+import MathExport
 
 /// The editor window: the equation view and the status bar.
+///
+/// It is its window's delegate. Closing the window (File > Close and Return, Cmd+W, or the
+/// close button) commits a non-empty equation to the host; File > Update (Cmd+S) commits it and
+/// keeps the window open.
 @MainActor
-public final class EditorWindowController: NSWindowController, NSMenuItemValidation {
+public final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     public static let windowTitle = "Equation"
     static let statusHeight: CGFloat = 22
     /// About the width of the MathType 6 window in the reference picture (516 pt, #41).
@@ -15,6 +20,14 @@ public final class EditorWindowController: NSWindowController, NSMenuItemValidat
     public let settings: EditorSettings
     /// The open Define / Other dialog, if any.
     public private(set) var openDialog: DefineDialog?
+    /// Called when the window closes, before the commit starts.
+    public var onClose: ((EditorWindowController) -> Void)?
+    /// Called after File > Update committed (the host may have taken the focus).
+    public var onUpdated: ((EditorWindowController) -> Void)?
+    /// Called when a commit fails.
+    public var onCommitError: ((EditorWindowController, Error) -> Void)?
+    /// The running commit, if any (tests and the app wait on it).
+    public private(set) var commitTask: Task<Void, Never>?
 
     /// "Equation in <document>" when the host names a document, else "Equation" (#41).
     public static func title(document: String?) -> String {
@@ -61,7 +74,11 @@ public final class EditorWindowController: NSWindowController, NSMenuItemValidat
         super.init(window: window)
 
         equationView.onChange = { [weak self] _ in self?.updateStatus() }
-        equationView.onCopy = { [weak self] pdf in self?.host.commit(pdf) }
+        window.delegate = self
+        equationView.onCopy = { [weak self] pdf in
+            guard let pasteboard = self?.host.copyPasteboard else { return }
+            EquationClipboard.write(pdf, to: pasteboard)
+        }
         if let eq = host.load() { equationView.load(eq) }
         settings.onChange = { [weak self] in
             guard let self else { return }
@@ -127,6 +144,9 @@ public final class EditorWindowController: NSWindowController, NSMenuItemValidat
     }
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(updateHost(_:)) {
+            return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
+        }
         switch item.action {
         case #selector(otherStyle(_:)):
             if case .other? = equationView.currentStyleChoice { item.state = .on } else { item.state = .off }
@@ -135,5 +155,49 @@ public final class EditorWindowController: NSWindowController, NSMenuItemValidat
         default: break
         }
         return openDialog == nil
+    }
+
+    /// The picture of the current equation, or nil when it is empty.
+    public func currentPDF() -> EquationPDF? {
+        let eq = equationView.state.equation
+        guard !eq.root.items.isEmpty else { return nil }
+        return try? PDFWriter.make(eq, layout: equationView.layoutEngine)
+    }
+
+    /// File > Update: commit and keep editing.
+    @objc public func updateHost(_ sender: Any?) {
+        guard commitTask == nil, let pdf = currentPDF() else { NSSound.beep(); return }
+        startCommit(pdf) { c in c.onUpdated?(c) }
+    }
+
+    private func startCommit(_ pdf: EquationPDF, then done: @escaping @MainActor (EditorWindowController) -> Void) {
+        let host = host
+        commitTask = Task { @MainActor [weak self] in
+            do {
+                try await host.commit(pdf)
+                if let self { done(self) }
+            } catch {
+                if let self { onCommitError?(self, error) }
+            }
+            self?.commitTask = nil
+        }
+    }
+
+    // MARK: NSWindowDelegate
+
+    public func windowDidBecomeKey(_ notification: Notification) {
+        // File > Close and Return carries the host's name ("Close and Return to Pages").
+        for top in NSApp?.mainMenu?.items ?? [] {
+            for item in top.submenu?.items ?? [] where item.action == #selector(NSWindow.performClose(_:)) {
+                item.title = host.returnTitle
+            }
+        }
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        let pdf = currentPDF()
+        onClose?(self)
+        // An empty equation inserts nothing.
+        if let pdf { startCommit(pdf) { _ in } }
     }
 }

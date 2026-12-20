@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 
 /// App activation under macOS 14+ cooperative activation.
 @MainActor
@@ -8,8 +9,18 @@ public enum Activation {
     /// `NSApp.activate()` is only a request under cooperative activation, but the hot key
     /// press is user input to us, and macOS honors it: checked on macOS 27.3 with Pages in
     /// front (editor front and key in about 100 ms, #12). No yield from Pages is needed.
+    /// That is only true right after the key press: after the Cmd+C round trip of edit again,
+    /// or after File > Update gave Pages the focus, macOS ignores the request. Then this sets
+    /// AXFrontmost on our own process (needs Accessibility permission).
     public static func activateSelf() {
         NSApp.activate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            MainActor.assumeIsolated {
+                guard !NSApp.isActive, AXIsProcessTrusted() else { return }
+                let me = AXUIElementCreateApplication(getpid())
+                AXUIElementSetAttributeValue(me, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            }
+        }
     }
 
     /// Hands activation to `app` (we are active): yield, then ask it to activate.
@@ -28,5 +39,43 @@ public enum AccessibilityPermission {
     public static func request() -> Bool {
         let key = "AXTrustedCheckOptionPrompt" // kAXTrustedCheckOptionPrompt
         return AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+
+    /// System Settings > Privacy & Security > Accessibility.
+    public static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+
+    @MainActor
+    public static func openSettings() {
+        NSWorkspace.shared.open(settingsURL)
+    }
+}
+
+/// One instance per user session: a second copy (even from another path) would register
+/// Cmd+E too, and only the last one to register gets the key (#47).
+public enum SingleInstance {
+    /// The pid of another running instance with our bundle ID, if any. Pure, for tests.
+    public static func other(myPID: pid_t, myBundleID: String?,
+                             running: [(pid: pid_t, bundleID: String?)]) -> pid_t? {
+        guard let myBundleID else { return nil }
+        return running.first { $0.pid != myPID && $0.bundleID == myBundleID }?.pid
+    }
+
+    @MainActor
+    public static func otherInstance() -> NSRunningApplication? {
+        let me = NSRunningApplication.current
+        let apps = NSWorkspace.shared.runningApplications
+        guard let pid = other(myPID: me.processIdentifier, myBundleID: me.bundleIdentifier,
+                              running: apps.map { ($0.processIdentifier, $0.bundleIdentifier) })
+        else { return nil }
+        return apps.first { $0.processIdentifier == pid }
+    }
+
+    /// Asks `app` to open a new equation: a reopen event, as `open` on a running app sends.
+    @MainActor
+    public static func handOver(to app: NSRunningApplication, completion: @escaping @Sendable () -> Void) {
+        guard let url = app.bundleURL else { completion(); return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { _, _ in completion() }
     }
 }
