@@ -1,3 +1,5 @@
+import MathCore
+
 /// A command that a keyboard shortcut produces in the equation editor.
 /// The editor model (M1) maps each case to an edit. See docs/spec.md and
 /// docs/reference/mathtype6-mac-ui.md section 5.
@@ -27,10 +29,23 @@ public enum EditorCommand: Hashable, Sendable {
     case sumWithLimits
     case integralWithLimits
 
+    /// Any template (the M4 palette items and shortcuts without a named case).
+    case template(TemplateKind)
+    /// A mark on the character left of the insertion point (Embellishments palette).
+    case embellish(Embellishment)
+    case removeEmbellishments
+
     // Matrices
     case matrix(rows: Int, columns: Int)
     /// Control+M, N opens the matrix dialog.
     case matrixDialog
+    /// Format > Matrix: add or delete a row or column of the matrix around the insertion point.
+    case matrixEdit(MatrixEdit)
+    /// Format > Matrix > Change Matrix… (Control+M, C): the dialog for the current matrix.
+    case changeMatrix
+
+    /// Format > Align Left / Center / Right: pile lines or the matrix column.
+    case align(HAlignment)
 
     // Styles and one-character Greek
     case style(StyleName)

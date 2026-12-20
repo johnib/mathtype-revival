@@ -2,8 +2,8 @@ import MathCore
 
 /// The small bar and the tabbed bar (docs/reference/mathtype6-mac-ui.md section 3).
 ///
-/// Large-bar cells are whole expressions (√(a²+b²)…). Those that the M2 templates
-/// can build insert their expression (BarExpressions.swift); the rest are `.pending`.
+/// Large-bar cells are whole expressions (√(a²+b²)…). They insert their expression
+/// (BarExpressions.swift); a cell without one is `.pending`.
 enum Bars {
     typealias I = PaletteIcon
     typealias S = PaletteCatalog

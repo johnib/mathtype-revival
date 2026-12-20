@@ -33,6 +33,17 @@ private let latexGolden: [(String, Equation, String)] = [
     ("limit", eq(chars("lim"), [S.t(.subscript, S.s("x\u{2192}0"))], chars("sinhx")),
      "\\lim_{x\\to0}\\sinh x"),
     ("specials", eq(chars("{a}%&#_")), "\\{a\\}\\%\\&\\#\\_"),
+    // M4
+    ("m4-sum", S.sum, "\\sum\\limits_{i=1}^{n} i^{2}=\\frac{n(n+1)}{2}"),
+    ("m4-integral", eq([S.t(.bigOperator(.integral, .subSup), S.s("f"), S.s("0"), S.s("1"))]), "\\int\\nolimits_{0}^{1} f"),
+    ("m4-matrix", eq([S.t(.parentheses, S.s(S.t(.matrix(rows: 2, columns: 2), S.s("a"), S.s("b"), S.s("c"), S.s("d"))))]),
+     "\\left(\\begin{matrix}a&b\\\\c&d\\end{matrix}\\right)"),
+    ("m4-limit", S.limit, "\\underset{x\\to\\infty}{\\lim}\\frac{1}{x}=0"),
+    ("m4-fences", eq([S.t(.fence(open: "\u{27E8}", close: "\u{27E9}"), S.s("v")), S.t(.fence(open: "{", close: nil), S.s("x"))]),
+     "\\left\\langle v\\right\\rangle\\left\\{x\\right."),
+    ("m4-arrow", eq(chars("A"), [S.t(.labeledArrow(.right, .both), S.s("f"), S.s("g"))], chars("B")), "A\\xrightarrow[g]{f}B"),
+    ("m4-embellishments", eq([S.ce("x", .prime), S.ce("v", .rightArrow), S.ce("y", .dot2)]), "x'\\vec{v}\\ddot{y}"),
+    ("m4-bars", eq([S.t(.bar(.over), S.s("AB")), S.t(.accent(.underBrace), S.s("x"))]), "\\overline{AB}\\underbrace{x}"),
     ("vector-function", eq(styled("v", .vectorMatrix), chars("="), styled("Re", .function), chars("z")),
      "\\mathbf{v}=\\mathrm{Re}z"),
 ]
@@ -123,6 +134,11 @@ private let mathMLGolden: [(String, Equation, String)] = [
      "<mrow><mn>12</mn><mi>x</mi><mo>&lt;</mo><mn>3</mn><mtext> if</mtext></mrow>"),
     ("fence", eq([S.t(.absoluteValue, S.s("z"))], chars("-1")),
      "<mrow><mrow><mo fence=\"true\" stretchy=\"true\">|</mo><mrow><mi>z</mi></mrow><mo fence=\"true\" stretchy=\"true\">|</mo></mrow><mo>\u{2212}</mo><mn>1</mn></mrow>"),
+    ("m4-sum", eq([S.t(.bigOperator(.sum, .underOver), S.s("i"), S.s("k"), S.s("n"))]),
+     "<mrow><mrow><munderover><mo largeop=\"true\" movablelimits=\"false\">∑</mo><mrow><mi>k</mi></mrow><mrow><mi>n</mi></mrow></munderover><mrow><mi>i</mi></mrow></mrow></mrow>"),
+    ("m4-matrix", eq([S.t(.matrix(rows: 1, columns: 2), S.s("a"), S.s("b"))]),
+     "<mrow><mtable><mtr><mtd><mrow><mi>a</mi></mrow></mtd><mtd><mrow><mi>b</mi></mrow></mtd></mtr></mtable></mrow>"),
+    ("m4-dot", eq([S.ce("x", .dot)]), "<mrow><mover accent=\"true\"><mi>x</mi><mo>\u{02D9}</mo></mover></mrow>"),
     ("script-without-base", eq([S.t(.subSuperscript, S.s("i"), S.s("2"))]),
      "<mrow><msubsup><mrow/><mrow><mi>i</mi></mrow><mrow><mn>2</mn></mrow></msubsup></mrow>"),
 ]
@@ -142,13 +158,15 @@ private func mathMLProblems(_ s: String) -> String? {
             return "root is not <math> in the MathML namespace"
         }
         let known: Set<String> = ["math", "mrow", "mi", "mn", "mo", "mtext", "mspace", "mfrac", "msup", "msub",
-                                  "msubsup", "msqrt", "mroot", "mstyle"]
+                                  "msubsup", "msqrt", "mroot", "mstyle",
+                                  "mover", "munder", "munderover", "mtable", "mtr", "mtd", "menclose"]
         var stack: [XMLNode] = [root]
         while let n = stack.popLast() {
             if let e = n as? XMLElement {
                 guard let name = e.name, known.contains(name) else { return "unknown element \(e.name ?? "?")" }
                 let kids = e.children?.compactMap { $0 as? XMLElement } ?? []
-                let need: [String: Int] = ["mfrac": 2, "msup": 2, "msub": 2, "msubsup": 3, "mroot": 2]
+                let need: [String: Int] = ["mfrac": 2, "msup": 2, "msub": 2, "msubsup": 3, "mroot": 2,
+                                           "mover": 2, "munder": 2, "munderover": 3]
                 if let n = need[name], kids.count != n { return "<\(name)> has \(kids.count) children" }
             }
             stack.append(contentsOf: n.children ?? [])

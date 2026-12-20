@@ -5,7 +5,7 @@ import MathCore
 /// template palette), so the column counts are ours.
 ///
 /// A template with an `EditorCommand` sends it; the rest are `.pending` until the
-/// editor has the template (M2/M4).
+/// editor has the template.
 enum TemplatePalettes {
     typealias I = PaletteIcon
 
@@ -15,6 +15,7 @@ enum TemplatePalettes {
 
     static func cmd(_ name: String, _ icon: I, _ c: EditorCommand) -> PaletteItem { PaletteItem(name, icon, .command(c)) }
     static func pend(_ id: String, _ name: String, _ icon: I) -> PaletteItem { PaletteItem(name, icon, .pending(id)) }
+    static func tpl(_ name: String, _ icon: I, _ k: TemplateKind) -> PaletteItem { cmd(name, icon, .template(k)) }
 
     static func palette(_ id: String, _ name: String, face: I, columns: Int, _ items: [PaletteItem]) -> Palette {
         Palette(id: id, name: name, kind: .template, face: face, columns: columns,
@@ -30,38 +31,38 @@ enum TemplatePalettes {
         cmd("Parentheses", f("(", ")"), .parentheses),
         cmd("Brackets", f("[", "]"), .brackets),
         cmd("Braces", f("{", "}"), .braces),
-        pend("fence.angle", "Angle brackets", f("⟨", "⟩")),
+        tpl("Angle brackets", f("⟨", "⟩"), .fence(open: "⟨", close: "⟩")),
         cmd("Single vertical bars", f("|", "|"), .absoluteValue),
-        pend("fence.doubleBar", "Double vertical bars", f("‖", "‖")),
-        pend("fence.floor", "Floor brackets", f("⌊", "⌋")),
-        pend("fence.ceiling", "Ceiling brackets", f("⌈", "⌉")),
-        pend("fence.interval1", "Interval brackets [ )", f("[", ")")),
-        pend("fence.interval2", "Interval brackets ( ]", f("(", "]")),
-        pend("fence.ket", "Ket", f("|", "⟩")),
-        pend("fence.bra", "Bra", f("⟨", "|")),
-        pend("fence.interval3", "Interval brackets ] [", f("]", "[")),
-        pend("fence.interval4", "Interval brackets [ [", f("[", "[")),
-        pend("fence.interval5", "Interval brackets ] ]", f("]", "]")),
-        pend("fence.whiteSquare", "Open brackets", f("⟦", "⟧")),
-        pend("fence.leftParen", "Left parenthesis", f("(", "")),
-        pend("fence.rightParen", "Right parenthesis", f("", ")")),
-        pend("fence.leftBracket", "Left bracket", f("[", "")),
-        pend("fence.rightBracket", "Right bracket", f("", "]")),
-        pend("fence.leftBrace", "Left brace", f("{", "")),
-        pend("fence.rightBrace", "Right brace", f("", "}")),
-        pend("fence.leftAngle", "Left angle bracket", f("⟨", "")),
-        pend("fence.rightAngle", "Right angle bracket", f("", "⟩")),
-        pend("fence.leftBar", "Left vertical bar", f("|", "")),
-        pend("fence.rightBar", "Right vertical bar", f("", "|")),
-        pend("fence.leftDoubleBar", "Left double bar", f("‖", "")),
-        pend("fence.rightDoubleBar", "Right double bar", f("", "‖")),
-        pend("fence.leftWhiteSquare", "Left open bracket", f("⟦", "")),
-        pend("fence.rightWhiteSquare", "Right open bracket", f("", "⟧")),
+        tpl("Double vertical bars", f("‖", "‖"), .fence(open: "‖", close: "‖")),
+        tpl("Floor brackets", f("⌊", "⌋"), .fence(open: "⌊", close: "⌋")),
+        tpl("Ceiling brackets", f("⌈", "⌉"), .fence(open: "⌈", close: "⌉")),
+        tpl("Interval brackets [ )", f("[", ")"), .fence(open: "[", close: ")")),
+        tpl("Interval brackets ( ]", f("(", "]"), .fence(open: "(", close: "]")),
+        tpl("Ket", f("|", "⟩"), .fence(open: "|", close: "⟩")),
+        tpl("Bra", f("⟨", "|"), .fence(open: "⟨", close: "|")),
+        tpl("Interval brackets ] [", f("]", "["), .fence(open: "]", close: "[")),
+        tpl("Interval brackets [ [", f("[", "["), .fence(open: "[", close: "[")),
+        tpl("Interval brackets ] ]", f("]", "]"), .fence(open: "]", close: "]")),
+        tpl("Open brackets", f("⟦", "⟧"), .fence(open: "⟦", close: "⟧")),
+        tpl("Left parenthesis", f("(", ""), .fence(open: "(", close: nil)),
+        tpl("Right parenthesis", f("", ")"), .fence(open: nil, close: ")")),
+        tpl("Left bracket", f("[", ""), .fence(open: "[", close: nil)),
+        tpl("Right bracket", f("", "]"), .fence(open: nil, close: "]")),
+        tpl("Left brace", f("{", ""), .fence(open: "{", close: nil)),
+        tpl("Right brace", f("", "}"), .fence(open: nil, close: "}")),
+        tpl("Left angle bracket", f("⟨", ""), .fence(open: "⟨", close: nil)),
+        tpl("Right angle bracket", f("", "⟩"), .fence(open: nil, close: "⟩")),
+        tpl("Left vertical bar", f("|", ""), .fence(open: "|", close: nil)),
+        tpl("Right vertical bar", f("", "|"), .fence(open: nil, close: "|")),
+        tpl("Left double bar", f("‖", ""), .fence(open: "‖", close: nil)),
+        tpl("Right double bar", f("", "‖"), .fence(open: nil, close: "‖")),
+        tpl("Left open bracket", f("⟦", ""), .fence(open: "⟦", close: nil)),
+        tpl("Right open bracket", f("", "⟧"), .fence(open: nil, close: "⟧")),
         pend("fence.braKet", "Bra-ket", .fence("⟨", "⟩", .row([.slot, .text("|"), .slot]))),
-        pend("fence.overBrace", "Upper horizontal brace", .accent(.slot, "⏞", below: false, stretch: true)),
-        pend("fence.underBrace", "Lower horizontal brace", .accent(.slot, "⏟", below: true, stretch: true)),
-        pend("fence.overBracket", "Upper horizontal bracket", .accent(.slot, "⎴", below: false, stretch: true)),
-        pend("fence.underBracket", "Lower horizontal bracket", .accent(.slot, "⎵", below: true, stretch: true)),
+        tpl("Upper horizontal brace", .accent(.slot, "⏞", below: false, stretch: true), .accent(.overBrace)),
+        tpl("Lower horizontal brace", .accent(.slot, "⏟", below: true, stretch: true), .accent(.underBrace)),
+        tpl("Upper horizontal bracket", .accent(.slot, "⎴", below: false, stretch: true), .accent(.overBracket)),
+        tpl("Lower horizontal bracket", .accent(.slot, "⎵", below: true, stretch: true), .accent(.underBracket)),
     ])
 
     // MARK: 2 Fractions and radicals (9)
@@ -91,9 +92,9 @@ enum TemplatePalettes {
         pend("script.leftSup", "Left superscript", .scripts(.slot, sup: .slot, sub: nil, pre: true)),
         pend("script.leftSub", "Left subscript", .scripts(.slot, sup: nil, sub: .slot, pre: true)),
         pend("script.leftSubSup", "Left subscript and superscript", .scripts(.slot, sup: .slot, sub: .slot, pre: true)),
-        pend("script.over", "Over-script", .limits(.slot, over: .slot, under: nil)),
-        pend("script.under", "Under-script", .limits(.slot, over: nil, under: .slot)),
-        pend("script.overUnder", "Over- and under-script", .limits(.slot, over: .slot, under: .slot)),
+        tpl("Over-script", .limits(.slot, over: .slot, under: nil), .limit(.over)),
+        tpl("Under-script", .limits(.slot, over: nil, under: .slot), .limit(.under)),
+        tpl("Over- and under-script", .limits(.slot, over: .slot, under: .slot), .limit(.overUnder)),
         pend("bigop.sup", "Big operator, superscript limit", .scripts(.box(.slot, .all), sup: .slot, sub: nil, pre: false)),
         pend("bigop.sub", "Big operator, subscript limit", .scripts(.box(.slot, .all), sup: nil, sub: .slot, pre: false)),
         pend("bigop.subSup", "Big operator, subscript and superscript limits", .scripts(.box(.slot, .all), sup: .slot, sub: .slot, pre: false)),
@@ -117,13 +118,13 @@ enum TemplatePalettes {
             }
         }
 
-        var id: String {
+        var limits: Limits {
             switch self {
-            case .none: "none"
-            case .under: "under"
-            case .underOver: "underOver"
-            case .sub: "sub"
-            case .subSup: "subSup"
+            case .none: .none
+            case .under: .under
+            case .underOver: .underOver
+            case .sub: .sub
+            case .subSup: .subSup
             }
         }
 
@@ -141,13 +142,14 @@ enum TemplatePalettes {
         }
     }
 
-    static func family(_ id: String, _ op: String, _ name: String, _ forms: [LimitForm],
+    /// The items of one big operator, one per limit form. `command` names a form that has its
+    /// own shortcut command (so the tooltip shows the shortcut); the rest send `.template`.
+    static func family(_ op: BigOperator, _ name: String, _ forms: [LimitForm],
                        command: (LimitForm) -> EditorCommand? = { _ in nil }) -> [PaletteItem] {
         forms.map { form in
             let label = "\(name), \(form.label)"
-            let icon = form.icon(op)
-            if let c = command(form) { return cmd(label, icon, c) }
-            return pend("\(id).\(form.id)", label, icon)
+            let icon = form.icon(String(Character(op.scalar)))
+            return cmd(label, icon, command(form) ?? .template(.bigOperator(op, form.limits)))
         }
     }
 
@@ -155,7 +157,7 @@ enum TemplatePalettes {
 
     static let sums = palette("sums", "Summation templates",
         face: .row([LimitForm.none.icon("∑"), LimitForm.underOver.icon("∑")]), columns: 5,
-        family("sum", "∑", "Summation", [.none, .under, .underOver, .sub, .subSup]) {
+        family(.sum, "Summation", [.none, .under, .underOver, .sub, .subSup]) {
             $0 == .underOver ? .sumWithLimits : nil
         })
 
@@ -163,16 +165,16 @@ enum TemplatePalettes {
 
     static let integrals = palette("integrals", "Integral templates",
         face: .row([LimitForm.subSup.icon("∫"), LimitForm.none.icon("∮")]), columns: 6,
-        family("integral", "∫", "Integral", [.none, .underOver, .subSup, .under, .sub]) {
+        family(.integral, "Integral", [.none, .underOver, .subSup, .under, .sub]) {
             $0 == .subSup ? .integralWithLimits : nil
         }
-        + family("integral.double", "∬", "Double integral", [.none, .under, .sub])
-        + family("integral.triple", "∭", "Triple integral", [.none, .under, .sub])
-        + family("integral.contour", "∮", "Contour integral", [.none, .under, .sub])
-        + family("integral.area", "∯", "Area integral", [.none, .under, .sub])
-        + family("integral.volume", "∰", "Volume integral", [.none, .under, .sub])
-        + family("integral.counterClockwise", "∲", "Counter-clockwise contour integral", [.none, .under, .sub])
-        + family("integral.clockwise", "∳", "Clockwise contour integral", [.none, .under, .sub]))
+        + family(.doubleIntegral, "Double integral", [.none, .under, .sub])
+        + family(.tripleIntegral, "Triple integral", [.none, .under, .sub])
+        + family(.contourIntegral, "Contour integral", [.none, .under, .sub])
+        + family(.areaIntegral, "Area integral", [.none, .under, .sub])
+        + family(.volumeIntegral, "Volume integral", [.none, .under, .sub])
+        + family(.counterClockwiseIntegral, "Counter-clockwise contour integral", [.none, .under, .sub])
+        + family(.clockwiseIntegral, "Clockwise contour integral", [.none, .under, .sub]))
 
     // MARK: 6 Underbars and overbars (20)
 
@@ -181,55 +183,55 @@ enum TemplatePalettes {
 
     static let bars = palette("bars", "Underbar and overbar templates",
         face: .row([.lines(.slot, .over), .lines(.slot, .under)]), columns: 5, [
-        pend("bar.tilde", "Tilde", over("˜")),
-        pend("bar.hat", "Hat", over("ˆ")),
-        pend("bar.arc", "Arc", over("⌢")),
-        pend("bar.joint", "Joint status", .box(.slot, [.top, .right])),
-        pend("bar.over", "Over-bar", .lines(.slot, .over)),
-        pend("bar.overDouble", "Double over-bar", .lines(.slot, .overDouble)),
-        pend("bar.under", "Under-bar", .lines(.slot, .under)),
-        pend("bar.underDouble", "Double under-bar", .lines(.slot, .underDouble)),
-        pend("bar.overRight", "Right arrow over", over("→")),
-        pend("bar.overLeft", "Left arrow over", over("←")),
-        pend("bar.overHarpoon", "Right harpoon over", over("⇀")),
-        pend("bar.overBoth", "Double-headed arrow over", over("↔")),
-        pend("bar.underRight", "Right arrow under", under("→")),
-        pend("bar.underLeft", "Left arrow under", under("←")),
-        pend("bar.underHarpoon", "Right harpoon under", under("⇀")),
-        pend("bar.underBoth", "Double-headed arrow under", under("↔")),
-        pend("bar.strikeMid", "Horizontal strike", .lines(.slot, .strikeHorizontal)),
-        pend("bar.strikeX", "X strike", .lines(.slot, .strikeX)),
-        pend("bar.strikeUp", "Up diagonal strike", .lines(.slot, .strikeUp)),
-        pend("bar.strikeDown", "Down diagonal strike", .lines(.slot, .strikeDown)),
+        tpl("Tilde", over("˜"), .accent(.tilde)),
+        tpl("Hat", over("ˆ"), .accent(.hat)),
+        tpl("Arc", over("⌢"), .accent(.arc)),
+        tpl("Joint status", .box(.slot, [.top, .right]), .box([.top, .right])),
+        tpl("Over-bar", .lines(.slot, .over), .bar(.over)),
+        tpl("Double over-bar", .lines(.slot, .overDouble), .bar(.overDouble)),
+        tpl("Under-bar", .lines(.slot, .under), .bar(.under)),
+        tpl("Double under-bar", .lines(.slot, .underDouble), .bar(.underDouble)),
+        tpl("Right arrow over", over("→"), .accent(.overRightArrow)),
+        tpl("Left arrow over", over("←"), .accent(.overLeftArrow)),
+        tpl("Right harpoon over", over("⇀"), .accent(.overRightHarpoon)),
+        tpl("Double-headed arrow over", over("↔"), .accent(.overDoubleArrow)),
+        tpl("Right arrow under", under("→"), .accent(.underRightArrow)),
+        tpl("Left arrow under", under("←"), .accent(.underLeftArrow)),
+        tpl("Right harpoon under", under("⇀"), .accent(.underRightHarpoon)),
+        tpl("Double-headed arrow under", under("↔"), .accent(.underDoubleArrow)),
+        tpl("Horizontal strike", .lines(.slot, .strikeHorizontal), .bar(.strikeHorizontal)),
+        tpl("X strike", .lines(.slot, .strikeX), .bar(.strikeX)),
+        tpl("Up diagonal strike", .lines(.slot, .strikeUp), .bar(.strikeUp)),
+        tpl("Down diagonal strike", .lines(.slot, .strikeDown), .bar(.strikeDown)),
     ])
 
     // MARK: 7 Labeled arrows (27)
 
-    static let arrowKinds: [(id: String, glyph: String, name: String)] = [
-        ("right", "⟶", "Right arrow"), ("left", "⟵", "Left arrow"), ("both", "⟷", "Double-headed arrow"),
-        ("double", "⇄", "Double arrows"), ("largeOverSmall", "⥂", "Large over small arrows"),
-        ("smallOverLarge", "⥄", "Small over large arrows"), ("harpoons", "⇌", "Harpoons"),
-        ("largeOverSmallHarpoon", "⥬", "Large over small harpoons"),
-        ("smallOverLargeHarpoon", "⥭", "Small over large harpoons"),
+    static let arrowKinds: [(kind: ArrowKind, glyph: String, name: String)] = [
+        (.right, "⟶", "Right arrow"), (.left, "⟵", "Left arrow"), (.both, "⟷", "Double-headed arrow"),
+        (.double, "⇄", "Double arrows"), (.largeOverSmall, "⥂", "Large over small arrows"),
+        (.smallOverLarge, "⥄", "Small over large arrows"), (.harpoons, "⇌", "Harpoons"),
+        (.largeOverSmallHarpoon, "⥬", "Large over small harpoons"),
+        (.smallOverLargeHarpoon, "⥭", "Small over large harpoons"),
     ]
 
     static let labeledArrows = palette("labeledArrows", "Labeled arrow templates",
         face: .row([.limits(.text("⟶"), over: .slot, under: nil), .limits(.text("⟵"), over: nil, under: .slot)]),
         columns: 6,
         arrowKinds.flatMap { k in [
-            pend("arrow.\(k.id).upper", "\(k.name), upper label", .limits(.text(k.glyph), over: .slot, under: nil)),
-            pend("arrow.\(k.id).lower", "\(k.name), lower label", .limits(.text(k.glyph), over: nil, under: .slot)),
-            pend("arrow.\(k.id).both", "\(k.name), upper and lower labels", .limits(.text(k.glyph), over: .slot, under: .slot)),
+            tpl("\(k.name), upper label", .limits(.text(k.glyph), over: .slot, under: nil), .labeledArrow(k.kind, .upper)),
+            tpl("\(k.name), lower label", .limits(.text(k.glyph), over: nil, under: .slot), .labeledArrow(k.kind, .lower)),
+            tpl("\(k.name), upper and lower labels", .limits(.text(k.glyph), over: .slot, under: .slot), .labeledArrow(k.kind, .both)),
         ] })
 
     // MARK: 8 Products and set theory (20)
 
     static let products = palette("products", "Product and set theory templates",
         face: .row([LimitForm.underOver.icon("∏"), LimitForm.underOver.icon("⋃")]), columns: 5,
-        family("product", "∏", "Product", LimitForm.allCases)
-        + family("coproduct", "∐", "Coproduct", LimitForm.allCases)
-        + family("intersection", "⋂", "Intersection", LimitForm.allCases)
-        + family("union", "⋃", "Union", LimitForm.allCases))
+        family(.product, "Product", LimitForm.allCases)
+        + family(.coproduct, "Coproduct", LimitForm.allCases)
+        + family(.intersection, "Intersection", LimitForm.allCases)
+        + family(.union, "Union", LimitForm.allCases))
 
     // MARK: 9 Matrices (12)
 
@@ -249,10 +251,10 @@ enum TemplatePalettes {
 
     static let boxes = palette("boxes", "Box templates",
         face: .row([.box(.slot, [.bottom, .left]), .box(.slot, [.bottom, .right])]), columns: 5, [
-        pend("box.topLeft", "Box, top and left", .box(.slot, [.top, .left])),
-        pend("box.topRight", "Box, top and right", .box(.slot, [.top, .right])),
-        pend("box.bottomLeft", "Box, bottom and left", .box(.slot, [.bottom, .left])),
-        pend("box.bottomRight", "Box, bottom and right", .box(.slot, [.bottom, .right])),
-        pend("box.full", "Full box", .box(.slot, .all)),
+        tpl("Box, top and left", .box(.slot, [.top, .left]), .box([.top, .left])),
+        tpl("Box, top and right", .box(.slot, [.top, .right]), .box([.top, .right])),
+        tpl("Box, bottom and left", .box(.slot, [.bottom, .left]), .box([.bottom, .left])),
+        tpl("Box, bottom and right", .box(.slot, [.bottom, .right]), .box([.bottom, .right])),
+        tpl("Full box", .box(.slot, .all), .box(.all)),
     ])
 }

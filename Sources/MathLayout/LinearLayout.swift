@@ -147,19 +147,16 @@ public struct LinearLayout: Sendable {
             switch item {
             case .char(let ch):
                 let r = resolved[i]
-                let font = fonts.font(for: ch, style: r.style, points: sizes.points(for: ch, in: slot.size))
-                let line = Self.line(String(Character(ch.scalar)), font)
-                var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
-                let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
-                piece.runs.append(GlyphRun(line: line, font: font, style: r.style, x: x, advance: advance,
-                                           ascent: Double(a), descent: Double(d)))
-                let glyphInk = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-                let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: 0)
-                piece.ink = piece.ink.union(placed)
-                itemInk.append(placed)
-                piece.ascent = max(piece.ascent, Double(a))
-                piece.descent = max(piece.descent, Double(d))
-                x += advance
+                var cp = charPiece(ch, style: r.style, points: sizes.points(for: ch, in: slot.size))
+                cp.translate(dx: x, dy: 0)
+                piece.ink = piece.ink.union(cp.ink)
+                itemInk.append(cp.ink)
+                piece.ascent = max(piece.ascent, cp.ascent)
+                piece.descent = max(piece.descent, cp.descent)
+                x += cp.width
+                piece.runs += cp.runs
+                children.glyphs += cp.glyphs
+                children.strokes += cp.strokes
             case .template(let t):
                 let base = i > 0 ? itemInk[i - 1] : nil
                 var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base)
@@ -204,6 +201,7 @@ public struct LinearLayout: Sendable {
     private func layoutTemplate(_ t: Template, path: SlotPath, item: Int, slotSize: SizeRole,
                                 baseInk: CGRect?) -> Piece {
         let slots = t.slots.indices.map { layoutSlot(t.slots[$0], path: path.appending(item: item, slot: $0)) }
+        if let p = layoutM4(t, slots, slotSize: slotSize) { return p }
         let points = sizes.points(slotSize)
         let mf = mathFont(slotSize)
         let c = mf.constants
@@ -221,8 +219,11 @@ public struct LinearLayout: Sendable {
             return radical(slots[0], index: nil, slotSize: slotSize, font: mf)
         case .nthRoot:
             return radical(slots[0], index: slots[1], slotSize: slotSize, font: mf)
-        case .parentheses, .brackets, .braces, .absoluteValue:
-            return fence(t.kind, slots[0], font: mf, points: points)
+        case .parentheses, .brackets, .braces, .absoluteValue, .fence:
+            let f = t.kind.fenceCharacters!
+            return fence(open: f.open, close: f.close, slots[0], font: mf, points: points)
+        default:
+            preconditionFailure("laid out by layoutM4")
         }
     }
 
@@ -291,6 +292,16 @@ public struct LinearLayout: Sendable {
         var p = Piece()
         let sub: Piece? = kind == .superscript ? nil : slots[0]
         let sup: Piece? = kind == .subscript ? nil : slots[kind == .subSuperscript ? 1 : 0]
+        let (u, v) = scriptShifts(sup: sup, sub: sub, c: c, baseInk: baseInk)
+        var w = 0.0
+        if var s = sup { s.translate(dx: 0, dy: u); w = max(w, s.width); p.merge(s) }
+        if var s = sub { s.translate(dx: 0, dy: -v); w = max(w, s.width); p.merge(s) }
+        p.width = w + c.spaceAfterScript
+        return p
+    }
+
+    /// Superscript shift up (u) and subscript shift down (v) for scripts on a base with ink `baseInk`.
+    func scriptShifts(sup: Piece?, sub: Piece?, c: MathConstants, baseInk: CGRect) -> (Double, Double) {
         var u = 0.0, v = 0.0
         if let s = sup {
             u = max(c.superscriptShiftUp, Double(baseInk.maxY) - c.superscriptBaselineDropMax,
@@ -311,11 +322,7 @@ public struct LinearLayout: Sendable {
                 v += need - raise
             }
         }
-        var w = 0.0
-        if var s = sup { s.translate(dx: 0, dy: u); w = max(w, s.width); p.merge(s) }
-        if var s = sub { s.translate(dx: 0, dy: -v); w = max(w, s.width); p.merge(s) }
-        p.width = w + c.spaceAfterScript
-        return p
+        return (u, v)
     }
 
     private func radical(_ radicand: Piece, index: Piece?, slotSize: SizeRole, font mf: MathFont) -> Piece {
@@ -366,11 +373,11 @@ public struct LinearLayout: Sendable {
         return p
     }
 
-    private func fence(_ kind: TemplateKind, _ content: Piece, font mf: MathFont, points: Double) -> Piece {
+    private func fence(open: Unicode.Scalar?, close: Unicode.Scalar?, _ content: Piece, font mf: MathFont,
+                       points: Double) -> Piece {
         var content = content
         let c = mf.constants
         let axis = c.axisHeight
-        let chars = kind.fenceCharacters!
         let over = spacing.fenceOverhang * points / 100
         // Symmetric about the axis, covering the content ink plus the overhang.
         let half = max(Double(content.ink.maxY) - axis, axis - Double(content.ink.minY)) + over
@@ -392,10 +399,10 @@ public struct LinearLayout: Sendable {
             return max(advance, Double(placed.maxX) - x)
         }
         let gap = spacing.fenceGap * points / 100
-        let left = place(chars.open, at: 0)
-        content.translate(dx: left + gap, dy: 0)
-        let right = place(chars.close, at: left + gap + content.width + gap)
-        p.width = left + gap + content.width + gap + right
+        let left = open.map { place($0, at: 0) + gap } ?? 0
+        content.translate(dx: left, dy: 0)
+        let right = close.map { place($0, at: left + content.width + gap) + gap } ?? 0
+        p.width = left + content.width + right
         p.merge(content)
         return p
     }

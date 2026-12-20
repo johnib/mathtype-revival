@@ -70,12 +70,30 @@ public extension KeyBindingTable {
             // Big operators
             KeyBinding([templatePrefix, .letter("s")], .sumWithLimits),
             KeyBinding([.letter("i", .command)], .integralWithLimits),
+            // Cmd+T second keys (docs/reference/mathtype6-mac-ui.md section 5, Inferred):
+            // Shift+S sum without limits, P product; Control replaces the Windows Alt
+            // for the lower-limit-only forms.
+            KeyBinding([templatePrefix, .letter("s", .shift)], .template(.bigOperator(.sum, .none))),
+            KeyBinding([templatePrefix, .letter("p")], .template(.bigOperator(.product, .underOver))),
+            KeyBinding([templatePrefix, .letter("s", .control)], .template(.bigOperator(.sum, .under))),
+            KeyBinding([templatePrefix, .letter("p", .control)], .template(.bigOperator(.product, .under))),
+            KeyBinding([templatePrefix, .letter("c", .control)], .template(.bigOperator(.coproduct, .under))),
+            KeyBinding([templatePrefix, .letter("u", .control)], .template(.bigOperator(.union, .under))),
+            KeyBinding([templatePrefix, .letter("l", .control)], .template(.limit(.under))),
 
             // Matrices
             KeyBinding([matrixPrefix, .digit("2")], .matrix(rows: 2, columns: 2)),
             KeyBinding([matrixPrefix, .digit("3")], .matrix(rows: 3, columns: 3)),
             KeyBinding([matrixPrefix, .digit("4")], .matrix(rows: 4, columns: 4)),
             KeyBinding([matrixPrefix, .letter("n")], .matrixDialog),
+            // Format > Matrix (verified Mac menu picture): ^M,A / B / L / R / D / ^D / C.
+            KeyBinding([matrixPrefix, .letter("a")], .matrixEdit(.addRowAbove)),
+            KeyBinding([matrixPrefix, .letter("b")], .matrixEdit(.addRowBelow)),
+            KeyBinding([matrixPrefix, .letter("l")], .matrixEdit(.addColumnLeft)),
+            KeyBinding([matrixPrefix, .letter("r")], .matrixEdit(.addColumnRight)),
+            KeyBinding([matrixPrefix, .letter("d")], .matrixEdit(.deleteRow)),
+            KeyBinding([matrixPrefix, .letter("d", .control)], .matrixEdit(.deleteColumn)),
+            KeyBinding([matrixPrefix, .letter("c")], .changeMatrix),
 
             // Styles. Cmd+Shift+= arrives as Cmd+"+" (Shift applied to =).
             KeyBinding([.char("+", .command)], .style(.math)),

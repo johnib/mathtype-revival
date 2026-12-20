@@ -1,0 +1,187 @@
+import CoreText
+import Testing
+import MathCore
+@testable import MathLayout
+
+private let engine = LinearLayout()
+private let c12 = engine.mathFont(.full).constants
+private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .init(item: $0.0, slot: $0.1) }) }
+private func tpl(_ k: TemplateKind, _ slots: Slot..., align: [HAlignment] = []) -> Item {
+    .template(Template(k, slots, in: .full, alignments: align))
+}
+private func eq(_ items: Item...) -> Equation { Equation(root: Slot(items: items)) }
+private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs(a - b) <= tol }
+private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
+
+// MARK: Big operators
+
+@Test func sumLimitsAreCenteredOnTheOperatorAndTheOperatorOnTheAxis() throws {
+    let r = engine.layout(eq(tpl(.bigOperator(.sum, .underOver), Slot(text: "x"), Slot(text: "i=1"), Slot(text: "n"))))
+    let op = try #require(r.glyphs.first)
+    // The operator is drawn at the Symbol size (150% of 12 pt) and centered on the math axis.
+    #expect(close(op.font.size, 18))
+    #expect(close(Double(op.bounds.midY), c12.axisHeight))
+    let lower = try #require(r.frame(for: path((0, 1)))), upper = try #require(r.frame(for: path((0, 2))))
+    // The wide lower limit sets the column; the operator and the upper limit are centered on it.
+    #expect(close(midX(lower), midX(upper)))
+    let opAdvance = Double(CTFontGetAdvancesForGlyphs(op.font.ctFont, .horizontal, [op.construction.glyphs[0].glyph], nil, 1))
+    #expect(close(Double(op.origin.x) + opAdvance / 2, midX(lower)))
+    // Limits at the Subscript size, above and below the operator ink with the MATH gaps.
+    #expect(lower.size == .sub && upper.size == .sub)
+    #expect(upper.origin.y - Double(op.bounds.maxY) >= c12.upperLimitBaselineRiseMin - 1e-9)
+    #expect(Double(op.bounds.minY) - lower.origin.y >= c12.lowerLimitBaselineDropMin - 1e-9)
+    // The operand sits on the baseline after the column, with the operator gap.
+    let operand = try #require(r.frame(for: path((0, 0))))
+    #expect(operand.origin.y == 0)
+    let column = max(lower.origin.x + lower.width, upper.origin.x + upper.width, Double(op.origin.x) + opAdvance)
+    #expect(close(operand.origin.x, column + engine.spacing.bigOperatorGap * 12 / 100))
+}
+
+@Test func operatorInAScriptUsesTheSubSymbolSize() throws {
+    let sup = Template(.superscript, [Slot(items: [tpl(.bigOperator(.sum, .none), Slot(text: "k"))])], in: .full)
+    let r = engine.layout(eq(.char(Char("e")), .template(sup)))
+    let op = try #require(r.glyphs.first)
+    #expect(close(op.font.size, 12)) // Sub-symbol, 100%
+}
+
+@Test func scriptLimitsGoRightAndIntegralLowerLimitTucksIn() throws {
+    let r = engine.layout(eq(tpl(.bigOperator(.integral, .subSup), Slot(text: "f"), Slot(text: "0"), Slot(text: "1"))))
+    let op = try #require(r.glyphs.first)
+    let lower = try #require(r.frame(for: path((0, 1)))), upper = try #require(r.frame(for: path((0, 2))))
+    #expect(lower.origin.x < upper.origin.x, "the slanted integral: lower limit left of the upper")
+    let italic = op.font.italicsCorrection(for: op.construction.glyphs[0].glyph)
+    #expect(italic > 0)
+    #expect(close(upper.origin.x - lower.origin.x, italic))
+    #expect(upper.origin.y > c12.axisHeight && lower.origin.y < 0)
+    #expect(upper.origin.x >= Double(op.bounds.maxX) - italic - 0.01, "limits right of the operator")
+}
+
+@Test func underLimitOnlyHasNoUpperSlot() throws {
+    let r = engine.layout(eq(tpl(.bigOperator(.union, .under), Slot(text: "A"), Slot(text: "i"))))
+    #expect(r.slots.count == 3) // root, operand, lower
+    let lower = try #require(r.frame(for: path((0, 1))))
+    let op = try #require(r.glyphs.first)
+    #expect(lower.origin.y < Double(op.bounds.minY))
+}
+
+// MARK: Matrices and piles
+
+@Test func matrixColumnsAlignLeftCenterRight() throws {
+    let cells = ["1", "2", "3", "100", "200", "300"].map { Slot(text: $0) }
+    let t = Template(kind: .matrix(rows: 2, columns: 3), slots: cells, alignments: [.left, .center, .right])
+    let r = engine.layout(eq(.template(t)))
+    let f = (0..<6).map { r.frame(for: path((0, $0)))! }
+    #expect(close(f[0].origin.x, f[3].origin.x), "left column: same left edge")
+    #expect(close(midX(f[1]), midX(f[4])), "center column: same center")
+    #expect(close(f[2].origin.x + f[2].width, f[5].origin.x + f[5].width), "right column: same right edge")
+    #expect(!close(f[0].origin.x + f[0].width, f[3].origin.x + f[3].width), "cells differ in width")
+    // Rows: one baseline per row, at least the Matrix row spacing apart; columns spaced.
+    #expect(f[0].origin.y == f[1].origin.y && f[1].origin.y == f[2].origin.y)
+    #expect(f[0].origin.y - f[3].origin.y >= engine.spacing.matrixRowSpacing * 12 / 100 - 1e-9)
+    #expect(close(f[4].origin.x - (f[3].origin.x + f[3].width), engine.spacing.matrixColumnSpacing * 12 / 100))
+    // The matrix is centered on the math axis.
+    let top = max(f[0].origin.y + f[0].ascent, f[1].origin.y + f[1].ascent)
+    let bottom = f[3].origin.y - f[3].descent
+    #expect(close((top + bottom) / 2, c12.axisHeight))
+}
+
+@Test func pileLinesStackWithTheLineSpacing() throws {
+    let t = Template(kind: .pile, slots: [Slot(text: "a"), Slot(text: "bbb"), Slot(text: "c")], alignments: [.right])
+    let r = engine.layout(eq(.template(t)))
+    let f = (0..<3).map { r.frame(for: path((0, $0)))! }
+    #expect(close(f[0].origin.y - f[1].origin.y, engine.spacing.lineSpacing * 12 / 100))
+    #expect(close(f[1].origin.y - f[2].origin.y, engine.spacing.lineSpacing * 12 / 100))
+    #expect(close(f[0].origin.x + f[0].width, f[1].origin.x + f[1].width), "right aligned")
+    #expect(f[0].origin.x > f[1].origin.x)
+}
+
+// MARK: Bars, accents, arrows, boxes, fences
+
+@Test func overbarSitsAboveTheInkWithTheMathGap() throws {
+    let r = engine.layout(eq(tpl(.bar(.over), Slot(text: "x"))))
+    let rule = try #require(r.rules.first).rect
+    let ink = r.runs.map { CTLineGetBoundsWithOptions($0.line, .useGlyphPathBounds) }[0]
+    #expect(close(Double(rule.minY - ink.maxY), c12.overbarVerticalGap))
+    #expect(close(Double(rule.height), c12.overbarRuleThickness))
+    let double = engine.layout(eq(tpl(.bar(.underDouble), Slot(text: "x"))))
+    #expect(double.rules.count == 2)
+    #expect(double.rules.allSatisfy { $0.rect.maxY < 0 })
+}
+
+@Test func accentStretchesOverWideContent() throws {
+    let narrow = engine.layout(eq(tpl(.accent(.overRightArrow), Slot(text: "x"))))
+    let wide = engine.layout(eq(tpl(.accent(.overRightArrow), Slot(text: "ABCDE"))))
+    let a = try #require(narrow.glyphs.first), b = try #require(wide.glyphs.first)
+    #expect(b.bounds.width > 2 * a.bounds.width)
+    let content = try #require(wide.frame(for: path((0, 0))))
+    #expect(Double(b.bounds.width) >= Double(wide.inkBounds.width) * 0.95 || b.bounds.width >= CGFloat(content.width) * 0.9)
+    #expect(close(Double(b.bounds.midX), midX(content), 0.5))
+    let under = engine.layout(eq(tpl(.accent(.underBrace), Slot(text: "a+b"))))
+    #expect(try #require(under.glyphs.first).bounds.maxY < 0)
+}
+
+@Test func labeledArrowFitsTheLabelAndCentersIt() throws {
+    let r = engine.layout(eq(tpl(.labeledArrow(.right, .both), Slot(text: "abcdefgh"), Slot(text: "k"))))
+    let arrow = try #require(r.glyphs.first)
+    let upper = try #require(r.frame(for: path((0, 0)))), lower = try #require(r.frame(for: path((0, 1))))
+    // The arrow (its advance length) covers the label plus the padding on each side.
+    #expect(arrow.construction.size >= upper.width + 2 * engine.spacing.labeledArrowPadding * 12 / 100 - 1e-9)
+    #expect(Double(arrow.bounds.width) > upper.width)
+    #expect(close(midX(upper), Double(arrow.bounds.midX), 0.3))
+    #expect(close(midX(lower), Double(arrow.bounds.midX), 0.3))
+    #expect(upper.origin.y > Double(arrow.bounds.maxY) && lower.origin.y < Double(arrow.bounds.minY))
+    #expect(close(Double(arrow.bounds.midY), c12.axisHeight, 0.05), "arrow on the math axis")
+    // A double arrow draws two arrows, one above the other.
+    let d = engine.layout(eq(tpl(.labeledArrow(.double, .upper), Slot(text: "x"))))
+    #expect(d.glyphs.count == 2)
+    #expect(d.glyphs[0].bounds.minY > d.glyphs[1].bounds.maxY)
+}
+
+@Test func boxDrawsItsSides() {
+    #expect(engine.layout(eq(tpl(.box(.all), Slot(text: "E")))).rules.count == 4)
+    let bl = engine.layout(eq(tpl(.box([.bottom, .left]), Slot(text: "E"))))
+    #expect(bl.rules.count == 2)
+    let vertical = bl.rules.filter { $0.rect.height > $0.rect.width }.map(\.rect)
+    let horizontal = bl.rules.filter { $0.rect.width > $0.rect.height }.map(\.rect)
+    #expect(vertical.count == 1 && horizontal.count == 1)
+    #expect(vertical[0].minX == 0, "the left side")
+    #expect(horizontal[0].maxY < 0, "the bottom side, below the baseline")
+}
+
+@Test func oneSidedFenceHasOneGlyph() {
+    let r = engine.layout(eq(tpl(.fence(open: "{", close: nil), Slot(text: "x"))))
+    #expect(r.glyphs.count == 1)
+    let both = engine.layout(eq(tpl(.fence(open: "\u{230A}", close: "\u{230B}"), Slot(text: "x"))))
+    #expect(both.glyphs.count == 2)
+    #expect(both.width > r.width)
+}
+
+// MARK: Embellishments
+
+@Test func dotSitsCenteredAboveTheCharacter() throws {
+    let plain = engine.layout(Slot(items: [.char(Char("x", style: .text))]))
+    let r = engine.layout(Slot(items: [.char(Char("x", style: .text, embellishments: [.dot]))]))
+    let dot = try #require(r.glyphs.first)
+    let ink = CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds)
+    #expect(close(Double(dot.bounds.minY - ink.maxY), engine.spacing.embellishmentGap * 12 / 100))
+    #expect(close(Double(dot.bounds.midX), Double(ink.midX)), "upright: no lean")
+    #expect(r.width == plain.width, "a dot does not change the advance")
+}
+
+@Test func primeAddsWidthAfterTheCharacter() throws {
+    let plain = engine.layout(Slot(text: "f"))
+    let r = engine.layout(Slot(items: [.char(Char("f", embellishments: [.prime]))]))
+    #expect(r.runs.count == 2)
+    #expect(r.runs[1].x > r.runs[0].x)
+    #expect(r.width > plain.width)
+    #expect(r.caretX.count == 2, "one character: two gaps")
+    // The prime counts with its ink only, so the line is not taller than the letter's.
+    #expect(r.ascent == plain.ascent)
+}
+
+@Test func strikeCrossesTheCharacterInk() throws {
+    let r = engine.layout(Slot(items: [.char(Char("x", embellishments: [.crossOut]))]))
+    #expect(r.strokes.count == 2)
+    let ink = CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds)
+    #expect(close(Double(r.strokes[0].from.x), Double(ink.minX)) && close(Double(r.strokes[0].to.y), Double(ink.maxY)))
+}

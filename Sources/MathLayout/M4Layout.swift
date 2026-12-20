@@ -1,0 +1,388 @@
+import CoreText
+import Foundation
+import MathCore
+
+/// M4 layouts: big operators, bars, accents, labeled arrows, matrices, piles,
+/// boxes, and characters with embellishments. Vertical numbers come from the
+/// STIX Two Math MATH constants at the slot's size; the rest is in `Spacing`.
+extension LinearLayout {
+    /// The layout of an M4 template, or nil for the M2 kinds.
+    func layoutM4(_ t: Template, _ slots: [Piece], slotSize: SizeRole) -> Piece? {
+        let points = sizes.points(slotSize)
+        switch t.kind {
+        case .bigOperator(let op, let limits):
+            return bigOperator(op, limits, slots, slotSize: slotSize)
+        case .bar(let kind):
+            return bar(kind, slots[0], slotSize: slotSize)
+        case .accent(let kind):
+            return accent(kind, slots[0], slotSize: slotSize)
+        case .labeledArrow(let kind, let labels):
+            return labeledArrow(kind, labels, slots, slotSize: slotSize)
+        case .matrix(let rows, let columns):
+            return grid(slots, rows: rows, columns: columns, alignment: { t.alignment(column: $0) },
+                        rowSpacing: spacing.matrixRowSpacing, columnGap: spacing.matrixColumnSpacing * points / 100,
+                        slotSize: slotSize)
+        case .pile:
+            return grid(slots, rows: slots.count, columns: 1, alignment: { _ in t.alignment() },
+                        rowSpacing: spacing.lineSpacing, columnGap: 0, slotSize: slotSize)
+        case .box(let sides):
+            return box(sides, slots[0], slotSize: slotSize)
+        case .limit(let p):
+            return limit(p, slots, slotSize: slotSize)
+        default:
+            return nil
+        }
+    }
+
+    /// The size role of a big operator glyph: Symbol in a Full slot, Sub-symbol in smaller slots.
+    public static func operatorRole(in slotSize: SizeRole) -> SizeRole {
+        slotSize == .full ? .symbol : .subSymbol
+    }
+
+    // MARK: Big operators
+
+    private func bigOperator(_ op: BigOperator, _ limits: Limits, _ slots: [Piece], slotSize: SizeRole) -> Piece {
+        let points = sizes.points(slotSize)
+        let c = mathFont(slotSize).constants
+        let of = MathFontCache.font(size: sizes.points(Self.operatorRole(in: slotSize)))
+        let g = of.glyph(for: Character(op.scalar)) ?? 0
+        let cons = of.verticalVariant(for: g, minHeight: spacing.bigOperatorMinHeight * points / 100)
+        let b = of.bounds(of: cons)
+        var first = cons.glyphs.first?.glyph ?? g
+        let advance = max(Double(CTFontGetAdvancesForGlyphs(of.ctFont, .horizontal, &first, nil, 1)), Double(b.maxX))
+        let italic = op.isIntegral ? of.italicsCorrection(for: first) : 0
+        // The operator ink is centered on the math axis.
+        let dy = c.axisHeight - Double(b.midY)
+
+        var operand = slots[0]
+        let lower: Piece? = limits.limitCount >= 1 ? slots[1] : nil
+        let upper: Piece? = limits.limitCount == 2 ? slots[2] : nil
+        var p = Piece()
+        var opX = 0.0
+        var columnEnd: Double
+        if limits.isUnderOver {
+            let w = max(advance, lower?.width ?? 0, upper?.width ?? 0)
+            opX = (w - advance) / 2
+            columnEnd = w
+            let opInk = b.offsetBy(dx: opX, dy: dy)
+            if var u = upper {
+                let rise = max(Double(opInk.maxY) + c.upperLimitGapMin - Double(u.ink.minY),
+                               Double(opInk.maxY) + c.upperLimitBaselineRiseMin)
+                u.translate(dx: (w - u.width) / 2 + italic / 2, dy: rise)
+                p.merge(u)
+            }
+            if var l = lower {
+                let drop = max(Double(l.ink.maxY) + c.lowerLimitGapMin - Double(opInk.minY),
+                               c.lowerLimitBaselineDropMin - Double(opInk.minY))
+                l.translate(dx: (w - l.width) / 2 - italic / 2, dy: -drop)
+                p.merge(l)
+            }
+        } else {
+            columnEnd = advance
+            let opInk = b.offsetBy(dx: 0, dy: dy)
+            if limits != .none {
+                let (u, v) = scriptShifts(sup: upper, sub: lower, c: c, baseInk: opInk)
+                // Integrals lean right: the lower limit moves left by the italic correction.
+                if var s = upper {
+                    s.translate(dx: advance, dy: u)
+                    columnEnd = max(columnEnd, advance + s.width)
+                    p.merge(s)
+                }
+                if var s = lower {
+                    s.translate(dx: advance - italic, dy: -v)
+                    columnEnd = max(columnEnd, advance - italic + s.width)
+                    p.merge(s)
+                }
+                columnEnd += c.spaceAfterScript
+            }
+        }
+        let origin = CGPoint(x: opX, y: dy)
+        p.addGlyph(StretchedGlyph(font: of, construction: cons, origin: origin, bounds: b.offsetBy(dx: opX, dy: dy)))
+        let gap = spacing.bigOperatorGap * points / 100
+        operand.translate(dx: columnEnd + gap, dy: 0)
+        p.width = columnEnd + gap + operand.width
+        p.merge(operand)
+        return p
+    }
+
+    /// Over- and under-scripts centered on a base (lim under a function name),
+    /// with the MATH limit gaps.
+    private func limit(_ p: ScriptPlacement, _ slots: [Piece], slotSize: SizeRole) -> Piece {
+        let c = mathFont(slotSize).constants
+        var base = slots[0]
+        let under: Piece? = p == .over ? nil : slots[1]
+        let over: Piece? = p == .over ? slots[1] : (p == .overUnder ? slots[2] : nil)
+        let w = max(base.width, under?.width ?? 0, over?.width ?? 0)
+        base.translate(dx: (w - base.width) / 2, dy: 0)
+        let ink = base.ink.isNull ? CGRect(x: 0, y: 0, width: w, height: 0) : base.ink
+        var piece = Piece()
+        if var o = over {
+            let rise = max(Double(ink.maxY) + c.upperLimitGapMin - Double(o.ink.minY),
+                           Double(ink.maxY) + c.upperLimitBaselineRiseMin)
+            o.translate(dx: (w - o.width) / 2, dy: rise)
+            piece.merge(o)
+        }
+        if var u = under {
+            let drop = max(Double(u.ink.maxY) + c.lowerLimitGapMin - min(Double(ink.minY), 0),
+                           c.lowerLimitBaselineDropMin - min(Double(ink.minY), 0))
+            u.translate(dx: (w - u.width) / 2, dy: -drop)
+            piece.merge(u)
+        }
+        piece.width = w
+        piece.merge(base)
+        return piece
+    }
+
+    // MARK: Bars and accents
+
+    private func bar(_ kind: BarKind, _ content: Piece, slotSize: SizeRole) -> Piece {
+        let points = sizes.points(slotSize)
+        let c = mathFont(slotSize).constants
+        var p = Piece()
+        p.width = content.width
+        let ink = content.ink.isNull ? CGRect(x: 0, y: 0, width: content.width, height: 0) : content.ink
+        let w = content.width
+        switch kind {
+        case .over, .overDouble:
+            let t = c.overbarRuleThickness, gap = c.overbarVerticalGap
+            var y = Double(ink.maxY) + gap
+            for _ in 0..<(kind == .over ? 1 : 2) {
+                p.addRule(CGRect(x: 0, y: y, width: w, height: t))
+                y += t + gap
+            }
+            p.ascent = max(p.ascent, y - gap + c.overbarExtraAscender)
+        case .under, .underDouble:
+            let t = c.underbarRuleThickness, gap = c.underbarVerticalGap
+            var y = min(Double(ink.minY), 0) - gap
+            for _ in 0..<(kind == .under ? 1 : 2) {
+                p.addRule(CGRect(x: 0, y: y - t, width: w, height: t))
+                y -= t + gap
+            }
+            p.descent = max(p.descent, -(y + gap) + c.underbarExtraDescender)
+        case .strikeHorizontal, .strikeX, .strikeUp, .strikeDown:
+            let t = spacing.strikeThickness * points / 100
+            let lo = CGPoint(x: ink.minX, y: ink.minY), hi = CGPoint(x: ink.maxX, y: ink.maxY)
+            if kind == .strikeHorizontal {
+                p.addStroke(Stroke(from: CGPoint(x: ink.minX, y: c.axisHeight), to: CGPoint(x: ink.maxX, y: c.axisHeight), width: t))
+            }
+            if kind == .strikeUp || kind == .strikeX { p.addStroke(Stroke(from: lo, to: hi, width: t)) }
+            if kind == .strikeDown || kind == .strikeX {
+                p.addStroke(Stroke(from: CGPoint(x: lo.x, y: hi.y), to: CGPoint(x: hi.x, y: lo.y), width: t))
+            }
+        }
+        p.merge(content)
+        return p
+    }
+
+    private func accent(_ kind: AccentKind, _ content: Piece, slotSize: SizeRole) -> Piece {
+        var content = content
+        let points = sizes.points(slotSize)
+        let mf = mathFont(slotSize)
+        let g = mf.glyph(for: Character(kind.scalar)) ?? 0
+        let ink0 = content.ink.isNull ? CGRect(x: 0, y: 0, width: content.width, height: 0) : content.ink
+        let cons = mf.horizontalVariant(for: g, minWidth: Double(ink0.width))
+        let b = mf.bounds(of: cons)
+        let w = max(content.width, Double(b.width))
+        content.translate(dx: (w - content.width) / 2, dy: 0)
+        let ink = ink0.offsetBy(dx: (w - content.width) / 2, dy: 0)
+        let gap = spacing.embellishmentGap * points / 100
+        let y = kind.isBelow ? min(Double(ink.minY), 0) - gap - Double(b.maxY) : Double(ink.maxY) + gap - Double(b.minY)
+        let origin = CGPoint(x: Double(ink.midX) - Double(b.midX), y: y)
+        var p = Piece()
+        p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin,
+                                  bounds: b.offsetBy(dx: origin.x, dy: origin.y)))
+        p.width = w
+        p.merge(content)
+        return p
+    }
+
+    // MARK: Labeled arrows
+
+    private func labeledArrow(_ kind: ArrowKind, _ labels: ArrowLabels, _ slots: [Piece], slotSize: SizeRole) -> Piece {
+        let points = sizes.points(slotSize)
+        let mf = mathFont(slotSize)
+        let axis = mf.constants.axisHeight
+        let upper: Piece? = labels == .lower ? nil : slots[0]
+        let lower: Piece? = labels == .upper ? nil : slots[labels == .both ? 1 : 0]
+        let labelWidth = max(upper?.width ?? 0, lower?.width ?? 0)
+        let length = max(labelWidth + 2 * spacing.labeledArrowPadding * points / 100,
+                         spacing.labeledArrowMinLength * points / 100)
+        let side = spacing.arrowSideSpace * points / 100
+
+        // Build the arrows, top first.
+        let parts = kind.parts.map { part -> (GlyphConstruction, CGRect) in
+            let g = mf.glyph(for: Character(part.scalar)) ?? 0
+            let cons = mf.horizontalVariant(for: g, minWidth: length * part.length)
+            return (cons, mf.bounds(of: cons))
+        }
+        let w = max(length, parts.map { Double($0.1.width) }.max() ?? 0)
+        let stackGap = spacing.arrowStackGap * points / 100
+        var p = Piece()
+        var arrowsInk = CGRect.null
+        for (k, (cons, b)) in parts.enumerated() {
+            let y: Double
+            if parts.count == 1 {
+                y = axis - Double(b.midY)
+            } else if k == 0 {
+                y = axis + stackGap / 2 - Double(b.minY)
+            } else {
+                y = axis - stackGap / 2 - Double(b.maxY)
+            }
+            let origin = CGPoint(x: side + (w - Double(b.width)) / 2 - Double(b.minX), y: y)
+            let placed = b.offsetBy(dx: origin.x, dy: origin.y)
+            arrowsInk = arrowsInk.union(placed)
+            p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin, bounds: placed))
+        }
+        let gap = spacing.arrowLabelGap * points / 100
+        if var u = upper {
+            u.translate(dx: side + (w - u.width) / 2, dy: Double(arrowsInk.maxY) + gap - Double(u.ink.minY))
+            p.merge(u)
+        }
+        if var l = lower {
+            l.translate(dx: side + (w - l.width) / 2, dy: Double(arrowsInk.minY) - gap - Double(l.ink.maxY))
+            p.merge(l)
+        }
+        p.width = w + 2 * side
+        return p
+    }
+
+    // MARK: Matrices and piles
+
+    /// Cells row by row, each row on its own baseline, columns aligned; the whole
+    /// grid is centered on the math axis (MathType "Align At Center", the default).
+    private func grid(_ cells: [Piece], rows: Int, columns: Int, alignment: (Int) -> HAlignment,
+                      rowSpacing: Double, columnGap: Double, slotSize: SizeRole) -> Piece {
+        let points = sizes.points(slotSize)
+        let axis = mathFont(slotSize).constants.axisHeight
+        let minGap = spacing.minimumGap * points / 100
+        func cell(_ r: Int, _ c: Int) -> Piece { cells[r * columns + c] }
+        let colW = (0..<columns).map { c in (0..<rows).map { cell($0, c).width }.max() ?? 0 }
+        let rowA = (0..<rows).map { r in (0..<columns).map { cell(r, $0).ascent }.max() ?? 0 }
+        let rowD = (0..<rows).map { r in (0..<columns).map { cell(r, $0).descent }.max() ?? 0 }
+        var rowY = [0.0]
+        for r in 1..<max(rows, 1) {
+            rowY.append(rowY[r - 1] - max(rowSpacing * points / 100, rowD[r - 1] + rowA[r] + minGap))
+        }
+        let top = rowA[0], bottom = rowY[rows - 1] - rowD[rows - 1]
+        let shift = axis - (top + bottom) / 2
+        var colX = [0.0]
+        for c in 1..<max(columns, 1) { colX.append(colX[c - 1] + colW[c - 1] + columnGap) }
+        var p = Piece()
+        for r in 0..<rows {
+            for c in 0..<columns {
+                var piece = cell(r, c)
+                let free = colW[c] - piece.width
+                let dx: Double = switch alignment(c) {
+                case .left: 0
+                case .center: free / 2
+                case .right: free
+                }
+                piece.translate(dx: colX[c] + dx, dy: rowY[r] + shift)
+                p.merge(piece)
+            }
+        }
+        p.ascent = max(p.ascent, top + shift)
+        p.descent = max(p.descent, -(bottom + shift))
+        p.width = (colX.last ?? 0) + (colW.last ?? 0)
+        return p
+    }
+
+    // MARK: Boxes
+
+    private func box(_ sides: BoxSides, _ content: Piece, slotSize: SizeRole) -> Piece {
+        var content = content
+        let points = sizes.points(slotSize)
+        let t = spacing.boxStrokeThickness * points / 100
+        let gap = spacing.boxGap * points / 100
+        let cap = Double(CTFontGetCapHeight(fonts.font(for: .text, points: points)))
+        let ink = content.ink.isNull ? CGRect(x: 0, y: 0, width: content.width, height: cap) : content.ink
+        let top = max(Double(ink.maxY), cap) + gap, bottom = min(Double(ink.minY), 0) - gap
+        let left = sides.contains(.left) ? t + gap : 0
+        content.translate(dx: left, dy: 0)
+        let right = left + content.width + (sides.contains(.right) ? gap : 0)
+        var p = Piece()
+        if sides.contains(.left) { p.addRule(CGRect(x: 0, y: bottom - t, width: t, height: top - bottom + 2 * t)) }
+        if sides.contains(.right) { p.addRule(CGRect(x: right, y: bottom - t, width: t, height: top - bottom + 2 * t)) }
+        let x0 = sides.contains(.left) ? 0 : left, x1 = sides.contains(.right) ? right + t : right
+        if sides.contains(.top) { p.addRule(CGRect(x: x0, y: top, width: x1 - x0, height: t)) }
+        if sides.contains(.bottom) { p.addRule(CGRect(x: x0, y: bottom - t, width: x1 - x0, height: t)) }
+        p.width = right + (sides.contains(.right) ? t : 0)
+        p.merge(content)
+        return p
+    }
+
+    // MARK: Characters and embellishments
+
+    /// One character at x = 0 with its marks: primes after (back prime before),
+    /// marks over and under stacked outward from the ink, strikes across the ink.
+    func charPiece(_ ch: Char, style: Style, points: Double) -> Piece {
+        var p = Piece()
+        var x = 0.0
+        let mf = ch.embellishments.isEmpty ? nil : MathFontCache.font(size: points)
+
+        @discardableResult
+        func run(_ s: String, _ font: CTFont, _ style: Style, inkMetrics: Bool) -> CGRect {
+            let line = Self.line(s, font)
+            var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
+            let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
+            let glyphInk = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: 0)
+            // Primes come from the math font, whose line metrics are much taller than
+            // a letter's; they count with their ink only.
+            let asc = inkMetrics ? max(0, Double(placed.isNull ? 0 : placed.maxY)) : Double(a)
+            let desc = inkMetrics ? max(0, -Double(placed.isNull ? 0 : placed.minY)) : Double(d)
+            p.runs.append(GlyphRun(line: line, font: font, style: style, x: x, advance: advance,
+                                   ascent: asc, descent: desc))
+            p.ink = p.ink.union(placed)
+            p.ascent = max(p.ascent, asc)
+            p.descent = max(p.descent, desc)
+            x += advance
+            return placed
+        }
+
+        let marks = ch.embellishments
+        if let mf {
+            for e in marks where e.placement == .before { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
+        }
+        let charInk = run(String(Character(ch.scalar)), fonts.font(for: ch, style: style, points: points), style, inkMetrics: false)
+        guard let mf else { p.width = x; return p }
+        for e in marks where e.placement == .after { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
+
+        let base = charInk.isNull ? CGRect(x: 0, y: 0, width: x, height: 0) : charInk
+        let gap = spacing.embellishmentGap * points / 100
+        // Italic letters lean right: marks over them move right, marks under them left.
+        let lean = (style == .variable || style == .lcGreek) ? FontTable.slant * Double(base.height) / 2 : 0
+        var top = Double(base.maxY), bottom = min(Double(base.minY), 0)
+        for e in marks where e.placement == .over || e.placement == .under {
+            guard let g = mf.glyph(for: Character(e.scalar!)) else { continue }
+            // Stretchy marks take the smallest variant near the ink width (the next size up is
+            // often twice as wide).
+            let cons = mf.horizontalVariant(for: g, minWidth: e.stretches ? Double(base.width) * spacing.embellishmentStretch / 100 : 0)
+            let b = mf.bounds(of: cons)
+            let over = e.placement == .over
+            let cx = Double(base.midX) + (over ? lean : -lean)
+            let origin = CGPoint(x: cx - Double(b.midX),
+                                 y: over ? top + gap - Double(b.minY) : bottom - gap - Double(b.maxY))
+            let placed = b.offsetBy(dx: origin.x, dy: origin.y)
+            p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin, bounds: placed))
+            if over { top = Double(placed.maxY) } else { bottom = Double(placed.minY) }
+        }
+        let t = spacing.strikeThickness * points / 100
+        for e in marks where e.placement == .strike {
+            let lo = CGPoint(x: base.minX, y: base.minY), hi = CGPoint(x: base.maxX, y: base.maxY)
+            switch e {
+            case .strikeThrough:
+                p.addStroke(Stroke(from: CGPoint(x: base.minX, y: base.midY), to: CGPoint(x: base.maxX, y: base.midY), width: t))
+            case .slashDown:
+                p.addStroke(Stroke(from: CGPoint(x: lo.x, y: hi.y), to: CGPoint(x: hi.x, y: lo.y), width: t))
+            case .crossOut:
+                p.addStroke(Stroke(from: lo, to: hi, width: t))
+                p.addStroke(Stroke(from: CGPoint(x: lo.x, y: hi.y), to: CGPoint(x: hi.x, y: lo.y), width: t))
+            default: // not, slash up
+                p.addStroke(Stroke(from: lo, to: hi, width: t))
+            }
+        }
+        p.width = x
+        return p
+    }
+}

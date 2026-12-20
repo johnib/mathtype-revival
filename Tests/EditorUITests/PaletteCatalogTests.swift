@@ -69,7 +69,7 @@ private func isTemplateCommand(_ c: EditorCommand) -> Bool {
     switch c {
     case .fraction, .reducedFraction, .diagonalFraction, .slashFraction, .squareRoot, .nthRoot,
          .superscript, .subscript, .subSuperscript, .parentheses, .brackets, .braces, .absoluteValue,
-         .sumWithLimits, .integralWithLimits, .matrix, .matrixDialog:
+         .sumWithLimits, .integralWithLimits, .matrix, .matrixDialog, .template:
         return true
     default:
         return false

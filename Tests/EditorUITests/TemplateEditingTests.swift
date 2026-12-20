@@ -58,7 +58,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 
 @MainActor
 @Test func everyM2ShortcutInsertsItsTemplate() {
-    #expect(m2Shortcuts.count == TemplateKind.allCases.count)
+    #expect(m2Shortcuts.count == TemplateKind.simpleKinds.count)
     for (name, events, kind) in m2Shortcuts {
         let (_, v) = editor()
         type(v, "a")

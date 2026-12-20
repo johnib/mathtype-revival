@@ -99,12 +99,14 @@ private func makeView() -> EquationView {
     #expect(v.accessibilityValue() as? String == "x\u{3B1}")
     #expect(v.state.currentSlot.resolved().last?.style == .lcGreek)
     #expect(!c.statusLabel.stringValue.hasSuffix("…"))
-    // Cmd+I (integral, M4) is consumed but changes nothing yet.
-    #expect(v.performKeyEquivalent(with: Keys.letter("i", .command)))
-    #expect(v.accessibilityValue() as? String == "x\u{3B1}")
     // Cmd+C is not a shortcut: it goes on to the Edit menu.
     #expect(!v.performKeyEquivalent(with: Keys.letter("c", .command)))
     // Plain letters still go through text input.
     v.keyDown(with: Keys.letter("b"))
     #expect(v.accessibilityValue() as? String == "x\u{3B1}b")
+    // Cmd+I inserts an integral with limits at the script positions; the caret goes to the operand.
+    #expect(v.performKeyEquivalent(with: Keys.letter("i", .command)))
+    #expect(v.state.equation.root.items.last?.template?.kind == .bigOperator(.integral, .subSup))
+    v.keyDown(with: Keys.letter("x"))
+    #expect(v.accessibilityValue() as? String == "x\u{3B1}b∫_()^()(x)")
 }

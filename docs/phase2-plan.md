@@ -100,3 +100,18 @@ scripts/bundle.sh        release build, .app bundle (LSUIElement), ad-hoc sign
 | Insertion point | L shape: bar as tall as the slot, line along the slot bottom as wide as the slot. |
 | JSON | Format version 2 (version 1 still reads): `{"template":{"kind":…,"slots":[…]}}`. |
 | Test hook | `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at launch, for scripted screen checks. |
+
+## M4 decisions (big operators, matrices, piles, bars, arrows, embellishments)
+| Item | Decision |
+|---|---|
+| Model | `TemplateKind` has parameters: `bigOperator(op, limits)`, `fence(open?, close?)`, `bar`, `accent`, `labeledArrow(kind, labels)`, `matrix(rows, columns)`, `pile`, `box(sides)`. `Template.alignments`: one for a pile, one per matrix column. `Char.embellishments`. |
+| Slot order | Big operator: operand, lower, upper (MTEF). Labeled arrow: upper, lower. Matrix: cells row by row. Pile: lines top first. |
+| Sizes | Operator glyph: Symbol (150%) in a Full slot, Sub-symbol (100%) in smaller slots, as MathType's Define Sizes describes them. Limits and arrow labels: one size down, like scripts (Sub-symbol at 100% would make limits full size). |
+| Big operator layout | Operator ink centered on the math axis. Under/over limits centered on the column, MATH upper/lower limit gaps. Script limits use the script shifts; an integral's lower limit moves left by the italic correction. |
+| Matrix / pile layout | Rows on their own baselines, 150% apart at least (Define Spacing 1 and 2), MinGap between rows, 100% column gap (Define Spacing 3); centered on the axis (Align At Center). Columns: Left / Center (default) / Right. Pile default: Left (6.7h value Unknown). |
+| Return | In a pile line: splits the line. Elsewhere: the slot becomes a pile of two lines. Backspace at a line start joins it to the line above; a one-line pile goes away. |
+| Matrix edits | ^M,A/B/L/R/D/^D add/delete rows and columns around the caret cell; ^M,C and ^M,N use a simple Rows/Columns dialog. A matrix keeps at least 1 x 1. |
+| Embellishments | Go on the character left of the caret (each selected character with a selection); not on templates. Marks over/under are placed by ink, stacked outward; primes add width. |
+| JSON | Format version 3; versions 1 and 2 still read. New kinds: `{"kind":"bigOperator","operator":"sum","limits":"underOver",…}`. |
+| Over/under-scripts | `limit` template: base, under, over (MTEF order), centered, MATH limit gaps; Cmd+T, Control+L. |
+| Still pending | Bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator, variable row/column. |

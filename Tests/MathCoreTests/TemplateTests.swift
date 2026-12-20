@@ -280,8 +280,8 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
     let back = try EquationCodec.decode(data)
     #expect(back == s.equation)
     #expect(back.linearText.contains("root(3)(b)"))
-    for kind in TemplateKind.allCases {
-        #expect(String(decoding: data, as: UTF8.self).contains("\"\(kind.rawValue)\""), "\(kind)")
+    for kind in TemplateKind.simpleKinds {
+        #expect(String(decoding: data, as: UTF8.self).contains("\"\(kind.name)\""), "\(kind)")
     }
 }
 

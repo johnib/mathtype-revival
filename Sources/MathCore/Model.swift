@@ -11,15 +11,19 @@ public struct Char: Equatable, Sendable {
     public var sizeSteps: Int
     /// Style > Other...: an explicit font in place of the style's font.
     public var font: FontChoice?
+    /// Marks on the character (primes, dots, bars...), innermost first.
+    public var embellishments: [Embellishment]
 
     public init(_ scalar: Unicode.Scalar, style: Style? = nil, size: SizeRole? = nil,
-                pointSize: Double? = nil, sizeSteps: Int = 0, font: FontChoice? = nil) {
+                pointSize: Double? = nil, sizeSteps: Int = 0, font: FontChoice? = nil,
+                embellishments: [Embellishment] = []) {
         self.scalar = scalar
         self.style = style
         self.size = size
         self.pointSize = pointSize
         self.sizeSteps = sizeSteps
         self.font = font
+        self.embellishments = embellishments
     }
 }
 
@@ -37,7 +41,7 @@ public struct FontChoice: Hashable, Codable, Sendable {
 }
 
 extension Char: Codable {
-    private enum CodingKeys: String, CodingKey { case ch, style, size, pointSize, sizeSteps, font }
+    private enum CodingKeys: String, CodingKey { case ch, style, size, pointSize, sizeSteps, font, emb }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -52,6 +56,7 @@ extension Char: Codable {
         pointSize = try c.decodeIfPresent(Double.self, forKey: .pointSize)
         sizeSteps = try c.decodeIfPresent(Int.self, forKey: .sizeSteps) ?? 0
         font = try c.decodeIfPresent(FontChoice.self, forKey: .font)
+        embellishments = try c.decodeIfPresent([Embellishment].self, forKey: .emb) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -62,6 +67,7 @@ extension Char: Codable {
         try c.encodeIfPresent(pointSize, forKey: .pointSize)
         if sizeSteps != 0 { try c.encode(sizeSteps, forKey: .sizeSteps) }
         try c.encodeIfPresent(font, forKey: .font)
+        if !embellishments.isEmpty { try c.encode(embellishments, forKey: .emb) }
     }
 }
 
@@ -124,8 +130,9 @@ public struct Slot: Equatable, Codable, Sendable {
 /// An equation document.
 public struct Equation: Equatable, Sendable {
     /// Version of the JSON format. Bump it when the encoding changes.
-    /// 1: characters only (M1). 2: templates (M2).
-    public static let currentFormatVersion = 2
+    /// 1: characters only (M1). 2: templates (M2). 3: M4 templates (big operators,
+    /// matrices, piles, bars, accents, labeled arrows, boxes, fences) and embellishments.
+    public static let currentFormatVersion = 3
 
     public var formatVersion: Int
     public var root: Slot
@@ -208,7 +215,7 @@ extension Slot {
     public var linearText: String {
         items.map { item -> String in
             switch item {
-            case .char(let c): return String(Character(c.scalar))
+            case .char(let c): return String(Character(c.scalar)) + c.embellishments.map(\.linearSuffix).joined()
             case .template(let t): return t.linearText
             }
         }.joined()
@@ -219,7 +226,7 @@ extension Slot {
         self.size = size
         for i in items.indices {
             guard case .template(var t) = items[i] else { continue }
-            let sizes = t.kind.slotSizes(in: size)
+            let sizes = t.kind.slotSizes(in: size, count: t.slots.count)
             for k in t.slots.indices { t.slots[k].resize(to: sizes[k]) }
             items[i] = .template(t)
         }

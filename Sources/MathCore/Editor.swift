@@ -16,6 +16,23 @@ public enum EditCommand: Equatable, Sendable {
     /// Shift+Left / Shift+Right: grow or shrink the selection; at a slot edge the
     /// selection grows to the whole template.
     case selectLeft, selectRight
+    /// Return: a new line. In a pile line it splits the line; elsewhere the slot becomes a pile.
+    case newLine
+    /// Adds a mark to the character left of the insertion point (or to each selected character).
+    case embellish(Embellishment)
+    /// Removes all marks from the character left of the insertion point (or the selected ones).
+    case removeEmbellishments
+    /// Format > Matrix: edits the innermost matrix around the insertion point.
+    case matrix(MatrixEdit)
+    /// Change Matrix: sets the size of the innermost matrix (cells are kept top-left).
+    case resizeMatrix(rows: Int, columns: Int)
+    /// Format > Align: the innermost pile's lines, or the column of the matrix cell.
+    case align(HAlignment)
+}
+
+/// Format > Matrix commands (docs/reference/mathtype6-mac-ui.md section 4).
+public enum MatrixEdit: String, CaseIterable, Sendable {
+    case addRowAbove, addRowBelow, addColumnLeft, addColumnRight, deleteRow, deleteColumn
 }
 
 /// An equation, the insertion point, an optional selection and the undo history.
@@ -140,7 +157,7 @@ public struct EditorState: Equatable, Sendable {
             insertTemplate(kind)
         case .deleteBackward:
             if deleteSelection() { return true }
-            guard i > 0 else { return deleteEmptyTemplateAroundCursor() }
+            guard i > 0 else { return joinPileLine() || deleteEmptyTemplateAroundCursor() }
             if let t = currentSlot.items[i - 1].template, !t.isAllEmpty {
                 // A filled template is selected first; the next Backspace deletes it.
                 anchor = i
@@ -186,6 +203,18 @@ public struct EditorState: Equatable, Sendable {
             return tab(forward: command == .nextSlot)
         case .selectLeft, .selectRight:
             return extendSelection(forward: command == .selectRight)
+        case .newLine:
+            return newLine()
+        case .embellish(let e):
+            return embellish { $0.append(e) }
+        case .removeEmbellishments:
+            return embellish { $0.removeAll() }
+        case .matrix(let edit):
+            return editMatrix(edit)
+        case .resizeMatrix(let r, let c):
+            return resizeMatrix(rows: r, columns: c)
+        case .align(let a):
+            return align(a)
         }
         return true
     }
@@ -261,7 +290,7 @@ public struct EditorState: Equatable, Sendable {
         var path = cursor.path
         while let p = path.parent {
             if let t = equation.slot(at: p.path)?.items[p.item].template,
-               let target = t.kind.verticalNeighbor(of: p.slot, up: up) {
+               let target = t.kind.verticalNeighbor(of: p.slot, up: up, count: t.slots.count) {
                 let dest = p.path.appending(item: p.item, slot: target)
                 let count = equation.slot(at: dest)?.items.count ?? 0
                 anchor = nil
@@ -321,6 +350,187 @@ public struct EditorState: Equatable, Sendable {
         } else {
             cursor = Cursor(path: base.appending(item: at, slot: 0), index: t.slots[0].items.count)
         }
+    }
+
+    // MARK: Piles
+
+    /// The innermost pile line holding the cursor: the pile's slot path, item and line index.
+    private var cursorPileLine: (path: SlotPath, item: Int, line: Int)? {
+        guard let p = cursor.path.parent, let t = equation.template(holding: cursor.path),
+              t.kind == .pile else { return nil }
+        return (p.path, p.item, p.slot)
+    }
+
+    private mutating func newLine() -> Bool {
+        deleteSelection()
+        let i = cursor.index
+        let slot = currentSlot
+        let before = Array(slot.items[..<i]), after = Array(slot.items[i...])
+        if let pl = cursorPileLine {
+            equation.modifySlot(at: pl.path) { parent in
+                guard case .template(var t) = parent.items[pl.item] else { return }
+                t.slots[pl.line].items = before
+                t.slots.insert(Slot(items: after, size: slot.size), at: pl.line + 1)
+                parent.items[pl.item] = .template(t)
+            }
+            cursor = Cursor(path: pl.path.appending(item: pl.item, slot: pl.line + 1), index: 0)
+            return true
+        }
+        // The slot becomes a pile of two lines.
+        let pile = Template(kind: .pile, slots: [Slot(items: before, size: slot.size), Slot(items: after, size: slot.size)])
+        equation.modifySlot(at: cursor.path) { $0.items = [.template(pile)] }
+        cursor = Cursor(path: cursor.path.appending(item: 0, slot: 1), index: 0)
+        return true
+    }
+
+    /// Backspace at the start of a pile line after the first: joins it to the line above.
+    /// A pile left with one line goes away; its items go back into the parent slot.
+    private mutating func joinPileLine() -> Bool {
+        guard let pl = cursorPileLine, pl.line > 0,
+              case .template(var t)? = equation.slot(at: pl.path)?.items[pl.item] else { return false }
+        let joinAt = t.slots[pl.line - 1].items.count
+        t.slots[pl.line - 1].items += t.slots[pl.line].items
+        t.slots.remove(at: pl.line)
+        if t.slots.count == 1 {
+            let items = t.slots[0].items
+            equation.modifySlot(at: pl.path) { $0.items.replaceSubrange(pl.item...pl.item, with: items) }
+            cursor = Cursor(path: pl.path, index: pl.item + joinAt)
+        } else {
+            equation.modifySlot(at: pl.path) { $0.items[pl.item] = .template(t) }
+            cursor = Cursor(path: pl.path.appending(item: pl.item, slot: pl.line - 1), index: joinAt)
+        }
+        return true
+    }
+
+    // MARK: Embellishments
+
+    /// Changes the marks of the selected characters, else of the character left of the cursor.
+    private mutating func embellish(_ change: (inout [Embellishment]) -> Void) -> Bool {
+        let range = selection ?? (cursor.index > 0 ? (cursor.index - 1)..<cursor.index : 0..<0)
+        let slot = currentSlot
+        var changed = false
+        var items = slot.items
+        for k in range {
+            guard case .char(var c) = items[k] else { continue }
+            let old = c.embellishments
+            change(&c.embellishments)
+            if c.embellishments != old { changed = true }
+            items[k] = .char(c)
+        }
+        guard changed else { return false }
+        equation.modifySlot(at: cursor.path) { $0.items = items }
+        return true
+    }
+
+    // MARK: Matrices
+
+    /// Rows and columns of the innermost matrix around the insertion point, or nil.
+    public var currentMatrixSize: (rows: Int, columns: Int)? {
+        guard let m = cursorMatrixCell, case .matrix(let r, let c) = m.template.kind else { return nil }
+        return (r, c)
+    }
+
+    /// The innermost matrix around the cursor: its slot path, item, and the cell holding the cursor.
+    private var cursorMatrixCell: (path: SlotPath, item: Int, cell: Int, template: Template)? {
+        var path = cursor.path
+        while let p = path.parent {
+            if let t = equation.slot(at: p.path)?.items[p.item].template, case .matrix = t.kind {
+                return (p.path, p.item, p.slot, t)
+            }
+            path = p.path
+        }
+        return nil
+    }
+
+    private mutating func editMatrix(_ edit: MatrixEdit) -> Bool {
+        guard let m = cursorMatrixCell, case .matrix(let rows, let cols) = m.template.kind else { return false }
+        var t = m.template
+        let row = m.cell / cols, col = m.cell % cols
+        let size = t.slots[m.cell].size
+        var cells = (0..<rows).map { r in Array(t.slots[(r * cols)..<((r + 1) * cols)]) }
+        var aligns = (0..<cols).map { t.alignment(column: $0) }
+        var target: (row: Int, col: Int)
+        switch edit {
+        case .addRowAbove, .addRowBelow:
+            let at = edit == .addRowAbove ? row : row + 1
+            cells.insert(Array(repeating: Slot(size: size), count: cols), at: at)
+            target = (at, col)
+        case .addColumnLeft, .addColumnRight:
+            let at = edit == .addColumnLeft ? col : col + 1
+            for r in cells.indices { cells[r].insert(Slot(size: size), at: at) }
+            aligns.insert(Template.defaultColumnAlignment, at: at)
+            target = (row, at)
+        case .deleteRow:
+            guard rows > 1 else { return false }
+            cells.remove(at: row)
+            target = (min(row, rows - 2), col)
+        case .deleteColumn:
+            guard cols > 1 else { return false }
+            for r in cells.indices { cells[r].remove(at: col) }
+            aligns.remove(at: col)
+            target = (row, min(col, cols - 2))
+        }
+        let newCols = cells[0].count
+        t.kind = .matrix(rows: cells.count, columns: newCols)
+        t.slots = cells.flatMap { $0 }
+        t.alignments = aligns.allSatisfy { $0 == Template.defaultColumnAlignment } ? [] : aligns
+        equation.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
+        let cell = target.row * newCols + target.col
+        anchor = nil
+        cursor = Cursor(path: m.path.appending(item: m.item, slot: cell), index: t.slots[cell].items.count)
+        return true
+    }
+
+    private mutating func resizeMatrix(rows: Int, columns: Int) -> Bool {
+        guard rows >= 1, columns >= 1, let m = cursorMatrixCell,
+              case .matrix(let oldRows, let oldCols) = m.template.kind,
+              rows != oldRows || columns != oldCols else { return false }
+        var t = m.template
+        let size = t.slots[0].size
+        var slots: [Slot] = []
+        for r in 0..<rows {
+            for c in 0..<columns {
+                slots.append(r < oldRows && c < oldCols ? t.slots[r * oldCols + c] : Slot(size: size))
+            }
+        }
+        t.kind = .matrix(rows: rows, columns: columns)
+        t.slots = slots
+        if !t.alignments.isEmpty {
+            t.alignments = (0..<columns).map { $0 < t.alignments.count ? t.alignments[$0] : Template.defaultColumnAlignment }
+        }
+        equation.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
+        let oldRow = m.cell / oldCols, oldCol = m.cell % oldCols
+        let cell = min(oldRow, rows - 1) * columns + min(oldCol, columns - 1)
+        anchor = nil
+        cursor = Cursor(path: m.path.appending(item: m.item, slot: cell), index: t.slots[cell].items.count)
+        return true
+    }
+
+    /// Sets the alignment of the innermost pile or matrix column around the cursor.
+    private mutating func align(_ a: HAlignment) -> Bool {
+        var path = cursor.path
+        while let p = path.parent {
+            if case .template(var t)? = equation.slot(at: p.path)?.items[p.item] {
+                switch t.kind {
+                case .pile:
+                    guard t.alignment() != a else { return false }
+                    t.alignments = [a]
+                case .matrix(_, let cols):
+                    let col = p.slot % cols
+                    guard t.alignment(column: col) != a else { return false }
+                    var all = (0..<cols).map { t.alignment(column: $0) }
+                    all[col] = a
+                    t.alignments = all
+                default:
+                    path = p.path
+                    continue
+                }
+                equation.modifySlot(at: p.path) { $0.items[p.item] = .template(t) }
+                return true
+            }
+            path = p.path
+        }
+        return false
     }
 
     /// One step of Left / Right through all insertion points, depth-first.
