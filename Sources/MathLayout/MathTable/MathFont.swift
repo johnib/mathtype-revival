@@ -1,0 +1,171 @@
+import CoreGraphics
+import CoreText
+import Foundation
+
+/// STIX Two Math at one point size, with its OpenType MATH table.
+/// The font is loaded from the macOS system path; nothing is bundled.
+public final class MathFont: @unchecked Sendable {
+    // @unchecked: all stored state is immutable; CTFont is thread-safe.
+
+    public static let systemFontPath = "/System/Library/Fonts/Supplemental/STIXTwoMath.otf"
+
+    public let size: Double
+    public let ctFont: CTFont
+    public let table: MathTable
+    public let unitsPerEm: Int
+    /// MathConstants in points for this size.
+    public let constants: MathConstants
+
+    /// Points per design unit.
+    public var scale: Double { size / Double(unitsPerEm) }
+
+    public convenience init(size: Double) throws {
+        try self.init(url: URL(fileURLWithPath: Self.systemFontPath), size: size)
+    }
+
+    public init(url: URL, size: Double) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw MathTableError.fontNotFound(path: url.path)
+        }
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let descriptor = descriptors.first
+        else { throw MathTableError.fontNotFound(path: url.path) }
+        let font = CTFontCreateWithFontDescriptor(descriptor, CGFloat(size), nil)
+        self.ctFont = font
+        self.size = size
+        self.unitsPerEm = Int(CTFontGetUnitsPerEm(font))
+        self.table = try TableCache.shared.table(for: url.path, font: font)
+        self.constants = MathConstants(raw: table.rawConstants, scale: size / Double(unitsPerEm))
+    }
+
+    // MARK: Glyphs
+
+    /// The nominal glyph for a character (one UTF-16 unit or a surrogate pair).
+    public func glyph(for character: Character) -> CGGlyph? {
+        let units = Array(String(character).utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: units.count)
+        guard CTFontGetGlyphsForCharacters(ctFont, units, &glyphs, units.count), glyphs[0] != 0 else { return nil }
+        return glyphs[0]
+    }
+
+    public func italicsCorrection(for glyph: CGGlyph) -> Double {
+        Double(table.italicsCorrection[glyph] ?? 0) * scale
+    }
+
+    /// Top accent attachment x, or nil (then use the advance-width center).
+    public func topAccentAttachment(for glyph: CGGlyph) -> Double? {
+        table.topAccentAttachment[glyph].map { Double($0) * scale }
+    }
+
+    public func isExtendedShape(_ glyph: CGGlyph) -> Bool { table.extendedShapes.contains(glyph) }
+
+    public enum Corner: Sendable { case topRight, topLeft, bottomRight, bottomLeft }
+
+    /// Math kern at a corner and height (points above the baseline).
+    public func kern(for glyph: CGGlyph, corner: Corner, height: Double) -> Double {
+        guard let info = table.kernInfo[glyph] else { return 0 }
+        let k: MathKern? = switch corner {
+        case .topRight: info.topRight
+        case .topLeft: info.topLeft
+        case .bottomRight: info.bottomRight
+        case .bottomLeft: info.bottomLeft
+        }
+        guard let k else { return 0 }
+        return Double(k.kern(atHeight: Int((height / scale).rounded(.down)))) * scale
+    }
+
+    // MARK: Constructions
+
+    /// The smallest vertical variant at least `minHeight` points tall, else an
+    /// assembly of parts, else the largest variant.
+    public func verticalVariant(for glyph: CGGlyph, minHeight: Double) -> GlyphConstruction {
+        construction(table.verticalConstructions[glyph], glyph: glyph, min: minHeight, orientation: .vertical)
+    }
+
+    /// The smallest horizontal variant at least `minWidth` points wide, else an
+    /// assembly of parts, else the largest variant.
+    public func horizontalVariant(for glyph: CGGlyph, minWidth: Double) -> GlyphConstruction {
+        construction(table.horizontalConstructions[glyph], glyph: glyph, min: minWidth, orientation: .horizontal)
+    }
+
+    private func construction(_ c: MathGlyphConstruction?, glyph: CGGlyph, min target: Double,
+                              orientation: GlyphOrientation) -> GlyphConstruction {
+        func single(_ g: CGGlyph, _ advance: Double) -> GlyphConstruction {
+            GlyphConstruction(orientation: orientation, glyphs: [.init(glyph: g, offset: 0)], size: advance,
+                              isAssembly: false, italicsCorrection: 0, overlaps: [], extenderRepeats: 0)
+        }
+        guard let c else { return single(glyph, nominalSize(of: glyph, orientation)) }
+        let targetUnits = target / scale
+        if let v = c.variants.first(where: { Double($0.advance) >= targetUnits }) {
+            return single(v.glyph, Double(v.advance) * scale)
+        }
+        if let a = c.assembly,
+           let r = AssemblyLayout.layout(a, minConnectorOverlap: table.minConnectorOverlap, target: targetUnits) {
+            return GlyphConstruction(
+                orientation: orientation,
+                glyphs: zip(r.parts, r.offsets).map { .init(glyph: $0.glyph, offset: $1 * scale) },
+                size: r.size * scale, isAssembly: true,
+                italicsCorrection: Double(a.italicsCorrection) * scale,
+                overlaps: r.overlaps.map { $0 * scale }, extenderRepeats: r.repeats)
+        }
+        if let v = c.variants.last { return single(v.glyph, Double(v.advance) * scale) }
+        return single(glyph, nominalSize(of: glyph, orientation))
+    }
+
+    private func nominalSize(of glyph: CGGlyph, _ orientation: GlyphOrientation) -> Double {
+        var g = glyph
+        switch orientation {
+        case .vertical:
+            return Double(CTFontGetBoundingRectsForGlyphs(ctFont, .horizontal, &g, nil, 1).height)
+        case .horizontal:
+            return CTFontGetAdvancesForGlyphs(ctFont, .horizontal, &g, nil, 1)
+        }
+    }
+
+    // MARK: Drawing
+
+    private func positions(_ c: GlyphConstruction, at p: CGPoint) -> [CGPoint] {
+        c.glyphs.map {
+            c.orientation == .vertical
+                ? CGPoint(x: p.x, y: p.y + $0.offset)
+                : CGPoint(x: p.x + $0.offset, y: p.y)
+        }
+    }
+
+    /// Ink bounds of the construction drawn at `p` (y up).
+    public func bounds(of c: GlyphConstruction, at p: CGPoint = .zero) -> CGRect {
+        var result = CGRect.null
+        for (placed, pos) in zip(c.glyphs, positions(c, at: p)) {
+            var g = placed.glyph
+            let r = CTFontGetBoundingRectsForGlyphs(ctFont, .horizontal, &g, nil, 1)
+            result = result.union(r.offsetBy(dx: pos.x, dy: pos.y))
+        }
+        return result
+    }
+
+    /// Draws the construction with the context's current fill color. `p` is in
+    /// the context's coordinates, y up.
+    public func draw(_ c: GlyphConstruction, at p: CGPoint, in context: CGContext) {
+        let glyphs = c.glyphs.map(\.glyph)
+        let pos = positions(c, at: p)
+        CTFontDrawGlyphs(ctFont, glyphs, pos, glyphs.count, context)
+    }
+}
+
+/// Parsed MATH tables by font path, so many sizes share one parse.
+private final class TableCache: @unchecked Sendable {
+    static let shared = TableCache()
+    private let lock = NSLock()
+    private var tables: [String: MathTable] = [:]
+
+    func table(for path: String, font: CTFont) throws -> MathTable {
+        lock.lock()
+        defer { lock.unlock() }
+        if let t = tables[path] { return t }
+        let tag = CTFontTableTag(0x4D41_5448) // 'MATH'
+        guard let data = CTFontCopyTable(font, tag, []) as Data? else { throw MathTableError.noMathTable }
+        let t = try MathTable(data: [UInt8](data))
+        tables[path] = t
+        return t
+    }
+}
