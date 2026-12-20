@@ -294,3 +294,20 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
     let json = Data(#"{"formatVersion":1,"root":{"items":[{"char":{"ch":"x"}}],"size":"full"}}"#.utf8)
     #expect(try EquationCodec.decode(json).linearText == "x")
 }
+
+// MARK: Styled insert (#36)
+
+@Test func insertWithStyleKeepsTheStyleAndIsUndoable() {
+    var s = EditorState()
+    s.insert(text: "ℝ", style: .extraMath)
+    #expect(s.currentSlot.items[0].char == Char("ℝ", style: .extraMath))
+    #expect(s.currentSlot.resolved()[0].style == .extraMath)
+    s.insert(text: "x")
+    #expect(s.currentSlot.items[1].char?.style == nil)
+    // A styled Text space is kept; a Math space is not.
+    s.insert(text: " ", style: .text)
+    s.insert(text: " ")
+    #expect(s.currentSlot.items.count == 3)
+    s.undo()
+    #expect(s.currentSlot.items.isEmpty)
+}

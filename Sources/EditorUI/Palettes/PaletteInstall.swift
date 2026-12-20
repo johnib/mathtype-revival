@@ -1,4 +1,5 @@
 import AppKit
+import MathCore
 
 /// Sends palette picks to the equation view.
 @MainActor
@@ -8,12 +9,9 @@ public enum PaletteRouter {
     @discardableResult
     public static func perform(_ action: PaletteAction, on view: EquationView) -> Bool {
         switch action {
-        case .insert(let scalar, _):
-            // EditorState has no insert-with-style API yet, so the character takes the
-            // Math (automatic) style. See issue #36.
-            let before = view.state
-            view.insertText(String(Character(scalar)), replacementRange: NSRange(location: NSNotFound, length: 0))
-            return view.state != before
+        case .insert(let scalar, let style):
+            // The item's own style (e.g. ℝ is Extra Math), not the automatic one (#36).
+            return view.perform(EditCommand.insertChar(Char(scalar, style: style)))
         case .command(let command):
             return view.perform(command)
         case .pending:

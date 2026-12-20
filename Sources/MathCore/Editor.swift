@@ -1,6 +1,8 @@
 /// Edit commands that the keyboard and menus send.
 public enum EditCommand: Equatable, Sendable {
     case insert(Unicode.Scalar)
+    /// Inserts a character with its own style and size (palette symbols, e.g. ℝ in Extra Math).
+    case insertChar(Char)
     /// Inserts a template. With a selection, the selection goes into the first slot.
     case insertTemplate(TemplateKind)
     case deleteBackward, deleteForward
@@ -59,7 +61,10 @@ public struct EditorState: Equatable, Sendable {
     public mutating func apply(_ command: EditCommand) -> Bool {
         let before = snapshot
         let typing: Bool
-        if case .insert = command { typing = true } else { typing = false }
+        switch command {
+        case .insert, .insertChar: typing = true
+        default: typing = false
+        }
         guard perform(command) else { return false }
         if equation != before.equation {
             if !(typing && coalescingTyping) { undoStack.append(before) }
@@ -102,11 +107,9 @@ public struct EditorState: Equatable, Sendable {
         let i = cursor.index
         switch command {
         case .insert(let s):
-            // The Math style ignores the space bar, like MathType: spacing is automatic.
-            if s.properties.isWhitespace || s.properties.generalCategory == .control { return false }
-            deleteSelection()
-            equation.modifySlot(at: cursor.path) { $0.items.insert(.char(Char(s)), at: cursor.index) }
-            cursor.index += 1
+            return insertChar(Char(s))
+        case .insertChar(let c):
+            return insertChar(c)
         case .insertTemplate(let kind):
             insertTemplate(kind)
         case .deleteBackward:
@@ -161,12 +164,23 @@ public struct EditorState: Equatable, Sendable {
         return true
     }
 
-    /// Inserts each scalar of `text`. Returns true if anything changed.
+    /// Inserts each scalar of `text`. `style` nil is the Math (automatic) style.
+    /// Returns true if anything changed.
     @discardableResult
-    public mutating func insert(text: String) -> Bool {
+    public mutating func insert(text: String, style: Style? = nil) -> Bool {
         var changed = false
-        for s in text.unicodeScalars where apply(.insert(s)) { changed = true }
+        for s in text.unicodeScalars where apply(.insertChar(Char(s, style: style))) { changed = true }
         return changed
+    }
+
+    private mutating func insertChar(_ c: Char) -> Bool {
+        // The Math style ignores the space bar, like MathType: spacing is automatic.
+        if c.style == nil, c.scalar.properties.isWhitespace { return false }
+        if c.scalar.properties.generalCategory == .control { return false }
+        deleteSelection()
+        equation.modifySlot(at: cursor.path) { $0.items.insert(.char(c), at: cursor.index) }
+        cursor.index += 1
+        return true
     }
 
     /// Moves the insertion point to `index` in the current slot (clamped).
