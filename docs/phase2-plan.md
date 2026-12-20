@@ -3,7 +3,7 @@
 Status: draft, waits for owner approval (issue #3).
 
 ## Facts that drive the plan (checked 2026-12-20)
-- No Xcode on the build Mac. Only Command Line Tools, Swift 6.3.3 arm64. Swift Testing is present. So: a Swift Package with Swift Testing, plus a script that builds the .app.
+- Xcode 27.3 is installed (Swift 6.4.4). The project stays a Swift Package that builds from the CLI. Xcode adds Accessibility Inspector, XCTest/XCUITest and Instruments.
 - System fonts: Times.ttc, Symbol.ttf, STIXTwoMath.otf, STIXTwoText*.ttf.
 - STIX Two is SIL OFL 1.1 and has an OpenType MATH table. It can ship with the app with its license file.
 - The Phase 1 PDF metadata method (Info dict + XMP) works.
