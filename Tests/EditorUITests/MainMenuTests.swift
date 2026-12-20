@@ -41,3 +41,18 @@ import Testing
     #expect(image.isTemplate)
     #expect(image.size == NSSize(width: 18, height: 18))
 }
+
+@Test func appIconHasInk() throws {
+    let image = StatusIcon.appIcon(pointSize: 64)
+    #expect(!image.isTemplate)
+    let tiff = try #require(image.tiffRepresentation)
+    let rep = try #require(NSBitmapImageRep(data: tiff))
+    // Brightness at a point given in icon points (origin bottom-left).
+    func brightness(_ x: Int, _ y: Int) -> CGFloat? {
+        let px = x * rep.pixelsWide / 64, py = rep.pixelsHigh - 1 - y * rep.pixelsHigh / 64
+        return rep.colorAt(x: px, y: py)?.usingColorSpace(.deviceRGB)?.brightnessComponent
+    }
+    #expect((brightness(22, 50) ?? 0) > 0.9) // white tile above the glyph
+    #expect((brightness(40, 45) ?? 1) < 0.5) // radical top bar
+    #expect(rep.colorAt(x: 0, y: 0)?.alphaComponent == 0) // transparent corner
+}

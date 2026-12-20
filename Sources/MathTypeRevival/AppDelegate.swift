@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var editor: EditorWindowController?
     /// Start of the last "New Equation" request, for the open-time log.
     private var openStart: ContinuousClock.Instant?
+    private lazy var appIcon = StatusIcon.appIcon()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.make()
@@ -39,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }()
         // Regular policy while the editor is open, so the main menu shows.
         NSApp.setActivationPolicy(.regular)
+        // The bundle has no icon file, so the Dock shows a blank icon unless we set one
+        // after each switch to .regular; a value set at launch is not used (#10).
+        NSApp.applicationIconImage = appIcon
         NSApp.activate()
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
