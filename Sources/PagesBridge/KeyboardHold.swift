@@ -14,6 +14,8 @@ import Foundation
 public protocol KeyboardHolding {
     /// `keepAppKeys`: also keep keys our own app gets while a window of ours is key (the editor
     /// is closing, #181). Without it, an open editor (File > Update) keeps its keys.
+    /// Holds nest: each hold has its own release, and only the last release types the keys
+    /// (a close during File > Update, #203).
     func hold(keepAppKeys: Bool)
     func release()
 }
@@ -129,6 +131,8 @@ public final class KeyboardHold: @unchecked Sendable {
     private var tap: CFMachPort?
     /// Between hold and release (also when the tap could not be made).
     private var holding = false
+    /// Holds not yet released; the last release ends the hold (#203).
+    private var depth = 0
     /// Key log (the app writes it to its log). Set once at launch.
     nonisolated(unsafe) public static var trace: (@Sendable (String) -> Void)?
     private var keepAppKeys = false
@@ -196,7 +200,16 @@ public final class KeyboardHold: @unchecked Sendable {
 
     @MainActor
     public func hold(keepAppKeys: Bool) {
-        guard tap == nil, !lock.withLock({ holding }) else { return }
+        // Held already (Cmd+W while File > Update runs): one more release to wait for. A close
+        // keeps our app's keys from now on (#181).
+        let nested = lock.withLock { () -> Bool in
+            guard holding else { return false }
+            depth += 1
+            if keepAppKeys { self.keepAppKeys = true }
+            return true
+        }
+        if nested { return }
+        lock.withLock { depth = 1 }
         beginHolding(keepAppKeys: keepAppKeys)
         watchFront()
         let fromClose = keepAppKeys
@@ -408,6 +421,13 @@ public final class KeyboardHold: @unchecked Sendable {
 
     @MainActor
     public func release() {
+        // An earlier hold is still running: its release types the keys (#203).
+        let outer = lock.withLock { () -> Bool in
+            guard depth > 1 else { depth = 0; return false }
+            depth -= 1
+            return true
+        }
+        if outer { return }
         stopWatchingFront()
         // A close's hold: keep the monitor a little longer for keys our app gets late (#181).
         if let m = localMonitor {
