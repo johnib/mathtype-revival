@@ -45,7 +45,7 @@ public enum Pages {
 public final class PagesHost: EquationHost {
     public enum Target: Equatable, Sendable { case caret, selection, object, lastInsert }
 
-    public let app: NSRunningApplication
+    public private(set) var app: NSRunningApplication
     public private(set) var target: Target
     /// `.selection`: how many characters are selected (the picture, and its U+200B if in).
     public private(set) var selectedLength: Int
@@ -74,6 +74,10 @@ public final class PagesHost: EquationHost {
     /// The open could not read Pages' selection (Pages busy, #169): something may be selected,
     /// maybe one of our pictures. The commit must not paste over it (#178).
     public var selectionUnknown = false
+    /// Finds Pages again after it quit and came back (a crash and relaunch, #182).
+    public var findPages: @MainActor () -> NSRunningApplication? = { Pages.running }
+    /// Tells when Pages shows a sheet or a dialog: keys would go into it, not the text (#180).
+    public var dialogs: any DialogReading = PagesDialogReader()
     /// How long to wait for Pages to answer a Cmd+C.
     public var copyTimeout: TimeInterval = 1.0
     /// The same for the checks of the picture to replace (clicked, or after Update): right
@@ -111,7 +115,7 @@ public final class PagesHost: EquationHost {
     public func load() -> Equation? { original }
 
     public func commit(_ pdf: EquationPDF) async throws {
-        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
+        try usePagesThatRuns()
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // Keys typed during the commit go in after it, at the caret after the picture (#96).
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
@@ -123,6 +127,7 @@ public final class PagesHost: EquationHost {
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
         try await bringPagesToFront()
+        try refuseIfPagesShowsADialog()
         t.mark("front")
         try await selectTarget()
         t.mark("select")
@@ -137,12 +142,20 @@ public final class PagesHost: EquationHost {
         // No Cmd+C of ours may still be waiting for Pages: its answer would replace the
         // picture on the pasteboard just before the paste (#175).
         try await settleCopies()
+        try refuseIfPagesShowsADialog()
         EquationClipboard.write(pdf, to: pb)
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
         // The caret is after the U+200B: Left, then Shift+Left selects the picture.
         _ = try await waitForSelection(false)
         t.mark("paste")
+        // A sheet that came up during the paste took the keys: the paste may not be in, and
+        // the next keys would go into the sheet too (#180).
+        if dialogs.showsDialog(pid: app.processIdentifier) == true {
+            log?("Pages showed a dialog during the paste")
+            target = .caret
+            throw PagesBridgeError.pagesShowedDialogDuringInsert
+        }
         try keys.send(.left)
         try keys.send(.shiftLeft)
         var inherited = false
@@ -188,6 +201,27 @@ public final class PagesHost: EquationHost {
             }
         }
         try keys.send(.right)
+    }
+
+    /// Pages quit since the editor opened: use the Pages that runs now, if any. Its document
+    /// came back from a restore, so our old picture and selection are not known there: the
+    /// equation goes in at its caret, after any selection (#182).
+    func usePagesThatRuns() throws {
+        guard !isRunning(app) else { return }
+        guard let now = findPages(), isRunning(now) else { throw PagesBridgeError.pagesNotRunning }
+        log?("Pages was relaunched (pid \(app.processIdentifier) -> \(now.processIdentifier)): insert at its caret")
+        app = now
+        target = .caret
+        lastInsertPDF = nil
+        selectionUnknown = true
+    }
+
+    /// A sheet or dialog in Pages (its close sheet after a Cmd+W, #180) takes the keys: then
+    /// nothing is sent and the equation stays in the editor.
+    func refuseIfPagesShowsADialog() throws {
+        guard dialogs.showsDialog(pid: app.processIdentifier) == true else { return }
+        log?("Pages shows a dialog: nothing pasted")
+        throw PagesBridgeError.pagesShowsDialog
     }
 
     /// The open could not read the selection (#178): read it now. A selection stays: Right
@@ -282,7 +316,8 @@ public final class PagesHost: EquationHost {
     /// (`.caret`), nothing is deleted.
     public func removeEquation() async throws {
         guard target != .caret else { return }
-        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
+        try usePagesThatRuns()
+        guard target != .caret else { return } // a new Pages: our picture is not known there
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         keyboardHold.hold()
         defer { keyboardHold.release() }
