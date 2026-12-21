@@ -131,6 +131,13 @@ public final class KeyboardHold: @unchecked Sendable {
     public var beep: @MainActor () -> Void = { NSSound.beep() }
     public private(set) var timeouts = 0
 
+    /// Keep Cmd and Control shortcuts too (they are dropped by default, #113). On for the
+    /// keys typed between Cmd+E and the editor window: they are for the editor (#168).
+    public var keepsShortcuts = false
+    /// Let our Cmd+E through to its hot key (the commit's hold, #138). Off for the open: a
+    /// Cmd+E typed while the editor opens is superscript, for the editor (#168).
+    public var passesHotKey = true
+
     public init() {}
 
     public var kept: [HeldKey] { lock.withLock { keptKeys } }
@@ -181,13 +188,18 @@ public final class KeyboardHold: @unchecked Sendable {
             }
             return Unmanaged.passUnretained(event)
         }
-        switch holdDecision(type: type, ours: OwnEvents.isOurs(event), hotKey: Self.isHotKey(event)) {
+        switch decide(type, event) {
         case .pass: return Unmanaged.passUnretained(event)
         case .drop: return nil
         case .keep:
             take(event)
             return nil
         }
+    }
+
+    /// What the tap does with `event`.
+    func decide(_ type: CGEventType, _ event: CGEvent) -> HoldDecision {
+        holdDecision(type: type, ours: OwnEvents.isOurs(event), hotKey: passesHotKey && Self.isHotKey(event))
     }
 
     /// The app's hot key, Cmd+E (AppDelegate registers it): it is not held.
@@ -202,7 +214,11 @@ public final class KeyboardHold: @unchecked Sendable {
     func take(_ event: CGEvent) {
         lock.withLock {
             if !event.flags.intersection([.maskCommand, .maskControl]).isEmpty {
-                droppedShortcuts += 1
+                if keepsShortcuts {
+                    keptKeys.append(HeldKey(event, layout: layout))
+                } else {
+                    droppedShortcuts += 1
+                }
                 return
             }
             let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))

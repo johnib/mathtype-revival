@@ -94,7 +94,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                                queue: .main) { [weak self] note in
             let window = note.object as? NSWindow
             MainActor.assumeIsolated {
-                if let self, window === self.editor?.window { self.hotKey?.suspended = false }
+                if let self, window === self.editor?.window {
+                    self.hotKey?.suspended = false
+                    // The user may click in Pages now: its selection can change (#170).
+                    if window?.isVisible == true { self.editorKeptKeyboard = false }
+                }
             }
         }
 
@@ -130,6 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             showAccessibilityAlert()
             return
         }
+        // Keys typed before the editor window is key would go into the document (#168).
+        holdKeysForOpen()
         let started = editAgain.start { [weak self] in
             guard let self else { return }
             // A Close and Return may still be pasting into Pages: let it finish first.
@@ -143,7 +149,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 if let found = try await PagesHost.editSelection(in: front) {
                     host = found
-                    note("edit again: equation found in the selection")
+                    note(found.original == nil
+                         ? "the selection could not be read (Pages busy): new equation, inserted after any selection"
+                         : "edit again: equation found in the selection")
                 } else {
                     note("no equation selected: new equation")
                 }
@@ -151,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 // The close would paste over the text in the selection too.
                 note("edit again: the selection has text besides the equation; select only the equation")
                 NSSound.beep()
+                self.releaseOpenHold() // no editor: the keys go to Pages as typed
                 return
             } catch {
                 note("edit again: \(error)")
@@ -159,6 +168,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.openEditor(returnTo: front, host: host)
         }
         if !started { note("edit again already running: Cmd+E ignored") }
+    }
+
+    /// Keys typed between Cmd+E and the editor window (0.1-0.7 s) are kept, shortcuts too,
+    /// and typed again into the editor once it is key (#168).
+    /// The editor had the keyboard from its open to its close (no resign key).
+    private var editorKeptKeyboard = false
+
+    private let openHold: KeyboardHold = {
+        let h = KeyboardHold()
+        h.keepsShortcuts = true
+        h.passesHotKey = false
+        return h
+    }()
+    private var openHoldCount = 0
+
+    private func holdKeysForOpen() {
+        openHoldCount += 1
+        let n = openHoldCount
+        openHold.hold()
+        // Never hold the keyboard for long, whatever happens to the open.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.openHoldCount == n else { return }
+            self.releaseOpenHold()
+        }
+    }
+
+    private func releaseOpenHold() {
+        let kept = openHold.kept.count
+        openHold.release()
+        if kept > 0 { note("keys typed during the open: \(kept), typed again") }
     }
 
     @objc func newEquation(_ sender: Any?) {
@@ -180,6 +219,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } else {
             let pagesInFront = front?.bundleIdentifier == Pages.bundleID
             controller = EditorWindowController(host: host, keepsHostInFront: Self.fastInsert && pagesInFront)
+            // A new editor on the selection just read; a reopened one may have lost the
+            // keyboard to Pages before.
+            editorKeptKeyboard = true
             controller.onClose = { [weak self] c in self?.editorWillClose(c) }
             controller.onUpdated = { c in
                 // File > Update gave the focus to Pages; take it back to keep editing.
@@ -200,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // The bundle has no icon file, so the Dock shows a blank icon unless we set one
             // after each switch to .regular; a value set at launch is not used (#10).
             NSApp.applicationIconImage = appIcon
-            Activation.activateSelf()
+            Activation.activateSelf { [weak controller] in controller?.window?.isVisible == true }
         }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
@@ -364,6 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func windowDidBecomeKey(_ window: NSWindow?) {
         if let editor, window === editor.window, editor.keepsHostInFront { hotKey?.suspended = true }
+        if let editor, window === editor.window { releaseOpenHold() }
         guard let start = openStart, window === editor?.window else { return }
         openStart = nil
         let ms = (ContinuousClock.now - start) / .milliseconds(1)
@@ -372,6 +415,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func editorWillClose(_ c: EditorWindowController) {
         hotKey?.suspended = false
+        // Fast insert, and Pages got no click or key while the editor was open: its selection
+        // is the one the editor opened from (#170). Without fast insert the check stays: the
+        // Pages stall after the activation change costs that time anyway, and the check keeps
+        // a changed selection safe (#175).
+        (c.host as? PagesHost)?.selectionUnchanged = c.keepsHostInFront && editorKeptKeyboard
         if c.keepsHostInFront, returnApp.map({ NSWorkspace.shared.frontmostApplication == $0 }) == true {
             // Fast insert: Pages never left the front; nothing to hand back.
             note("return to \(returnApp?.bundleIdentifier ?? "?") (kept in front)")
@@ -384,6 +432,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let app = returnApp, !app.isTerminated {
             Activation.yieldAndActivate(app)
             note("return to \(app.bundleIdentifier ?? "?")")
+            // A close right after the open (a held Cmd+W, #176) can lose the race with the
+            // open's activation: we would stay in front with no window, keys going nowhere.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard NSWorkspace.shared.frontmostApplication == .current,
+                      self?.editor?.window?.isVisible != true, !app.isTerminated else { return }
+                note("still in front with no editor: return to \(app.bundleIdentifier ?? "?") again")
+                Activation.yieldAndActivate(app)
+            }
         }
         returnApp = nil
     }
