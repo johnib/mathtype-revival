@@ -182,14 +182,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         // Test hook: `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at once,
         // for scripted checks when the status item cannot be reached (#25).
-        if UserDefaults.standard.bool(forKey: "MTROpenEditorAtLaunch") { newEquation(nil) }
+        if UserDefaults.standard.bool(forKey: "MTROpenEditorAtLaunch") { openNew(source: .launchHook) }
     }
 
     /// `open` on the running app (Finder, Dock, Spotlight, `open -a`): a new equation. This is
     /// the way in when the status item is hidden in a full menu bar (#25).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         Diag.log(.app, .info, "reopen")
-        newEquation(nil)
+        openNew(source: .reopen)
         return false
     }
 
@@ -205,8 +205,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Diag.log(.hotkey, .notice, "hot key Cmd+E",
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
         let flow = Flow.begin(.open)
+        flow.setOpen(source: .hotKey, appActive: NSApp.isActive)
+        if let front, front.bundleIdentifier == Pages.bundleID {
+            flow.setPages(version: Pages.version(at: front.bundleURL), variant: Pages.variant(at: front.bundleURL))
+        }
         if let editor, editor.window?.isVisible == true || editor.isParked {
             Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
+            flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
             openKeys.cancel()
             openEditor(returnTo: front, host: editor.host)
             flow.end()
@@ -214,14 +219,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         guard let front, front.bundleIdentifier == Pages.bundleID else {
             openKeys.cancel()
-            flow.end(outcome: .refused)
+            flow.refuseOpen(.notPages)
             return
         }
         // While Pages is in front it answers at once (#135).
         readDocumentName(of: front, in: flow)
         guard AccessibilityPermission.isGranted else {
             openKeys.cancel()
-            flow.end(outcome: .refused, error: .noAccessibilityPermission)
+            flow.refuseOpen(.noAX, error: .noAccessibilityPermission)
             Activation.activateSelf()
             showAccessibilityAlert()
             return
@@ -236,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             await self.editor?.commitTask?.value
             if let editor = self.editor, editor.window?.isVisible == true || editor.isParked {
                 // That commit failed and the editor came back (#75).
+                flow.set(.openMode, .token(OpenMode.resumeParked))
                 self.openEditor(returnTo: front, host: editor.host)
                 return
             }
@@ -244,6 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 let found = try await Flow.$current.withValue(read) { try await PagesHost.editSelection(in: front) }
                 read.end()
+                flow.set(.openMode, .token(found == nil ? OpenMode.new
+                                           : found?.original == nil ? .selectionUnreadable : .editAgain))
                 if let found {
                     host = found
                     Diag.log(.open, .notice, found.original == nil
@@ -254,14 +262,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
             } catch PagesBridgeError.selectionNotOnlyEquation {
                 read.end(error: PagesBridgeError.selectionNotOnlyEquation)
-                flow.end(error: PagesBridgeError.selectionNotOnlyEquation)
+                flow.refuseOpen(.selectionHasText, error: PagesBridgeError.selectionNotOnlyEquation.code)
                 // The close would paste over the text in the selection too.
                 Diag.log(.open, .notice, "edit again: the selection has text besides the equation; select only the equation")
                 NSSound.beep()
                 self.releaseOpenHold() // no editor: the keys go to Pages as typed
                 return
             } catch {
+                // The read failed: a new equation all the same (the read's span has the code).
                 read.end(error: error)
+                flow.set(.openMode, .token(OpenMode.new))
                 Diag.log(.open, .error, "edit again: \(error)")
             }
             self.openEditor(returnTo: front, host: host)
@@ -270,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             openFlow?.end(outcome: .cancelled)
             openFlow = flow
         } else {
-            flow.end(outcome: .cancelled)
+            flow.refuseOpen(.busy)
             Diag.log(.open, .info, "edit again already running: Cmd+E ignored")
         }
     }
@@ -288,21 +298,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         openKeys.begin()
     }
 
-    private func releaseOpenHold() {
+    /// Returns how many keys were typed again.
+    @discardableResult
+    private func releaseOpenHold() -> Int {
         let keptCount = openHold.kept.count
         openKeys.end()
         if keptCount > 0 { Diag.log(.open, .info, "keys typed during the open: \(keptCount), typed again") }
+        return keptCount
     }
 
     @objc func newEquation(_ sender: Any?) {
+        openNew(source: .statusMenu)
+    }
+
+    /// A new equation from the menu bar, a reopen or the launch hook.
+    private func openNew(source: OpenSource) {
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = NSWorkspace.shared.frontmostApplication
         let flow = Flow.begin(.open)
+        flow.setOpen(source: source, appActive: NSApp.isActive)
         if let editor, editor.window?.isVisible == true || editor.isParked {
+            flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
             openEditor(returnTo: nil, host: editor.host)
             flow.end()
             return
         }
+        flow.set(.openMode, .token(OpenMode.new))
         openFlow?.end(outcome: .cancelled)
         openFlow = flow
         openEditor(returnTo: front == .current ? nil : front, host: StandaloneHost())
@@ -649,15 +670,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func windowDidBecomeKey(_ window: NSWindow?) {
         if let editor, window === editor.window, editor.keepsHostInFront { hotKey?.suspended = true }
+        // From the open's start (Cmd+E or the menu) to the key window: the same time as the
+        // open span's duration (#319).
+        var ms: Double?
         if let editor, window === editor.window {
-            releaseOpenHold()
-            openFlow?.end()
+            let replayed = releaseOpenHold()
+            if let flow = openFlow {
+                ms = flow.elapsed / .milliseconds(1)
+                flow.endOpen(keysReplayed: replayed)
+            }
             openFlow = nil
         }
         guard let start = openStart, window === editor?.window else { return }
         openStart = nil
-        let ms = (ContinuousClock.now - start) / .milliseconds(1)
-        Diag.log(.open, .info, String(format: "editor key after %.1f ms (app active: %@)", ms, NSApp.isActive ? "yes" : "no"))
+        let msOpen = ms ?? (ContinuousClock.now - start) / .milliseconds(1)
+        Diag.log(.open, .info, String(format: "editor key after %.1f ms (app active: %@)", msOpen, NSApp.isActive ? "yes" : "no"))
     }
 
     private func editorWillClose(_ c: EditorWindowController) {

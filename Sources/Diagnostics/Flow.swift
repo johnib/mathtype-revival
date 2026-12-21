@@ -67,6 +67,8 @@ public struct SpanRecord: Sendable, Equatable {
     public let duration: Duration
     public let outcome: FlowOutcome
     public let error: DiagCode?
+    /// The span's attributes (#319-#321): closed keys and values only, like events.
+    public var attributes: [TelemetryAttribute: TelemetryValue] = [:]
 }
 
 /// Receives each ended span (telemetry, the local file). The default does nothing.
@@ -105,6 +107,7 @@ public final class Span: @unchecked Sendable {
     private var currentStep: (step: FlowStep, span: Span)?
     private var steps: [(String, Int)] = []
     private var ended = false
+    private var attributes: [TelemetryAttribute: TelemetryValue] = [:]
 
     init(name: String, field: DiagValue, signpostName: StaticString, category: Diag.Category, traceID: TraceID,
          parent: SpanID?, sink: any FlowSink) {
@@ -123,6 +126,18 @@ public final class Span: @unchecked Sendable {
     public var context: FlowContext {
         FlowContext(traceID: traceID, spanID: spanID, phase: lock.withLock { currentStep?.step.rawValue })
     }
+
+    /// Sets an attribute; it goes out with the span when it ends. A set after the end is
+    /// ignored.
+    public func set(_ key: TelemetryAttribute, _ value: TelemetryValue) {
+        lock.withLock { if !ended { attributes[key] = value } }
+    }
+
+    /// The attributes set so far (tests, the alert reference).
+    public var currentAttributes: [TelemetryAttribute: TelemetryValue] { lock.withLock { attributes } }
+
+    /// Time since the span began.
+    public var elapsed: Duration { ContinuousClock.now - start }
 
     /// A child span in this trace.
     public func child(_ name: SpanName) -> Span {
@@ -175,14 +190,15 @@ public final class Span: @unchecked Sendable {
 
     @discardableResult
     private func finish(outcome: FlowOutcome, error: DiagCode?) -> Bool {
-        let first = lock.withLock { () -> Bool in
+        let (first, attrs) = lock.withLock { () -> (Bool, [TelemetryAttribute: TelemetryValue]) in
             defer { ended = true }
-            return !ended
+            return (!ended, attributes)
         }
         guard first else { return false }
         Flow.signposter.endInterval(signpostName, signpost)
         let record = SpanRecord(name: name, traceID: traceID, spanID: spanID, parentID: parentID, start: startDate,
-                                duration: ContinuousClock.now - start, outcome: outcome, error: error)
+                                duration: ContinuousClock.now - start, outcome: outcome, error: error,
+                                attributes: attrs)
         sink.record(record)
         file?.record(record)
         return true

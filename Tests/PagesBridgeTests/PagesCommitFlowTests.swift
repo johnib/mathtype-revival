@@ -2270,3 +2270,46 @@ private let commitSteps = ["front", "select", "caret", "paste", "default", "sele
     #expect(roots.first?.error == .insertNotConfirmed)
     #expect(sink.all.allSatisfy { $0.traceID == roots.first?.traceID })
 }
+
+// MARK: #319: what the edit-again read found goes on its span
+
+/// Runs `editSelection` in a read span and returns that span's `mtr.selection.state`.
+@MainActor
+private func selectionState(selection: any SelectionReading, rich: String? = "\u{FFFC}", plain: String = " ",
+                            object: Bool = false) async -> TelemetryValue? {
+    let keys = FakeKeys()
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let data = try? pdf("a").data
+    keys.onSend = { key in
+        guard key == .copy, let rich else { return }
+        if object {
+            let item = NSPasteboardItem()
+            item.setData(data ?? Data(), forType: NSPasteboard.PasteboardType(PagesSelection.objectTypePrefix + "0123"))
+            pb.clearContents()
+            pb.writeObjects([item])
+        } else {
+            pagesCopy(rich: rich, plain: plain, pdf: data, to: pb)
+        }
+    }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let read = Flow.begin(.editAgainRead)
+        _ = try? await Flow.$current.withValue(read) {
+            try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: selection,
+                                              isTrusted: true, copyTimeout: 2, selectionTimeout: 0.05)
+        }
+        read.end()
+    }
+    return sink.all.first { $0.name == SpanName.editAgainRead.rawValue }?.attributes[.selectionState]
+}
+
+@MainActor
+@Test func theEditAgainReadRecordsWhatItFound() async {
+    #expect(await selectionState(selection: FixedSelection(selected: false)) == .token(SelectionState.none))
+    #expect(await selectionState(selection: FixedSelection(selected: true)) == .token(SelectionState.text))
+    #expect(await selectionState(selection: FixedSelection(selected: true), object: true) == .token(SelectionState.object))
+    #expect(await selectionState(selection: FixedSelection(selected: nil)) == .token(SelectionState.unknownBusy))
+    #expect(await selectionState(selection: FixedSelection(selected: true), rich: "see \u{FFFC} here", plain: "see   here")
+            == .token(SelectionState.mixed))
+}

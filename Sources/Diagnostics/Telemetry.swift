@@ -42,6 +42,14 @@ public enum TelemetryAttribute: String, CaseIterable, Sendable {
     case count = "mtr.count"
     case sizeClass = "mtr.size.class"
     case openSource = "mtr.open.source"
+    // The open (#319).
+    case openMode = "mtr.open.mode"
+    case openRefusedReason = "mtr.open.refused_reason"
+    case openKeysReplayed = "mtr.open.keys_replayed"
+    case appActive = "mtr.app.active"
+    case pagesVersion = "mtr.pages.version"
+    case pagesVariant = "mtr.pages.variant"
+    case selectionState = "mtr.selection.state"
     case frontApp = "mtr.front_app"
     case feature = "mtr.feature"
     case permissionState = "mtr.permission.state"
@@ -64,6 +72,8 @@ public enum OpenSource: String, Sendable, TelemetryToken, DiagToken {
     case hotKey = "hot_key"
     case statusMenu = "status_menu"
     case reopen
+    /// The `MTROpenEditorAtLaunch` test hook (#25).
+    case launchHook = "launch_hook"
 }
 
 /// An app version: numbers only.

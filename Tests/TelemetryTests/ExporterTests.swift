@@ -320,3 +320,23 @@ final class LockedLines: @unchecked Sendable {
     func append(_ s: String) { lock.withLock { l.append(s) } }
     var all: [String] { lock.withLock { l } }
 }
+
+/// #319: a span's attributes go out with it, next to its outcome and error code.
+@Test func aSpansAttributesGoOutWithIt() throws {
+    let sink = Capture()
+    Flow.$sinkOverride.withValue(sink) {
+        let open = Flow.begin(.open)
+        open.setOpen(source: .hotKey, appActive: true)
+        open.set(.openMode, .token(OpenMode.editAgain))
+        open.setPages(version: AppVersion("16.0"), variant: .creatorStudio)
+        open.endOpen(keysReplayed: 2)
+    }
+    let item = ExportItem(span: try #require(sink.spans.first))
+    #expect(item.attributes["mtr.open.source"] == .string("hot_key"))
+    #expect(item.attributes["mtr.open.mode"] == .string("edit_again"))
+    #expect(item.attributes["mtr.app.active"] == .bool(true))
+    #expect(item.attributes["mtr.pages.version"] == .string("16.0.0"))
+    #expect(item.attributes["mtr.pages.variant"] == .string("creator_studio"))
+    #expect(item.attributes["mtr.open.keys_replayed"] == .int(2))
+    #expect(item.attributes["mtr.outcome"] == .string("ok"))
+}
