@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import Diagnostics
 @testable import PagesBridge
@@ -32,19 +33,40 @@ final class FakeSink: TelemetrySink, @unchecked Sendable {
     #expect(r?.attributes[.errorCode] != .token(FlowOutcome.ok), "a token is its type and its value")
 }
 
-/// By default nothing is kept and nothing goes anywhere.
-@Test func theDefaultSinkDoesNothing() {
-    #expect(Telemetry.sink is NoopSink)
-    #expect(!NoopSink().isEnabled)
-}
+/// The tests that read or replace the sinks of the whole process: one at a time.
+@Suite(.serialized)
+struct ProcessWideSinkTests {
+    /// By default nothing is kept and nothing goes anywhere.
+    @Test func theDefaultSinkDoesNothing() {
+        #expect(Telemetry.sink is NoopSink)
+        #expect(!NoopSink().isEnabled)
+    }
 
-/// The sink also gets the ended spans of the flows (#311).
-@Test func installingASinkAlsoTakesTheFlows() {
-    let saved = Telemetry.sink
-    defer { Telemetry.sink = saved }
-    let sink = FakeSink()
-    Telemetry.sink = sink
-    #expect(Flow.sink as AnyObject === sink)
+    /// The sink also gets the ended spans of the flows (#311).
+    @Test func installingASinkAlsoTakesTheFlows() {
+        let saved = Telemetry.sink
+        defer { Telemetry.sink = saved }
+        let sink = FakeSink()
+        Telemetry.sink = sink
+        #expect(Flow.sink as AnyObject === sink)
+    }
+
+    /// A flow may begin on any thread while the user turns telemetry on or off: replacing the
+    /// sink there is no data race (it crashed in `FakeSink.record`).
+    @Test func theSinkCanBeReplacedWhileFlowsBeginAndEnd() {
+        let saved = Flow.sink
+        defer { Flow.sink = saved }
+        let running = OSAllocatedUnfairLock(initialState: 4)
+        DispatchQueue.concurrentPerform(iterations: 5) { i in
+            if i == 0 {
+                // Each new sink takes the last reference to the one before.
+                while running.withLock({ $0 > 0 }) { Flow.sink = FakeSink() }
+            } else {
+                for _ in 0..<2_000 { Flow.begin(.commit).end() }
+                running.withLock { $0 -= 1 }
+            }
+        }
+    }
 }
 
 /// 10,000 events from the main actor cost less than 1 ms each on average: no I/O there.
