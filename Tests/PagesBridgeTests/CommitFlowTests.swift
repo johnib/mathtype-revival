@@ -915,3 +915,38 @@ private struct FixedSelection: SelectionReading {
     #expect(keys.sent.isEmpty)
     #expect(ContinuousClock.now - start < .milliseconds(300))
 }
+
+// MARK: Pages-safe LaTeX (#130)
+
+@MainActor
+private final class RecordingDialog: NativeEquationDialog {
+    var latex: [String] = []
+    func insert(latex: String, pid: pid_t) async throws { self.latex.append(latex) }
+    func cancel(pid: pid_t) {}
+}
+
+/// The fallback gives Pages the Pages-safe LaTeX: ⟦x⟧ as two brackets, not \llbracket.
+@MainActor
+@Test func nativeInsertTypesPagesSafeLaTeX() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let dialog = RecordingDialog()
+    let e = Equation(root: Slot(items: [.char(Char("\u{27E6}")), .char(Char("x")), .char(Char("\u{27E7}"))]))
+    try await f.host.insertNativeEquation(e, dialog: dialog)
+    #expect(dialog.latex == ["[\\![ x]\\!]"])
+}
+
+/// Something Pages cannot take: refuse before touching Pages (no keys, no dialog), and say what.
+@MainActor
+@Test func nativeInsertRefusesUnsupportedLaTeXUpFront() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let dialog = RecordingDialog()
+    let e = Equation(root: Slot(items: [.template(Template(.fraction, [Slot(text: "a"), Slot(text: "b")]))]))
+    await #expect(throws: PagesBridgeError.unsupportedInPagesEquation(["frac"])) {
+        try await f.host.insertNativeEquation(e, dialog: dialog, unsupported: ["frac"])
+    }
+    #expect(dialog.latex.isEmpty)
+    #expect(f.keys.sent.isEmpty)
+    #expect(PagesBridgeError.unsupportedInPagesEquation(["frac"]).description.contains("\\frac"))
+}

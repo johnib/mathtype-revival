@@ -148,7 +148,11 @@ extension PagesHost {
     /// The key that selects or deletes the old picture updates `target` (#76), so after a
     /// failed dialog step the next commit does not send it again.
     public func insertNativeEquation(_ equation: Equation,
-                                     dialog: any NativeEquationDialog = PagesEquationDialog()) async throws {
+                                     dialog: any NativeEquationDialog = PagesEquationDialog(),
+                                     unsupported: Set<String> = PagesLaTeX.unsupportedCommands) async throws {
+        // Refuse what Pages cannot take before anything is sent to Pages (#130).
+        let pages = PagesLaTeX.make(equation, unsupported: unsupported)
+        guard pages.unsupported.isEmpty else { throw PagesBridgeError.unsupportedInPagesEquation(pages.unsupported) }
         guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // The user's keys would go into the dialog's LaTeX (#96).
@@ -160,7 +164,7 @@ extension PagesHost {
         try await selectTarget()
         try await deleteSelection()
         do {
-            try await dialog.insert(latex: LaTeXWriter.latex(equation), pid: app.processIdentifier)
+            try await dialog.insert(latex: pages.latex, pid: app.processIdentifier)
         } catch {
             // Do not leave the dialog open in Pages (#98): the next paste would go into it.
             dialog.cancel(pid: app.processIdentifier)
