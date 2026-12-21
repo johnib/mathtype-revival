@@ -14,7 +14,9 @@ private struct Editor {
 
     init(_ name: String) throws {
         app.mainMenu = MainMenu.make()
-        board = NSPasteboard(name: .init("MTRTests.\(name)"))
+        // A name of its own: a named pasteboard is shared by every process, and two test runs at
+        // once (another worktree) cleared and wrote each other's (#266).
+        board = NSPasteboard(name: .init("MTRTests.\(name).\(UUID().uuidString)"))
         board.clearContents()
         let suite = "MTRTests.\(name)"
         UserDefaults().removePersistentDomain(forName: suite)
@@ -46,6 +48,7 @@ private struct Editor {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     #expect(!e.enabled("Select All")) // empty equation
     e.type("ab")
     #expect(e.pick("Select All"))
@@ -58,6 +61,7 @@ private struct Editor {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     e.type("ab")
     #expect(!e.enabled("Cut")) // no selection
     e.pick("Select All")
@@ -73,6 +77,7 @@ private struct Editor {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     #expect(!e.enabled("Paste")) // empty pasteboard
     e.type("a")
     let pdf = try PDFWriter.make(Equation(root: Slot(text: "x+1")), layout: e.view.layoutEngine)
@@ -86,6 +91,7 @@ private struct Editor {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     e.type("a")
     e.board.clearContents()
     e.board.setString("y2", forType: .string)
@@ -98,6 +104,7 @@ private struct Editor {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     e.type("ab")
     e.pick("Select All")
     e.board.clearContents()
@@ -115,6 +122,7 @@ func pasteRebuildsAnEquationCopiedFromPages(pagesType: String) throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor("\(#function).\(pagesType)")
+    defer { e.board.releaseGlobally() }
     e.type("a")
     let eq = Equation(root: Slot(text: "x+1"))
     let ours = try PDFWriter.make(eq, layout: e.view.layoutEngine)

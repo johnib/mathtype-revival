@@ -444,7 +444,9 @@ extension StyleSizeMenuTests {
     let saved = app.mainMenu
     defer { app.mainMenu = saved }
     app.mainMenu = MainMenu.make()
-    let board = NSPasteboard(name: .init("MTRTests.\(#function)"))
+    // A name of its own: named pasteboards are shared by every process (#266).
+    let board = NSPasteboard(name: .init("MTRTests.\(#function).\(UUID().uuidString)"))
+    defer { board.releaseGlobally() }
     let c = EditorWindowController(host: StandaloneHost(pasteboard: board), settings: freshSettings())
     type(c.equationView, "x")
     #expect(app.keyWindow !== c.window)
