@@ -22,6 +22,7 @@ public final class LineSpacingDialog {
         self.fullPoints = fullPoints
         alert = NSAlert()
         alert.messageText = "Line Spacing"
+        alert.icon = StatusIcon.appIcon(pointSize: 64)
         alert.informativeText = "Spacing of the current line, baseline to baseline from the line above."
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
@@ -69,6 +70,10 @@ public final class LineSpacingDialog {
 /// choice, this app's fence layout before #219.
 @MainActor
 public final class FenceAlignmentDialog {
+    /// Short names for the default popups: the radio titles ran past the alert's edge (#238).
+    public static let shortNames: [FenceAlignment: String] = [
+        .axis: "On the axis", .content: "Fit to contents", .centered: "Fit, then center",
+    ]
     public static let choices: [(FenceAlignment, String)] = [
         (.axis, "Center the fence on the math axis, covering the contents"),
         (.content, "Fit the fence to the contents"),
@@ -85,6 +90,7 @@ public final class FenceAlignmentDialog {
     public init(current: FenceAlignment?, defaults: FenceDefaults) {
         alert = NSAlert()
         alert.messageText = "Fence Alignment"
+        alert.icon = StatusIcon.appIcon(pointSize: 64)
         alert.informativeText = current == nil ? "No fence is selected: only the defaults for new fences change."
                                                : "How the fence lines up with the line around it."
         alert.addButton(withTitle: "OK")
@@ -96,7 +102,7 @@ public final class FenceAlignmentDialog {
         }
         func popup(_ a: FenceAlignment) -> NSPopUpButton {
             let p = NSPopUpButton(frame: .zero, pullsDown: false)
-            p.addItems(withTitles: Self.choices.map(\.1))
+            p.addItems(withTitles: Self.choices.map { Self.shortNames[$0.0]! })
             p.selectItem(at: Self.choices.firstIndex { $0.0 == a } ?? 0)
             return p
         }
