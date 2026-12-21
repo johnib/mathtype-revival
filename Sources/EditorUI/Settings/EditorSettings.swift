@@ -195,6 +195,32 @@ public final class EditorSettings {
         onChange?()
     }
 
+    /// The styles for new equations: the factory ones with the saved Define Styles.
+    public var stylesForNewEquations: [Style: StyleFont] {
+        var out = Self.factoryStyles
+        if let data = defaults.data(forKey: Self.stylesKey),
+           let d = try? JSONDecoder().decode([String: StyleFont].self, from: data) {
+            for (k, v) in d { if let st = Style(rawValue: k) { out[st] = v } }
+        }
+        return out
+    }
+
+    /// The equation's own styles for its payload (#429): nil when they are the styles for new
+    /// equations.
+    public var equationStyles: [String: StyleDefinition]? {
+        guard styles != stylesForNewEquations else { return nil }
+        return Dictionary(uniqueKeysWithValues: styles.map {
+            ($0.key.rawValue, StyleDefinition($0.value.family, bold: $0.value.bold, italic: $0.value.italic))
+        })
+    }
+
+    /// An equation opened again: its own styles, for it only (#429).
+    public func applyEquationStyles(_ own: [String: StyleDefinition]) {
+        var new: [Style: StyleFont] = [:]
+        for (k, v) in own { if let st = Style(rawValue: k) { new[st] = StyleFont(v.family, bold: v.bold, italic: v.italic) } }
+        setStyles(styles.merging(new) { $1 }, forNewEquations: false)
+    }
+
     /// Factory styles, sizes and spacing for the current equation, not saved
     /// (Preferences > Equation Preferences > Load from Default Settings).
     public func loadFactory() {

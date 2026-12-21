@@ -55,7 +55,7 @@ x² + 1/2:
 
 ```json
 {
-  "formatVersion": 5,
+  "formatVersion": 6,
   "root": {
     "size": "full",
     "items": [
@@ -75,13 +75,18 @@ x² + 1/2:
 - An item is a `char` (`ch`, the character, and optional keys such as `style`, `size`, `font`,
   `emb` for embellishments, `color` as `"#RRGGBB"` and `nudge`) or a
   `template` (a `kind` and its `slots`).
+- `styles` (optional, version 6) is the equation's own style definitions: Style > Define with
+  "Use for new equations" off. Each key is a style name (`text`, `function`, `variable`,
+  `lcGreek`, ...), each value `{ "family": ..., "bold": ..., "italic": ... }`. Without it the
+  equation uses the styles for new equations. A reader drops style data with more than 32
+  entries or a family name over 256 characters, and keeps the equation.
 - Keys that a reader does not know are ignored, so later additions stay readable by older
   readers as far as possible.
 
 ### Versions
 
 `formatVersion` is the version of the JSON. The app writes the current version
-(`Equation.currentFormatVersion`, today 5) for new equations, and reads every version from 1
+(`Equation.currentFormatVersion`, today 6) for new equations, and reads every version from 1
 to the current one. A reader refuses a higher version than it knows.
 
 | Version | Added |
@@ -91,6 +96,7 @@ to the current one. A reader refuses a higher version than it knows.
 | 3 | Big operators, matrices, piles, bars, accents, labeled arrows, boxes, fences, embellishments. |
 | 4 | Bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator. |
 | 5 | Align At = and At ., pile and matrix alignment, partition lines, colors, nudges, line spacing, fence alignment, Inline Equation. |
+| 6 | The equation's own style definitions (`styles`). |
 
 The full list of keys is the code: `Sources/MathCore/Model.swift` and `Template.swift`.
 

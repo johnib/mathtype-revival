@@ -121,7 +121,14 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             }
         }
         equationView.pasteboard = host.copyPasteboard
-        if let eq = host.load() { equationView.load(eq) }
+        if let eq = host.load() {
+            // Its own style definitions (#429), before the layout.
+            if let own = eq.styles {
+                settings.applyEquationStyles(own)
+                equationView.layoutEngine = settings.layout
+            }
+            equationView.load(eq)
+        }
         // Edit Color Menu > Set as default: a new equation types in that color (#234).
         if equationView.state.equation.root.items.isEmpty, let c = settings.defaultEquationColor { equationView.applyColor(c) }
         settings.onChange = { [weak self] in
@@ -614,8 +621,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func currentPicture() -> Picture {
-        let eq = equationView.state.equation
+        var eq = equationView.state.equation
         guard !eq.root.items.isEmpty else { return .empty }
+        // The equation's own style definitions go with it (#429).
+        eq.styles = settings.equationStyles
         guard let pdf = try? makePDF(eq, equationView.layoutEngine) else { return .failed }
         return .made(pdf)
     }
