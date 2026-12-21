@@ -132,7 +132,7 @@ final class FailingHost: EquationHost {
         var returnTitle: String { "Close and Return to Test" }
         let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
         func load() -> Equation? { nil }
-        func willCommit() { log.append("willCommit") }
+        func willCommit(closing: Bool) { log.append(closing ? "willCommit(close)" : "willCommit") }
         func commit(_ pdf: EquationPDF) async throws { log.append("commit") }
         func removeEquation() async throws { log.append("remove") }
     }
@@ -146,6 +146,6 @@ final class FailingHost: EquationHost {
     await c.commitTask?.value
     c.window?.performClose(nil)
     await c.commitTask?.value
-    #expect(host.log == ["willCommit", "commit", "willCommit", "close", "commit"])
+    #expect(host.log == ["willCommit", "commit", "willCommit(close)", "close", "commit"])
 }
 }

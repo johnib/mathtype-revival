@@ -383,7 +383,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// File > Update: commit and keep editing.
     @objc public func updateHost(_ sender: Any?) {
         guard commitTask == nil, let pdf = currentPDF() else { NSSound.beep(); return }
-        host.willCommit()
+        host.willCommit(closing: false)
         startCommit(pdf, reopenOnError: false) { c in
             // A close while the commit ran: the window stays closed.
             if c.isOpen { c.onUpdated?(c) }
@@ -463,7 +463,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         unbindMenuTargets()
         let pdf = currentPDF()
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).
-        if commitsOnClose { host.willCommit() }
+        if commitsOnClose { host.willCommit(closing: true) }
         onClose?(self)
         guard commitsOnClose else { return }
         // An empty equation inserts nothing and removes the host's picture (#85).

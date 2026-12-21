@@ -349,12 +349,15 @@ public final class PagesHost: EquationHost {
     /// Holds the user's keys from the Cmd+W (or Update) on: the close gives Pages the front
     /// before the commit task runs, and a key typed in that moment went in before the picture or
     /// was lost (#181). The commit or removal releases it.
-    public func willCommit() { keyboardHold.hold() }
+    public func willCommit(closing: Bool) { keyboardHold.hold(keepAppKeys: closing) }
 
     public func removeEquation() async throws {
         keyboardHold.hold()
         defer { keyboardHold.release() }
-        guard target != .caret else { return }
+        guard target != .caret else {
+            log?("empty equation: nothing of ours to remove")
+            return
+        }
         try usePagesThatRuns()
         guard target != .caret else { return } // a new Pages: our picture is not known there
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }

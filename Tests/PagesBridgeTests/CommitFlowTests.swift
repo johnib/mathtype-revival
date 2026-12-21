@@ -183,7 +183,7 @@ final class RecordingShifter: BaselineShifting {
 final class FakeHold: KeyboardHolding {
     weak var keys: FakeKeys?
     var events: [String] = []
-    func hold() { events.append("hold@\(keys?.sent.count ?? -1)") }
+    func hold(keepAppKeys: Bool) { events.append("hold@\(keys?.sent.count ?? -1)") }
     func release() { events.append("release@\(keys?.sent.count ?? -1)") }
 }
 
@@ -1194,13 +1194,13 @@ private final class PendingAwareSelection: SelectionReading {
 @Test func theHoldStartsAtWillCommitAndIsAlwaysReleased() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
-    f.host.willCommit()
+    f.host.willCommit(closing: true)
     #expect(f.hold.events == ["hold@0"])
     try await f.host.removeEquation() // a new equation never went in: nothing to remove
     #expect(f.hold.events.last?.hasPrefix("release") == true)
     f.hold.events = []
     f.host.isTrusted = { false }
-    f.host.willCommit()
+    f.host.willCommit(closing: true)
     await #expect(throws: PagesBridgeError.noAccessibilityPermission) { try await f.host.commit(pdf("x")) }
     #expect(f.hold.events.last?.hasPrefix("release") == true)
 }
@@ -1308,4 +1308,21 @@ final class FakeDialogs: DialogReading {
     await #expect(throws: PagesBridgeError.pagesShowedDialogDuringInsert) { try await f.host.commit(pdf("x")) }
     #expect(f.keys.sent == [.paste])
     #expect(f.host.target == .caret)
+}
+
+/// #181 on screen, the first commit after launch: the key typed with Cmd+W came while the
+/// closing editor was still the key window, so it went to the editor and was lost. For a close,
+/// every key our app gets during the hold is kept, key window or not.
+@MainActor
+@Test func aKeyForTheClosingEditorIsKept() throws {
+    let hold = KeyboardHold()
+    var replayed: [HeldKey] = []
+    hold.replay = { replayed = $0 }
+    hold.beginHolding(keepAppKeys: true)
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    #expect(hold.keepLocal(t, ourWindowIsKey: true) == nil)
+    hold.release()
+    #expect(replayed.map(\.text) == ["t"])
 }

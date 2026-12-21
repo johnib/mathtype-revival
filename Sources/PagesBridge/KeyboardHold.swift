@@ -12,8 +12,14 @@ import Foundation
 /// after the commit, at the caret right after the picture.
 @MainActor
 public protocol KeyboardHolding {
-    func hold()
+    /// `keepAppKeys`: also keep keys our own app gets while a window of ours is key (the editor
+    /// is closing, #181). Without it, an open editor (File > Update) keeps its keys.
+    func hold(keepAppKeys: Bool)
     func release()
+}
+
+public extension KeyboardHolding {
+    func hold() { hold(keepAppKeys: false) }
 }
 
 /// Marks our own key events (KeySender), so the hold lets them through.
@@ -120,6 +126,7 @@ public final class KeyboardHold: @unchecked Sendable {
     private var tap: CFMachPort?
     /// Between hold and release (also when the tap could not be made).
     private var holding = false
+    private var keepAppKeys = false
     /// Catches the keys our own app gets while held (#181).
     private var localMonitor: Any?
     private var runLoop: CFRunLoop?
@@ -147,9 +154,9 @@ public final class KeyboardHold: @unchecked Sendable {
     public var kept: [HeldKey] { lock.withLock { keptKeys } }
 
     @MainActor
-    public func hold() {
-        guard tap == nil else { return }
-        beginHolding()
+    public func hold(keepAppKeys: Bool) {
+        guard tap == nil, !lock.withLock({ holding }) else { return }
+        beginHolding(keepAppKeys: keepAppKeys)
         // A key typed with Cmd+W can already be on its way to our app when the tap starts: it
         // would be lost there (#181). Keep it like the others.
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -267,12 +274,17 @@ public final class KeyboardHold: @unchecked Sendable {
 
     /// The held state without the tap (hold, and tests).
     @MainActor
-    func beginHolding() { lock.withLock { holding = true } }
+    func beginHolding(keepAppKeys: Bool = false) {
+        lock.withLock {
+            holding = true
+            self.keepAppKeys = keepAppKeys
+        }
+    }
 
     /// A key our app got while held: kept (nil) when no window of ours is key (the editor
     /// closed), else passed on (File > Update: the editor keeps its keys). Our own events pass.
     func keepLocal(_ e: NSEvent, ourWindowIsKey: Bool) -> NSEvent? {
-        guard lock.withLock({ holding }), !ourWindowIsKey else { return e }
+        guard lock.withLock({ holding && (keepAppKeys || !ourWindowIsKey) }) else { return e }
         if let cg = e.cgEvent, OwnEvents.isOurs(cg) { return e }
         // AppKit already made the characters (exact, composed): keep them as they are.
         let flags = CGEventFlags(rawValue: UInt64(e.modifierFlags.rawValue))
@@ -294,6 +306,7 @@ public final class KeyboardHold: @unchecked Sendable {
         localMonitor = nil
         let (t, rl, keys, dropped) = lock.withLock { () -> (CFMachPort?, CFRunLoop?, [HeldKey], Int) in
             holding = false
+            keepAppKeys = false
             flushDeadKey()
             let r = (tap, runLoop, keptKeys, droppedShortcuts)
             tap = nil
