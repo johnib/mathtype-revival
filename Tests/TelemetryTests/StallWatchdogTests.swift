@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Diagnostics
@@ -16,6 +17,13 @@ private final class Stalls: @unchecked Sendable {
 /// Blocks the main thread, as a synchronous AX wait does.
 @MainActor
 private func blockMain(_ seconds: Double) { usleep(useconds_t(seconds * 1_000_000)) }
+
+/// Runs the main run loop in the modal-panel mode, as `NSApp.runModal` does.
+@MainActor
+private func runModalLoop(seconds: Double) {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end { RunLoop.main.run(mode: .modalPanel, before: end) }
+}
 
 /// Lets the main queue run for `seconds` (the watchdog's pings are answered there).
 @MainActor
@@ -59,6 +67,23 @@ func aStallOutsideAFlowIsIdle() async {
     blockMain(1.3)
     await runMain(0.8)
     #expect(stalls.all.map(\.phase.rawValue) == ["idle"])
+}
+
+/// #409: a modal form run from a main-actor task (Report a Bug) runs the run loop in the modal
+/// mode while the main dispatch queue is busy with that task, so a main-queue ping was never
+/// answered and the form counted as a stall. The app was answering: the ping must be too.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aModalLoopInAMainActorTaskIsNoStall() async {
+    _ = NSApplication.shared // the modal mode is one of the common modes
+    let stalls = Stalls()
+    let watchdog = StallWatchdog(interval: 0.05, threshold: 0.3) { stalls.add($0) }
+    watchdog.start()
+    defer { watchdog.stop() }
+    // This test body is a main-actor job on the main queue, as Report a Bug's task is.
+    runModalLoop(seconds: 1.0)
+    await runMain(0.5) // a ping left waiting would be answered now, and reported
+    #expect(stalls.all.isEmpty, "a modal loop was taken for a stall: \(stalls.all)")
 }
 
 @MainActor

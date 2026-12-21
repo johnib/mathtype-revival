@@ -26,10 +26,10 @@ public struct FlowPhase: Hashable, Sendable, TelemetryToken, DiagToken {
 }
 
 /// Main-thread stall watchdog (#324): a timer on a queue of its own sends a ping to the main
-/// queue every `interval` seconds. A ping answered more than `threshold` seconds late is a
+/// run loop every `interval` seconds. A ping answered more than `threshold` seconds late is a
 /// stall, reported once with its length and the flow phase while it lasted (`Flow.activePhase`,
 /// read when the ping is `threshold` late). No stack is taken. Idle cost: one timer fire and
-/// one main-queue block per interval.
+/// one main run loop block per interval.
 public final class StallWatchdog: @unchecked Sendable {
     public struct Stall: Sendable, Equatable {
         public let ms: Int
@@ -84,10 +84,16 @@ public final class StallWatchdog: @unchecked Sendable {
             return
         }
         pingSent = now
-        DispatchQueue.main.async { [weak self] in
+        // On the main run loop in its common modes, not the main dispatch queue (#409): a modal
+        // form run from a main-actor task (Report a Bug) keeps the main queue busy, so a
+        // main-queue ping waited for the whole form, while the run loop (and the app) answered.
+        // Code that really blocks the main thread still delays it.
+        let main = CFRunLoopGetMain()
+        CFRunLoopPerformBlock(main, CFRunLoopMode.commonModes.rawValue) { [weak self] in
             let answered = ContinuousClock.now
             self?.queue.async { self?.answered(at: answered) }
         }
+        CFRunLoopWakeUp(main)
     }
 
     private func answered(at time: ContinuousClock.Instant) {
