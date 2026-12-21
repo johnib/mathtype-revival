@@ -113,7 +113,10 @@ result.
 | `\textdagger` | † in `\text{}` |
 | `\begin{array}` (piles, aligned matrix columns) | pile: `aligned` with `&` before (left) or after (right) each line, `matrix` when centered. Matrix: `matrix`, so a column alignment is lost (`\hfill` is rejected) |
 | `\xleftrightarrow` `\xrightleftharpoons` | `\overset{a}{\underset{b}{\longleftrightarrow}}`, same with `\rightleftharpoons` |
-| `\boxed` (and `\fbox`), `\overbracket` `\underbracket`, `\xcancel` `\bcancel` | nothing: the fallback refuses before it touches Pages, and names them (close the editor to insert a picture) |
+| `\boxed` (and `\fbox`) | lines: `\left|\underline{\overline{x}}\right|`, partial boxes with `\left.` / `\right.` (#158) |
+| `\hcancel` (horizontal strike, #158) | `\cancel` (in Pages it looks like the up slash) |
+| `\substack` (long arrow over short, #158) | the plain pair `\rightleftarrows` / `\rightleftharpoons` |
+| `\overbracket` `\underbracket`, `\xcancel` `\bcancel` | nothing: the fallback refuses before it touches Pages, and names them (close the editor to insert a picture) |
 
 Taken as is: `\mathbb` `\mathfrak` `\Bbbk` `\oiint` `\ointclockwise` `\cancel` `\xrightarrow`
 `\xleftarrow` `\overset` `\underset` `\mathop` `\begin{matrix}` `\begin{aligned}` `\begin{cases}`
