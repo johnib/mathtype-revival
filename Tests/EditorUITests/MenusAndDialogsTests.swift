@@ -292,3 +292,17 @@ private final class MatrixAnswer: WindowPresenter {
     #expect(v.state == before)
 }
 }
+
+extension MenusAndDialogsTests {
+/// #167: the Rows and Columns fields have the same width and left edge.
+@MainActor
+@Test func matrixDialogFieldsLineUp() throws {
+    let d = MatrixDialog(MatrixSpec(rows: 2, columns: 2))
+    let grid = try #require(d.alert.accessoryView)
+    grid.layoutSubtreeIfNeeded()
+    let rows = d.rowsField.frame, columns = d.columnsField.frame
+    #expect(rows.width == columns.width, "rows \(rows) columns \(columns)")
+    #expect(rows.minX == columns.minX, "rows \(rows) columns \(columns)")
+    #expect(rows.width >= 50)
+}
+}
