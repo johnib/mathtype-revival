@@ -77,6 +77,12 @@ public enum EditorCommand: Hashable, Sendable {
     case onePointSpace
     case emSpace
 
+    // Toolbar (#354)
+    /// Cmd+F5..F9: the keyboard goes to a toolbar part (M5 p.35, TB7).
+    case focusToolbar(ToolbarPart)
+    /// Cmd+F10, then 1..9: tab n (0-based here) comes to the front.
+    case bringTabToFront(Int)
+
     public enum StyleName: String, CaseIterable, Sendable {
         case math, text, function, variable, greek, vectorMatrix, user1, user2
     }

@@ -90,7 +90,12 @@ insertion point in view.
 View > Symbol Palettes (Cmd+Option+K), Template Palettes (Cmd+Option+T), Small Bar (Cmd+Option+F),
 Large Tabbed Bar (Cmd+Option+L) and Small Tabbed Bar (Cmd+Option+S) show or hide each toolbar row.
 View > Toolbar (Cmd+Option+B) hides the whole toolbar, View > Ruler (Cmd+Option+R) the ruler. The
-app keeps these for the next equation. View > Show All (Shift+Cmd+Y) marks the MathType spaces
+app keeps these for the next equation. From the keyboard: Cmd+F5 goes to the symbol palettes, Cmd+F6 the template
+palettes, Cmd+F7 the small bar, Cmd+F8 the large tabbed bar and Cmd+F9 the small tabbed bar.
+The arrows move, Return opens a palette or inserts, and Esc goes back to the equation. Cmd+F10
+then a digit 1-9 brings that tab to the front. On a Mac keyboard, the F keys may need Fn. macOS uses Cmd+F5 to turn VoiceOver on or off, so
+Cmd+F5 reaches the app only when that system shortcut is off (System Settings > Keyboard >
+Keyboard Shortcuts > Accessibility); the other keys still work. View > Show All (Shift+Cmd+Y) marks the MathType spaces
 (thin, thick, em…) with gray boxes; View > Show Nesting (Shift+Cmd+N) gives each slot a gray
 background, darker for deeper slots. Neither shows in the picture put in Pages.
 
