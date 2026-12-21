@@ -27,7 +27,7 @@ public struct FlowPhase: Hashable, Sendable, TelemetryToken, DiagToken {
 
 /// Main-thread stall watchdog (#324): a timer on a queue of its own sends a ping to the main
 /// run loop every `interval` seconds. A ping answered more than `threshold` seconds late is a
-/// stall, reported once with its length and the flow phase while it lasted (`Flow.activePhase`,
+/// stall, reported once with its length and the flow phase while it lasted (`FlowPhases.active`,
 /// read when the ping is `threshold` late). No stack is taken. Idle cost: one timer fire and
 /// one main run loop block per interval.
 public final class StallWatchdog: @unchecked Sendable {
@@ -43,14 +43,17 @@ public final class StallWatchdog: @unchecked Sendable {
     private let interval: Double
     private let threshold: Duration
     private let report: @Sendable (Stall) -> Void
+    private let phases: FlowPhases
     private let queue = DispatchQueue(label: "mtr.stall-watchdog", qos: .utility)
     // The state below is used on `queue` only.
     private var timer: DispatchSourceTimer?
     private var pingSent: ContinuousClock.Instant?
     private var stallPhase: FlowPhase?
 
-    public init(interval: Double = 0.25, threshold: Double = 1.0,
+    /// `phases`: where to read the flow phase (a test gives its own, #452).
+    public init(interval: Double = 0.25, threshold: Double = 1.0, phases: FlowPhases = .shared,
                 report: @escaping @Sendable (Stall) -> Void = StallWatchdog.record) {
+        self.phases = phases
         self.interval = interval
         self.threshold = .milliseconds(Int(threshold * 1_000))
         self.report = report
@@ -80,7 +83,7 @@ public final class StallWatchdog: @unchecked Sendable {
         let now = ContinuousClock.now
         if let sent = pingSent {
             // The main thread has not answered yet: note what it is doing once it is late.
-            if stallPhase == nil, now - sent > threshold { stallPhase = Flow.activePhase }
+            if stallPhase == nil, now - sent > threshold { stallPhase = phases.active }
             return
         }
         pingSent = now
@@ -103,7 +106,7 @@ public final class StallWatchdog: @unchecked Sendable {
         let phase = stallPhase
         stallPhase = nil
         guard late > threshold else { return }
-        report(Stall(ms: Int(late / .milliseconds(1)), phase: phase ?? Flow.activePhase))
+        report(Stall(ms: Int(late / .milliseconds(1)), phase: phase ?? phases.active))
     }
 
     /// Logs the stall (`.error`, so the local file keeps it) and records `mtr.stall`, which

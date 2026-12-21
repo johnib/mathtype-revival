@@ -113,6 +113,8 @@ public final class Span: @unchecked Sendable {
     private var currentStep: (step: FlowStep, span: Span)?
     /// A root flow's name: its phase is what the stall watchdog reports (#324).
     var rootName: SpanName?
+    /// Where a root flow keeps its phase (`FlowPhases.shared`, or a test's own, #452).
+    var phases: FlowPhases?
     private var steps: [(String, Int)] = []
     private var ended = false
     private var attributes: [TelemetryAttribute: TelemetryValue] = [:]
@@ -170,7 +172,7 @@ public final class Span: @unchecked Sendable {
         let s = Span(name: next.rawValue, field: .token(next), signpostName: next.signpostName,
                      category: category, traceID: traceID, parent: spanID, sink: sink)
         lock.withLock { currentStep = (next, s) }
-        if let rootName { Flow.setPhase(of: spanID, FlowPhase(rootName, next)) }
+        if let rootName { phases?.set(of: spanID, FlowPhase(rootName, next)) }
         Diag.log(category, .info, "flow step",
                  fields: ["span": field, "step": .token(next), "n": .int(at + 1), "trace": .trace(traceID)])
     }
@@ -201,7 +203,7 @@ public final class Span: @unchecked Sendable {
     public func end(outcome: FlowOutcome = .ok, error: DiagCode? = nil) {
         step(nil)
         guard finish(outcome: outcome, error: error) else { return }
-        if rootName != nil { Flow.setPhase(of: spanID, nil) }
+        if rootName != nil { phases?.set(of: spanID, nil) }
         Diag.log(category, outcome == .ok ? .notice : .error, "flow end",
                  fields: ["span": field, "outcome": .token(outcome), "trace": .trace(traceID)])
     }
@@ -250,7 +252,8 @@ public enum Flow {
         let s = Span(name: name.rawValue, field: .token(name), signpostName: name.signpostName,
                      category: name.category, traceID: trace, parent: nil, sink: sinkOverride ?? sink)
         s.rootName = name
-        setPhase(of: s.spanID, FlowPhase(name, nil))
+        s.phases = phasesOverride ?? .shared
+        s.phases?.set(of: s.spanID, FlowPhase(name, nil))
         Diag.log(name.category, .notice, "flow begin", fields: ["span": .token(name), "trace": .trace(trace)])
         return s
     }
@@ -269,23 +272,11 @@ public enum Flow {
         }
     }
 
-    /// The phases of the root flows that run, oldest first (#324).
-    private static let phases = OSAllocatedUnfairLock<[(SpanID, FlowPhase)]>(initialState: [])
+    /// Where the root flows begun in this task keep their phases (tests, #452).
+    @TaskLocal public static var phasesOverride: FlowPhases?
 
-    /// The phase of the newest root flow that runs, or `idle`: what the main thread is doing,
-    /// for the stall watchdog, which reads it from its own thread.
-    public static var activePhase: FlowPhase { phases.withLock { $0.last?.1 ?? .idle } }
-
-    /// Sets (nil: removes) the phase of root flow `id`.
-    static func setPhase(of id: SpanID, _ phase: FlowPhase?) {
-        phases.withLock { list in
-            if let i = list.firstIndex(where: { $0.0 == id }) {
-                if let phase { list[i].1 = phase } else { list.remove(at: i) }
-            } else if let phase {
-                list.append((id, phase))
-            }
-        }
-    }
+    /// The phase of the newest root flow that runs, or `idle` (`FlowPhases.shared`).
+    public static var activePhase: FlowPhase { FlowPhases.shared.active }
 
     /// Runs `body` in a child span of the current one (none: just runs it).
     public static func child<T>(_ name: SpanName, _ body: () throws -> T) rethrows -> T {
@@ -330,6 +321,30 @@ extension FlowStep {
         case .default: "default"
         case .selectPicture: "select_picture"
         case .baseline: "baseline"
+        }
+    }
+}
+
+/// The phases of the root flows that run, oldest first (#324): what the main thread is doing,
+/// for the stall watchdog, which reads it from its own thread. The app uses `shared`; a test
+/// gives its flows (`Flow.$phasesOverride`) and its watchdog a list of their own (#452).
+public final class FlowPhases: @unchecked Sendable {
+    public static let shared = FlowPhases()
+    private let list = OSAllocatedUnfairLock<[(SpanID, FlowPhase)]>(initialState: [])
+
+    public init() {}
+
+    /// The phase of the newest root flow that runs, or `idle`.
+    public var active: FlowPhase { list.withLock { $0.last?.1 ?? .idle } }
+
+    /// Sets (nil: removes) the phase of root flow `id`.
+    func set(of id: SpanID, _ phase: FlowPhase?) {
+        list.withLock { list in
+            if let i = list.firstIndex(where: { $0.0 == id }) {
+                if let phase { list[i].1 = phase } else { list.remove(at: i) }
+            } else if let phase {
+                list.append((id, phase))
+            }
         }
     }
 }
