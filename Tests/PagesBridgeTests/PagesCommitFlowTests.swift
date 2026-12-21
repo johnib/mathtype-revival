@@ -2313,3 +2313,195 @@ private func selectionState(selection: any SelectionReading, rich: String? = "\u
     #expect(await selectionState(selection: FixedSelection(selected: true), rich: "see \u{FFFC} here", plain: "see   here")
             == .token(SelectionState.mixed))
 }
+
+// MARK: #321: the native insert's trace and the alert's reference
+
+/// A dialog that does not take the LaTeX (lengths only, as the app reports it).
+@MainActor
+private final class TextNotTakenDialog: NativeEquationDialog {
+    func insert(latex: String, pid: pid_t) async throws {
+        try await Flow.child(.nativeFillText) {
+            throw PagesBridgeError.equationTextNotTaken(expectedLength: latex.count, actualLength: 0)
+        }
+    }
+    func cancel(pid: pid_t) {}
+}
+
+@MainActor
+@Test func aNativeInsertThatFailsIsTracedWithItsCode() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let flow = Flow.begin(.nativeInsert)
+        do {
+            try await Flow.$current.withValue(flow) {
+                try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: TextNotTakenDialog())
+            }
+            flow.end()
+        } catch {
+            flow.setFailedAXStep(of: error)
+            flow.end(error: error)
+        }
+    }
+    let root = try #require(sink.all.first { $0.name == SpanName.nativeInsert.rawValue })
+    #expect(root.error == .equationTextNotTaken)
+    #expect(root.attributes[.nativeUnsupportedCount] == .int(0))
+    let step = try #require(sink.all.first { $0.name == SpanName.nativeFillText.rawValue })
+    #expect(step.parentID == root.spanID && step.error == .equationTextNotTaken)
+}
+
+/// An unsupported command: the count goes on the span, never the names.
+@MainActor
+@Test func unsupportedCommandsAreACount() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let flow = Flow.begin(.nativeInsert)
+        _ = try? await Flow.$current.withValue(flow) {
+            let e = Equation(root: Slot(items: [.template(Template(.fraction, [Slot(text: "a"), Slot(text: "b")]))]))
+            try await f.host.insertNativeEquation(e, dialog: FailingDialog(), unsupported: ["frac"])
+        }
+        flow.end()
+    }
+    let root = try #require(sink.all.first)
+    #expect(root.attributes[.nativeUnsupportedCount] == .int(1))
+}
+
+/// The alert's last line for each outcome class: the code and the trace reference, nothing
+/// of the user's.
+@Test(arguments: [PagesBridgeError.pagesShowsDialog, .noCopyAnswer, .insertNotConfirmed,
+                  .insertedButNotFinished(stage: .baseline, cause: nil)])
+func theAlertEndsWithTheErrorAndReference(error: PagesBridgeError) throws {
+    let sink = SpanLog()
+    let trace = Flow.$sinkOverride.withValue(sink) { () -> TraceID in
+        let flow = Flow.begin(.commit)
+        flow.end(error: error)
+        return flow.traceID
+    }
+    let alert = CommitAlert.make(for: error, editorOpen: true, trace: trace)
+    let line = try #require(alert.info.components(separatedBy: "\n").last)
+    #expect(line == "Error \(error.code.reference) · Reference \(trace.short)")
+    #expect(line.count == "Error MTR-000 · Reference 00000000".count)
+}
+
+/// The reference is the start of the trace ID in the sink and in the local file.
+@Test func theReferenceFindsTheTraceInTheSinkAndTheFile() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-ref-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = DiagnosticsFile(folder: folder)
+    let sink = SpanLog()
+    let trace = Diag.$fileOverride.withValue(file) {
+        Flow.$sinkOverride.withValue(sink) { () -> TraceID in
+            let flow = Flow.begin(.commit)
+            flow.end(error: PagesBridgeError.noCopyAnswer)
+            return flow.traceID
+        }
+    }
+    file.flush()
+    let reference = String(try #require(CommitAlert.make(for: PagesBridgeError.noCopyAnswer, editorOpen: false, trace: trace)
+        .info.components(separatedBy: "Reference ").last))
+    #expect(sink.all.first?.traceID.hex.hasPrefix(reference) == true)
+    let text = try String(contentsOf: file.url, encoding: .utf8)
+    #expect(text.contains("\"trace\":\"\(reference)"))
+}
+
+// MARK: #320: the commit's trace
+
+/// A successful commit: one root and its 7 steps, all in one trace, each step ok; the root
+/// says what was replaced, that the paste went out, and how the shift was set.
+@MainActor
+@Test func aCommitTracesItsSevenSteps() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    try await Flow.$sinkOverride.withValue(sink) { try await f.host.commit(try pdf("x")) }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    let steps = sink.all.filter { $0.parentID == root.spanID }
+    #expect(steps.map(\.name) == FlowStep.allCases.map(\.rawValue))
+    #expect(Set(sink.all.map(\.traceID)) == [root.traceID])
+    #expect(steps.allSatisfy { $0.outcome == .ok })
+    #expect(root.outcome == .ok)
+    #expect(root.attributes[.commitTarget] == .token(CommitTarget.caret))
+    #expect(root.attributes[.commitPasted] == .bool(true))
+    #expect(root.attributes[.baselinePath] == .token(BaselinePath.popover))
+    #expect(root.attributes[.axGranted] == .bool(true))
+    #expect(root.attributes[.pagesRelaunched] == .bool(false))
+    #expect(root.attributes[.selectionUnknown] == .bool(false))
+}
+
+/// A step that fails carries its own outcome and code; the root has them too, and no paste.
+@MainActor
+@Test func theFailedStepCarriesItsOutcome() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    (f.host.dialogs as? FakeDialogs)?.shows = true // Pages shows a sheet: refused at "front"
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) { _ = try? await f.host.commit(try pdf("x")) }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    let front = try #require(sink.all.first { $0.name == FlowStep.front.rawValue })
+    #expect(front.outcome == .refused && front.error == .pagesShowsDialog)
+    #expect(root.outcome == .refused && root.error == .pagesShowsDialog)
+    #expect(root.attributes[.commitPasted] == .bool(false))
+    #expect(root.attributes[.baselinePath] == .token(BaselinePath.none))
+}
+
+/// The issue's case: a Close and Return whose host throws keysNotHandled gives a root with
+/// the code keys_not_handled and the outcome nothing_inserted, and says it was a close.
+@MainActor
+@Test(.noVisibleWindows) func aCloseThatThrowsKeysNotHandledIsTraced() async throws {
+    final class Host: EquationHost {
+        var returnTitle: String { "Close and Return to Test" }
+        func load() -> Equation? { nil }
+        func commit(_ pdf: EquationPDF) async throws { throw PagesBridgeError.keysNotHandled }
+    }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let c = EditorWindowController(host: Host())
+        c.showWindow(nil)
+        c.equationView.insertText("x+1", replacementRange: NSRange(location: NSNotFound, length: 0))
+        c.window?.performClose(nil)
+        await c.commitTask?.value
+        c.closeWithoutCommit()
+    }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    #expect(root.error == .keysNotHandled)
+    #expect(root.outcome == .nothingInserted)
+    #expect(root.attributes[.commitKind] == .token(CommitKind.close))
+    #expect(root.attributes[.equationSize] == .token(SizeClass.xs))
+    #expect(root.attributes[.fastInsert] == .bool(false))
+}
+
+/// An English menu title that is not there (a Pages in another language) is recorded on the
+/// span with the menu's token; a menu bar that did not answer is not a lookup failure.
+@MainActor
+@Test func aMissingEnglishMenuIsRecorded() throws {
+    #expect(MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Bearbeiten"], editFound: false, copyFound: false))
+    #expect(MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Edit"], editFound: true, copyFound: false))
+    #expect(!MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Edit"], editFound: true, copyFound: true))
+    #expect(!MenuSelectionReader.lookupFailed(barTitles: [nil, nil], editFound: false, copyFound: false))
+    let sink = SpanLog()
+    Flow.$sinkOverride.withValue(sink) {
+        let root = Flow.begin(.commit)
+        Flow.$current.withValue(root) { Flow.menuLookupFailed(.editCopy) }
+        root.end()
+    }
+    #expect(sink.all.first?.attributes[.menuLookupFailed] == .token(MenuLookup.editCopy))
+}
+
+/// The Pages UI language: English or another, from its localizations and the preferred
+/// languages.
+@Test func pagesUILanguage() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "Pages-\(UUID().uuidString).app")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for l in ["en", "de"] {
+        try FileManager.default.createDirectory(at: dir.appending(path: "Contents/Resources/\(l).lproj"),
+                                                withIntermediateDirectories: true)
+    }
+    try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.apple.Pages"], format: .xml, options: 0)
+        .write(to: dir.appending(path: "Contents/Info.plist"))
+    #expect(Pages.uiLanguage(at: dir, preferred: ["en-US"]) == .english)
+    #expect(Pages.uiLanguage(at: dir, preferred: ["de-DE"]) == .other)
+    #expect(Pages.uiLanguage(at: nil) == nil)
+}

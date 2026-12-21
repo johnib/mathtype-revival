@@ -606,12 +606,16 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             await previous?.value
             // Its own trace, begun when it runs (after a queued commit, #74, #311).
             let flow = Flow.begin(.remove)
+            flow.set(.fastInsert, .bool(self?.keepsHostInFront == true))
             do {
                 try await Flow.$current.withValue(flow) { try await host.removeEquation() }
                 flow.end()
             } catch {
                 flow.end(error: error)
-                if let self { onCommitError?(self, error) }
+                if let self {
+                    failedFlow = flow
+                    onCommitError?(self, error)
+                }
             }
             if let self, self.commitGeneration == generation { self.commitTask = nil }
         }
@@ -625,8 +629,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
             await previous?.value
-            Flow.begin(.commit).end(error: PictureNotMade())
+            let flow = Flow.begin(.commit)
+            flow.end(error: PictureNotMade())
             guard let self else { return }
+            self.failedFlow = flow
             if self.commitGeneration == generation { self.commitTask = nil }
             self.reopen()
             self.onCommitError?(self, PictureNotMade())
@@ -638,6 +644,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     private func reopen() {
         if mayTakeKeyboard?() == false { window?.orderFront(nil) } else { showWindow(nil) }
     }
+
+    /// The trace of the last commit or removal that failed, for the alert's reference (#321).
+    public private(set) var failedFlow: Span?
 
     /// Runs `work` as the running commit, after any before it: Cmd+E's edit-again, File >
     /// Update and a close wait for it (the native Pages insert, #243).
@@ -665,6 +674,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     private func startCommit(_ pdf: EquationPDF, reopenOnError: Bool,
                              then done: @escaping @MainActor (EditorWindowController) -> Void) {
         let host = host
+        let itemCount = equationView.state.equation.root.items.count
+        let fastInsert = keepsHostInFront
         let previous = commitTask
         commitGeneration += 1
         let generation = commitGeneration
@@ -673,6 +684,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             // Its own trace, begun when it runs: a commit queued behind another (#74) is not
             // part of that one's trace (#311).
             let flow = Flow.begin(.commit)
+            // What kind of commit and how big the equation is (a class, never its content).
+            flow.set(.commitKind, .token(reopenOnError ? CommitKind.close : .update))
+            flow.set(.equationSize, .token(SizeClass(itemCount)))
+            flow.set(.fastInsert, .bool(fastInsert))
             var failure: Error?
             do {
                 try await Flow.$current.withValue(flow) { try await host.commit(pdf) }
@@ -685,6 +700,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             // A later commit may be queued: leave its task in place.
             if self.commitGeneration == generation { self.commitTask = nil }
             if let failure {
+                self.failedFlow = flow
                 if reopenOnError { self.reopen() }
                 self.onCommitError?(self, failure)
             } else {
