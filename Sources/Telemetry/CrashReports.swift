@@ -226,6 +226,44 @@ public enum CrashReports {
         }
     }
 
+    /// One line per kept payload, newest first, for Copy Diagnostics (#328): when it came,
+    /// and per crash or hang only numbers (exception type and code, signal, hang time), the
+    /// app version and how many frames are ours. No binary names, paths or messages.
+    public static func summaries(folder: URL = folder, ourImages: Set<String> = ourImages, limit: Int = 10) -> [String] {
+        let fm = FileManager.default
+        let files = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .prefix(limit)
+        let time = DateFormatter()
+        time.locale = Locale(identifier: "en_US_POSIX")
+        time.timeZone = TimeZone(identifier: "UTC")
+        time.dateFormat = "yyyy-MM-dd HH:mm 'UTC'"
+        return files.map { url in
+            let ms = Double(url.lastPathComponent.split(separator: "-").first ?? "") ?? 0
+            let when = ms > 0 ? time.string(from: Date(timeIntervalSince1970: ms / 1_000)) : "?"
+            let raws = (try? Data(contentsOf: url)).map(diagnostics(fromPayloadJSON:)) ?? []
+            guard !raws.isEmpty else { return "\(when): a report with no crash or hang this app reads" }
+            return "\(when): " + raws.map { r in
+                let ours = r.frames.filter { $0.name.map(ourImages.contains) == true }.count
+                var parts: [String] = []
+                switch r.kind {
+                case .crash:
+                    parts.append("crash")
+                    if let v = r.exceptionType { parts.append("exception type \(v)") }
+                    if let v = r.exceptionCode { parts.append("code \(v)") }
+                    if let v = r.signal { parts.append("signal \(v)") }
+                case .hang:
+                    parts.append("hang")
+                    if let v = r.hangMs { parts.append("\(v) ms") }
+                }
+                if let v = r.appVersion.flatMap(AppVersion.init) { parts.append("app \(v)") }
+                parts.append("\(ours) frames of ours")
+                return parts.joined(separator: ", ")
+            }.joined(separator: "; ")
+        }
+    }
+
     /// Writes `data` into `folder` and removes the oldest files past `keepLimit`.
     static func keep(_ data: Data, in folder: URL) {
         let fm = FileManager.default

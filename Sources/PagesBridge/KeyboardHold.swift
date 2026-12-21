@@ -304,6 +304,13 @@ public final class KeyboardHold: @unchecked Sendable {
 
     /// Starts the tap on its own thread, unless it is up.
     @MainActor
+    /// The state of the last event tap any hold made (Copy Diagnostics, #328).
+    public enum TapState: String, Sendable { case notUsedYet = "not used yet", ready, unavailable }
+    private static let tapStateLock = NSLock()
+    nonisolated(unsafe) private static var lastTapState = TapState.notUsedYet
+    public static var tapState: TapState { tapStateLock.withLock { lastTapState } }
+    static func setTapState(_ s: TapState) { tapStateLock.withLock { lastTapState = s } }
+
     private func startTap() {
         guard lock.withLock({ tap == nil }) else { return }
         let ready = DispatchSemaphore(value: 0)
@@ -323,9 +330,11 @@ public final class KeyboardHold: @unchecked Sendable {
                     self.tap = t
                     self.runLoop = CFRunLoopGetCurrent()
                 }
+                KeyboardHold.setTapState(.ready)
                 ready.signal()
                 CFRunLoopRun()
             } else {
+                KeyboardHold.setTapState(.unavailable)
                 ready.signal()
             }
         }

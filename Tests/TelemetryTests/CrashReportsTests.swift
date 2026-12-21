@@ -125,3 +125,23 @@ private final class Spy: TelemetrySink, @unchecked Sendable {
     #expect(empty[.dailyHangCount] == .int(0))
     #expect(empty[.dailyAppVersion] == nil)
 }
+
+/// #328: Copy Diagnostics lists the kept payloads, newest first, with numbers only: no
+/// message, path, binary name, pid or region.
+@Test func keptPayloadsHaveShortSummaries() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-mk-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try fixture().write(to: folder.appending(path: "1766350800000-aaaaaaaa.json")) // 2025-12-21 21:00 UTC
+    try Data("{}".utf8).write(to: folder.appending(path: "1766354400000-bbbbbbbb.json"))
+    let lines = CrashReports.summaries(folder: folder, ourImages: ours)
+    #expect(lines.count == 2)
+    #expect(lines[0] == "2025-12-21 22:00 UTC: a report with no crash or hang this app reads")
+    #expect(lines[1].hasPrefix("2025-12-21 21:00 UTC: crash, exception type 6, code 0, signal 6, app 0.2.0"))
+    #expect(lines[1].contains("; hang, "))
+    let text = lines.joined(separator: "\n")
+    for secret in ["TEST-SECRET", "/Users/", "someone", "Thesis", "Plugin", "4242", "libswift", "MathTypeRevival"] {
+        #expect(!text.contains(secret), "\(secret) went into the summary")
+    }
+    #expect(CrashReports.summaries(folder: folder.appending(path: "none")).isEmpty)
+}

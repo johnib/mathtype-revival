@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         // The send gate (#314): with no key, no consent or any off switch, nothing is sent.
-        Telemetry.install()
+        telemetryOff = Telemetry.install()
         // Main-thread stalls over 1 s, with the flow phase (#324): the log and the local file,
         // and telemetry only through the gate.
         StallWatchdog.shared.start()
@@ -442,8 +442,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         arch: "?", pagesVersion: nil, pagesLanguage: nil, pagesRunning: false, accessibility: false,
         hotKey: "?", lastErrorReference: nil, fastInsert: false)
 
+    /// Why telemetry is off (empty: on), from the launch (#314).
+    private var telemetryOff: [TelemetryOff] = []
+
     /// Versions and states only: no equation, document, clipboard or settings values.
     private func diagnosticsInputs() -> DiagnosticsReport.Inputs {
+        var i = diagnosticsBaseInputs()
+        i.eventTap = KeyboardHold.tapState.rawValue
+        i.telemetry = telemetryOff.isEmpty ? "on" : "off (" + telemetryOff.map(\.rawValue).joined(separator: ", ") + ")"
+        i.sessionID = TelemetryIDs.instanceID.uuidString
+        // Only an ID that exists: Copy Diagnostics never makes one.
+        i.installID = UserDefaults.standard.string(forKey: TelemetryIDs.installKey)
+        i.crashReports = { CrashReports.summaries() }
+        return i
+    }
+
+    private func diagnosticsBaseInputs() -> DiagnosticsReport.Inputs {
         let info = Bundle.main.infoDictionary ?? [:]
         let pagesURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Pages.bundleID)
         let pages = pagesURL.flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
