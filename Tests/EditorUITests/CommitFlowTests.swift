@@ -169,4 +169,55 @@ final class FailingHost: EquationHost {
     #expect(!c.isParked)
     c.window?.orderOut(nil)
 }
+
+/// #308: the picture of a non-empty equation could not be made (`PDFWriter.make` threw). The
+/// close read that as an empty equation and removed the old picture from Pages. Now nothing
+/// is committed or removed, the keys are not held, and the editor comes back with the
+/// equation and an alert.
+@MainActor
+@Test func closeWhoseFailedPictureKeepsTheOldOneAndTheEditor() async {
+    final class Host: EquationHost {
+        var events: [String] = []
+        var returnTitle: String { "Close and Return to Test" }
+        let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+        func load() -> Equation? { Equation(root: Slot(text: "a=b")) } // edit again
+        func willCommit(closing: Bool) { events.append("hold") }
+        func commit(_ pdf: EquationPDF) async throws { events.append("commit") }
+        func removeEquation() async throws { events.append("remove") }
+    }
+    struct BuildFailure: Error {}
+    let host = Host()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    c.makePDF = { _, _ in throw BuildFailure() }
+    var errors: [Error] = []
+    c.onCommitError = { _, e in errors.append(e) }
+    c.showWindow(nil)
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+    #expect(host.events.isEmpty, "the old picture must stay in the document")
+    #expect(errors.count == 1)
+    #expect(c.isOpen, "the editor must come back with the equation")
+    #expect(c.equationView.state.equation == Equation(root: Slot(text: "a=b")))
+    #expect(NoVisibleWindows.presenter.shown.filter { $0 === c.window }.count == 2) // shown again
+    c.closeWithoutCommit()
+}
+
+/// #308: File > Update with a picture that could not be made says so (not only a beep, as
+/// for an empty equation), and sends nothing.
+@MainActor
+@Test func updateWhosePictureFailsIsReported() async {
+    let host = RecordingHost()
+    let c = EditorWindowController(host: host)
+    c.makePDF = { _, _ in throw CocoaError(.fileWriteUnknown) }
+    var errors = 0
+    c.onCommitError = { _, _ in errors += 1 }
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.updateHost(nil)
+    await c.commitTask?.value
+    #expect(host.events.isEmpty)
+    #expect(errors == 1)
+    c.closeWithoutCommit()
+}
 }

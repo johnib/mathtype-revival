@@ -12,9 +12,11 @@ let package = Package(
         .target(name: "MathCore"),
         .target(name: "MathLayout", dependencies: ["MathCore"]),
         .target(name: "MathExport", dependencies: ["MathCore", "MathLayout"]),
-        .target(name: "EditorUI", dependencies: ["MathCore", "MathLayout", "MathExport"]),
-        .target(name: "PagesBridge", dependencies: ["MathCore", "MathExport", "EditorUI"]),
-        .executableTarget(name: "MathTypeRevival", dependencies: ["EditorUI", "PagesBridge"]),
+        // The app's log (#309): Foundation and os only. mtr does not use it.
+        .target(name: "Diagnostics"),
+        .target(name: "EditorUI", dependencies: ["MathCore", "MathLayout", "MathExport", "Diagnostics"]),
+        .target(name: "PagesBridge", dependencies: ["MathCore", "MathExport", "EditorUI", "Diagnostics"]),
+        .executableTarget(name: "MathTypeRevival", dependencies: ["EditorUI", "PagesBridge", "Diagnostics"]),
         .executableTarget(name: "mtr", dependencies: ["MathCore", "MathLayout", "MathExport"]),
         .testTarget(name: "MathCoreTests", dependencies: ["MathCore"]),
         .testTarget(name: "MathLayoutTests", dependencies: ["MathLayout"]),
@@ -23,6 +25,7 @@ let package = Package(
         .testTarget(name: "EditorUITests", dependencies: ["EditorUI"]),
         // Seeded property and fuzz tests over the model, layout and export.
         .testTarget(name: "PropertyTests", dependencies: ["MathCore", "MathLayout", "MathExport"]),
-        .testTarget(name: "PagesBridgeTests", dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI"]),
+        .testTarget(name: "PagesBridgeTests",
+                    dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI", "Diagnostics"]),
     ]
 )

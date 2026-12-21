@@ -1,9 +1,7 @@
 # Phase 2 plan: structure equation editor
 
-Status: draft, waits for owner approval (issue #3).
-
 ## Facts that drive the plan (checked 2026-12-20)
-- Xcode 27.3 is installed (Swift 6.4.4). The project stays a Swift Package that builds from the CLI. Xcode adds Accessibility Inspector, XCTest/XCUITest and Instruments.
+- Built with Xcode 27.3 (Swift 6.4.4). The project stays a Swift Package that builds from the CLI. Xcode adds Accessibility Inspector, XCTest/XCUITest and Instruments.
 - System fonts: Times.ttc, Symbol.ttf, STIXTwoMath.otf, STIXTwoText*.ttf.
 - STIX Two is SIL OFL 1.1 and has an OpenType MATH table. It can ship with the app with its license file.
 - The Phase 1 PDF metadata method (Info dict + XMP) works.
@@ -36,7 +34,7 @@ scripts/bundle.sh        release build, .app bundle (LSUIElement), ad-hoc sign
 ## 3. Layout and rendering (MathLayout)
 - Box model with width, ascent, descent, glyph runs, rules, paths, slot frames.
 - CoreText runs per style. Lower case Greek italic through a skew matrix.
-- `Spacing` table in % of full size (Define Spacing values), to check against the reference machine.
+- `Spacing` table in % of full size (Define Spacing values), to check against MathType 6.7h on a Mac.
 - Stretchy fences, radicals, integrals, big operators from the MATH table (own small parser).
 - One renderer for screen, PDF, PNG snapshots and palette icons.
 - PDF export: baseline at y = descent. Returns `EquationPDF { data, size, descent }`. Payload `MTRV1:<json>` in Info and XMP. Reader uses Info, then XMP.

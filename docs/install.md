@@ -47,8 +47,9 @@ on first open and blocks it ("Apple could not verify ..."). Allow this one app:
 Or, from Terminal, for this app only: `xattr -d com.apple.quarantine /Applications/MathTypeRevival.app`.
 
 Do not turn Gatekeeper off (`spctl --master-disable`); it is not needed.
-`brew upgrade` keeps your approval when the new version is signed with the same certificate
-(Homebrew 7 checks the signature before it carries the approval over).
+You do this once. `brew upgrade` keeps your approval when the new version is signed with the same
+certificate (Homebrew 7 checks the signature before it carries the approval over). A new
+certificate needs a new approval.
 
 ## Accessibility (once)
 

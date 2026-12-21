@@ -1,16 +1,9 @@
 import AppKit
 import Carbon.HIToolbox
+import Diagnostics
 import EditorUI
 import MathLayout
-import os
 import PagesBridge
-
-private let log = Logger(subsystem: "com.example.mathtyperevival", category: "editor")
-
-private func note(_ msg: String) {
-    log.notice("\(msg, privacy: .public)")
-    FileHandle.standardError.write(Data((msg + "\n").utf8))
-}
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
@@ -29,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy hands over to the running one and quits (#47).
         if let other = SingleInstance.otherInstance() {
-            note("already running (pid \(other.processIdentifier)): hand over and quit")
+            Diag.log(.app, .notice, "already running (pid \(other.processIdentifier)): hand over and quit")
             SingleInstance.handOver(to: other) {
                 DispatchQueue.main.async { NSApp.terminate(nil) }
             }
@@ -49,8 +42,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // Font lookups go to the font server; do them once now, not on the first keystroke (#108).
         FontTable.warmUp()
-        BaselineShifter.trace = { note($0) }
-        KeyboardHold.trace = { note($0) }
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.
@@ -100,8 +91,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         gate.start()
         hotKey = gate
-        if let error = gate.lastError { note("hot key: \(error)") }
-        note("Accessibility: \(AccessibilityPermission.isGranted ? "granted" : "not granted")")
+        if let error = gate.lastError { Diag.log(.hotkey, .error, "hot key: \(error)") }
+        Diag.log(.app, .notice, "Accessibility: \(AccessibilityPermission.isGranted ? "granted" : "not granted")")
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
                                                queue: .main) { [weak self] note in
             let window = note.object as? NSWindow
@@ -128,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// `open` on the running app (Finder, Dock, Spotlight, `open -a`): a new equation. This is
     /// the way in when the status item is hidden in a full menu bar (#25).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        note("reopen")
+        Diag.log(.app, .info, "reopen")
         newEquation(nil)
         return false
     }
@@ -138,9 +129,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Cmd+E in Pages: edit the selected equation, or a new one.
     private func hotKeyPressed() {
         let front = NSWorkspace.shared.frontmostApplication
-        note("hot key Cmd+E (front: \(front?.bundleIdentifier ?? "none"))")
+        Diag.log(.hotkey, .notice, "hot key Cmd+E",
+                 fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
         if let editor, editor.window?.isVisible == true || editor.isParked {
-            note(editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
+            Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
             openKeys.cancel()
             openEditor(returnTo: front, host: editor.host)
             return
@@ -171,25 +163,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 if let found = try await PagesHost.editSelection(in: front) {
                     host = found
-                    note(found.original == nil
+                    Diag.log(.open, .notice, found.original == nil
                          ? "the selection could not be read (Pages busy): new equation, inserted after any selection"
                          : "edit again: equation found in the selection")
                 } else {
-                    note("no equation selected: new equation")
+                    Diag.log(.open, .notice, "no equation selected: new equation")
                 }
             } catch PagesBridgeError.selectionNotOnlyEquation {
                 // The close would paste over the text in the selection too.
-                note("edit again: the selection has text besides the equation; select only the equation")
+                Diag.log(.open, .notice, "edit again: the selection has text besides the equation; select only the equation")
                 NSSound.beep()
                 self.releaseOpenHold() // no editor: the keys go to Pages as typed
                 return
             } catch {
-                note("edit again: \(error)")
+                Diag.log(.open, .error, "edit again: \(error)")
             }
-            host.log = { note($0) }
             self.openEditor(returnTo: front, host: host)
         }
-        if !started { note("edit again already running: Cmd+E ignored") }
+        if !started { Diag.log(.open, .info, "edit again already running: Cmd+E ignored") }
     }
 
     /// Keys typed between Cmd+E and the editor window (0.1-0.7 s) are kept, shortcuts too,
@@ -208,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func releaseOpenHold() {
         let keptCount = openHold.kept.count
         openKeys.end()
-        if keptCount > 0 { note("keys typed during the open: \(keptCount), typed again") }
+        if keptCount > 0 { Diag.log(.open, .info, "keys typed during the open: \(keptCount), typed again") }
     }
 
     @objc func newEquation(_ sender: Any?) {
@@ -293,7 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         DocumentName.load(pid: pid) { [weak self] name in
             guard let self, read == self.documentNameRead else { return }
             documentName = (pid, name)
-            note(String(format: "document name read in %.0f ms: %@",
+            Diag.log(.open, .info, String(format: "document name read in %.0f ms: %@",
                         (ContinuousClock.now - start) / .milliseconds(1), name == nil ? "none" : "found"))
             if let editor, editor.window?.isVisible == true, returnApp?.processIdentifier == pid {
                 editor.setDocumentName(name)
@@ -309,7 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func toggleFastInsert(_ sender: Any?) {
         UserDefaults.standard.set(!Self.fastInsert, forKey: Self.fastInsertKey)
-        note("fast insert \(Self.fastInsert ? "on" : "off") (from the next open)")
+        Diag.log(.app, .notice, "fast insert \(Self.fastInsert ? "on" : "off") (from the next open)")
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -332,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { @MainActor in
             do {
                 try await NativeInsertFlow.run(editor, inserter: host)
-                note("native equation inserted")
+                Diag.log(.native, .notice, "native equation inserted")
             } catch {
                 commitFailed(error)
             }
@@ -349,9 +340,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { @MainActor in
             do {
                 let host = try PagesHost()
-                host.log = { note($0) }
                 try await host.commit(TestEquation.make())
-                note("test equation inserted")
+                Diag.log(.native, .notice, "test equation inserted")
             } catch {
                 commitFailed(error)
             }
@@ -363,13 +353,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var pendingAlertObserver: NSObjectProtocol?
 
     private func commitFailed(_ error: Error, editor c: EditorWindowController? = nil) {
-        note("commit failed: \(error)")
+        Diag.log(.commit, .error, "commit failed: \(error)")
         let pages = (c?.host as? PagesHost)?.app.processIdentifier ?? Pages.running?.processIdentifier
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard CommitAlert.showNow(front: front, pages: pages, me: getpid()) else {
             // Another app is in front, chosen by the user: do not take the front from it. The
             // equation stays in the editor; the alert comes when Pages or we are in front.
-            note("commit failed with another app in front: the alert waits for Pages or the editor")
+            Diag.log(.commit, .notice, "commit failed with another app in front: the alert waits for Pages or the editor")
             pendingAlert = (error, c)
             if pendingAlertObserver == nil {
                 pendingAlertObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -419,7 +409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 // Out of the way, with its equation; Cmd+E brings it back (#192).
                 c?.park()
                 Activation.yieldAndActivate(pages, allWindows: true)
-                note("editor parked to show the Pages dialog")
+                Diag.log(.open, .info, "editor parked to show the Pages dialog")
             }
         }
     }
@@ -461,7 +451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let start = openStart, window === editor?.window else { return }
         openStart = nil
         let ms = (ContinuousClock.now - start) / .milliseconds(1)
-        note(String(format: "editor key after %.1f ms (app active: %@)", ms, NSApp.isActive ? "yes" : "no"))
+        Diag.log(.open, .info, String(format: "editor key after %.1f ms (app active: %@)", ms, NSApp.isActive ? "yes" : "no"))
     }
 
     private func editorWillClose(_ c: EditorWindowController) {
@@ -473,7 +463,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         (c.host as? PagesHost)?.selectionUnchanged = c.keepsHostInFront && editorKeptKeyboard
         if c.keepsHostInFront, returnApp.map({ NSWorkspace.shared.frontmostApplication == $0 }) == true {
             // Fast insert: Pages never left the front; nothing to hand back.
-            note("return to \(returnApp?.bundleIdentifier ?? "?") (kept in front)")
+            Diag.log(.app, .info, "return (kept in front)",
+                     fields: ["to": .token(FrontApp.of(bundleID: returnApp?.bundleIdentifier, pages: Pages.bundleID))])
             returnApp = nil
             return
         }
@@ -482,13 +473,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Close and Return: give the caret back to the app we came from.
         if let app = returnApp, !app.isTerminated {
             Activation.yieldAndActivate(app)
-            note("return to \(app.bundleIdentifier ?? "?")")
+            Diag.log(.app, .info, "return", fields: ["to": .token(FrontApp.of(bundleID: app.bundleIdentifier, pages: Pages.bundleID))])
             // A close right after the open (a held Cmd+W, #176) can lose the race with the
             // open's activation: we would stay in front with no window, keys going nowhere.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                 guard NSWorkspace.shared.frontmostApplication == .current,
                       self?.editor?.window?.isVisible != true, !app.isTerminated else { return }
-                note("still in front with no editor: return to \(app.bundleIdentifier ?? "?") again")
+                Diag.log(.app, .notice, "still in front with no editor: return again",
+                         fields: ["to": .token(FrontApp.of(bundleID: app.bundleIdentifier, pages: Pages.bundleID))])
                 Activation.yieldAndActivate(app)
             }
         }

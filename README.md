@@ -1,88 +1,95 @@
-# mathtype-revival
+# MathType Revival
 
-A MathType take for today: a native macOS equation editor for Apple Pages, with the classic MathType 6.x workflow.
+An equation editor for Apple Pages on the Mac, with the classic MathType 6 workflow.
 
-Press Cmd+E in Pages. Build the equation with palettes and the keyboard. Close the window. The equation goes inline in the text as a sharp PDF picture. Select it and press Cmd+E to edit it again.
+In Pages, press **Cmd+E**. Build the equation with palettes and keyboard shortcuts. Close the
+window. The equation goes into the text, on the baseline, as a sharp picture. To change it later,
+click it and press Cmd+E again.
 
-Status: Phase 1 (feasibility test) is done. Phase 2 (editor): linear math with Math auto styles, Edit > Copy as an inline PDF (M1). Phase 3 (Pages flow): Cmd+E, insert on close, File > Update and edit again.
+> **Status: early preview (0.1.0, pre-release).** Expect rough edges. Read [Limits](#limits)
+> before you install.
+>
+> **License:** source-available, not OSI open source. See [License](#license).
 
-## How to use
+## Requirements
 
-1. Open MathTypeRevival.app. It lives in the menu bar.
-2. Allow it once in System Settings > Privacy & Security > Accessibility.
-3. In Pages, press Cmd+E. Type the equation. Press Cmd+W. The equation goes in at the caret.
-4. To change it: click it, press Cmd+E.
+Check these before you install:
 
-Edit > Copy as LaTeX and Copy as MathML put the equation on the clipboard as text. File > Insert
-as Pages Equation (LaTeX) makes a native Pages equation instead. Full guide:
-[docs/user-guide.md](docs/user-guide.md).
-
-## Build
-
-Needs the STIX Two Math font, which comes with macOS (see [docs/install.md](docs/install.md)).
-
-```
-swift build
-swift test
-scripts/bundle.sh && open build/MathTypeRevival.app
-```
-
-The app lives in the menu bar. Choose New Equation to open the editor. If the menu bar is full and
-the icon is hidden, open the app again (`open build/MathTypeRevival.app`, Finder, Spotlight or the
-Dock) while it runs: that opens a new equation too.
-
-## Use with Pages
-
-| Step | What happens |
+| Need | Details |
 |---|---|
-| Cmd+E in Pages | The editor opens. Other apps keep their own Cmd+E. |
-| File > Close and Return to Pages (Cmd+W) | The equation goes inline at the caret, on the baseline; the caret is after it. An empty equation inserts nothing. |
-| File > Update (Cmd+S) | The same, and the editor stays open. The next Update or close replaces that picture. |
-| Click the equation (or put the caret right after it), Cmd+E | The editor opens that equation. Close and Return replaces the picture. Not one of ours: an empty editor; the insert replaces the selection. |
+| Mac | Apple silicon only. Intel Macs are not supported. |
+| macOS | macOS 15 (Sequoia) or later. Tested only on macOS 27.3. |
+| Pages | Pages must use **English** menus and labels. The app finds Pages controls by their English names, so it does not work when Pages uses another language. Tested with Pages 16.0 (Creator Studio). See [tested versions](docs/user-guide.md#tested-versions). |
+| Font | STIX Two Math. It comes with macOS; you do not need to install it. If it is missing, the app says so and quits: install it again from [stipub/stixfonts](https://github.com/stipub/stixfonts). |
+| Permission | Accessibility, once (System Settings > Privacy & Security > Accessibility). The app needs it to paste the equation into Pages. See [Privacy](#privacy). |
 
-The app keeps your clipboard: it puts it back after each insert and edit again. Opened from the menu
-bar icon, the editor has no document: "Close and Return" copies the equation (paste it anywhere).
-Details and test results: [docs/phase3-results.md](docs/phase3-results.md).
+The app is not notarized by Apple yet, so macOS blocks it the first time you open it. The
+install guide shows how to allow it.
 
-## Accessibility permission
+## Install
 
-The Pages flow types Cmd+C and Cmd+V for you and sets the Baseline Shift field, so the app needs
-System Settings > Privacy & Security > Accessibility. If it is off, the app shows an alert with a
-button that opens that pane.
+With Homebrew, or by hand from the zip on the [Releases](../../releases) page. The steps, the first launch and
+uninstall are in [docs/install.md](docs/install.md).
 
-macOS keeps the permission for one code signature. `scripts/bundle.sh` signs with the identity
-"MathType Revival Local Signing" if your keychain has it (it prints which one it used); otherwise it
-signs ad-hoc, and you must allow the app again after every build. To make the local identity once:
+By hand:
 
-1. Make a self-signed certificate and key with `openssl req -x509 -newkey rsa:2048 -nodes -days 3650`,
-   subject `CN=MathType Revival Local Signing`, with the extensions `keyUsage=critical,digitalSignature`
-   and `extendedKeyUsage=critical,codeSigning`.
-2. Pack them into a `.p12` (`openssl pkcs12 -export`) and import it into the login keychain so that
-   codesign may use the key: `security import <file>.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign`.
-3. Check: `security find-identity -p codesigning` lists "MathType Revival Local Signing". It shows as
-   not trusted (`CSSMERR_TP_NOT_TRUSTED`); that is fine for local signing.
-4. Delete the key and `.p12` files you made; keep them out of the repository.
-5. Run `scripts/bundle.sh`, open the app, and allow it once in Accessibility.
+1. Download `MathTypeRevival-<version>.zip` from [Releases](../../releases) and unzip it.
+2. Move `MathTypeRevival.app` to the Applications folder.
+3. Open it. macOS blocks it the first time: open System Settings > Privacy & Security and click
+   **Open Anyway**.
+4. The app lives in the menu bar. It has no Dock icon while it waits.
 
-CLI: `swift run mtr render eq.json out.pdf` (or `.png`), `swift run mtr dump in.pdf` (payload JSON and descent),
-`swift run mtr latex eq.json` and `swift run mtr mathml eq.json` (also read an equation PDF).
+## Use it
 
-Release package: `scripts/release.sh` builds and signs the app (as `scripts/bundle.sh` does), zips it into
-`build/MathTypeRevival-<version>.zip` and prints the SHA-256. It installs nothing.
-Homebrew (`brew install --cask`, private tap) and the release steps: [docs/install.md](docs/install.md).
+1. In Pages, put the caret where the equation goes.
+2. Press **Cmd+E**. The first time, the app asks for the Accessibility permission.
+3. Type the equation. Use the palettes or the shortcuts (Cmd+F fraction, Cmd+R square root,
+   Cmd+G then a letter for Greek; all in the [user guide](docs/user-guide.md#shortcuts)).
+4. Press **Cmd+W** (File > Close and Return to Pages). The equation goes in at the caret.
+5. To edit it: click the equation once, press Cmd+E, change it, press Cmd+W.
 
-- [User guide](docs/user-guide.md)
-- [Specification](docs/spec.md)
-- [Phase 1 results](docs/phase1-results.md)
-- [Phase 3 results](docs/phase3-results.md)
+Also: File > Update (Cmd+S) puts the equation in and keeps the editor open. Edit > Copy as LaTeX
+and Copy as MathML put the equation on the clipboard as text. Your clipboard is put back after
+each insert.
 
-This project is not related to WIRIS or Design Science. MathType is a trademark of its owner. This project uses no code, fonts or artwork from MathType.
+Full guide: [docs/user-guide.md](docs/user-guide.md).
+
+## Limits
+
+- Pages only. Other apps keep their own Cmd+E. In other apps, use New Equation in the menu bar
+  icon, then Edit > Copy and paste.
+- English Pages only (see [Requirements](#requirements)).
+- Click an equation once and press Cmd+E to edit it. A double-click does not open it.
+- The equation stays 12 pt. It does not follow the size of the text around it.
+- Not notarized by Apple yet.
+
+All known limits: [user guide, Known limits](docs/user-guide.md#known-limits).
+
+## Privacy
+
+The app has no network code: it sends nothing anywhere. It reads only what it needs from Pages
+to put the equation in, and it does not log what you type or the text of your documents.
+Details: [PRIVACY.md](PRIVACY.md).
+
+## Help and contributing
+
+- Questions and bugs: open an issue.
+- Security problems: see [SECURITY.md](SECURITY.md). Do not open a public issue.
+- Build from source, test and send a change: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MITNC-1.0](https://github.com/the-shop/mitnc) (MIT + NO CLAUDE License) with one added term. See [LICENSE](LICENSE).
+[MITNC-1.0](https://github.com/the-shop/mitnc) (MIT + NO CLAUDE License) with one added term.
+See [LICENSE](LICENSE).
 
-- Everyone may use, copy, change and share the code on MIT terms, except Anthropic, PBC and its affiliates.
+- Everyone may use, copy, change and share the code on MIT terms, except Anthropic, PBC and its
+  affiliates.
 - Nobody may use the code to train or improve AI models, or put it in a training dataset.
 
-This is a source-available license. It is not OSI open source, and GitHub does not show it as MIT.
+This is a source-available license. It is not OSI open source, and GitHub does not show it as
+MIT. Third-party notices: [NOTICE](NOTICE).
+
+## Not affiliated
+
+This project is not related to WIRIS or Design Science. MathType is a trademark of its owner.
+This project uses no code, fonts or artwork from MathType.

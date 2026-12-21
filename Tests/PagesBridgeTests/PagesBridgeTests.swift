@@ -72,19 +72,19 @@ import MathExport
 /// waiting) and the name comes later, on the main thread.
 @MainActor
 @Test func documentNameIsReadWithoutBlockingTheMainThread() async {
-    let start = ContinuousClock.now
+    // A slow Pages: the read answers only after `load` has returned. A `load` that waited
+    // for the read gets no name (the read gives up after 10 s). No wall-clock limit (#298).
+    let pagesAnswers = DispatchSemaphore(value: 0)
     let name: String? = await withCheckedContinuation { done in
         DocumentName.load(pid: 1, read: { _ in
-            Thread.sleep(forTimeInterval: 0.8) // a slow Pages
-            return "Thesis"
+            pagesAnswers.wait(timeout: .now() + 10) == .success ? "Thesis" : nil
         }, done: { name in
             MainActor.assertIsolated()
             done.resume(returning: name)
         })
-        #expect(ContinuousClock.now - start < .milliseconds(100))
+        pagesAnswers.signal() // `load` returned while the read still waits
     }
     #expect(name == "Thesis")
-    #expect(ContinuousClock.now - start >= .milliseconds(800))
 }
 
 /// #138: the keyboard hold of a commit dropped Cmd+E as a shortcut, so a Cmd+E typed right
