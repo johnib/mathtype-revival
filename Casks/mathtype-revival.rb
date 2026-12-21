@@ -29,6 +29,7 @@ cask "mathtype-revival" do
   uninstall quit: "dev.barazany.mathtyperevival"
 
   zap trash: [
+    "~/Library/Application Support/com.example.mathtyperevival",
     "~/Library/Application Support/dev.barazany.mathtyperevival",
     "~/Library/Caches/dev.barazany.mathtyperevival",
     "~/Library/HTTPStorages/dev.barazany.mathtyperevival",

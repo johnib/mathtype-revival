@@ -297,10 +297,14 @@ public final class SupportActions: NSObject {
         self.installID = installID
     }
 
-    func text() async -> String {
-        let i = inputs(), lines = logLines
+    /// `forReport`: a report ends in the public bug list, so it leaves out the telemetry
+    /// install ID, which joins all runs of this copy of the app.
+    func text(forReport: Bool = false) async -> String {
+        var i = inputs()
+        if forReport { i.installID = "left out of reports" }
+        let filled = i, lines = logLines
         return await Task.detached(priority: .userInitiated) {
-            DiagnosticsReport.make(i, logLines: lines(), history: DiagnosticsHistory.read(Diag.file))
+            DiagnosticsReport.make(filled, logLines: lines(), history: DiagnosticsHistory.read(Diag.file))
         }.value
     }
 
@@ -344,7 +348,7 @@ public final class SupportActions: NSObject {
     /// queue when the relay cannot be reached. The user hears which.
     public func reportBug() async {
         let i = inputs()
-        let diagnostics = await text()
+        let diagnostics = await text(forReport: true)
         let env = environment
         guard let form = await modal({ env.reportForm(diagnostics: diagnostics) }) else { return }
         let report = BugReport.make(whatHappened: form.whatHappened, email: form.email,

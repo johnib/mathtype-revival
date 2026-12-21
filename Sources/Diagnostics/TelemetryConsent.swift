@@ -26,14 +26,15 @@ public struct TelemetryConsent: Equatable, Sendable {
         defaults.set(["version": version, "allowed": allowed, "date": date] as [String: Any], forKey: Self.key)
     }
 
-    /// On, unless the user turned it off.
+    /// On, unless the user turned it off. A stored choice that cannot be read counts as a no.
     public static func isGiven(_ defaults: UserDefaults) -> Bool {
-        load(defaults)?.allowed ?? true
+        guard defaults.object(forKey: key) != nil else { return true }
+        return defaults.dictionary(forKey: key)?["allowed"] as? Bool ?? false
     }
 
     /// The notice was not shown yet, or a new kind of data was added since. Never after a no.
     public static func needsNotice(_ defaults: UserDefaults) -> Bool {
-        guard let c = load(defaults) else { return true }
-        return c.allowed && c.version < currentVersion
+        guard isGiven(defaults) else { return false }
+        return (load(defaults)?.version ?? 0) < currentVersion
     }
 }

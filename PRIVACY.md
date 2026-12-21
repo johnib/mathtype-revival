@@ -22,7 +22,7 @@ Help > Report a Bug opens a form. Nothing is sent until you press Send. A report
 |---|---|
 | What you wrote | Your home folder shows as `~`; the user name, host name and key-like text are taken out. |
 | Your email, if you give one | Only so the developers can reply. It is not made public, and it is kept at most 180 days. |
-| The diagnostics shown in the form | The same text as Copy Diagnostics: versions, states and the app's last log lines, with the same redaction. You can change it in the form. No equation, document, clipboard or settings content. |
+| The diagnostics shown in the form | The same text as Copy Diagnostics: versions, states and the app's last log lines, with the same redaction, but without the telemetry install ID. It has the random ID of this launch, so that the developers can find the telemetry of that launch. You can change it in the form. No equation, document, clipboard or settings content. |
 | A random install ID | Made on your first report. Used only to limit how many reports one copy of the app can send; it is not made public. |
 
 The app sends the report over HTTPS to a small relay service run by the developers, which files it
@@ -71,7 +71,8 @@ back afterwards.
 | Telemetry waiting to be sent, while telemetry is on (1 MB at most; deleted after 7 days, or at once when you turn it off) | `~/Library/Application Support/dev.barazany.mathtyperevival/telemetry/` |
 | The last version launched, the last day the app was used (UTC), and which error codes were reported on which day (at most 100) | The preferences file |
 
-Except the telemetry that waits to be sent, none of these leave your Mac by themselves. Help > Copy Diagnostics shows the diagnostics text
+These files stay on your Mac. Telemetry, while it is on, sends the values in the list below, some of
+them from these records (for example the install ID and the numbers and stack frames of a crash). Help > Copy Diagnostics shows the diagnostics text
 before you copy it anywhere.
 
 The app does not keep a copy of your equations. Each equation is stored only in your Pages
@@ -98,7 +99,8 @@ Keep On and Turn Off. Closing the notice changes nothing.
 
 If you turn telemetry off, the app sends nothing more, not even your choice. A later version never
 turns it on again. If a later version adds a new kind of data, the notice shows again to those who
-share. A build without a key (a fork, or your own build) sends nothing.
+share. A build without a key (a fork, or your own build) sends nothing, unless you give it your own collector
+(see "Turning it off").
 
 Preferences > Privacy… (also in the menu of the app's menu bar icon) changes your choice at any
 time, resets the install ID, and shows the data sent: the last 100 requests exactly as they went,

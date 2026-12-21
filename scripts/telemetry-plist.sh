@@ -8,10 +8,9 @@
 #                             (or the owner's .env for a dev build). Unset: no key in the plist,
 #                             and the app can send nothing (forks, swift build, CI, Homebrew from
 #                             source).
-#   MTR_REQUIRE_TELEMETRY_KEY 1: a release channel with no key stops the build. Default off (until
-#                             the Honeycomb key exists, #307): such a release prints one warning
-#                             and ships with telemetry off. The release workflow sets it to 1
-#                             once #307 is done.
+#   MTR_REQUIRE_TELEMETRY_KEY 1: a release channel with no key stops the build. Default off: such
+#                             a release prints one warning and ships with telemetry off. The
+#                             release workflow sets it to 1 (#307).
 # The key is never printed, never on a command line (ps would show it): it reaches PlistBuddy
 # through a temporary file.
 set -euo pipefail

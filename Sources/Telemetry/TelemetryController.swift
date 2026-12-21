@@ -53,6 +53,13 @@ public final class TelemetryController {
         }
     }
 
+    /// The notice was closed, or Keep On pressed: remembers that it was shown. It changes nothing
+    /// else: when the user turned telemetry off in Privacy settings meanwhile, it stays off.
+    public func acknowledgeNotice() {
+        guard consentGiven else { return }
+        TelemetryConsent(allowed: true).save(defaults)
+    }
+
     /// Privacy > Reset ID: a new random install ID from now on.
     public func resetInstallID() async {
         TelemetryIDs.resetInstallID(defaults)

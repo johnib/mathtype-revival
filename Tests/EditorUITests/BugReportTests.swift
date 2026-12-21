@@ -191,6 +191,21 @@ final class FakeReportEnv: SupportEnvironment {
     func tell(_ message: String) { told.append(message) }
 }
 
+/// A report ends in the public bug list: the form has no telemetry install ID (PRIVACY.md).
+@MainActor
+@Test(.noVisibleWindows) func theReportFormHasNoTelemetryInstallID() async {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let env = FakeReportEnv()
+    let id = "0E984725-C51C-4BF4-9960-E1C80E27ABA0"
+    let support = SupportActions(environment: env, inputs: { var i = inputs(); i.installID = id; return i },
+                                 logLines: { [] }, outbox: ReportOutbox(directory: dir, transport: FakeRelay()),
+                                 installID: { install })
+    await support.reportBug()
+    #expect(env.formShownWith?.contains(id) == false)
+    #expect(await support.text().contains(id), "Copy Diagnostics keeps it: the user sees where it goes")
+}
+
 @MainActor
 @Test(.noVisibleWindows) func reportABugSendsOnlyAfterSendAndSaysThankYou() async throws {
     let dir = tempDir()

@@ -80,8 +80,8 @@ public final class ConsentWindow: NSObject, NSWindowDelegate {
         let c = window.contentView!
         let title = wrappingLabel(Self.heading, frame: NSRect(x: 20, y: 172, width: 420, height: 22), bold: true)
         let body = wrappingLabel("""
-            To improve \(appName), the app sends how its features are used, how long its steps take, and \
-            error codes. Never your equations, documents, clipboard, keys or names. You can turn this off \
+            To improve \(appName), the app sends how its features are used, how long its steps take, \
+            errors and crashes. Never your equations, documents, clipboard, keys or names. You can turn this off \
             here, or any time in Preferences > Privacy.
             """, frame: NSRect(x: 20, y: 92, width: 420, height: 74))
         whatLink = linkButton("Show what is sent", target: self, action: #selector(openWhatIsSent(_:)))

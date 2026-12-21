@@ -138,8 +138,8 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
     #expect(SendGate.isUnderTest)
 }
 
-/// Nothing may send yet (#314): no network API anywhere in the sources. The exporter (#315)
-/// will live in Sources/Telemetry/Export/, the only place allowed to have one (#317), besides
+/// No network API anywhere in the sources (#314), except the exporter (#315) in
+/// Sources/Telemetry/Export/, the only place allowed to have one (#317), besides
 /// the report relay client that sends a bug report the user sent (#371).
 @Test func noSourceHasNetworkCodeOutsideTheExporter() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

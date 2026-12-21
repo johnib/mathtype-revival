@@ -158,6 +158,7 @@ actor OTLPExporter {
         }
         let result = await send(batch)
         work()
+        guard !closed else { return .skipped } // `close` cleared the queue: write nothing back
         switch result {
         case .sent, .dropped:
             buffer.removeFirst(min(buffer.count, inFlight))
@@ -192,6 +193,8 @@ actor OTLPExporter {
             ("v1/traces", OTLP.traces), ("v1/logs", OTLP.logs),
         ]
         for (path, encode) in parts {
+            // Turned off while the request before was on its way: no more requests.
+            guard !closed else { return .dropped }
             let kind: ExportItem.Kind = path == "v1/traces" ? .span : .log
             guard batch.contains(where: { $0.kind == kind }), let body = try? encode(batch, resource, scope) else { continue }
             var request = URLRequest(url: config.endpoint.appending(path: path))

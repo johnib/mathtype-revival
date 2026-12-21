@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             for item in help.items { item.target = support }
         }
         // Reports that could not be sent before go now, and then every 30 minutes (#371). Only
-        // reports the user sent with Report a Bug; nothing else goes over the network.
+        // reports the user sent with Report a Bug; telemetry has its own exporter.
         let outbox = support.outbox
         Task { await outbox.flush() }
         reportRetry = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { _ in
@@ -594,7 +594,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let w = ConsentWindow(appName: AppInfo.name)
         w.onAnswer = { [weak self] allowed in
             Diag.log(.telemetry, .notice, "consent answered", fields: ["allowed": .bool(allowed)])
-            Task { @MainActor in await controller.setConsent(allowed) }
+            if allowed {
+                controller.acknowledgeNotice()
+            } else {
+                Task { @MainActor in await controller.setConsent(false) }
+            }
             self?.consentWindow = nil
         }
         consentWindow = w

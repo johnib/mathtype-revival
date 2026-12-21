@@ -150,3 +150,66 @@ private func recordAndSend(_ c: TelemetryController) async {
     #expect(sent == rig.stub.requests.map(\.body))
     #expect(queued.isEmpty)
 }
+
+/// The notice is not modal: the user can turn telemetry off in Privacy settings while it is
+/// open. Closing it afterwards must not turn telemetry on again.
+@MainActor
+@Test func closingTheNoticeAfterTurnOffKeepsItOff() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    #expect(c.shouldNotify)
+    await c.setConsent(false) // Privacy settings, with the notice open
+    c.acknowledgeNotice() // the notice closes
+    #expect(!c.consentGiven && c.sink is NoopSink)
+    #expect(!rig.controller().consentGiven, "the next start turned it on again")
+}
+
+/// Keep On, or closing the notice: telemetry goes on, the notice does not come back, and no
+/// event says that the user turned it on.
+@MainActor
+@Test func theNoticeIsRememberedWithoutAnEvent() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    c.acknowledgeNotice()
+    #expect(c.sink.isEnabled && !c.shouldNotify && !rig.controller().shouldNotify)
+    await recordAndSend(c)
+    let bodies = rig.stub.requests.map { String(decoding: $0.body, as: UTF8.self) }
+    #expect(!bodies.isEmpty && !bodies.contains { $0.contains("mtr.telemetry.enabled") })
+}
+
+/// A stored choice that cannot be read is a no, not the default.
+@Test func aDamagedChoiceIsANo() {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "MTRTests.\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let suite = dir.appending(path: "settings").path
+    let d = UserDefaults(suiteName: suite)!
+    defer { UserDefaults().removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: dir) }
+    #expect(TelemetryConsent.isGiven(d) && TelemetryConsent.needsNotice(d))
+    d.set(["allowed": false], forKey: TelemetryConsent.key)
+    #expect(!TelemetryConsent.isGiven(d) && !TelemetryConsent.needsNotice(d))
+    d.set("?", forKey: TelemetryConsent.key)
+    #expect(!TelemetryConsent.isGiven(d) && !TelemetryConsent.needsNotice(d))
+}
+
+/// Turn Off while the traces request is on its way: the logs request does not follow, and the
+/// queue file does not come back.
+@MainActor
+@Test func turnOffInTheMiddleOfASendStopsTheRest() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    let e = try #require((c.sink as? ExporterSink)?.exporter)
+    rig.stub.lock.withLock {
+        rig.stub.onRequest = { _ in
+            let closed = DispatchSemaphore(value: 0)
+            Task.detached { await e.close(); closed.signal() }
+            closed.wait()
+        }
+    }
+    let queue = await e.queueURL
+    await recordAndSend(c)
+    #expect(rig.stub.requests.map(\.url.lastPathComponent) == ["traces"])
+    #expect(!FileManager.default.fileExists(atPath: queue.path))
+}

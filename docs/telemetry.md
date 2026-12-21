@@ -59,8 +59,8 @@ told: [PRIVACY.md](../PRIVACY.md#telemetry). Every name and value:
 | `MTRTelemetryDisabled` | user defaults (or an MDM profile) | Off. |
 | `MTRTelemetryConsent` | user defaults: `{version, allowed, date}`, from the notice or Preferences > Privacy… (#316) | On until the user turns it off. The notice shows once, at a calm moment, only when no other switch is off. It shows again to those who share when `TelemetryConsent.currentVersion` goes up (a new kind of data). A no stays a no in every version. Turning it off clears the queue at once and makes a new install ID on the next yes. |
 
-The gate (`SendGate.offReasons`) is open only when nothing says off; it is decided once at
-launch, and the reasons are logged as a count and the first reason. Tests always run with the
+The gate (`SendGate.offReasons`) is open only when nothing says off; it is decided at
+launch and at each change of the choice, and the reasons are logged as a count and the first reason. Tests always run with the
 gate closed (`SendGate.isUnderTest`).
 
 **Sensitive headers:** `x-honeycomb-team`. The exporter shows it as `<redacted>` in every log
@@ -79,13 +79,12 @@ clears the queue until the app version changes (deleting the key is the remote o
 `MTRChannel` and, only when `MTR_HONEYCOMB_INGEST_KEY` is set, `MTRHoneycombIngestKey`. The key
 goes to `PlistBuddy` through a temporary file (mode 600), never on a command line, and is never
 printed. A `release` channel with no key prints one warning and ships with telemetry off;
-with `MTR_REQUIRE_TELEMETRY_KEY=1` it stops instead. The flag is off until the Honeycomb key
-exists (#307); the release workflow sets it once #307 is done, so no release can then go out
-without the key. `scripts/tests/telemetry-plist-test.sh` checks this with a made-up key.
+with `MTR_REQUIRE_TELEMETRY_KEY=1` it stops instead. The release workflow sets the flag,
+so no release can go out without the key. `scripts/tests/telemetry-plist-test.sh` checks this with a made-up key.
 
-- **Release builds:** the release workflow (#275) passes `secrets.HONEYCOMB_INGEST_KEY` from the
+- **Release builds:** the release workflow (#275) passes `secrets.MTR_HONEYCOMB_INGEST_KEY` from the
   protected GitHub environment `release` as `MTR_HONEYCOMB_INGEST_KEY`, and sets
-  `MTR_CHANNEL=release` and (after #307) `MTR_REQUIRE_TELEMETRY_KEY=1`. The release job runs only when `github.repository` is the owner's
+  `MTR_CHANNEL=release` and `MTR_REQUIRE_TELEMETRY_KEY=1`. The release job runs only when `github.repository` is the owner's
   repository, so forks never get the secret. GitHub masks the secret in the log. Check that a
   release has the key without printing it: `plutil -extract MTRHoneycombIngestKey raw <app>/Contents/Info.plist >/dev/null && echo present`.
 - **The owner's dev builds:** load the dev environment's key from `.env` (ignored by git), for
@@ -97,7 +96,7 @@ without the key. `scripts/tests/telemetry-plist-test.sh` checks this with a made
 
 1. Make a new ingest key in Honeycomb, in the same environment, without the permission to create
    datasets.
-2. Put it in the `HONEYCOMB_INGEST_KEY` secret of the `release` environment.
+2. Put it in the `MTR_HONEYCOMB_INGEST_KEY` secret of the `release` environment.
 3. Make a release: new versions send with the new key.
 4. Delete the old key when the versions that carry it may stop sending. A deleted key gets 401
    or 403, and the app then stops sending until its next version.

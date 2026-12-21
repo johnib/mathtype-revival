@@ -3,7 +3,7 @@
 Every name the app can send, generated from `docs/telemetry/semantic-layer/*.json` (the
 source; edit it, then `MTR_RENDER_SEMANTIC_LAYER=1 swift test --filter SemanticLayer`).
 Tests keep it equal to the code (`Tests/TelemetryTests/SemanticLayerTests.swift`).
-Nothing is sent unless the user turns telemetry on; see [PRIVACY.md](../../PRIVACY.md).
+Release builds send these until the user turns telemetry off; see [PRIVACY.md](../../PRIVACY.md).
 
 Privacy classes: `closed-token` one value of a closed list in the code; `number`;
 `flag`; `version` x.y.z; `code-location` frames or a hash of frames of our own binary
