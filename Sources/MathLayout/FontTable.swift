@@ -38,11 +38,13 @@ public struct FontTable: Sendable {
 
     public func font(for style: Style, points: Double) -> CTFont {
         let spec = specs[style] ?? Spec("Times-Roman")
-        if spec.slanted {
-            var m = CGAffineTransform(a: 1, b: 0, c: Self.slant, d: 1, tx: 0, ty: 0)
-            return CTFontCreateWithName(spec.name as CFString, points, &m)
+        return FontCache.shared.font("s|\(spec.name)|\(spec.slanted)|\(points)") {
+            if spec.slanted {
+                var m = CGAffineTransform(a: 1, b: 0, c: Self.slant, d: 1, tx: 0, ty: 0)
+                return CTFontCreateWithName(spec.name as CFString, points, &m)
+            }
+            return CTFontCreateWithName(spec.name as CFString, points, nil)
         }
-        return CTFontCreateWithName(spec.name as CFString, points, nil)
     }
 
     /// The font of one character: its Style > Other font if it has one, else its style's font.
@@ -53,15 +55,61 @@ public struct FontTable: Sendable {
 
     /// A family with bold / italic traits. A family without an italic face is slanted.
     public static func font(_ choice: FontChoice, points: Double) -> CTFont {
-        var traits: CTFontSymbolicTraits = []
-        if choice.bold { traits.insert(.traitBold) }
-        if choice.italic { traits.insert(.traitItalic) }
-        let base = CTFontCreateWithName(choice.family as CFString, points, nil)
-        if traits.isEmpty { return base }
-        if let f = CTFontCreateCopyWithSymbolicTraits(base, points, nil, traits, traits) { return f }
-        var m = CGAffineTransform(a: 1, b: 0, c: choice.italic ? slant : 0, d: 1, tx: 0, ty: 0)
-        return CTFontCreateCopyWithAttributes(base, points, &m, nil)
+        FontCache.shared.font("o|\(choice.family)|\(choice.bold)|\(choice.italic)|\(points)") {
+            var traits: CTFontSymbolicTraits = []
+            if choice.bold { traits.insert(.traitBold) }
+            if choice.italic { traits.insert(.traitItalic) }
+            let base = CTFontCreateWithName(choice.family as CFString, points, nil)
+            if traits.isEmpty { return base }
+            if let f = CTFontCreateCopyWithSymbolicTraits(base, points, nil, traits, traits) { return f }
+            var m = CGAffineTransform(a: 1, b: 0, c: choice.italic ? slant : 0, d: 1, tx: 0, ty: 0)
+            return CTFontCreateCopyWithAttributes(base, points, &m, nil)
+        }
     }
+
+    /// Looks up every standard font, the math font and the fallback fonts of common
+    /// scripts once, on the calling thread (#108). Each lookup asks the font server
+    /// (fontd) over a synchronous XPC call; the app calls this at launch so the first
+    /// equation does not pay for it, and tests call it before laying out in parallel.
+    public static func warmUp(sizes: SizeTable = SizeTable()) {
+        let table = FontTable.standard
+        // Letters, Greek, operators, CJK, Hebrew, non-BMP math letters, emoji: each pulls in its fallback.
+        let sample = "xX0+\u{3B1}\u{3A9}\u{2211}\u{222B}\u{2192}\u{4E2D}\u{05D0}\u{1D538}\u{1F600}\u{2006}"
+        for role in SizeRole.allCases {
+            let points = sizes.points(role)
+            for style in Style.allCases {
+                _ = CTLineGetBoundsWithOptions(LinearLayout.line(sample, table.font(for: style, points: points)), .useGlyphPathBounds)
+            }
+            let mf = MathFontCache.font(size: points)
+            _ = CTLineGetBoundsWithOptions(LinearLayout.line(sample, mf.ctFont), .useGlyphPathBounds)
+        }
+    }
+}
+
+/// CTFonts by name, traits and size, made once per process (#108): the layout asks for the
+/// same few fonts for every character, and each new CTFont costs font-server lookups.
+final class FontCache: @unchecked Sendable {
+    static let shared = FontCache()
+    /// Other sizes (Size > Other) can make many keys; start over past this many.
+    static let limit = 1024
+    private let lock = NSLock()
+    private var fonts: [String: CTFont] = [:]
+
+    func font(_ key: String, make: () -> CTFont) -> CTFont {
+        lock.lock()
+        if let f = fonts[key] { lock.unlock(); return f }
+        lock.unlock()
+        // Made outside the lock: two threads may both make it; the first one stored wins.
+        let f = make()
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = fonts[key] { return existing }
+        if fonts.count >= Self.limit { fonts.removeAll() }
+        fonts[key] = f
+        return f
+    }
+
+    var count: Int { lock.lock(); defer { lock.unlock() }; return fonts.count }
 }
 
 /// All spacing numbers of the layout, in one table, in percent of a point size.
