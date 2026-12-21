@@ -327,19 +327,9 @@ public final class SupportActions: NSObject {
         Task { await reportBug() }
     }
 
-    /// Runs a modal form from a main run loop block that this task awaits, not inside the
-    /// task's own main-queue job (#415): `runModal` there kept the main queue busy, so no other
-    /// main-actor job (commits, Cmd+E, the relay retry) and no main-queue block ran until the
-    /// form closed. From a run loop block, the modal loop drains the main queue.
-    func modal<T>(_ body: @escaping @MainActor () -> T) async -> T {
-        await withCheckedContinuation { (done: CheckedContinuation<T, Never>) in
-            let main = CFRunLoopGetMain()
-            CFRunLoopPerformBlock(main, CFRunLoopMode.commonModes.rawValue) {
-                MainActor.assumeIsolated { done.resume(returning: body()) }
-            }
-            CFRunLoopWakeUp(main)
-        }
-    }
+    /// Runs a modal form through `ModalQueue` (#415): from a main run loop block this task
+    /// awaits, not inside the task's own main-queue job, so other main-actor work keeps running.
+    func modal<T>(_ body: @escaping @MainActor () -> T) async -> T { await ModalQueue.result(body) }
 
     /// The text in an editable preview, then on the clipboard.
     public func copyDiagnostics() async {
