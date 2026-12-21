@@ -190,7 +190,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 @Test func relationInALimitSlotHasNoOperatorSpace() throws {
     // MathType 5 Mac manual p.103: thick spaces around relations and operators in full-size
-    // slots, "not used when the operator is in a reduced-size slot such as a subscript".
+    // slots, and none when the slot is smaller, as a subscript is.
     let r = engine.layout(eq(tpl(.bigOperator(.sum, .underOver), Slot(text: "x"), Slot(text: "i=1"), Slot(text: "n"))))
     let lower = try #require(r.frame(for: path((0, 1))))
     #expect(lower.size == .sub)

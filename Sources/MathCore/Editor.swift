@@ -730,11 +730,11 @@ public struct EditorState: Equatable, Sendable {
     /// Tab / Shift+Tab (#83), the MathType rule (MathType 5 Mac manual, p.16 and Tutorials 1-3):
     /// Tab goes to the end of the next slot of the template that holds the insertion point;
     /// from its last slot the insertion point leaves the template and lands right after it
-    /// in the slot that holds it ("press TAB to move the insertion point out of the
-    /// superscript slot"). Shift+Tab mirrors it: the end of the previous slot, or from the
-    /// first slot, right before the template. In the top slot there is no template to leave:
-    /// Tab goes to the end of the first slot of the next template, and from the last one it
-    /// "cycles through every slot" (p.16) to the end of the first slot of the equation.
+    /// in the slot that holds it (the tutorials leave a superscript slot this way). Shift+Tab
+    /// mirrors it: the end of the previous slot, or from the first slot, right before the
+    /// template. In the top slot there is no template to leave: Tab goes to the end of the
+    /// first slot of the next template, and from the last one it goes around through all the
+    /// slots (p.16) to the end of the first slot of the equation.
     /// Shift+Tab mirrors it (around to the last slot). With no templates it does nothing.
     private mutating func tab(forward: Bool) -> Bool {
         let target: Cursor
