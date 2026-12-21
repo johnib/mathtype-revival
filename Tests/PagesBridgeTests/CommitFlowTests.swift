@@ -842,3 +842,22 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     try await f.host.removeEquation()
     #expect(f.keys.sent == [.right, .backspace, .shiftRight, .copy, .right, .backspace])
 }
+
+/// #141 on screen: the look at the character after the old picture is the first Cmd+C after
+/// Pages comes to the front, which can take over a second (#132). With the 1 s wait it gave
+/// up, and the U+200B stayed. It waits as long as the clicked picture's check.
+@MainActor
+@Test func slowLookAfterTheOldPictureStillDropsItsZeroWidthSpace() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.copyTimeout = 0.2
+    f.host.objectCopyTimeout = 2.0
+    f.onCopy = {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            pagesCopy(rich: "\u{200B}", plain: "", pdf: nil, to: f.pasteboard)
+        }
+    }
+    try await f.host.removeEquation()
+    #expect(f.keys.sent == [.right, .backspace, .shiftRight, .copy, .right, .backspace])
+}

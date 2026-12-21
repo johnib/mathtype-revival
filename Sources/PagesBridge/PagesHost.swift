@@ -163,7 +163,8 @@ public final class PagesHost: EquationHost {
     func dropZeroWidthSpaceAfterCaret() async throws {
         try keys.send(.shiftRight)
         if try await waitForSelection(true) == false { return }
-        let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: copyTimeout)
+        // The first Cmd+C after Pages comes to the front can take over a second (#132).
+        let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: objectCopyTimeout)
         if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
             try keys.send(.right)
             try keys.send(.backspace)
