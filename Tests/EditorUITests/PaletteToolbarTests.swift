@@ -141,3 +141,15 @@ import Testing
     #expect(tabs[3].accessibilityValue() as? Int == 1 && tabs[0].accessibilityValue() as? Int == 0)
     #expect(strip.accessibilityValue() as? String == PaletteCatalog.tabs[3].name)
 }
+
+/// #237: one Color area in the status bar, the "Color: ■ <name>" of the status text. A second
+/// swatch view at the right edge stayed black.
+@MainActor
+@Test func statusBarHasOneColorArea() throws {
+    let c = EditorWindowController()
+    let content = try #require(c.window?.contentView)
+    let statusViews = content.subviews.filter { $0.frame.maxY <= EditorWindowController.statusHeight && $0 !== c.statusLabel }
+    #expect(statusViews.allSatisfy { $0 is NSBox }, "only the separator beside the label: \(statusViews)")
+    #expect(c.statusText.components(separatedBy: "Color:").count == 2)
+    #expect(c.statusLabel.frame.maxX > content.bounds.width - 20, "the label takes the whole bar")
+}

@@ -19,6 +19,18 @@ public class DefineDialog: NSObject {
     public private(set) var factoryButton: NSButton!
     /// "Use for new equations" (Define dialogs only; on by default).
     public private(set) var forNewEquationsBox: NSButton?
+    /// Help (Define dialogs only, #221): the Mac round "?" button. It shows `helpText`.
+    public private(set) var helpButton: NSButton?
+    /// What Help shows: what the dialog does in this app (subclasses set it).
+    public var helpText: String { "" }
+    /// Shows the help text. Tests replace it; the default is an alert over the panel.
+    public var showHelp: (String) -> Void = { text in
+        let alert = NSAlert()
+        alert.messageText = "Help"
+        alert.informativeText = text
+        alert.addButton(withTitle: "OK")
+        _ = Presentation.presenter.runModal(alert)
+    }
     /// False: a panel of its own beside the editor window, not a sheet over it.
     public let presentsAsSheet: Bool
 
@@ -60,8 +72,18 @@ public class DefineDialog: NSObject {
             box.setAccessibilityIdentifier("define.useForNewEquations")
             content.addSubview(box)
             forNewEquationsBox = box
+            // 6.x: OK, Cancel, Help, Apply, Factory settings. The Mac help button sits between
+            // Factory Settings and Apply.
+            let help = NSButton(title: "", target: self, action: #selector(helpPressed(_:)))
+            help.bezelStyle = .helpButton
+            help.frame = NSRect(x: 150, y: 16, width: 21, height: 21)
+            help.setAccessibilityLabel("Help")
+            content.addSubview(help)
+            helpButton = help
         }
     }
+
+    @objc func helpPressed(_ sender: Any?) { showHelp(helpText) }
 
     /// The "Use for new equations" box is on (always true for a dialog without it).
     public var forNewEquations: Bool { forNewEquationsBox?.state != .off }
@@ -138,6 +160,7 @@ public class DefineDialog: NSObject {
 
     public func pressFactorySettings() { factoryPressed(nil) }
     public func pressOK() { okPressed(nil) }
+    public func pressCancel() { cancelPressed(nil) }
 
     /// Opens the dialog: a sheet on `window`, or for a Define dialog a panel beside it, so the
     /// equation shows the effect of Apply. With no window, a centered panel.
@@ -212,6 +235,13 @@ public final class DefineSizesDialog: DefineDialog {
         }
     }
 
+    public override var helpText: String {
+        "Sets the point size of Full and the other sizes in percent of Full. Templates use them: "
+            + "scripts and limits are Subscript, and below that Sub-Subscript; big operators are Symbol. "
+            + "Smaller / Larger (Cmd+< and Cmd+>) step by the increment. Apply shows the change in the "
+            + "equation; with \"Use for new equations\" on, new equations get it too."
+    }
+
     func show(_ t: SizeTable) {
         for (role, f) in fields {
             f.stringValue = Self.format(role == .full ? t.fullPoints : (t.percent[role] ?? 100))
@@ -273,6 +303,13 @@ public final class DefineSpacingDialog: DefineDialog {
         panel.contentView!.addSubview(scroll)
     }
 
+    public override var helpText: String {
+        "Sets the 30 spacing dimensions, mostly in percent of the Full size: line and matrix spacing, "
+            + "script heights, fraction and radical gaps, line thicknesses. Rows marked \"(not used)\" are "
+            + "kept but do not change the layout here. Apply shows the change in the equation; with "
+            + "\"Use for new equations\" on, new equations get it too."
+    }
+
     func show(_ values: [SpacingDimension: Double]) {
         for (dim, f) in fields { f.stringValue = Self.format(values[dim] ?? dim.factoryValue) }
     }
@@ -293,8 +330,77 @@ private final class FlippedView: NSView {
 
 // MARK: Define Styles
 
-/// Style > Define...: one row per style with a font popup and Bold / Italic boxes
-/// (the Advanced form of the Mac 5.x dialog).
+/// Define Styles, Simple mode (#221): one primary font, one Greek and math font set, and two
+/// italic boxes. Mapping from the MathType 7 docs (DL7, Define Styles): the primary font goes to
+/// Text, Function, Variable, Vector-Matrix and Number, Vector-Matrix bold, the others plain
+/// except Variable (Italic variables); the set's first font goes to L.C. Greek, U.C. Greek and
+/// Symbol, plain except L.C. Greek (Italic lower-case Greek); its second font to Extra Math.
+/// User 1 and User 2 are not in Simple.
+public struct SimpleStyles: Equatable, Sendable {
+    public var primary: String
+    public var greek: String
+    public var extra: String
+    public var italicVariables: Bool
+    public var italicLowerCaseGreek: Bool
+
+    public init(primary: String, greek: String, extra: String, italicVariables: Bool, italicLowerCaseGreek: Bool) {
+        self.primary = primary
+        self.greek = greek
+        self.extra = extra
+        self.italicVariables = italicVariables
+        self.italicLowerCaseGreek = italicLowerCaseGreek
+    }
+
+    /// The Simple form of `styles`, or nil when Simple cannot show them (the rows differ in a
+    /// way the mapping does not make).
+    public init?(_ styles: [Style: StyleFont]) {
+        func f(_ s: Style) -> StyleFont { styles[s] ?? EditorSettings.factoryStyles[s]! }
+        let text = f(.text), lc = f(.lcGreek)
+        let s = SimpleStyles(primary: text.family, greek: lc.family, extra: f(.extraMath).family,
+                             italicVariables: f(.variable).italic, italicLowerCaseGreek: lc.italic)
+        guard s.applied(to: styles) == styles.merging(EditorSettings.factoryStyles, uniquingKeysWith: { a, _ in a }) else {
+            return nil
+        }
+        self = s
+    }
+
+    /// The Simple form of the Text and L.C. Greek rows, for a switch from Advanced to Simple.
+    public static func nearest(_ styles: [Style: StyleFont]) -> SimpleStyles {
+        func f(_ s: Style) -> StyleFont { styles[s] ?? EditorSettings.factoryStyles[s]! }
+        return SimpleStyles(primary: f(.text).family, greek: f(.lcGreek).family, extra: f(.extraMath).family,
+                            italicVariables: f(.variable).italic, italicLowerCaseGreek: f(.lcGreek).italic)
+    }
+
+    /// `styles` with the Simple rows set (User 1 and User 2 kept).
+    public func applied(to styles: [Style: StyleFont]) -> [Style: StyleFont] {
+        var out = styles.merging(EditorSettings.factoryStyles) { a, _ in a }
+        for s: Style in [.text, .function, .number] { out[s] = StyleFont(primary) }
+        out[.variable] = StyleFont(primary, italic: italicVariables)
+        out[.vectorMatrix] = StyleFont(primary, bold: true)
+        out[.lcGreek] = StyleFont(greek, italic: italicLowerCaseGreek)
+        out[.ucGreek] = StyleFont(greek)
+        out[.symbol] = StyleFont(greek)
+        out[.extraMath] = StyleFont(extra)
+        return out
+    }
+
+    /// The Greek and math font sets in the popup: (title, Greek font, Extra Math font). The 6.x
+    /// popup shows "Symbol and MT Extra"; MT Extra is not ours, so the factory set names the
+    /// free font that replaces it (best guess, not verified on 6.7h).
+    public static let fontSets: [(title: String, greek: String, extra: String)] = [
+        ("Symbol and STIX Two Math", "Symbol", "STIX Two Math"),
+        ("STIX Two Math", "STIX Two Math", "STIX Two Math"),
+    ]
+
+    /// The popup title of a Greek and math font pair.
+    public static func title(greek: String, extra: String) -> String {
+        fontSets.first { $0.greek == greek && $0.extra == extra }?.title ?? (greek == extra ? greek : "\(greek) and \(extra)")
+    }
+}
+
+/// Style > Define...: Simple / Advanced (the Mac 5.x dialog, M5 p.42-43). Advanced: one row per
+/// style with a font popup and Bold / Italic boxes. Simple: `SimpleStyles` (#221). The dialog
+/// opens in Simple when the styles fit it, else in Advanced (best guess, not verified on 6.7h).
 @MainActor
 public final class DefineStylesDialog: DefineDialog {
     public struct Row {
@@ -304,19 +410,45 @@ public final class DefineStylesDialog: DefineDialog {
     }
 
     public private(set) var rows: [Style: Row] = [:]
+    public let simpleButton: NSButton
+    public let advancedButton: NSButton
+    public let primaryFont: NSPopUpButton
+    public let greekFonts: NSPopUpButton
+    public let italicVariables: NSButton
+    public let italicLowerCaseGreek: NSButton
+    private var headers: [NSTextField] = []
+    private var simpleViews: [NSView] = []
+    public var isSimple: Bool { simpleButton.state == .on }
 
     public init(settings: EditorSettings = .shared) {
         let n = EditorSettings.styleOrder.count
-        super.init(title: "Define Styles", settings: settings, contentHeight: CGFloat(n + 1) * Self.rowHeight, width: 460,
+        simpleButton = NSButton(radioButtonWithTitle: "Simple", target: nil, action: nil)
+        advancedButton = NSButton(radioButtonWithTitle: "Advanced", target: nil, action: nil)
+        primaryFont = NSPopUpButton(frame: .zero, pullsDown: false)
+        greekFonts = NSPopUpButton(frame: .zero, pullsDown: false)
+        italicVariables = NSButton(checkboxWithTitle: "Italic variables", target: nil, action: nil)
+        italicLowerCaseGreek = NSButton(checkboxWithTitle: "Italic lower-case Greek", target: nil, action: nil)
+        super.init(title: "Define Styles", settings: settings, contentHeight: CGFloat(n + 2) * Self.rowHeight, width: 460,
                    defines: true)
-        _ = label("Style", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 120, height: 18), bold: true)
-        _ = label("Font", frame: NSRect(x: 140, y: top - Self.rowHeight + 3, width: 180, height: 18), bold: true)
-        _ = label("Bold", frame: NSRect(x: 340, y: top - Self.rowHeight + 3, width: 40, height: 18), bold: true)
-        _ = label("Italic", frame: NSRect(x: 390, y: top - Self.rowHeight + 3, width: 50, height: 18), bold: true)
+        let content = panel.contentView!
+        simpleButton.frame = NSRect(x: 20, y: top - Self.rowHeight + 2, width: 90, height: 18)
+        advancedButton.frame = NSRect(x: 120, y: top - Self.rowHeight + 2, width: 110, height: 18)
+        for b in [simpleButton, advancedButton] {
+            b.target = self
+            b.action = #selector(modeChanged(_:))
+            content.addSubview(b)
+        }
+        let rowTop = top - Self.rowHeight
+        headers = [
+            label("Style", frame: NSRect(x: 20, y: rowTop - Self.rowHeight + 3, width: 120, height: 18), bold: true),
+            label("Font", frame: NSRect(x: 140, y: rowTop - Self.rowHeight + 3, width: 180, height: 18), bold: true),
+            label("Bold", frame: NSRect(x: 340, y: rowTop - Self.rowHeight + 3, width: 40, height: 18), bold: true),
+            label("Italic", frame: NSRect(x: 390, y: rowTop - Self.rowHeight + 3, width: 50, height: 18), bold: true),
+        ]
         let families = EditorSettings.fontFamilies
         for (i, style) in EditorSettings.styleOrder.enumerated() {
-            let y = top - CGFloat(i + 2) * Self.rowHeight
-            _ = label(style.displayName, frame: NSRect(x: 20, y: y + 3, width: 120, height: 18))
+            let y = rowTop - CGFloat(i + 2) * Self.rowHeight
+            headers.append(label(style.displayName, frame: NSRect(x: 20, y: y + 3, width: 120, height: 18)))
             let popup = NSPopUpButton(frame: NSRect(x: 136, y: y, width: 190, height: 22), pullsDown: false)
             popup.controlSize = .small
             popup.font = .systemFont(ofSize: 11)
@@ -326,31 +458,108 @@ public final class DefineStylesDialog: DefineDialog {
             bold.frame = NSRect(x: 348, y: y + 2, width: 20, height: 18)
             let italic = NSButton(checkboxWithTitle: "", target: nil, action: nil)
             italic.frame = NSRect(x: 400, y: y + 2, width: 20, height: 18)
-            [popup, bold, italic].forEach { panel.contentView!.addSubview($0) }
+            [popup, bold, italic].forEach { content.addSubview($0) }
             rows[style] = Row(font: popup, bold: bold, italic: italic)
+        }
+        // Simple: the four controls of the M5 picture, in the rows' place.
+        primaryFont.addItems(withTitles: families)
+        primaryFont.setAccessibilityIdentifier("style.simple.primary")
+        greekFonts.addItems(withTitles: SimpleStyles.fontSets.map(\.title))
+        greekFonts.setAccessibilityIdentifier("style.simple.greek")
+        let simpleRows: [(String?, NSView)] = [("Primary font:", primaryFont), ("Greek and math fonts:", greekFonts),
+                                               (nil, italicVariables), (nil, italicLowerCaseGreek)]
+        for (i, (title, view)) in simpleRows.enumerated() {
+            let y = rowTop - CGFloat(i + 1) * (Self.rowHeight + 6)
+            if let title {
+                let l = label(title, frame: NSRect(x: 20, y: y + 3, width: 150, height: 18))
+                simpleViews.append(l)
+                view.frame = NSRect(x: 176, y: y, width: 240, height: 22)
+            } else {
+                view.frame = NSRect(x: 176, y: y + 2, width: 240, height: 18)
+            }
+            content.addSubview(view)
+            simpleViews.append(view)
         }
     }
 
-    func show(_ styles: [Style: StyleFont]) {
+    public override var helpText: String {
+        "Sets the font of each style. Simple: one primary font for Text, Function, Variable, "
+            + "Vector-Matrix (bold) and Number, and one font set for Greek, Symbol and Extra Math, with "
+            + "italic variables and italic lower-case Greek. Advanced: a font, Bold and Italic for each "
+            + "style. Apply shows the change in the equation; with \"Use for new equations\" on, new "
+            + "equations get it too."
+    }
+
+    @objc func modeChanged(_ sender: NSButton) {
+        let simple = sender === simpleButton
+        // Carry the values over: Simple shows its form of the Advanced rows, Advanced the mapped rows.
+        let current = shownStyles(simple: !simple)
+        setMode(simple: simple)
+        if simple { showSimple(SimpleStyles.nearest(current)) } else { showRows(current) }
+    }
+
+    private func setMode(simple: Bool) {
+        simpleButton.state = simple ? .on : .off
+        advancedButton.state = simple ? .off : .on
+        for v in simpleViews { v.isHidden = !simple }
+        for h in headers { h.isHidden = simple }
+        for r in rows.values { [r.font, r.bold, r.italic].forEach { $0.isHidden = simple } }
+    }
+
+    private func select(_ popup: NSPopUpButton, _ title: String) {
+        if popup.item(withTitle: title) == nil { popup.addItem(withTitle: title) }
+        popup.selectItem(withTitle: title)
+    }
+
+    private func showRows(_ styles: [Style: StyleFont]) {
         for (style, row) in rows {
             let f = styles[style] ?? EditorSettings.factoryStyles[style]!
-            if row.font.item(withTitle: f.family) == nil { row.font.addItem(withTitle: f.family) }
-            row.font.selectItem(withTitle: f.family)
+            select(row.font, f.family)
             row.bold.state = f.bold ? .on : .off
             row.italic.state = f.italic ? .on : .off
         }
+    }
+
+    private func showSimple(_ s: SimpleStyles) {
+        select(primaryFont, s.primary)
+        select(greekFonts, SimpleStyles.title(greek: s.greek, extra: s.extra))
+        italicVariables.state = s.italicVariables ? .on : .off
+        italicLowerCaseGreek.state = s.italicLowerCaseGreek ? .on : .off
+    }
+
+    func show(_ styles: [Style: StyleFont]) {
+        showRows(styles)
+        let simple = SimpleStyles(styles)
+        showSimple(simple ?? SimpleStyles.nearest(styles))
+        setMode(simple: simple != nil)
+    }
+
+    /// The styles the controls show, from the Simple form or from the rows.
+    private func shownStyles(simple: Bool) -> [Style: StyleFont] {
+        var s = settings.styles
+        if simple {
+            let title = greekFonts.titleOfSelectedItem ?? ""
+            let set = SimpleStyles.fontSets.first { $0.title == title }
+            let lc = rows[.lcGreek]?.font.titleOfSelectedItem ?? "Symbol"
+            let extra = rows[.extraMath]?.font.titleOfSelectedItem ?? "STIX Two Math"
+            let simpleForm = SimpleStyles(primary: primaryFont.titleOfSelectedItem ?? "Times",
+                                          greek: set?.greek ?? lc, extra: set?.extra ?? extra,
+                                          italicVariables: italicVariables.state == .on,
+                                          italicLowerCaseGreek: italicLowerCaseGreek.state == .on)
+            return simpleForm.applied(to: s)
+        }
+        for (style, row) in rows {
+            guard let family = row.font.titleOfSelectedItem else { continue }
+            s[style] = StyleFont(family, bold: row.bold.state == .on, italic: row.italic.state == .on)
+        }
+        return s
     }
 
     override func fill() { show(settings.styles) }
     override func fillFactory() { show(EditorSettings.factoryStyles) }
 
     public override func apply() {
-        var s = settings.styles
-        for (style, row) in rows {
-            guard let family = row.font.titleOfSelectedItem else { continue }
-            s[style] = StyleFont(family, bold: row.bold.state == .on, italic: row.italic.state == .on)
-        }
-        settings.setStyles(s, forNewEquations: forNewEquations)
+        settings.setStyles(shownStyles(simple: isSimple), forNewEquations: forNewEquations)
     }
 }
 

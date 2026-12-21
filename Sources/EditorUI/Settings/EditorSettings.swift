@@ -94,7 +94,7 @@ public final class EditorSettings {
                                              .vectorMatrix, .number, .extraMath, .user1, .user2]
 
     /// Mac defaults (Define Styles, Mac 5.x picture); Extra Math is STIX Two Math in place of MT Extra.
-    public static let factoryStyles: [Style: StyleFont] = [
+    nonisolated public static let factoryStyles: [Style: StyleFont] = [
         .text: StyleFont("Times"), .function: StyleFont("Times"), .variable: StyleFont("Times", italic: true),
         .lcGreek: StyleFont("Symbol", italic: true), .ucGreek: StyleFont("Symbol"), .symbol: StyleFont("Symbol"),
         .vectorMatrix: StyleFont("Times", bold: true), .number: StyleFont("Times"),
