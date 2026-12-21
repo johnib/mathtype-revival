@@ -206,6 +206,22 @@ func mathMLIsWellFormed(name: String) throws {
     #expect(mathMLProblems(ml) == nil, "\(ml)")
 }
 
+// MARK: Minus (#82)
+
+@Test func typedMinusExportsAsMinus() {
+    var s = EditorState()
+    s.insert(text: "b-4")
+    #expect(LaTeXWriter.latex(s.equation) == "b-4")
+    #expect(MathMLWriter.mathML(s.equation).contains("<mo>\u{2212}</mo>"))
+    // A saved Math-style hyphen too; a Text-style hyphen stays a hyphen.
+    let legacy = eq(chars("b-4"))
+    #expect(LaTeXWriter.latex(legacy) == "b-4")
+    #expect(MathMLWriter.mathML(legacy).contains("<mo>\u{2212}</mo>"))
+    let text = eq(styled("a-b", .text))
+    #expect(LaTeXWriter.latex(text) == "\\text{a-b}")
+    #expect(MathMLWriter.mathML(text).contains("<mtext>a-b</mtext>"))
+}
+
 /// #90: MathType spaces (Text style) export as math spaces, not as text characters.
 @Test func mathTypeSpacesExportAsSpaces() {
     let spaces = MathSpace.all.map { Item.char(Char($0, style: .text)) }

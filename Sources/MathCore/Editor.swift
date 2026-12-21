@@ -11,7 +11,9 @@ public enum EditCommand: Equatable, Sendable {
     case moveLeft, moveRight, moveHome, moveEnd
     /// Up / Down between numerator and denominator, sub and sup, radicand and index.
     case moveUp, moveDown
-    /// Tab / Shift+Tab: the end of the next / previous slot in depth-first order (wraps).
+    /// Tab / Shift+Tab: the end of the next / previous slot of the current template; from
+    /// its last / first slot, just after / before the template; from the top slot, around to
+    /// the first / last slot (see `tab(forward:)`).
     case nextSlot, previousSlot
     /// Shift+Left / Shift+Right: grow or shrink the selection; at a slot edge the
     /// selection grows to the whole template.
@@ -573,13 +575,33 @@ public struct EditorState: Equatable, Sendable {
         }
     }
 
+    /// Tab / Shift+Tab (#83), the MathType rule (MathType 5 Mac manual, p.16 and Tutorials 1-3):
+    /// Tab goes to the end of the next slot of the template that holds the insertion point;
+    /// from its last slot the insertion point leaves the template and lands right after it
+    /// in the slot that holds it ("press TAB to move the insertion point out of the
+    /// superscript slot"). Shift+Tab mirrors it: the end of the previous slot, or from the
+    /// first slot, right before the template. In the top slot there is no template to leave:
+    /// Tab goes to the end of the first slot of the next template, and from the last one it
+    /// "cycles through every slot" (p.16) to the end of the first slot of the equation.
+    /// Shift+Tab mirrors it (around to the last slot). With no templates it does nothing.
     private mutating func tab(forward: Bool) -> Bool {
-        let paths = equation.slotPaths
-        guard let k = paths.firstIndex(of: cursor.path) else { return false }
-        let next = paths[(k + (forward ? 1 : paths.count - 1)) % paths.count]
-        let end = equation.slot(at: next)?.items.count ?? 0
-        let target = Cursor(path: next, index: end)
-        guard target != cursor || anchor != nil else { return false }
+        let target: Cursor
+        if let p = cursor.path.parent, let t = equation.template(holding: cursor.path) {
+            let k = p.slot + (forward ? 1 : -1)
+            if t.slots.indices.contains(k) {
+                target = Cursor(path: p.path.appending(item: p.item, slot: k), index: t.slots[k].items.count)
+            } else {
+                target = Cursor(path: p.path, index: forward ? p.item + 1 : p.item)
+            }
+        } else {
+            // The top slot: the next (previous) template's slot after (before) the insertion
+            // point, else around to the first (last) slot. slotPaths[0] is the top slot itself.
+            let nested = equation.slotPaths.dropFirst()
+            let i = cursor.index
+            let ahead = forward ? nested.first { $0.steps[0].item >= i } : nested.last { $0.steps[0].item < i }
+            guard let path = ahead ?? (forward ? nested.first : nested.last) else { return false }
+            target = Cursor(path: path, index: equation.slot(at: path)?.items.count ?? 0)
+        }
         anchor = nil
         cursor = target
         return true
