@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import Diagnostics
 @testable import EditorUI
 
 // #282, #328: Help, Report a Bug and Copy Diagnostics. No user content in the text; nothing
@@ -24,6 +25,20 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
     }
     #expect(text.contains("Telemetry: not built in"))
     #expect(text.hasPrefix("## \(AppInfo.name) diagnostics"))
+}
+
+/// #328: the last flows and errors from diagnostics.jsonl (#312) are in the text, redacted too.
+@Test(.noVisibleWindows) func theReportHasTheFlowAndErrorHistory() {
+    let h = DiagnosticsHistory(flows: ["2026-12-21T10:00:00.000Z mtr.commit ok 120 ms"],
+                               errors: ["2026-12-21T10:01:00.000Z mtr.commit MTR-502 (ax_timeout) /Users/jdoe"])
+    let r = Redactor(home: "/Users/jdoe", user: "jdoe", host: "jdoe-mbp.local")
+    let text = DiagnosticsReport.make(inputs(), logLines: [], history: h, redactor: r)
+    #expect(text.contains("### Last 1 flows\n```\n2026-12-21T10:00:00.000Z mtr.commit ok 120 ms\n```"), "\(text)")
+    #expect(text.contains("### Last 1 errors\n```\n2026-12-21T10:01:00.000Z mtr.commit MTR-502 (ax_timeout) ~\n```"))
+    #expect(!text.contains("jdoe"))
+    #expect(!text.contains("not kept yet"))
+    let empty = DiagnosticsReport.make(inputs(), logLines: [])
+    #expect(empty.contains("### Last 0 flows\n```\nnone recorded\n```"))
 }
 
 /// #328: a home path, a user name, a host name and key patterns in the log lines do not come out.
