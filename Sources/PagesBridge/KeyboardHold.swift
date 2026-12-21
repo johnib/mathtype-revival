@@ -100,8 +100,11 @@ public struct HeldKey: Equatable, Sendable {
 /// user's key presses are kept; their key-ups and modifier changes are dropped.
 enum HoldDecision: Equatable { case pass, keep, drop }
 
-func holdDecision(type: CGEventType, ours: Bool) -> HoldDecision {
+func holdDecision(type: CGEventType, ours: Bool, hotKey: Bool = false) -> HoldDecision {
     if ours { return .pass }
+    // Our Cmd+E goes to its Carbon hot key: dropped as a shortcut, a Cmd+E typed right after
+    // Close and Return was lost; the hot key waits for the commit itself (#138).
+    if hotKey, type == .keyDown || type == .keyUp { return .pass }
     switch type {
     case .keyDown: return .keep
     case .keyUp, .flagsChanged: return .drop
@@ -178,13 +181,19 @@ public final class KeyboardHold: @unchecked Sendable {
             }
             return Unmanaged.passUnretained(event)
         }
-        switch holdDecision(type: type, ours: OwnEvents.isOurs(event)) {
+        switch holdDecision(type: type, ours: OwnEvents.isOurs(event), hotKey: Self.isHotKey(event)) {
         case .pass: return Unmanaged.passUnretained(event)
         case .drop: return nil
         case .keep:
             take(event)
             return nil
         }
+    }
+
+    /// The app's hot key, Cmd+E (AppDelegate registers it): it is not held.
+    static func isHotKey(_ event: CGEvent) -> Bool {
+        let mods = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+        return event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E && mods == .maskCommand
     }
 
     /// Keeps one key press of the user's. Cmd and Control shortcuts are dropped: typed again
