@@ -42,8 +42,11 @@ File > Update put in, or the one you opened to edit, is taken out of Pages.
 
 ## Edit an equation again
 
-1. Click the equation in Pages once, or put the caret right after it.
+1. Click the equation in Pages once (or select only it with Shift+arrow).
 2. Press Cmd+E. The editor opens with that equation.
+
+With only a caret, Cmd+E always opens a new, empty equation, even right after an existing one
+(as in MathType).
 3. Change it and press Cmd+W. The new equation replaces the old one.
 
 ## File > Update

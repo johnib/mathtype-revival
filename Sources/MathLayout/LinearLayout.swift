@@ -148,6 +148,16 @@ public struct LinearLayout: Sendable {
                i + 1 < resolved.count, resolved[i + 1].mathClass == .ordinary || resolved[i + 1].mathClass == .open {
                 after += spacing.functionArgument
             }
+            // f(x): an italic letter before an opening fence gets its italics correction, so its
+            // top hook stays clear of the fence (#119).
+            if case .char(let ch) = item, i + 1 < slot.items.count, Self.opensFence(slot.items[i + 1], resolved[i + 1]) {
+                after += italicCorrection(ch, style: resolved[i].style, in: slot.size) * 100 / full
+            }
+            // 1/(2πi)∮: a thin space between an operand and a big operator, as TeX (Ord-Op) (#120).
+            if case .template(let t) = item, case .bigOperator = t.kind, i > 0,
+               resolved[i - 1].mathClass == .ordinary || resolved[i - 1].mathClass == .close {
+                before += spacing.beforeBigOperator
+            }
             x += before * full / 100
             switch item {
             case .char(let ch):
@@ -327,6 +337,14 @@ public struct LinearLayout: Sendable {
         let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         let overhang = ink.isEmpty ? 0 : Double(ink.maxX) - advance
         return max(0, table, overhang)
+    }
+
+    /// True for an opening fence: a "(" "[" "{" character or a fence template with an opening side.
+    static func opensFence(_ item: Item, _ r: ResolvedChar) -> Bool {
+        switch item {
+        case .char: r.mathClass == .open
+        case .template(let t): t.kind.fenceCharacters?.open != nil
+        }
     }
 
     /// The Mathematical Italic character for a Latin or lower-case Greek letter.
