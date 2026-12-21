@@ -177,6 +177,41 @@ public enum RowAlignment: String, Codable, CaseIterable, Sendable {
     case top, baseline, bottom
 }
 
+/// Format > Fence Alignment… (#219), from the MathType 7 docs (DL7): `axis` (the default here):
+/// the contents stay, the fence is centered on the math axis and covers them; `content`: the
+/// contents stay, the fence covers just them; `centered`: the fence covers the contents, then
+/// the whole template is centered on the math axis. Cmd+Shift+A goes to the next one (K7).
+public enum FenceAlignment: String, Codable, CaseIterable, Sendable {
+    case axis, content, centered
+
+    public var next: FenceAlignment {
+        switch self {
+        case .axis: .content
+        case .content: .centered
+        case .centered: .axis
+        }
+    }
+}
+
+/// Fence Alignment for new fence templates: "pointy" fences (⟨ ⟩) and the others. The bra-ket
+/// template has its own layout and no fence alignment.
+public struct FenceDefaults: Equatable, Codable, Sendable {
+    public var pointy: FenceAlignment
+    public var other: FenceAlignment
+
+    public init(pointy: FenceAlignment = .axis, other: FenceAlignment = .axis) {
+        self.pointy = pointy
+        self.other = other
+    }
+
+    /// The default for a new template of `kind` (nil: not a fence).
+    public func alignment(for kind: TemplateKind) -> FenceAlignment? {
+        guard let f = kind.fenceCharacters else { return nil }
+        let angle: Set<Unicode.Scalar> = ["\u{27E8}", "\u{27E9}", "\u{2329}", "\u{232A}"]
+        return [f.open, f.close].contains { $0.map(angle.contains) == true } ? pointy : other
+    }
+}
+
 /// Matrix dialog: a partition line between two rows or two columns (#164). A click in the
 /// dialog's preview cycles solid -> dashed -> dotted -> none (DL7 picture).
 public enum MatrixLine: String, Codable, CaseIterable, Sendable {
@@ -485,6 +520,10 @@ public struct Template: Equatable, Sendable {
     /// Format > Color of the template's own parts: bars, fences, radical signs, lines (#164).
     /// Nil: black. The characters in its slots have their own color.
     public var color: EquationColor?
+    /// Nudge (Cmd+arrows, #219): the template moves by this much. Nil: none.
+    public var nudge: Nudge?
+    /// Fence templates: Format > Fence Alignment… (#219). Nil: `.axis`.
+    public var fenceAlignment: FenceAlignment?
 
     public init(kind: TemplateKind, slots: [Slot], alignments: [HAlignment] = [],
                 verticalAlignment: VAlignment = .center, rowAlignments: [RowAlignment] = [],
@@ -608,7 +647,7 @@ public struct Template: Equatable, Sendable {
 extension Template: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, slots, open, close, `operator`, limits, bar, accent, arrow, labels, rows, columns, sides, align, scripts
-        case valign, rowAlign, equalColumns, equalRows, columnLines, rowLines, color
+        case valign, rowAlign, equalColumns, equalRows, columnLines, rowLines, color, nudge, fenceAlign
     }
 
     public init(from decoder: Decoder) throws {
@@ -658,6 +697,8 @@ extension Template: Codable {
         columnLines = try c.decodeIfPresent([MatrixLine].self, forKey: .columnLines) ?? []
         rowLines = try c.decodeIfPresent([MatrixLine].self, forKey: .rowLines) ?? []
         color = try c.decodeIfPresent(EquationColor.self, forKey: .color)
+        nudge = try c.decodeIfPresent(Nudge.self, forKey: .nudge)
+        fenceAlignment = try c.decodeIfPresent(FenceAlignment.self, forKey: .fenceAlign)
         guard kind.accepts(slotCount: slots.count) else {
             throw DecodingError.dataCorruptedError(forKey: .slots, in: c,
                                                    debugDescription: "\(name) cannot have \(slots.count) slots")
@@ -696,6 +737,8 @@ extension Template: Codable {
         if !columnLines.isEmpty { try c.encode(columnLines, forKey: .columnLines) }
         if !rowLines.isEmpty { try c.encode(rowLines, forKey: .rowLines) }
         try c.encodeIfPresent(color, forKey: .color)
+        try c.encodeIfPresent(nudge, forKey: .nudge)
+        try c.encodeIfPresent(fenceAlignment, forKey: .fenceAlign)
     }
 }
 

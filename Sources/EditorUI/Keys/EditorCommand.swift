@@ -51,6 +51,8 @@ public enum EditorCommand: Hashable, Sendable {
     case align(HAlignment)
     /// Format > Align At Top / Center / Bottom: the pile or matrix around the insertion point (#164).
     case verticalAlign(VAlignment)
+    /// Cmd+Shift+A: the next Fence Alignment of the fence around the insertion point (K7, #219).
+    case rotateFenceAlignment
 
     // Styles and one-character Greek
     case style(StyleName)

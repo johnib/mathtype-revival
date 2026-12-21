@@ -95,6 +95,14 @@ line without one ends at the alignment point. Format > Align At Top / Center / B
 first line, the middle, or the last line of the pile or matrix on the baseline; the menu marks the
 current one.
 
+Format > Line Spacing… sets the spacing of the pile line with the insertion point (from the line
+above; in, cm, pt, pi or % of Full; Default Settings is 150%). Format > Fence Alignment… sets how the
+selected fence (or the one around the insertion point) lines up: centered on the math axis (the
+default), fitted to its contents, or fitted and then centered; it also sets the default for new
+fences. Cmd+Shift+A goes to the next one. Format > Inline Equation (on by default) only changes the
+MathML `display` mode. Cmd+arrow keys nudge the selection one pixel at the current zoom; Format >
+Reset Nudge puts it back. Nudges are not in LaTeX or MathML.
+
 Format > Color colors the selection (characters, and the lines and signs of its templates), or the
 characters you type next and the templates you insert next. Black, Red, Green, Blue, Cyan, Magenta
 and Yellow are in the menu; Other… picks any color. The status bar shows the color at the insertion

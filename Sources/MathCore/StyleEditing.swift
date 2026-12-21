@@ -347,6 +347,21 @@ extension EditorState {
 }
 
 extension Slot {
+    /// This slot with no nudges, nested ones too (Reset Nudge, #219).
+    public func withoutNudges() -> Slot {
+        var s = self
+        s.items = items.map { item in
+            switch item {
+            case .char(var c): c.nudge = nil; return .char(c)
+            case .template(var t):
+                t.nudge = nil
+                t.slots = t.slots.map { $0.withoutNudges() }
+                return .template(t)
+            }
+        }
+        return s
+    }
+
     /// This slot with every character and every template (nested ones too) in `color`.
     public func colored(_ color: EquationColor?) -> Slot {
         var s = self

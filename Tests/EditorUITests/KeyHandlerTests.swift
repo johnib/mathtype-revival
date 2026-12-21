@@ -147,6 +147,8 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     ("⌘K 2", [Keys.letter("k", .command), Keys.digit("2")], .thinSpace),
     ("⌘K 3", [Keys.letter("k", .command), Keys.digit("3")], .thickSpace),
     ("⌘K 4", [Keys.letter("k", .command), Keys.digit("4")], .emSpace),
+    // Fence alignment (K7 Ctrl+Shift+A, #219).
+    ("⌘⇧A", [Keys.letter("a", [.command, .shift])], .rotateFenceAlignment),
 ]
 
 @MainActor

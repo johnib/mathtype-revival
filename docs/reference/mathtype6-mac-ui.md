@@ -400,6 +400,10 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 17 | Align At Top / Bottom (#164) | Top: the first line's baseline on the baseline; Bottom: the last line's (`M4Layout.grid`) | MathType 7 docs; LaTeX `array[t]` / `[b]` mean the same |
 | 18 | Matrix partition lines (#164) | Only between cells (no outer border); dashed = dashes of 4 line widths with gaps of 2, dotted = squares with gaps of 2 (`M4Layout.lineRects`) | DL7 picture shows lines between cells; dash lengths are ours |
 | 19 | Format > Color menu (#164) | Black, Red, Green, Blue, Cyan, Magenta, Yellow as pure RGB (#000000, #FF0000, #00FF00, …), then Other… (`ColorMenu.colors`). No Edit Color Menu… | MN7 lists the basic colors, no values |
+| 23 | Line Spacing… (#219) | Sets the gap from the line above to this pile line (MN7: "the current line only", baseline to baseline); stored in % of Full, used like Define Spacing row 1 (`Slot.lineSpacing`) | Which gap (above or below) is not in the docs |
+| 24 | Fence Alignment defaults (#219) | Both "pointy" (⟨ ⟩) and other new fences start at the first choice (the axis-centered fence this app had before); the three choices follow DL7's text (`FenceAlignment`) | DL7 says there are two defaults, not their values |
+| 25 | Inline Equation (#219) | On for new equations; it changes the MathML `display` only (the picture is the same, as MN7 says for OLE objects) | The 6.x default is not documented; on keeps this app's MathML |
+| 26 | Nudge (#219) | Cmd+arrows move the selected items one pixel at the zoom; no selection beeps; the nudge moves the item only, not what follows it, and is not in LaTeX / MathML | M5 p.104 gives the keys and the step |
 
 ### Screenshots to take on the 6.7h machine
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.

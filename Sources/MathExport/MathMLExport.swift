@@ -46,9 +46,10 @@ public enum MathMLWriter {
         "<mrow><mo fence=\"true\" stretchy=\"true\">\(open)</mo>\(body)<mo fence=\"true\" stretchy=\"true\">\(close)</mo></mrow>"
     }
 
-    /// A whole `<math>` element.
-    public static func mathML(_ equation: Equation, display: Bool = false) -> String {
-        "<math xmlns=\"\(namespace)\" display=\"\(display ? "block" : "inline")\">\(row(equation.root))</math>"
+    /// A whole `<math>` element. `display` nil: the equation's Format > Inline Equation (#219).
+    public static func mathML(_ equation: Equation, display: Bool? = nil) -> String {
+        let block = display ?? !equation.isInline
+        return "<math xmlns=\"\(namespace)\" display=\"\(block ? "block" : "inline")\">\(row(equation.root))</math>"
     }
 
     /// One slot as an `<mrow>`.

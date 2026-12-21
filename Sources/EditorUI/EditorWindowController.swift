@@ -80,6 +80,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView = EquationView(frame: NSRect(x: 0, y: 0, width: b.width, height: b.height - h))
         equationView.layoutEngine = settings.layout
         equationView.zoom = settings.zoom
+        equationView.fenceDefaults = settings.fenceDefaults
         equationScrollView = EquationScrollView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h),
                                                 equationView: equationView)
         equationScrollView.autoresizingMask = [.width, .height]
@@ -100,6 +101,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         super.init(window: window)
 
         equationView.onChange = { [weak self] _ in self?.updateStatus() }
+        equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
         equationView.onCopy = { [weak self] pdf in
             guard let pasteboard = self?.host.copyPasteboard else { return }
@@ -161,6 +163,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(EquationView.alignAtCenter(_:)), #selector(EquationView.alignAtBottom(_:)),
         #selector(EquationView.addRowAbove(_:)),
         #selector(EquationView.setColorFromMenu(_:)), #selector(EquationView.otherColor(_:)),
+        #selector(EquationView.lineSpacing(_:)), #selector(EquationView.fenceAlignment(_:)),
+        #selector(EquationView.toggleInlineEquation(_:)), #selector(EquationView.resetNudge(_:)),
         #selector(EquationView.addRowBelow(_:)), #selector(EquationView.addColumnLeft(_:)),
         #selector(EquationView.addColumnRight(_:)), #selector(EquationView.deleteRow(_:)),
         #selector(EquationView.deleteColumn(_:)), #selector(EquationView.changeMatrix(_:)),
@@ -232,6 +236,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func alignLeft(_ sender: Any?) { route(#selector(EquationView.alignLeft(_:)), sender) }
     @objc public func alignCenter(_ sender: Any?) { route(#selector(EquationView.alignCenter(_:)), sender) }
     @objc public func alignRight(_ sender: Any?) { route(#selector(EquationView.alignRight(_:)), sender) }
+    @objc public func lineSpacing(_ sender: Any?) { route(#selector(EquationView.lineSpacing(_:)), sender) }
+    @objc public func fenceAlignment(_ sender: Any?) { route(#selector(EquationView.fenceAlignment(_:)), sender) }
+    @objc public func toggleInlineEquation(_ sender: Any?) { route(#selector(EquationView.toggleInlineEquation(_:)), sender) }
+    @objc public func resetNudge(_ sender: Any?) { route(#selector(EquationView.resetNudge(_:)), sender) }
     @objc public func setColorFromMenu(_ sender: NSMenuItem) { route(#selector(EquationView.setColorFromMenu(_:)), sender) }
     @objc public func otherColor(_ sender: Any?) { route(#selector(EquationView.otherColor(_:)), sender) }
     @objc public func alignAtEquals(_ sender: Any?) { route(#selector(EquationView.alignAtEquals(_:)), sender) }
