@@ -76,10 +76,26 @@ func rejectedSymbolsAreRewritten(_ c: String, _ expected: String) throws {
 
 /// A template whose command Pages rejects is named.
 @Test func unsupportedTemplateCommandsAreNamed() {
-    let p = PagesLaTeX.make(eq([.template(Template(.box(.all), [Slot(text: "x")]))]))
-    #expect(p.unsupported == ["boxed"])
+    let p = PagesLaTeX.make(eq([.template(Template(.accent(.overBracket), [Slot(text: "x")]))]))
+    #expect(p.unsupported == ["overbracket"])
     let own = PagesLaTeX.make(eq([.template(Template(.squareRoot, [Slot(text: "x")]))]), unsupported: ["sqrt"])
     #expect(own.unsupported == ["sqrt"])
+}
+
+/// Boxes in Pages: lines from \overline, \underline and one-sided fences (#158; no \boxed or array).
+@Test func pagesBoxesAreDrawnFromLines() {
+    func box(_ s: BoxSides) -> String { PagesLaTeX.make(eq([.template(Template(.box(s), [Slot(text: "x")]))])).latex }
+    #expect(box(.all) == "\\left|\\underline{\\overline{x}}\\right|")
+    #expect(box([.top, .right]) == "\\left.\\overline{x}\\right|")
+    #expect(box([.bottom, .left]) == "\\left|\\underline{x}\\right.")
+}
+
+/// No template's Pages form is an array (Pages rejects it, #130).
+@Test func noPagesFormIsAnArray() {
+    var items: [Item] = TemplateKind.allCases.map { .template(Template($0)) }
+    items += (1...15).map { .template(Template(.box(BoxSides(rawValue: $0)))) }
+    items.append(.template(Template(.matrix(rows: 1, columns: 2), [Slot(), Slot()], alignments: [.left, .right])))
+    #expect(!PagesLaTeX.make(eq(items)).latex.contains("\\begin{array}"))
 }
 
 /// After the rewrites only boxes, bracket accents and X / down strikes are refused.
@@ -89,7 +105,10 @@ func rejectedSymbolsAreRewritten(_ c: String, _ expected: String) throws {
     items += Embellishment.allCases.map { .char(Char("x", embellishments: [$0])) }
     items += MathSpace.all.map { .char(Char($0, style: .text)) }
     let p = PagesLaTeX.make(eq(items))
-    #expect(p.unsupported == ["bcancel", "boxed", "overbracket", "underbracket", "xcancel"])
+    #expect(p.unsupported == ["bcancel", "overbracket", "underbracket", "xcancel"])
+    var boxes: [Item] = (1...15).map { .template(Template(.box(BoxSides(rawValue: $0)), [Slot(text: "x")])) }
+    boxes += ArrowKind.allCases.flatMap { a in ArrowLabels.allCases.map { Item.template(Template(.labeledArrow(a, $0))) } }
+    #expect(PagesLaTeX.make(eq(boxes)).unsupported.isEmpty, "boxes and labeled arrows have Pages forms (#158)")
     let symbolsOnly = PagesLaTeX.make(eq(LaTeXWriter.symbols.keys.map { .char(Char($0)) }))
     #expect(symbolsOnly.unsupported.isEmpty, "every symbol has a Pages form")
 }

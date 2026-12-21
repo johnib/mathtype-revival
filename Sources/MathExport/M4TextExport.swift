@@ -22,7 +22,8 @@ extension LaTeXWriter {
         "leftharpoonup", "overbrace", "underbrace", "overbracket", "underbracket",
         "xrightarrow", "xleftarrow", "xleftrightarrow", "xrightleftharpoons", "rightleftarrows",
         "begin", "end", "matrix", "array", "boxed", "dot", "ddot", "dddot", "ddddot", "bar", "tilde", "vec",
-        "breve", "not", "prime", "backprime", "mathop",
+        "breve", "not", "prime", "backprime", "mathop", "hcancel", "hline", "substack", "mathrel", "rightharpoonup",
+        "leftharpoondown", "rightarrow", "leftarrow", "scriptscriptstyle",
     ]
 
     static func fenceToken(_ s: Unicode.Scalar?) -> String {
@@ -83,7 +84,9 @@ extension LaTeXWriter {
             case .overDouble: return { "\\overline{\\overline{\($0[0])}}" }
             case .under: return { "\\underline{\($0[0])}" }
             case .underDouble: return { "\\underline{\\underline{\($0[0])}}" }
-            case .strikeUp, .strikeHorizontal: return { "\\cancel{\($0[0])}" }
+            case .strikeUp: return { "\\cancel{\($0[0])}" }
+            // A horizontal strike is not the diagonal \cancel (hcancel package, #158).
+            case .strikeHorizontal: return { "\\hcancel{\($0[0])}" }
             case .strikeDown: return { "\\bcancel{\($0[0])}" }
             case .strikeX: return { "\\xcancel{\($0[0])}" }
             }
@@ -111,7 +114,7 @@ extension LaTeXWriter {
             case .right: "\\xrightarrow"
             case .left: "\\xleftarrow"
             case .both: "\\xleftrightarrow"
-            case .harpoons, .largeOverSmallHarpoon, .smallOverLargeHarpoon: "\\xrightleftharpoons"
+            case .harpoons: "\\xrightleftharpoons"
             default: nil
             }
             if let x {
@@ -121,7 +124,14 @@ extension LaTeXWriter {
                 case .both: return { "\(x)[\($0[1])]{\($0[0])}" }
                 }
             }
-            let arrows = "\\rightleftarrows"
+            // A long arrow over a short one (or the other way): the short one at script size (#158).
+            let arrows: String = switch a {
+            case .largeOverSmall: "\\mathrel{\\substack{\\rightarrow\\\\\\scriptscriptstyle\\leftarrow}}"
+            case .smallOverLarge: "\\mathrel{\\substack{\\scriptscriptstyle\\rightarrow\\\\\\leftarrow}}"
+            case .largeOverSmallHarpoon: "\\mathrel{\\substack{\\rightharpoonup\\\\\\scriptscriptstyle\\leftharpoondown}}"
+            case .smallOverLargeHarpoon: "\\mathrel{\\substack{\\scriptscriptstyle\\rightharpoonup\\\\\\leftharpoondown}}"
+            default: "\\rightleftarrows"
+            }
             switch labels {
             case .upper: return { "\\overset{\($0[0])}{\(arrows)}" }
             case .lower: return { "\\underset{\($0[0])}{\(arrows)}" }
@@ -134,8 +144,12 @@ extension LaTeXWriter {
             }
         case .pile:
             return { "\\begin{array}{l}" + $0.joined(separator: "\\\\") + "\\end{array}" }
-        case .box:
-            return { "\\boxed{\($0[0])}" }
+        case .box(let sides):
+            // A full box is \boxed; other sides are an array's rules (#158).
+            if sides == .all { return { "\\boxed{\($0[0])}" } }
+            let spec = (sides.contains(.left) ? "|" : "") + "c" + (sides.contains(.right) ? "|" : "")
+            let top = sides.contains(.top) ? "\\hline " : "", bottom = sides.contains(.bottom) ? "\\\\\\hline" : ""
+            return { "\\begin{array}{\(spec)}\(top)\($0[0])\(bottom)\\end{array}" }
         case .limit(let p):
             switch p {
             case .under: return { "\\underset{\($0[1])}{\($0[0])}" }
@@ -191,7 +205,8 @@ extension LaTeXWriter {
             case .underDot3: t = "\\underset{...}{\(t)}"
             case .underDot4: t = "\\underset{....}{\(t)}"
             case .not: t = "\\not{\(t)}"
-            case .strikeThrough, .slashUp: t = "\\cancel{\(t)}"
+            case .slashUp: t = "\\cancel{\(t)}"
+            case .strikeThrough: t = "\\hcancel{\(t)}"
             case .slashDown: t = "\\bcancel{\(t)}"
             case .crossOut: t = "\\xcancel{\(t)}"
             }
