@@ -1,4 +1,5 @@
 import AppKit
+import Diagnostics
 import MathCore
 import MathLayout
 import MathExport
@@ -603,9 +604,13 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
             await previous?.value
+            // Its own trace, begun when it runs (after a queued commit, #74, #311).
+            let flow = Flow.begin(.remove)
             do {
-                try await host.removeEquation()
+                try await Flow.$current.withValue(flow) { try await host.removeEquation() }
+                flow.end()
             } catch {
+                flow.end(error: error)
                 if let self { onCommitError?(self, error) }
             }
             if let self, self.commitGeneration == generation { self.commitTask = nil }
@@ -620,6 +625,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
             await previous?.value
+            Flow.begin(.commit).end(error: PictureNotMade())
             guard let self else { return }
             if self.commitGeneration == generation { self.commitTask = nil }
             self.reopen()
@@ -664,12 +670,16 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
             await previous?.value
+            // Its own trace, begun when it runs: a commit queued behind another (#74) is not
+            // part of that one's trace (#311).
+            let flow = Flow.begin(.commit)
             var failure: Error?
             do {
-                try await host.commit(pdf)
+                try await Flow.$current.withValue(flow) { try await host.commit(pdf) }
             } catch {
                 failure = error
             }
+            flow.end(error: failure)
             guard let self else { return }
             // Over before the callbacks: the app's alert must not keep the commit busy (#99).
             // A later commit may be queued: leave its task in place.
@@ -735,9 +745,12 @@ public final class EditorPanel: NSPanel {
 
 /// The picture of a non-empty equation could not be made (#308). A fixed text: it goes to the
 /// log and the alert, and never says anything about the equation.
-public struct PictureNotMade: Error, Equatable, CustomStringConvertible {
+public struct PictureNotMade: Error, Equatable, CustomStringConvertible, DiagnosableError {
     public init() {}
     public var description: String {
         "the picture of the equation could not be made; nothing in the document was changed"
     }
+
+    public var code: DiagCode { .pdfBuildFailed }
+    public var outcome: FlowOutcome { .nothingInserted }
 }

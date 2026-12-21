@@ -2,7 +2,9 @@
 
 MathType Revival installs as a Homebrew cask from the private tap `johnib/homebrew-tap`.
 Needs: Apple silicon, macOS 15 (Sequoia) or later, Homebrew 6 or later, and read access to
-`johnib/mathtype-revival` and `johnib/homebrew-tap` on GitHub.
+`johnib/mathtype-revival` and `johnib/homebrew-tap` on GitHub. The layout needs the STIX Two Math
+font, which comes with macOS (`/System/Library/Fonts/Supplemental/STIXTwoMath.otf`); if it is missing,
+the app says so and quits: install it again from https://github.com/stipub/stixfonts.
 
 ## Install
 
@@ -60,11 +62,11 @@ the same certificate. Details: [user guide](user-guide.md#accessibility-permissi
 
 ```sh
 brew uninstall --cask mathtype-revival          # quits the app, removes it from /Applications
-brew uninstall --cask --zap mathtype-revival    # also removes its preferences and caches
+brew uninstall --cask --zap mathtype-revival    # also removes its preferences, caches and logs
 brew untap johnib/tap
 ```
 
-`--zap` removes `~/Library/Preferences/com.example.mathtyperevival.plist` and the app's caches.
+`--zap` removes `~/Library/Preferences/com.example.mathtyperevival.plist`, the app's caches and its local diagnostics log (`~/Library/Logs/MathType Revival`, which never leaves your Mac).
 The Accessibility entry stays in System Settings; remove it there (the minus button) or with
 `tccutil reset Accessibility com.example.mathtyperevival`.
 

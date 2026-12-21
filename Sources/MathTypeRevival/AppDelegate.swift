@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var editor: EditorWindowController?
     /// Start of the last open request, for the open-time log.
     private var openStart: ContinuousClock.Instant?
+    /// The open's trace (#311), from Cmd+E or New Equation until the editor window is key.
+    private var openFlow: Span?
     private lazy var appIcon = StatusIcon.appIcon()
     /// Cmd+E, registered only while Pages is the front app.
     private var hotKey: AppGatedHotKey?
@@ -20,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let editAgain = EditAgainGate()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The local record of this run and the one before (#312): never sent anywhere.
+        Diag.file = DiagnosticsFile(folder: DiagnosticsFile.logsFolder(appName: AppInfo.name))
         // A second copy hands over to the running one and quits (#47).
         if let other = SingleInstance.otherInstance() {
             Diag.log(.app, .notice, "already running (pid \(other.processIdentifier)): hand over and quit")
@@ -28,15 +32,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return
         }
+        // Without STIX Two Math no template can be laid out: say so and stop, do not crash (#294).
+        if let problem = MathFont.problem() {
+            Diag.log(.app, .error, "math font missing")
+            NSApp.activate()
+            let alert = AppAlert.make()
+            alert.messageText = "\(AppInfo.name) cannot start"
+            alert.informativeText = problem
+            alert.addButton(withTitle: "Quit")
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         // Font lookups go to the font server; do them once now, not on the first keystroke (#108).
         FontTable.warmUp()
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.
-        let editorDebug = NSMenu(title: "Debug")
-        editorDebug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)),
-                            keyEquivalent: "").target = self
-        mainMenu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = editorDebug
+        // Only in debug builds, or with the hidden MTRShowDebugMenu key (#283).
+        let showDebug = DebugMenu.isShown()
+        if showDebug {
+            let editorDebug = NSMenu(title: "Debug")
+            editorDebug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)),
+                                keyEquivalent: "").target = self
+            mainMenu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = editorDebug
+        }
         // The fallback (docs/spec.md): a native Pages equation from the LaTeX.
         if let file = mainMenu.item(withTitle: "File")?.submenu {
             let at = (file.items.firstIndex { $0.title == MainMenu.updateTitle } ?? file.items.count - 1) + 1
@@ -54,11 +74,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(.separator())
         menu.addItem(withTitle: Self.fastInsertTitle, action: #selector(toggleFastInsert(_:)), keyEquivalent: "")
             .target = self
+        // Launch at Login (#293).
+        menu.addItem(withTitle: FirstRun.launchAtLoginTitle, action: #selector(toggleLaunchAtLogin(_:)), keyEquivalent: "")
+            .target = self
         menu.addItem(.separator())
         let debug = NSMenu(title: "Debug")
-        debug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = debug
-        menu.addItem(.separator())
+        if showDebug {
+            debug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)), keyEquivalent: "")
+            menu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = debug
+            menu.addItem(.separator())
+        }
         menu.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "")
         for i in menu.items + debug.items
@@ -77,10 +102,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self else { return }
             if ours { self.openHold.arm() } else { self.openHold.disarm() }
         }
+        // Cmd+E cannot be set up (another app holds it): say so once (#293).
+        gate.onError = { [weak self] error in
+            let code = (error as? PagesBridgeError)?.code ?? .hotKeyRegistration
+            Diag.log(.hotkey, .error, "hot key registration failed (\(code.reference))")
+            self?.showHotKeyFailure(reference: code.reference)
+        }
         gate.start()
         hotKey = gate
         if let error = gate.lastError { Diag.log(.hotkey, .error, "hot key: \(error)") }
         Diag.log(.app, .notice, "Accessibility: \(AccessibilityPermission.isGranted ? "granted" : "not granted")")
+        // The first run: a welcome once, then a word if Pages is not installed (#293).
+        DispatchQueue.main.async { [weak self] in self?.showFirstRunMessages() }
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
                                                queue: .main) { [weak self] note in
             let window = note.object as? NSWindow
@@ -119,24 +152,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let front = NSWorkspace.shared.frontmostApplication
         Diag.log(.hotkey, .notice, "hot key Cmd+E",
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
+        let flow = Flow.begin(.open)
         if let editor, editor.window?.isVisible == true || editor.isParked {
             Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
             openKeys.cancel()
             openEditor(returnTo: front, host: editor.host)
+            flow.end()
             return
         }
-        guard let front, front.bundleIdentifier == Pages.bundleID else { openKeys.cancel(); return }
+        guard let front, front.bundleIdentifier == Pages.bundleID else {
+            openKeys.cancel()
+            flow.end(outcome: .refused)
+            return
+        }
         // While Pages is in front it answers at once (#135).
-        readDocumentName(of: front)
+        readDocumentName(of: front, in: flow)
         guard AccessibilityPermission.isGranted else {
             openKeys.cancel()
+            flow.end(outcome: .refused, error: .noAccessibilityPermission)
             Activation.activateSelf()
             showAccessibilityAlert()
             return
         }
         // Keys typed before the editor window is key would go into the document (#168).
         holdKeysForOpen()
-        let started = editAgain.start { [weak self] in
+        let started = editAgain.start(in: flow) { [weak self] in
             guard let self else { return }
             // The open is done (the editor shown, or the hold already ended on a failure).
             defer { self.openKeys.opened() }
@@ -148,8 +188,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return
             }
             var host = PagesHost(app: front)
+            let read = flow.child(.editAgainRead)
             do {
-                if let found = try await PagesHost.editSelection(in: front) {
+                let found = try await Flow.$current.withValue(read) { try await PagesHost.editSelection(in: front) }
+                read.end()
+                if let found {
                     host = found
                     Diag.log(.open, .notice, found.original == nil
                          ? "the selection could not be read (Pages busy): new equation, inserted after any selection"
@@ -158,17 +201,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     Diag.log(.open, .notice, "no equation selected: new equation")
                 }
             } catch PagesBridgeError.selectionNotOnlyEquation {
+                read.end(error: PagesBridgeError.selectionNotOnlyEquation)
+                flow.end(error: PagesBridgeError.selectionNotOnlyEquation)
                 // The close would paste over the text in the selection too.
                 Diag.log(.open, .notice, "edit again: the selection has text besides the equation; select only the equation")
                 NSSound.beep()
                 self.releaseOpenHold() // no editor: the keys go to Pages as typed
                 return
             } catch {
+                read.end(error: error)
                 Diag.log(.open, .error, "edit again: \(error)")
             }
             self.openEditor(returnTo: front, host: host)
         }
-        if !started { Diag.log(.open, .info, "edit again already running: Cmd+E ignored") }
+        if started {
+            openFlow?.end(outcome: .cancelled)
+            openFlow = flow
+        } else {
+            flow.end(outcome: .cancelled)
+            Diag.log(.open, .info, "edit again already running: Cmd+E ignored")
+        }
     }
 
     /// Keys typed between Cmd+E and the editor window (0.1-0.7 s) are kept, shortcuts too,
@@ -193,10 +245,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func newEquation(_ sender: Any?) {
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = NSWorkspace.shared.frontmostApplication
+        let flow = Flow.begin(.open)
         if let editor, editor.window?.isVisible == true || editor.isParked {
             openEditor(returnTo: nil, host: editor.host)
+            flow.end()
             return
         }
+        openFlow?.end(outcome: .cancelled)
+        openFlow = flow
         openEditor(returnTo: front == .current ? nil : front, host: StandaloneHost())
     }
 
@@ -262,7 +318,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Reads the front document's name of `app` in the background; puts it in the editor
     /// title when it comes, if the editor is still open for that app.
-    private func readDocumentName(of app: NSRunningApplication) {
+    private func readDocumentName(of app: NSRunningApplication, in flow: Span? = nil) {
+        let span = (flow ?? openFlow)?.child(.documentName)
         let pid = app.processIdentifier
         documentNameRead += 1
         let read = documentNameRead
@@ -270,6 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let start = ContinuousClock.now
         documentNameStart = start
         DocumentName.load(pid: pid) { [weak self] name in
+            span?.end()
             guard let self, read == self.documentNameRead else { return }
             documentName = (pid, name)
             Diag.log(.open, .info, String(format: "document name read in %.0f ms: %@",
@@ -291,7 +349,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Diag.log(.app, .notice, "fast insert \(Self.fastInsert ? "on" : "off") (from the next open)")
     }
 
+    // MARK: First run (#293)
+
+    private let loginItem: LoginItemService = AppLoginItem()
+
+    @objc func toggleLaunchAtLogin(_ sender: Any?) {
+        do {
+            let on = try FirstRun.toggleLaunchAtLogin(loginItem)
+            Diag.log(.app, .notice, "launch at login \(on ? "on" : "off")")
+        } catch {
+            Diag.log(.app, .error, "launch at login: \(error)")
+            let alert = AppAlert.make()
+            alert.messageText = "Launch at Login could not be changed"
+            alert.informativeText = "macOS did not take the change. Try again in System Settings > General > Login Items."
+            alert.addButton(withTitle: "OK")
+            present(alert, on: editor)
+        }
+    }
+
+    private func showFirstRunMessages() {
+        if FirstRun.shouldShowWelcome() {
+            FirstRun.markWelcomeShown()
+            let w = FirstRun.welcome(appName: AppInfo.name, accessibilityGranted: AccessibilityPermission.isGranted)
+            let alert = AppAlert.make()
+            alert.messageText = w.title
+            alert.informativeText = w.body
+            for b in w.buttons { alert.addButton(withTitle: b) }
+            let login = NSButton(checkboxWithTitle: "Open \(AppInfo.name) at login", target: nil, action: nil)
+            login.state = loginItem.isEnabled ? .on : .off
+            alert.accessoryView = login
+            present(alert) { [weak self] r in
+                guard let self else { return }
+                if (login.state == .on) != self.loginItem.isEnabled { self.toggleLaunchAtLogin(nil) }
+                if w.buttons.first == FirstRun.openAccessibilityTitle, r == .alertFirstButtonReturn {
+                    AccessibilityPermission.openSettings()
+                }
+            }
+        }
+        let pagesInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Pages.bundleID) != nil
+        if FirstRun.shouldWarnPagesMissing(pagesInstalled: pagesInstalled) {
+            let alert = AppAlert.make()
+            alert.messageText = "Pages is not installed"
+            alert.informativeText = FirstRun.pagesMissingMessage(appName: AppInfo.name)
+            alert.addButton(withTitle: "OK")
+            alert.showsSuppressionButton = true
+            present(alert) { _ in
+                if alert.suppressionButton?.state == .on { FirstRun.suppressPagesMissing() }
+            }
+        }
+    }
+
+    private func showHotKeyFailure(reference: String) {
+        let alert = AppAlert.make()
+        alert.messageText = "Cmd+E is not available"
+        alert.informativeText = FirstRun.hotKeyFailureMessage(reference: reference)
+        alert.addButton(withTitle: "OK")
+        present(alert, on: editor)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleLaunchAtLogin(_:)) {
+            item.state = loginItem.isEnabled ? .on : .off
+            return true
+        }
         if item.action == #selector(toggleFastInsert(_:)) {
             item.state = Self.fastInsert ? .on : .off
             return true
@@ -308,11 +428,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// equation (#64).
     @objc func insertAsPagesEquation(_ sender: Any?) {
         guard let editor, let host = editor.host as? PagesHost else { return }
+        let flow = Flow.begin(.nativeInsert)
         Task { @MainActor in
             do {
-                try await NativeInsertFlow.run(editor, inserter: host)
+                try await Flow.$current.withValue(flow) { try await NativeInsertFlow.run(editor, inserter: host) }
+                flow.end()
                 Diag.log(.native, .notice, "native equation inserted")
             } catch {
+                flow.end(error: error)
                 commitFailed(error)
             }
         }
@@ -325,12 +448,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             editor.equationView.load(.init())
             editor.closeWithoutCommit()
         }
+        let flow = Flow.begin(.testInsert)
         Task { @MainActor in
             do {
                 let host = try PagesHost()
-                try await host.commit(TestEquation.make())
+                try await Flow.$current.withValue(flow) { try await host.commit(TestEquation.make()) }
+                flow.end()
                 Diag.log(.native, .notice, "test equation inserted")
             } catch {
+                flow.end(error: error)
                 commitFailed(error)
             }
         }
@@ -435,7 +561,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func windowDidBecomeKey(_ window: NSWindow?) {
         if let editor, window === editor.window, editor.keepsHostInFront { hotKey?.suspended = true }
-        if let editor, window === editor.window { releaseOpenHold() }
+        if let editor, window === editor.window {
+            releaseOpenHold()
+            openFlow?.end()
+            openFlow = nil
+        }
         guard let start = openStart, window === editor?.window else { return }
         openStart = nil
         let ms = (ContinuousClock.now - start) / .milliseconds(1)

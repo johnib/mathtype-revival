@@ -35,6 +35,10 @@ lives in the menu bar: choose New Equation to open the editor. If the menu bar i
 icon is hidden, open the app again while it runs (Finder, Spotlight or `open`): that opens a new
 equation too.
 
+The Debug menu (Insert Test Equation) shows only in debug builds (#283). In the release build that
+`scripts/bundle.sh` makes, turn it on with
+`defaults write com.example.mathtyperevival MTRShowDebugMenu -bool YES` and open the app again.
+
 ### A stable signature for the Accessibility permission
 
 The Pages flow needs System Settings > Privacy & Security > Accessibility. macOS keeps that
@@ -63,7 +67,10 @@ swift run mtr render eq.json out.pdf    # or out.png
 swift run mtr dump in.pdf               # the equation data and the descent of an equation PDF
 swift run mtr latex eq.json             # also reads an equation PDF
 swift run mtr mathml eq.json            # also reads an equation PDF
+swift run mtr --version                 # the version; the release app has mtr in Contents/MacOS
 ```
+
+The commands and exit codes: [docs/mtr.md](docs/mtr.md) (also `man mtr` after the cask install).
 
 ## Documents for contributors
 

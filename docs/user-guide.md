@@ -27,6 +27,14 @@ controls by their English names). These are the setups the project has tested:
 Other versions may work, but nobody has tested them. If you use another version, a report of
 what works and what does not is welcome (open an issue).
 
+## First launch
+
+The first time it opens, the app shows a welcome: it lives in the menu bar (the √ icon), Cmd+E in
+Pages opens the editor, and, if needed, how to allow Accessibility. Its "Open … at login" box and
+the menu-bar item Launch at Login start the app when you log in. If Pages is not installed, the app
+says that Cmd+E does nothing until it is (New Equation still works). If another app holds Cmd+E, the
+app says so with a reference (MTR-102).
+
 ## Accessibility permission (once)
 
 The app types Cmd+C and Cmd+V in Pages for you and sets the baseline of the equation. macOS must
@@ -87,10 +95,20 @@ insertion point in view.
 
 ## Toolbar, ruler and preferences
 
+The editor window, its palettes and its dialogs stay light in Dark Mode. The equation area is white,
+as in MathType 6, and so is the picture that goes into Pages; with a dark window around it, the
+status bar text would be light gray on white (#20). In the editor, Tab moves to the next slot, as in
+MathType, so it does not move to the palette buttons; VoiceOver can press them.
+
 View > Symbol Palettes (Cmd+Option+K), Template Palettes (Cmd+Option+T), Small Bar (Cmd+Option+F),
 Large Tabbed Bar (Cmd+Option+L) and Small Tabbed Bar (Cmd+Option+S) show or hide each toolbar row.
 View > Toolbar (Cmd+Option+B) hides the whole toolbar, View > Ruler (Cmd+Option+R) the ruler. The
-app keeps these for the next equation. View > Show All (Shift+Cmd+Y) marks the MathType spaces
+app keeps these for the next equation. From the keyboard: Cmd+F5 goes to the symbol palettes, Cmd+F6 the template
+palettes, Cmd+F7 the small bar, Cmd+F8 the large tabbed bar and Cmd+F9 the small tabbed bar.
+The arrows move, Return opens a palette or inserts, and Esc goes back to the equation. Cmd+F10
+then a digit 1-9 brings that tab to the front. On a Mac keyboard, the F keys may need Fn. macOS uses Cmd+F5 to turn VoiceOver on or off, so
+Cmd+F5 reaches the app only when that system shortcut is off (System Settings > Keyboard >
+Keyboard Shortcuts > Accessibility); the other keys still work. View > Show All (Shift+Cmd+Y) marks the MathType spaces
 (thin, thick, em…) with gray boxes; View > Show Nesting (Shift+Cmd+N) gives each slot a gray
 background, darker for deeper slots. Neither shows in the picture put in Pages.
 

@@ -68,6 +68,26 @@ import Testing
     #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
 }
 
+/// #312: the local diagnostics file gets only what `Diag.log` (its message, checked above)
+/// and the flows (closed names, IDs, codes) give it: nothing else in the sources writes to it.
+@Test func onlyTheLogAndTheFlowsWriteTheDiagnosticsFile() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    var writers: [String] = []
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics"] {
+        guard let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir),
+                                                         includingPropertiesForKeys: nil) else { continue }
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for line in text.components(separatedBy: "\n")
+            where line.contains("file?.record(") || line.contains("currentFile?.record(") || line.contains("File.record(") {
+                writers.append(file.lastPathComponent)
+            }
+        }
+    }
+    #expect(Set(writers) == ["Diag.swift", "Flow.swift"], "\(writers)")
+}
+
 /// #206: a failed commit logs its error (`note("commit failed: \(error)")`, public), so no error
 /// may carry the user's content. Every `PagesBridgeError` the sources throw is read here: an
 /// argument that names a value that can hold such content fails the test (a count of it is
@@ -97,10 +117,12 @@ import Testing
             // Only a construction with arguments: `.case(` right after the name.
             guard call[..<open].allSatisfy({ $0.isLetter || $0.isNumber }) else { continue }
             seen += 1
-            // A count of it is fine.
+            // A count of it is fine. So is a case of one of our closed enums written as
+            // `.name` (`AXStep`, `FinishStage`, #310): a name, never a value (`x.text` stays).
             let code = codeOutsideLiterals(line[line.index(after: open)...])
                 .replacingOccurrences(of: #"[A-Za-z_][\w.]*(\([^()]*\))?\.count\b"#, with: "",
                                       options: .regularExpression)
+                .replacingOccurrences(of: #"(?<![\w)\]])\.[A-Za-z_]\w*"#, with: "", options: .regularExpression)
             for hit in forbidden where code.lowercased().contains(hit.lowercased()) {
                 let site = "\(file.lastPathComponent): \(call)"
                 if allowed.contains(where: { code.contains($0) || site.contains($0) }) { continue }

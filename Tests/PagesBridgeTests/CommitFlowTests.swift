@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import EditorUI
 import MathCore
 import MathExport
+import Diagnostics
 import Testing
 @testable import PagesBridge
 
@@ -33,7 +34,7 @@ private final class TimeoutShifter: BaselineShifting {
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         calls.append(points)
         if points == 0 { return ("0 pt", "0 pt") }
-        throw PagesBridgeError.axTimeout("More Text Options popover")
+        throw PagesBridgeError.axTimeout(.moreTextOptionsPopover)
     }
 }
 
@@ -41,7 +42,7 @@ private final class TimeoutShifter: BaselineShifting {
 private final class FailingDialog: NativeEquationDialog {
     var cancels = 0
     func insert(latex: String, pid: pid_t) async throws {
-        throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
+        throw PagesBridgeError.axElementNotFound(.closedEquationDialog)
     }
     func cancel(pid: pid_t) { cancels += 1 }
 }
@@ -531,7 +532,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     let shifter = TimeoutShifter()
     f.host.shifter = shifter
     let p = try pdf("x")
-    await #expect(throws: PagesBridgeError.insertedButNotFinished("its baseline could not be set (timeout waiting for More Text Options popover)")) {
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: .axTimeout(.moreTextOptionsPopover))) {
         try await f.host.commit(p)
     }
     #expect(f.keys.sent == commitKeys)
@@ -571,7 +572,7 @@ private struct FailingShifter: BaselineShifting {
     final class Counter { var n = 0 }
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         calls.n += 1
-        if calls.n == failOn { throw PagesBridgeError.axTimeout("More Text Options popover") }
+        if calls.n == failOn { throw PagesBridgeError.axTimeout(.moreTextOptionsPopover) }
         return ("0 pt", "0 pt")
     }
 }
@@ -2217,4 +2218,50 @@ private final class MenuShifter: BaselineShifting {
     #expect(f.host.target == .lastInsert)
     let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
     #expect(alert.message == "The equation is in the document, but not finished.")
+}
+
+private let commitSteps = ["front", "select", "caret", "paste", "default", "select_picture", "baseline"]
+
+/// #311: a commit's steps are spans in its trace, children of its root.
+@MainActor
+@Test func eachCommitStepIsASpanOfItsCommitsTrace() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    let lines = Lines()
+    try await Flow.$sinkOverride.withValue(sink) {
+        try await Diag.$observer.withValue({ _, _, line in lines.append(line) }) {
+            let root = Flow.begin(.commit)
+            try await Flow.$current.withValue(root) { try await f.host.commit(pdf("x")) }
+            root.end()
+        }
+    }
+    let root = try #require(sink.all.first { $0.name == "mtr.commit" })
+    let steps = sink.all.filter { commitSteps.contains($0.name) }
+    #expect(steps.map(\.name) == commitSteps)
+    #expect(steps.allSatisfy { $0.traceID == root.traceID && $0.parentID == root.spanID })
+    #expect(root.parentID == nil && root.outcome == .ok)
+    // The text line stays (#137), with the step names.
+    let times = lines.all.filter { $0.hasPrefix("commit times (ms): ") }
+    #expect(times.count == 1)
+    #expect(times.first.map { line in commitSteps.allSatisfy { line.contains("\($0) ") } && line.contains("total ") } == true)
+    // The log lines carry the trace's first 8 hex characters.
+    #expect(lines.all.contains { $0.contains("trace=\(root.traceID.short)") })
+}
+
+/// A commit with no flow around it (a direct call) is its own trace, and says how it ended.
+@MainActor
+@Test func aCommitWithNoFlowIsItsOwnTrace() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.selection.stuck = .shiftLeft // the picture is never selected: result not known
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        _ = try? await f.host.commit(pdf("x"))
+    }
+    let roots = sink.all.filter { $0.parentID == nil }
+    #expect(roots.map(\.name) == ["mtr.commit"])
+    #expect(roots.first?.outcome == .resultUnknown)
+    #expect(roots.first?.error == .insertNotConfirmed)
+    #expect(sink.all.allSatisfy { $0.traceID == roots.first?.traceID })
 }

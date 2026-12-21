@@ -11,11 +11,11 @@ import PagesBridge
     #expect(FrontApp.of(bundleID: nil, pages: Pages.bundleID, me: "dev.example.me") == .none)
 
     let lines = Lines()
-    Diag.observer = { _, _, line in lines.append(line) }
-    defer { Diag.observer = nil }
     let marker = "diag-test-\(UUID().uuidString)"
-    Diag.log(.hotkey, .notice, marker,
-             fields: ["front": .token(FrontApp.of(bundleID: "com.apple.Safari", pages: Pages.bundleID))])
+    Diag.$observer.withValue({ _, _, line in lines.append(line) }) {
+        Diag.log(.hotkey, .notice, marker,
+                 fields: ["front": .token(FrontApp.of(bundleID: "com.apple.Safari", pages: Pages.bundleID))])
+    }
     let mine = lines.all.filter { $0.hasPrefix(marker) }
     #expect(mine == ["\(marker) front=other"])
     #expect(!mine.joined().contains("com.apple.Safari"))
@@ -44,7 +44,7 @@ import PagesBridge
     #expect(!Diag.subsystem.isEmpty)
 }
 
-private final class Lines: @unchecked Sendable {
+final class Lines: @unchecked Sendable {
     private let lock = NSLock()
     private var lines: [String] = []
     func append(_ l: String) { lock.withLock { lines.append(l) } }

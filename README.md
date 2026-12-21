@@ -20,7 +20,7 @@ Check these before you install:
 | Mac | Apple silicon only. Intel Macs are not supported. |
 | macOS | macOS 15 (Sequoia) or later. Tested only on macOS 27.3. |
 | Pages | Pages must use **English** menus and labels. The app finds Pages controls by their English names, so it does not work when Pages uses another language. Tested with Pages 16.0 (Creator Studio). See [tested versions](docs/user-guide.md#tested-versions). |
-| Font | STIX Two Math. It comes with macOS; you do not need to install it. |
+| Font | STIX Two Math. It comes with macOS; you do not need to install it. If it is missing, the app says so and quits: install it again from [stipub/stixfonts](https://github.com/stipub/stixfonts). |
 | Permission | Accessibility, once (System Settings > Privacy & Security > Accessibility). The app needs it to paste the equation into Pages. See [Privacy](#privacy). |
 
 The app is not notarized by Apple yet, so macOS blocks it the first time you open it. The

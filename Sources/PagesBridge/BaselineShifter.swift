@@ -44,19 +44,23 @@ public struct BaselineShifter: Sendable {
     /// Returns the field value before and after.
     @discardableResult
     public func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
-        guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        // Menu items first: each open of the More Text Options popover grows Pages' SwiftUI
-        // AttributeGraph, and after many opens in a long session Pages aborted in
-        // -[NSPopover showRelativeToRect:] (#182). The popover is the fallback.
-        if let r = try applyByMenu(points: points, pid: pid) { return r }
-        return try applyByPopover(points: points, pid: pid)
+        try Flow.child(.baselineShift) {
+            guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+            // Menu items first: each open of the More Text Options popover grows Pages' SwiftUI
+            // AttributeGraph, and after many opens in a long session Pages aborted in
+            // -[NSPopover showRelativeToRect:] (#182). The popover is the fallback.
+            if let r = try applyByMenu(points: points, pid: pid) { return r }
+            return try applyByPopover(points: points, pid: pid)
+        }
     }
 
     @discardableResult
     public func applyFromDefault(points: Double, pid: pid_t) throws -> (before: String, after: String) {
-        guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        if let r = try applyByMenu(points: points, pid: pid, useDefault: false) { return r }
-        return try applyByPopover(points: points, pid: pid)
+        try Flow.child(.baselineShift) {
+            guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+            if let r = try applyByMenu(points: points, pid: pid, useDefault: false) { return r }
+            return try applyByPopover(points: points, pid: pid)
+        }
     }
 
     /// Format > Font > Baseline: Use Default (0), then Lower or Raise once per point (each
@@ -74,7 +78,7 @@ public struct BaselineShifter: Sendable {
         }
         let step = n < 0 ? "Lower" : "Raise"
         // Short calls, retried: Pages may still be in its stall after an activation (#137).
-        guard let items = try? AXElement.wait("Format > Font > Baseline", timeout: timeout + 3, { () -> (AXElement, AXElement)? in
+        guard let items = try? AXElement.wait(.baselineMenu, timeout: timeout + 3, { () -> (AXElement, AXElement)? in
             let format = app.element(kAXMenuBarAttribute)?.children.first { $0.string(kAXTitleAttribute) == "Format" }
             let baseline = item(item(format, "Font"), "Baseline")
             guard let use = item(baseline, "Use Default"), let move = item(baseline, step) else { return nil }
@@ -83,8 +87,8 @@ public struct BaselineShifter: Sendable {
         t.mark("find")
         AXUIElementSetMessagingTimeout(app.ref, Float(timeout))
         guard items.0.value(kAXEnabledAttribute) as? Bool != false else { return nil }
-        if useDefault { try items.0.perform(kAXPressAction, "Format > Font > Baseline > Use Default") }
-        for _ in 0..<abs(n) { try items.1.perform(kAXPressAction, "Format > Font > Baseline > \(step)") }
+        if useDefault { try items.0.perform(.press, .baselineUseDefault) }
+        for _ in 0..<abs(n) { try items.1.perform(.press, n < 0 ? .baselineLower : .baselineRaise) }
         t.mark("press")
         return ("?", Self.fieldText(points: points) + " (menu)")
     }
@@ -95,7 +99,7 @@ public struct BaselineShifter: Sendable {
         // Short calls, retried: right after an activation change Pages answers no AX call
         // for 1.5-2.3 s; a 2 s call waited out the whole timeout (#137).
         let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
-        guard let win = try? AXElement.wait("Pages window", timeout: timeout + 3, {
+        guard let win = try? AXElement.wait(.pagesWindow, timeout: timeout + 3, {
             app.element(kAXMainWindowAttribute) ?? app.element(kAXFocusedWindowAttribute)
         }) else { throw PagesBridgeError.noPagesWindow }
         // Pages answers again: the normal timeout for the steps that change things.
@@ -114,30 +118,30 @@ public struct BaselineShifter: Sendable {
         // 1. Format inspector visible.
         if shown == nil, win.find({ seg($0, "Text") }) == nil {
             if let fmt = win.find({ seg($0, "Format") }) {
-                if fmt.string(kAXValueAttribute) != "1" { try fmt.perform(kAXPressAction, "toolbar Format") }
+                if fmt.string(kAXValueAttribute) != "1" { try fmt.perform(.press, .formatToolbarButton) }
             } else {
                 // Toolbar hidden: View > Inspector > Format.
                 guard let bar = app.element(kAXMenuBarAttribute),
                       let view = bar.children.first(where: { $0.string(kAXTitleAttribute) == "View" }),
                       let insp = view.find({ $0.string(kAXTitleAttribute) == "Inspector" }),
                       let item = insp.find({ $0.role == kAXMenuItemRole && $0.string(kAXTitleAttribute) == "Format" })
-                else { throw PagesBridgeError.axElementNotFound("Format inspector (toolbar or View > Inspector > Format)") }
-                try item.perform(kAXPressAction, "View > Inspector > Format")
+                else { throw PagesBridgeError.axElementNotFound(.formatInspector) }
+                try item.perform(.press, .formatInspectorMenu)
             }
         }
         t.mark("format")
         if shown == nil {
             // 2. Text tab (present only when the selection is text, not an object; see #7).
-            let textTab = try AXElement.wait("Format > Text tab", timeout: timeout) { win.find { seg($0, "Text") } }
-            if textTab.string(kAXValueAttribute) != "1" { try textTab.perform(kAXPressAction, "Text tab") }
+            let textTab = try AXElement.wait(.formatTextTab, timeout: timeout) { win.find { seg($0, "Text") } }
+            if textTab.string(kAXValueAttribute) != "1" { try textTab.perform(.press, .textTab) }
             // 3. Style sub-tab.
             if moreButton() == nil, let style = win.find({ seg($0, "Style") }) {
-                try style.perform(kAXPressAction, "Style sub-tab")
+                try style.perform(.press, .styleSubTab)
             }
         }
         t.mark("tabs")
         // 4. Gear button -> popover.
-        let gear = try shown ?? AXElement.wait("More Text Options button", timeout: timeout) { moreButton() }
+        let gear = try shown ?? AXElement.wait(.moreTextOptionsButton, timeout: timeout) { moreButton() }
         t.mark("gear")
         func popover() -> AXElement? {
             win.find { p in
@@ -148,9 +152,9 @@ public struct BaselineShifter: Sendable {
         t.mark("open")
         defer {
             // Close the popover: AXCancel, else press the gear again.
-            if (try? pop.perform(kAXCancelAction, "popover")) == nil { try? gear.perform(kAXPressAction, "gear (close)") }
+            if (try? pop.perform(.cancel, .popover)) == nil { try? gear.perform(.press, .gearClose) }
             // Gone when its element no longer answers: one AX call per poll, not a tree walk.
-            _ = try? AXElement.wait("popover to close", timeout: 1.0, interval: 0.01) { pop.role.isEmpty ? true : nil }
+            _ = try? AXElement.wait(.popoverClose, timeout: 1.0, interval: 0.01) { pop.role.isEmpty ? true : nil }
             t.mark("close")
         }
         // 5. The text field after the "Baseline Shift" label.
@@ -158,18 +162,18 @@ public struct BaselineShifter: Sendable {
         guard let li = kids.firstIndex(where: {
             $0.role == kAXStaticTextRole && $0.string(kAXValueAttribute) == Self.fieldLabel
         }), let field = kids[(li + 1)...].first(where: { $0.role == kAXTextFieldRole })
-        else { throw PagesBridgeError.axElementNotFound("Baseline Shift field") }
+        else { throw PagesBridgeError.axElementNotFound(.baselineShiftField) }
 
         t.mark("field")
         let before = field.string(kAXValueAttribute)
         let text = Self.fieldText(points: points)
-        try? field.set(kAXFocusedAttribute, kCFBooleanTrue, "Baseline Shift focus")
-        try field.set(kAXValueAttribute, text as CFString, "Baseline Shift")
-        try field.perform(kAXConfirmAction, "Baseline Shift")
+        try? field.set(.focused, kCFBooleanTrue, .baselineShiftFocus)
+        try field.set(.value, text as CFString, .baselineShift)
+        try field.perform(.confirm, .baselineShift)
         var last = before
         let after: String
         do {
-            after = try AXElement.wait("Baseline Shift value", timeout: timeout, interval: 0.01) { () -> String? in
+            after = try AXElement.wait(.baselineShiftValue, timeout: timeout, interval: 0.01) { () -> String? in
                 last = field.string(kAXValueAttribute)
                 return Self.parse(last) == Self.parse(text) ? last : nil
             }
@@ -188,18 +192,18 @@ public struct BaselineShifter: Sendable {
         if let pop = popover() { return pop }
         for attempt in 1...2 {
             Self.scrollIntoView(gear)
-            try gear.perform(kAXPressAction, "More Text Options button")
+            try gear.perform(.press, .moreTextOptionsButton)
             do {
-                return try AXElement.wait("More Text Options popover", timeout: timeout) { popover() }
+                return try AXElement.wait(.moreTextOptionsPopover, timeout: timeout) { popover() }
             } catch where attempt == 1 {
                 continue
             }
         }
         // A popover that comes late would take the next keys: close it.
-        if let late = popover(), (try? late.perform(kAXCancelAction, "late popover")) == nil {
-            try? gear.perform(kAXPressAction, "gear (close)")
+        if let late = popover(), (try? late.perform(.cancel, .latePopover)) == nil {
+            try? gear.perform(.press, .gearClose)
         }
-        throw PagesBridgeError.axTimeout("More Text Options popover")
+        throw PagesBridgeError.axTimeout(.moreTextOptionsPopover)
     }
 
     /// Scrolls the inspector so `element` is fully in view, if it is not.
@@ -208,7 +212,7 @@ public struct BaselineShifter: Sendable {
         while let a = area, a.role != kAXScrollAreaRole { area = a.element(kAXParentAttribute) }
         guard let area, let bar = area.element(kAXVerticalScrollBarAttribute),
               let f = element.frame, let visible = area.frame, !isVisible(f, in: visible) else { return }
-        try? bar.set(kAXValueAttribute, 0 as CFNumber, "inspector scroll to top")
+        try? bar.set(.value, 0 as CFNumber, .inspectorScroll)
     }
 
     /// True when `rect` lies fully inside `visible` (screen coordinates).
@@ -237,6 +241,10 @@ extension BaselineShifter: BaselineShifting {
     /// Format > Font > Baseline > Use Default: one menu press, no popover (#137). Pages
     /// sets the Baseline Shift to 0 with it (checked on screen).
     public func reset(pid: pid_t) throws -> String {
+        try Flow.child(.baselineShift) { try resetByMenu(pid: pid) }
+    }
+
+    private func resetByMenu(pid: pid_t) throws -> String {
         guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         var t = StepTimes()
         defer { Diag.log(.baseline, .info, "baseline use default times (ms): \(t)") }
@@ -246,12 +254,12 @@ extension BaselineShifter: BaselineShifting {
         func item(_ menu: AXElement?, _ title: String) -> AXElement? {
             menu?.children.first?.children.first { $0.string(kAXTitleAttribute) == title }
         }
-        let use = try AXElement.wait("Format > Font > Baseline > Use Default", timeout: timeout + 3) { () -> AXElement? in
+        let use = try AXElement.wait(.baselineUseDefault, timeout: timeout + 3) { () -> AXElement? in
             let format = app.element(kAXMenuBarAttribute)?.children.first { $0.string(kAXTitleAttribute) == "Format" }
             return item(item(item(format, "Font"), "Baseline"), "Use Default")
         }
         t.mark("find")
-        try use.perform(kAXPressAction, "Format > Font > Baseline > Use Default")
+        try use.perform(.press, .baselineUseDefault)
         t.mark("press")
         return "Use Default"
     }

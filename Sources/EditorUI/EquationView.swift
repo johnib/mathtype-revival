@@ -261,6 +261,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// MathType shortcuts and key sequences (Cmd+T…, Cmd+G…).
     public let keys = EditorKeyHandler()
 
+    /// Runs the toolbar keys (Cmd+F5..F10, #354); the window controller sets it. False: not done.
+    public var onToolbarCommand: ((EditorCommand) -> Bool)?
+
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // TeX entry: the keys are text (Cmd keys still reach the menus).
         if texEntry != nil { return super.performKeyEquivalent(with: event) }
@@ -319,10 +322,40 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         let result = keys.handle(event)
         onChange?(self) // shows or clears the pending prefix
         switch result {
-        case .command(let c): perform(c); return true
+        case .command(let c):
+            // A toolbar part that does not show takes no keyboard (#354).
+            if !perform(c), case .focusToolbar = c { NSSound.beep() }
+            return true
         case .prefixPending: return true
         case .cancelled: NSSound.beep(); return true
         case .passThrough: return false
+        }
+    }
+
+    /// A key that the toolbar does not use while it has the keyboard (#354). Cmd+F5..F10 run
+    /// here and leave the keyboard in the toolbar; another shortcut, or typing, brings the
+    /// keyboard back to the equation first. `keyEquivalent`: a key with Cmd or Control, which
+    /// the menus get when no shortcut takes it. Returns true when the key was used.
+    public func handleKeyFromToolbar(_ event: NSEvent, keyEquivalent: Bool) -> Bool {
+        let result = keys.handle(event)
+        onChange?(self)
+        switch result {
+        case .command(let c):
+            switch c {
+            case .focusToolbar, .bringTabToFront:
+                if !perform(c) { NSSound.beep() }
+            default:
+                window?.makeFirstResponder(self)
+                perform(c)
+            }
+            return true
+        case .prefixPending: return true
+        case .cancelled: NSSound.beep(); return true
+        case .passThrough:
+            if keyEquivalent { return false }
+            window?.makeFirstResponder(self)
+            interpretKeyEvents([event])
+            return true
         }
     }
 
@@ -400,6 +433,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .align(let a): return perform(EditCommand.align(a))
         case .verticalAlign(let v): return perform(EditCommand.verticalAlign(v))
         case .rotateFenceAlignment: return perform(EditCommand.rotateFenceAlignment)
+        case .focusToolbar, .bringTabToFront: return onToolbarCommand?(command) ?? false
         case .nudge(let d):
             // One pixel at the current zoom (M5 p.104), y up.
             let step = Double(1 / zoom)

@@ -23,7 +23,8 @@ import Testing
                                KeyBindingTable.greekPrefixStroke, KeyBindingTable.integralPrefix,
                                KeyBindingTable.barPrefix, KeyBindingTable.symbolPrefix,
                                KeyBindingTable.symbolPrefix2, KeyBindingTable.doubleStruckPrefix,
-                               .letter("b", .command), .letter("u", .command), .letter("u", [.command, .option])])
+                               .letter("b", .command), .letter("u", .command), .letter("u", [.command, .option]),
+                               .code(KeyCodes.f10, .command)])
     let singles = Set(table.bindings.filter { $0.sequence.count == 1 }.map { $0.sequence[0] })
     #expect(singles.isDisjoint(with: table.prefixes))
     #expect(table.bindings.allSatisfy { (1...2).contains($0.sequence.count) })

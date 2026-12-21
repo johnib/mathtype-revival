@@ -1,15 +1,21 @@
 #!/bin/bash
-# Release build -> build/MathTypeRevival.app (menu bar app).
-# Signing: the identity "MathType Revival Local Signing" if the keychain has it (see CONTRIBUTING.md),
-# else ad-hoc. Accessibility permission follows a stable signature, so with the local identity
-# the permission stays across rebuilds; an ad-hoc build must be allowed again each time (#26).
+# Release build -> build/MathTypeRevival.app (menu bar app), with the mtr CLI in
+# Contents/MacOS/mtr and its man page and completions in Contents/Resources (the cask links
+# them).
+# Signing: DEVELOPER_ID if set (a public release, see scripts/release.sh); else the identity
+# "MathType Revival Local Signing" if the keychain has it (see CONTRIBUTING.md); else ad-hoc.
+# Accessibility permission follows a stable signature, so with the local identity the
+# permission stays across rebuilds; an ad-hoc build must be allowed again each time (#26).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 PRODUCT=MathTypeRevival
 BUNDLE_ID=com.example.mathtyperevival
-VERSION=0.1.0
+VERSION=$(scripts/version.sh)
+# CFBundleVersion: a build number that only goes up (the commit count), unless BUILD_NUMBER is set.
+BUILD_NUMBER=${BUILD_NUMBER:-$(git rev-list --count HEAD)}
+[[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || { echo "bundle.sh: BUILD_NUMBER must be a whole number" >&2; exit 1; }
 # The display name lives in one place: AppInfo.name in Sources/EditorUI/AppInfo.swift.
 APP_NAME=$(sed -n 's/.*static let name = "\(.*\)".*/\1/p' Sources/EditorUI/AppInfo.swift)
 [ -n "$APP_NAME" ] || { echo "bundle.sh: cannot read AppInfo.name" >&2; exit 1; }
@@ -17,14 +23,27 @@ APP_NAME=$(sed -n 's/.*static let name = "\(.*\)".*/\1/p' Sources/EditorUI/AppIn
 COPYRIGHT=$(sed -n 's/^\(Copyright (c) .*\)$/\1/p' LICENSE | head -1)
 [ -n "$COPYRIGHT" ] || { echo "bundle.sh: cannot read the copyright line from LICENSE" >&2; exit 1; }
 
+# Before the build, so a missing Developer ID stops at once.
+SIGN_IDENTITY=$(scripts/signing-identity.sh)
+
 swift build -c release --product "$PRODUCT"
-BIN="$(swift build -c release --show-bin-path)/$PRODUCT"
+swift build -c release --product mtr
+BIN_DIR="$(swift build -c release --show-bin-path)"
 
 APP="build/$PRODUCT.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/$PRODUCT"
+cp "$BIN_DIR/$PRODUCT" "$APP/Contents/MacOS/$PRODUCT"
+cp "$BIN_DIR/mtr" "$APP/Contents/MacOS/mtr"
 cp LICENSE NOTICE "$APP/Contents/Resources/"
+# mtr's man page and shell completions (the cask links them; see share/).
+cp share/man/man1/mtr.1 share/completions/_mtr share/completions/mtr.bash "$APP/Contents/Resources/"
+# The app icon, from the icon the code draws (StatusIcon.appIcon): one source (#279).
+ICONSET="build/AppIcon.iconset"
+rm -rf "$ICONSET"
+"$BIN_DIR/$PRODUCT" --write-iconset "$ICONSET"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,13 +52,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleExecutable</key><string>$PRODUCT</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>$APP_NAME</string>
     <key>CFBundleDisplayName</key><string>$APP_NAME</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
@@ -51,13 +71,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-SIGN_IDENTITY="MathType Revival Local Signing"
-if security find-identity -p codesigning | grep -qF "\"$SIGN_IDENTITY\""; then
-    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
+# The nested mtr is signed first, then the app around it.
+sign() { codesign --force "$@" "$APP/Contents/MacOS/mtr" && codesign --force "$@" "$APP"; }
+if [ -n "${DEVELOPER_ID:-}" ]; then
+    # A public release (scripts/release.sh): Developer ID, hardened runtime, secure timestamp.
+    sign --sign "$SIGN_IDENTITY" --options runtime --timestamp
+    echo "signed with \"$SIGN_IDENTITY\" (hardened runtime)"
+elif [ "$SIGN_IDENTITY" != "-" ]; then
+    sign --sign "$SIGN_IDENTITY" --timestamp=none
     echo "signed with \"$SIGN_IDENTITY\""
 else
-    codesign --force --sign - --timestamp=none "$APP"
-    echo "signed ad-hoc (no \"$SIGN_IDENTITY\" identity; Accessibility must be allowed again after each build)"
+    sign --sign - --timestamp=none
+    echo "signed ad-hoc (no local signing identity; Accessibility must be allowed again after each build)"
 fi
-codesign --verify --strict "$APP"
-echo "built $APP ($APP_NAME $VERSION)"
+codesign --verify --strict --deep "$APP"
+echo "built $APP ($APP_NAME $VERSION, build $BUILD_NUMBER)"

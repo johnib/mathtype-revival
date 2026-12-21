@@ -149,7 +149,15 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     ("⌘K 4", [Keys.letter("k", .command), Keys.digit("4")], .emSpace),
     // Fence alignment (K7 Ctrl+Shift+A, #219).
     ("⌘⇧A", [Keys.letter("a", [.command, .shift])], .rotateFenceAlignment),
-]
+    // Toolbar focus (M5 p.35, TB7, #354).
+    ("⌘F5", [Keys.function(KeyCodes.f5, .command)], .focusToolbar(.symbolPalettes)),
+    ("⌘F6", [Keys.function(KeyCodes.f6, .command)], .focusToolbar(.templatePalettes)),
+    ("⌘F7", [Keys.function(KeyCodes.f7, .command)], .focusToolbar(.smallBar)),
+    ("⌘F8", [Keys.function(KeyCodes.f8, .command)], .focusToolbar(.largeTabbedBar)),
+    ("⌘F9", [Keys.function(KeyCodes.f9, .command)], .focusToolbar(.smallTabbedBar)),
+] + (1...9).map { n in
+    ("⌘F10 \(n)", [Keys.function(KeyCodes.f10, .command), Keys.digit(Character("\(n)"))], .bringTabToFront(n - 1))
+}
 
 @MainActor
 @Test(.noVisibleWindows) func everySpecShortcutGivesItsCommand() {

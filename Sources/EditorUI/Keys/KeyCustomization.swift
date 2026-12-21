@@ -113,7 +113,7 @@ public enum KeyboardCommands {
 
     /// The categories in list order.
     public static let categories = ["Templates", "Symbols", "Embellishments", "Matrices", "Styles", "Sizes",
-                                    "Spaces", "Moving and editing"]
+                                    "Spaces", "Moving and editing", "Toolbar"]
 
     static func category(_ c: EditorCommand) -> String {
         switch c {
@@ -124,6 +124,7 @@ public enum KeyboardCommands {
         case .smaller, .larger: "Sizes"
         case .thinSpace, .thickSpace, .zeroSpace, .onePointSpace, .emSpace: "Spaces"
         case .nextSlot, .previousSlot, .nudge, .align, .verticalAlign, .rotateFenceAlignment: "Moving and editing"
+        case .focusToolbar, .bringTabToFront: "Toolbar"
         default: "Templates"
         }
     }
@@ -166,6 +167,8 @@ public enum KeyboardCommands {
         case .onePointSpace: return "1-point space"
         case .emSpace: return "Em space"
         case .rotateFenceAlignment: return "Next fence alignment"
+        case .focusToolbar(let part): return "Toolbar: \(part.title)"
+        case .bringTabToFront(let i): return "Toolbar: tab \(i + 1)"
         default:
             return String(describing: c).replacingOccurrences(of: "MathCore.", with: "")
                 .replacingOccurrences(of: "EditorUI.", with: "")
