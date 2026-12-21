@@ -140,6 +140,10 @@ struct EditorRun {
             if case .matrix(let r, _) = t.kind, !t.rowAlignments.isEmpty, t.rowAlignments.count != r {
                 return "matrix with \(r) rows has \(t.rowAlignments.count) row alignments"
             }
+            if case .matrix(let r, let c) = t.kind, (!t.rowLines.isEmpty && t.rowLines.count != r - 1)
+                || (!t.columnLines.isEmpty && t.columnLines.count != c - 1) {
+                return "matrix \(r) x \(c) has \(t.rowLines.count) row lines and \(t.columnLines.count) column lines"
+            }
         }
         return nil
     }

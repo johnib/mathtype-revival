@@ -330,27 +330,20 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .matrixDialog:
             guard let spec = matrixPrompt(MatrixSpec(rows: 2, columns: 2)) else { return false }
             guard perform(.insertTemplate(.matrix(rows: spec.rows, columns: spec.columns))) else { return false }
-            if spec.columnAlignment != Template.defaultColumnAlignment || spec.rowAlignment != .baseline {
-                setMatrixAlignment(spec.columnAlignment, rows: spec.rowAlignment)
-            }
+            setMatrixFormat(spec)
             return true
         case .vectorDialog(let row):
             guard let n = vectorLengthPrompt(row, 3) else { return false }
             return perform(.insertTemplate(row ? .matrix(rows: 1, columns: n) : .matrix(rows: n, columns: 1)))
         case .changeMatrix:
             guard let current = state.currentMatrixSize else { NSSound.beep(); return false }
-            let start = MatrixSpec(rows: current.rows, columns: current.columns,
-                                   columnAlignment: currentMatrix?.alignment(column: 0) ?? Template.defaultColumnAlignment,
-                                   rowAlignment: currentMatrix?.rowAlignment(0) ?? .baseline)
-            guard let spec = matrixPrompt(start) else { return false }
+            guard let t = currentMatrix, let spec = matrixPrompt(MatrixSpec(t)) else { return false }
             var changed = false
             if (spec.rows, spec.columns) != (current.rows, current.columns) {
                 changed = perform(EditCommand.resizeMatrix(rows: spec.rows, columns: spec.columns))
             }
-            if spec.columnAlignment != start.columnAlignment || spec.rowAlignment != start.rowAlignment
-                || hasMixedAlignment {
-                if setMatrixAlignment(spec.columnAlignment, rows: spec.rowAlignment) { changed = true }
-            }
+            // Mixed column (or row) alignments become the one the dialog shows.
+            if setMatrixFormat(spec) { changed = true }
             return changed
         default:
             return false
@@ -370,27 +363,23 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// The innermost matrix around the insertion point.
     var currentMatrix: Template? { matrixLocation(in: state.equation, cursor: state.cursor)?.template }
 
-    /// True when the columns, or the rows, of the innermost matrix differ in alignment.
-    private var hasMixedAlignment: Bool {
-        guard let t = currentMatrix, case .matrix(let rows, let cols) = t.kind else { return false }
-        return Set((0..<cols).map { t.alignment(column: $0) }).count > 1
-            || Set((0..<rows).map { t.rowAlignment($0) }).count > 1
-    }
-
-    /// Sets every column of the innermost matrix to `a` and every row to `rows` (Matrix
-    /// dialog), as one undo step.
+    /// Sets the innermost matrix from the Matrix dialog, as one undo step: every column to the
+    /// column alignment, every row to the row alignment, equal widths / heights, partition lines.
     @discardableResult
-    func setMatrixAlignment(_ a: HAlignment, rows rowAlignment: RowAlignment = .baseline) -> Bool {
+    func setMatrixFormat(_ spec: MatrixSpec) -> Bool {
         var s = state
         let ok = s.edit { eq, cursor, _ in
             guard let m = matrixLocation(in: eq, cursor: cursor),
                   case .matrix(let rows, let cols) = m.template.kind else { return false }
             var t = m.template
-            let all = Array(repeating: a, count: cols), allRows = Array(repeating: rowAlignment, count: rows)
-            guard (0..<cols).map({ t.alignment(column: $0) }) != all
-                || (0..<rows).map({ t.rowAlignment($0) }) != allRows else { return false }
-            t.alignments = a == Template.defaultColumnAlignment ? [] : all
-            t.rowAlignments = rowAlignment == .baseline ? [] : allRows
+            let a = spec.columnAlignment, r = spec.rowAlignment
+            t.alignments = a == Template.defaultColumnAlignment ? [] : Array(repeating: a, count: cols)
+            t.rowAlignments = r == .baseline ? [] : Array(repeating: r, count: rows)
+            t.equalColumnWidths = spec.equalColumnWidths
+            t.equalRowHeights = spec.equalRowHeights
+            t.columnLines = Template.normalized(spec.columnLines, count: cols - 1)
+            t.rowLines = Template.normalized(spec.rowLines, count: rows - 1)
+            guard t != m.template else { return false }
             return eq.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
         }
         guard ok else { return false }

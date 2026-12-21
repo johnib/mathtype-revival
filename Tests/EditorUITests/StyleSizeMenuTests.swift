@@ -500,6 +500,7 @@ extension StyleSizeMenuTests {
         .strikeThroughThickness: (30, eq(.char(Char("x", embellishments: [.strikeThrough])))),
         .radicalStrokeThickness: (30, root),
         .horizontalFenceGap: (60, eq(t(.parentheses, x))),
+        .matrixLineThickness: (30, eq(.template(Template(kind: .matrix(rows: 1, columns: 2), slots: [x, x], columnLines: [.solid])))),
     ]
     // Every row is wired or marked as not used.
     for dim in SpacingDimension.allCases {

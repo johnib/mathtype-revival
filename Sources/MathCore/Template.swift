@@ -177,6 +177,22 @@ public enum RowAlignment: String, Codable, CaseIterable, Sendable {
     case top, baseline, bottom
 }
 
+/// Matrix dialog: a partition line between two rows or two columns (#164). A click in the
+/// dialog's preview cycles solid -> dashed -> dotted -> none (DL7 picture).
+public enum MatrixLine: String, Codable, CaseIterable, Sendable {
+    case none, solid, dashed, dotted
+
+    /// The next style a click gives.
+    public var next: MatrixLine {
+        switch self {
+        case .none: .solid
+        case .solid: .dashed
+        case .dashed: .dotted
+        case .dotted: .none
+        }
+    }
+}
+
 extension Slot {
     /// Where a line splits for Align At = (`equals`) or Align At . (`decimal`), as an item index
     /// in this slot (#164). Equals: before the first relation symbol (=, <, ≤, ≈…) that is not
@@ -459,15 +475,25 @@ public struct Template: Equatable, Sendable {
     public var verticalAlignment: VAlignment = .center
     /// Matrix: one per row (Matrix dialog, Row alignment). Empty: all Baseline.
     public var rowAlignments: [RowAlignment] = []
+    /// Matrix dialog: Equal column widths / Equal row heights (#164).
+    public var equalColumnWidths = false
+    public var equalRowHeights = false
+    /// Matrix partition lines: `columnLines[i]` is between columns i and i+1, `rowLines[i]`
+    /// between rows i and i+1. Empty: no lines (#164).
+    public var columnLines: [MatrixLine] = []
+    public var rowLines: [MatrixLine] = []
 
     public init(kind: TemplateKind, slots: [Slot], alignments: [HAlignment] = [],
-                verticalAlignment: VAlignment = .center, rowAlignments: [RowAlignment] = []) {
+                verticalAlignment: VAlignment = .center, rowAlignments: [RowAlignment] = [],
+                columnLines: [MatrixLine] = [], rowLines: [MatrixLine] = []) {
         precondition(kind.accepts(slotCount: slots.count), "\(kind) cannot have \(slots.count) slots")
         self.kind = kind
         self.slots = slots
         self.alignments = alignments
         self.verticalAlignment = verticalAlignment
         self.rowAlignments = rowAlignments
+        self.columnLines = columnLines
+        self.rowLines = rowLines
     }
 
     /// A template with empty slots, sized for a parent slot of size `parent`.
@@ -492,6 +518,17 @@ public struct Template: Equatable, Sendable {
     public static let defaultPileAlignment = HAlignment.left
     /// Default matrix column alignment (Matrix dialog default: Center).
     public static let defaultColumnAlignment = HAlignment.center
+
+    /// The line after matrix column `i` (none when not set).
+    public func columnLine(_ i: Int) -> MatrixLine { i < columnLines.count ? columnLines[i] : .none }
+    /// The line after matrix row `i` (none when not set).
+    public func rowLine(_ i: Int) -> MatrixLine { i < rowLines.count ? rowLines[i] : .none }
+
+    /// Lines for `n` boundaries, stored as none when all are none.
+    public static func normalized(_ lines: [MatrixLine], count n: Int) -> [MatrixLine] {
+        let out = (0..<max(n, 0)).map { $0 < lines.count ? lines[$0] : .none }
+        return out.allSatisfy { $0 == .none } ? [] : out
+    }
 
     /// Alignment of matrix row `row` (Baseline when not set).
     public func rowAlignment(_ row: Int) -> RowAlignment {
@@ -568,7 +605,7 @@ public struct Template: Equatable, Sendable {
 extension Template: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, slots, open, close, `operator`, limits, bar, accent, arrow, labels, rows, columns, sides, align, scripts
-        case valign, rowAlign
+        case valign, rowAlign, equalColumns, equalRows, columnLines, rowLines
     }
 
     public init(from decoder: Decoder) throws {
@@ -613,6 +650,10 @@ extension Template: Codable {
         alignments = try c.decodeIfPresent([HAlignment].self, forKey: .align) ?? []
         verticalAlignment = try c.decodeIfPresent(VAlignment.self, forKey: .valign) ?? .center
         rowAlignments = try c.decodeIfPresent([RowAlignment].self, forKey: .rowAlign) ?? []
+        equalColumnWidths = try c.decodeIfPresent(Bool.self, forKey: .equalColumns) ?? false
+        equalRowHeights = try c.decodeIfPresent(Bool.self, forKey: .equalRows) ?? false
+        columnLines = try c.decodeIfPresent([MatrixLine].self, forKey: .columnLines) ?? []
+        rowLines = try c.decodeIfPresent([MatrixLine].self, forKey: .rowLines) ?? []
         guard kind.accepts(slotCount: slots.count) else {
             throw DecodingError.dataCorruptedError(forKey: .slots, in: c,
                                                    debugDescription: "\(name) cannot have \(slots.count) slots")
@@ -646,6 +687,10 @@ extension Template: Codable {
         if !alignments.isEmpty { try c.encode(alignments, forKey: .align) }
         if verticalAlignment != .center { try c.encode(verticalAlignment, forKey: .valign) }
         if !rowAlignments.isEmpty { try c.encode(rowAlignments, forKey: .rowAlign) }
+        if equalColumnWidths { try c.encode(true, forKey: .equalColumns) }
+        if equalRowHeights { try c.encode(true, forKey: .equalRows) }
+        if !columnLines.isEmpty { try c.encode(columnLines, forKey: .columnLines) }
+        if !rowLines.isEmpty { try c.encode(rowLines, forKey: .rowLines) }
     }
 }
 

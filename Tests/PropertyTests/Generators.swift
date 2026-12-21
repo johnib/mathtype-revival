@@ -123,7 +123,15 @@ struct EquationGenerator {
         default: break
         }
         if case .matrix(let r, _) = k, rng.chance(0.3) { rows = (0..<r).map { _ in rng.pick(RowAlignment.allCases) } }
-        return Template(kind: k, slots: slots, alignments: alignments, verticalAlignment: vertical, rowAlignments: rows)
+        var t = Template(kind: k, slots: slots, alignments: alignments, verticalAlignment: vertical, rowAlignments: rows)
+        // Matrix dialog: equal sizes and partition lines.
+        if case .matrix(let r, let c) = k, rng.chance(0.3) {
+            t.equalColumnWidths = rng.chance(0.5)
+            t.equalRowHeights = rng.chance(0.5)
+            t.columnLines = Template.normalized((0..<(c - 1)).map { _ in rng.pick(MatrixLine.allCases) }, count: c - 1)
+            t.rowLines = Template.normalized((0..<(r - 1)).map { _ in rng.pick(MatrixLine.allCases) }, count: r - 1)
+        }
+        return t
     }
 }
 
@@ -185,8 +193,10 @@ enum Shrink {
                     var tp2 = tp; tp2.alignments = []
                     var t = s; t.items[i] = .template(tp2); out.append(t)
                 }
-                if tp.verticalAlignment != .center || !tp.rowAlignments.isEmpty {
+                if tp.verticalAlignment != .center || !tp.rowAlignments.isEmpty || !tp.columnLines.isEmpty
+                    || !tp.rowLines.isEmpty || tp.equalColumnWidths || tp.equalRowHeights {
                     var tp2 = tp; tp2.verticalAlignment = .center; tp2.rowAlignments = []
+                    tp2.columnLines = []; tp2.rowLines = []; tp2.equalColumnWidths = false; tp2.equalRowHeights = false
                     var t = s; t.items[i] = .template(tp2); out.append(t)
                 }
                 if case .pile = tp.kind, tp.slots.count > 1 {

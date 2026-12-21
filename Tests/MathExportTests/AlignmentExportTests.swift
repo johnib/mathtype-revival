@@ -33,3 +33,17 @@ private let pile = Template(.pile, [Slot(text: "a=b"), Slot(text: "cc<d"), Slot(
     let mo = MathMLWriter.mathML(eq(m))
     #expect(mo.contains("<mtable columnalign=\"center right left\" align=\"baseline -1\" columnspacing=\"0.8em 0em\" rowalign=\"top baseline\">"), "\(mo)")
 }
+
+@Test func partitionLinesAndEqualSizesInLaTeXAndMathML() {
+    let cells = ["a", "b", "c", "d"].map { Slot(text: $0) }
+    let m = Template(kind: .matrix(rows: 2, columns: 2), slots: cells, columnLines: [.solid], rowLines: [.dotted])
+    #expect(LaTeXWriter.latex(eq(m)) == "\\begin{array}{c|c}a&b\\\\\\hline c&d\\end{array}")
+    let out = MathMLWriter.mathML(eq(m))
+    #expect(out.contains("<mtable columnalign=\"center center\" columnlines=\"solid\" rowlines=\"dashed\">"), "\(out)")
+    var e = Template(kind: .matrix(rows: 1, columns: 2), slots: [Slot(text: "a"), Slot(text: "b")])
+    e.equalColumnWidths = true
+    e.equalRowHeights = true
+    let eo = MathMLWriter.mathML(eq(e))
+    #expect(eo.contains("equalrows=\"true\" equalcolumns=\"true\""), "\(eo)")
+    #expect(LaTeXWriter.latex(eq(e)) == "\\begin{matrix}a&b\\end{matrix}", "no LaTeX form")
+}

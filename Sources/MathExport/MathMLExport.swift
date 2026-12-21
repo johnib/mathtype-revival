@@ -149,13 +149,17 @@ public enum MathMLWriter {
             columns = c
             align = (0..<c).map { t.alignment(column: $0) }
             guard align.contains(where: { $0 != .center }) || t.verticalAlignment != .center
-                    || (0..<r).contains(where: { t.rowAlignment($0) != .baseline }) else { return nil }
+                    || (0..<r).contains(where: { t.rowAlignment($0) != .baseline })
+                    || !t.columnLines.isEmpty || !t.rowLines.isEmpty || t.equalColumnWidths || t.equalRowHeights
+            else { return nil }
         default: return nil
         }
-        var names: [String] = [], gaps: [String] = []
-        for a in align {
-            if !names.isEmpty { gaps.append("0.8em") }
-            if a.splits { names += ["right", "left"]; gaps.append("0em") } else { names.append(a.rawValue) }
+        // MathML has no dotted line: dotted is dashed.
+        func mathMLLine(_ l: MatrixLine) -> String { l == .solid ? "solid" : l == .none ? "none" : "dashed" }
+        var names: [String] = [], gaps: [String] = [], lines: [String] = []
+        for (c, a) in align.enumerated() {
+            if !names.isEmpty { gaps.append("0.8em"); lines.append(mathMLLine(t.columnLine(c - 1))) }
+            if a.splits { names += ["right", "left"]; gaps.append("0em"); lines.append("none") } else { names.append(a.rawValue) }
         }
         var attrs = ""
         switch t.verticalAlignment {
@@ -164,8 +168,16 @@ public enum MathMLWriter {
         case .center: break
         }
         if align.contains(where: \.splits) { attrs += " columnspacing=\"\(gaps.joined(separator: " "))\"" }
-        if case .matrix(let r, _) = t.kind, !t.rowAlignments.isEmpty {
-            attrs += " rowalign=\"\((0..<r).map { t.rowAlignment($0).rawValue }.joined(separator: " "))\""
+        if case .matrix(let r, _) = t.kind {
+            if !t.rowAlignments.isEmpty {
+                attrs += " rowalign=\"\((0..<r).map { t.rowAlignment($0).rawValue }.joined(separator: " "))\""
+            }
+            if !t.columnLines.isEmpty { attrs += " columnlines=\"\(lines.joined(separator: " "))\"" }
+            if !t.rowLines.isEmpty {
+                attrs += " rowlines=\"\((0..<(r - 1)).map { mathMLLine(t.rowLine($0)) }.joined(separator: " "))\""
+            }
+            if t.equalRowHeights { attrs += " equalrows=\"true\"" }
+            if t.equalColumnWidths { attrs += " equalcolumns=\"true\"" }
         }
         let cells = t.slots.indices.map { i -> String in
             let a = align[i % columns], slot = t.slots[i]

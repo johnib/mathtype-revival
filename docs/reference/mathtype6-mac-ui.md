@@ -272,14 +272,14 @@ Labels 8-30 are our readable form of the EQP key (best guess, not verified on 6.
 The code (SpacingDimension.factoryValue, Spacing in FontTable.swift) uses exactly these 30 values.
 
 How each row reaches the layout (EditorSettings.layoutSpacing, #88, #157):
-- Set directly (the layout field is in % of the size): rows 1, 2, 3, 12, 16, 20, 22, 24, 26, 27.
+- Set directly (the layout field is in % of the size): rows 1, 2, 3, 12, 16, 20, 22, 24, 26, 27, 28 (#164).
 - Scale (layout value x row value / factory value), so the factory values keep the STIX Two Math MATH
   layout: 4, 5, 6, 7, 8, 10, 11, 13, 14 (fractions in Subscript and Sub-subscript slots), 15, 17 (binary,
   relation and big operator spaces), 18 (function and punctuation spaces, best guess), 21, 29, 30.
 - 19 Character width: that % of the slot size after each character. 25 Prime height: primes move up by
   (value - 45)% of the slot size.
 - No layout meaning here, marked "(not used)" in the dialog: 9 (a limit is one line), 23 (the radical is
-  the STIX glyph at its own width), 28 (no matrix partition lines yet).
+  the STIX glyph at its own width).
 
 Automatic spacing between items (not a Define Spacing row; "Operator spacing 100% of normal" scales it):
 | Item | Code value | Evidence |
@@ -398,6 +398,7 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 15 | Define Sizes, Matrix, Workspace Preferences dialogs | 7.x Windows pictures (section 6) | DL7 |
 | 16 | Align At = / Align At . (#164) | Split before the first relation symbol not inside a template (=, <, ≤…), or before the first "."; a line without one ends at the alignment point (`Slot.alignmentSplit`) | MathType 7 "relation align" / "decimal align" docs; the no-split rule is ours |
 | 17 | Align At Top / Bottom (#164) | Top: the first line's baseline on the baseline; Bottom: the last line's (`M4Layout.grid`) | MathType 7 docs; LaTeX `array[t]` / `[b]` mean the same |
+| 18 | Matrix partition lines (#164) | Only between cells (no outer border); dashed = dashes of 4 line widths with gaps of 2, dotted = squares with gaps of 2 (`M4Layout.lineRects`) | DL7 picture shows lines between cells; dash lengths are ours |
 
 ### Screenshots to take on the 6.7h machine
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.

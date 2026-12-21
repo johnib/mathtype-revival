@@ -487,27 +487,34 @@ public struct EditorState: Equatable, Sendable {
         var cells = (0..<rows).map { r in Array(t.slots[(r * cols)..<((r + 1) * cols)]) }
         var aligns = (0..<cols).map { t.alignment(column: $0) }
         var rowAligns = (0..<rows).map { t.rowAlignment($0) }
+        // Partition lines: one per boundary; a new row or column brings a boundary with no line.
+        var rowLines = (0..<(rows - 1)).map { t.rowLine($0) }
+        var colLines = (0..<(cols - 1)).map { t.columnLine($0) }
         var target: (row: Int, col: Int)
         switch edit {
         case .addRowAbove, .addRowBelow:
             let at = edit == .addRowAbove ? row : row + 1
             cells.insert(Array(repeating: Slot(size: size), count: cols), at: at)
             rowAligns.insert(.baseline, at: at)
+            rowLines.insert(.none, at: min(at, rowLines.count))
             target = (at, col)
         case .addColumnLeft, .addColumnRight:
             let at = edit == .addColumnLeft ? col : col + 1
             for r in cells.indices { cells[r].insert(Slot(size: size), at: at) }
             aligns.insert(Template.defaultColumnAlignment, at: at)
+            colLines.insert(.none, at: min(at, colLines.count))
             target = (row, at)
         case .deleteRow:
             guard rows > 1 else { return false }
             cells.remove(at: row)
             rowAligns.remove(at: row)
+            rowLines.remove(at: min(row, rowLines.count - 1))
             target = (min(row, rows - 2), col)
         case .deleteColumn:
             guard cols > 1 else { return false }
             for r in cells.indices { cells[r].remove(at: col) }
             aligns.remove(at: col)
+            colLines.remove(at: min(col, colLines.count - 1))
             target = (row, min(col, cols - 2))
         }
         let newCols = cells[0].count
@@ -515,6 +522,8 @@ public struct EditorState: Equatable, Sendable {
         t.slots = cells.flatMap { $0 }
         t.alignments = aligns.allSatisfy { $0 == Template.defaultColumnAlignment } ? [] : aligns
         t.rowAlignments = rowAligns.allSatisfy { $0 == .baseline } ? [] : rowAligns
+        t.rowLines = Template.normalized(rowLines, count: cells.count - 1)
+        t.columnLines = Template.normalized(colLines, count: newCols - 1)
         equation.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
         let cell = target.row * newCols + target.col
         anchor = nil
@@ -543,6 +552,8 @@ public struct EditorState: Equatable, Sendable {
             let r = (0..<rows).map { t.rowAlignment($0) }
             t.rowAlignments = r.allSatisfy { $0 == .baseline } ? [] : r
         }
+        t.rowLines = Template.normalized(t.rowLines, count: rows - 1)
+        t.columnLines = Template.normalized(t.columnLines, count: columns - 1)
         equation.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
         let oldRow = m.cell / oldCols, oldCol = m.cell % oldCols
         let cell = min(oldRow, rows - 1) * columns + min(oldCol, columns - 1)
