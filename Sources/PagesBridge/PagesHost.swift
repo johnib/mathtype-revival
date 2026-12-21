@@ -137,7 +137,7 @@ public final class PagesHost: EquationHost {
         // Keys typed during the commit go in after it, at the caret after the picture (#96).
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
         // Also on the early errors: willCommit may have started the hold (#181).
-        keyboardHold.hold()
+        holdKeys()
         defer { keyboardHold.release() }
         try usePagesThatRuns()
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
@@ -459,10 +459,23 @@ public final class PagesHost: EquationHost {
     /// Holds the user's keys from the Cmd+W (or Update) on: the close gives Pages the front
     /// before the commit task runs, and a key typed in that moment went in before the picture or
     /// was lost (#181). The commit or removal releases it.
-    public func willCommit(closing: Bool) { keyboardHold.hold(keepAppKeys: closing) }
+    public func willCommit(closing: Bool) {
+        announcedHolds += 1
+        keyboardHold.hold(keepAppKeys: closing)
+    }
+
+    /// Holds started by `willCommit` that no commit or removal has taken yet. Each commit or
+    /// removal takes one (or holds itself) and releases it, so the hold of a File > Update
+    /// lasts through a close's commit queued behind it (#203).
+    private var announcedHolds = 0
+
+    /// The hold for one commit or removal: `willCommit`'s, else a new one. Release it once.
+    private func holdKeys() {
+        if announcedHolds > 0 { announcedHolds -= 1 } else { keyboardHold.hold() }
+    }
 
     public func removeEquation() async throws {
-        keyboardHold.hold()
+        holdKeys()
         defer { keyboardHold.release() }
         guard target != .caret else {
             log?("empty equation: nothing of ours to remove")
