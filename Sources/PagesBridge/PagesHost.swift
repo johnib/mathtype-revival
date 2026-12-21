@@ -224,10 +224,34 @@ public final class PagesHost: EquationHost {
     func deleteSelection() async throws {
         guard target == .selection else { return }
         try keys.send(.right)
+        // Only the picture was selected: its U+200B may follow. Look now, with the caret right
+        // after the picture (a stable anchor): after the Backspace, at the end of the document
+        // the caret went back before the letter in front of the picture, and the look's Left
+        // put the paste there (#179).
+        if selectedLength < 2, try await zeroWidthSpaceIsNext() {
+            try keys.send(.backspace) // the selected U+200B
+        }
         for _ in 0..<max(selectedLength, 1) { try keys.send(.backspace) }
         target = .caret
-        // Only the picture was selected: its U+200B may follow.
-        if selectedLength < 2 { try await dropZeroWidthSpaceAfterCaret() }
+    }
+
+    /// Shift+Right and Cmd+C on the character after the caret. A lone U+200B stays selected
+    /// (true). Anything else: Left takes the caret back to where it was (the left edge of the
+    /// selection). Nothing selected (end of the text): no key, false.
+    func zeroWidthSpaceIsNext() async throws -> Bool {
+        let start = ContinuousClock.now
+        try keys.send(.shiftRight)
+        if try await waitForSelection(true) == false { return false }
+        // The first Cmd+C after Pages comes to the front can take over a second (#132).
+        var copied = try await copy(timeout: objectCopyTimeout)
+        if !copied { copied = try await settleCopies() }
+        log?("U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), text: \(Self.copiedText(pasteboard).unicodeScalars.map { String($0.value, radix: 16) })")
+        if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
+            log?("the old picture's U+200B removed")
+            return true
+        }
+        try keys.send(.left)
+        return false
     }
 
     /// The old picture is gone and the caret is where it was: if its U+200B follows, delete it
@@ -242,7 +266,7 @@ public final class PagesHost: EquationHost {
         var copied = try await copy(timeout: objectCopyTimeout)
         // No answer yet: wait for it, so it decides here and cannot land on our paste (#175).
         if !copied { copied = try await settleCopies() }
-        log?("U+200B check: \(Self.ms(since: start)) ms")
+        log?("U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), text: \(Self.copiedText(pasteboard).unicodeScalars.map { String($0.value, radix: 16) })")
         if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
             try keys.send(.right)
             try keys.send(.backspace)
@@ -250,6 +274,13 @@ public final class PagesHost: EquationHost {
         } else {
             try keys.send(.left)
         }
+    }
+
+    /// The copied text (rich text when there, else plain), for the log.
+    static func copiedText(_ pb: NSPasteboard) -> String {
+        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
+            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
+        return rich?.string ?? pb.string(forType: .string) ?? ""
     }
 
     /// The copied text is one U+200B.

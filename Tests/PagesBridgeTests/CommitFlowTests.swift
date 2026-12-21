@@ -194,6 +194,11 @@ private let reselect: [KeySender.Key] = [.shiftLeft, .shiftLeft, .copy]
 /// After an old picture is deleted alone: Shift+Right, Cmd+C on the character after it; not
 /// a U+200B, so Left puts the caret back (#141).
 private let lookAfter: [KeySender.Key] = [.shiftRight, .copy, .left]
+/// #179: a picture selected alone as text. Right (caret after it, a stable anchor), Shift+Right
+/// and Cmd+C on the next character, while the picture is still there; its U+200B: Backspace
+/// deletes it, then Backspace the picture. (Looking after the deletion went wrong at the end
+/// of the document: the caret was back before the letter in front of the picture.)
+private let lookFirstThenDeleteBoth: [KeySender.Key] = [.right, .shiftRight, .copy, .backspace, .backspace]
 /// Deletes the selected picture and its U+200B from the caret after them (#109).
 private let deleteBoth: [KeySender.Key] = [.right, .backspace, .backspace]
 
@@ -468,7 +473,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
         f.onCopy = { pagesObjectCopy(original, to: f.pasteboard) }
         try await f.host.removeEquation()
         // A clicked picture is checked first (#97).
-        #expect(f.keys.sent == (target == .object ? [.copy, .backspace] + lookAfter : [.right, .backspace] + lookAfter), "\(target)")
+        #expect(f.keys.sent == (target == .object ? [.copy, .backspace] + lookAfter : [.right, .shiftRight, .copy, .left, .backspace]), "\(target)")
         #expect(f.host.target == .caret)
     }
     let f = Fake()
@@ -845,7 +850,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     defer { f.pasteboard.releaseGlobally() }
     f.onCopy = { pagesCopy(rich: "\u{200B}", plain: "", pdf: nil, to: f.pasteboard) }
     try await f.host.removeEquation()
-    #expect(f.keys.sent == [.right, .backspace, .shiftRight, .copy, .right, .backspace])
+    #expect(f.keys.sent == lookFirstThenDeleteBoth)
 }
 
 /// #141 on screen: the look at the character after the old picture is the first Cmd+C after
@@ -864,7 +869,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
         }
     }
     try await f.host.removeEquation()
-    #expect(f.keys.sent == [.right, .backspace, .shiftRight, .copy, .right, .backspace])
+    #expect(f.keys.sent == lookFirstThenDeleteBoth)
 }
 
 /// Edit > Copy as a fixed answer.
@@ -1129,8 +1134,8 @@ private final class PendingAwareSelection: SelectionReading {
     try await f.host.commit(p)
     try await Task.sleep(for: .milliseconds(600))
     #expect(pasted == .some(p.data))
-    // The late U+200B was read as the old picture's and deleted (Right, Backspace).
-    #expect(f.keys.sent.prefix(6).elementsEqual([.right, .backspace, .shiftRight, .copy, .right, .backspace]))
+    // The late U+200B was read as the old picture's and deleted (looked at first, #179).
+    #expect(f.keys.sent.prefix(5).elementsEqual(lookFirstThenDeleteBoth))
 }
 
 /// #169: Edit > Copy gives no answer at all (Pages in a long stall): a new equation at once,
@@ -1197,4 +1202,30 @@ private final class PendingAwareSelection: SelectionReading {
     f.host.willCommit()
     await #expect(throws: PagesBridgeError.noAccessibilityPermission) { try await f.host.commit(pdf("x")) }
     #expect(f.hold.events.last?.hasPrefix("release") == true)
+}
+
+/// #179: edit again of the last equation of the document, selected alone as text. The look at
+/// the next character comes before the picture is deleted; no Left after a Backspace (it
+/// moved the caret before the letter in front of the picture, and the paste went there).
+@MainActor
+@Test func editAgainAtTheEndLooksBeforeDeleting() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "\u{200B}", plain: "", pdf: nil, to: f.pasteboard) }
+    try await f.host.commit(pdf("b"))
+    #expect(Array(f.keys.sent.prefix(5)) == lookFirstThenDeleteBoth)
+    #expect(Array(f.keys.sent.dropFirst(5)) == commitKeys)
+}
+
+/// #179: nothing after the picture (no U+200B, end of the text): Shift+Right selects nothing;
+/// no Left (it would move the caret), Backspace deletes the picture.
+@MainActor
+@Test func editAgainWithNothingAfterThePictureSendsNoLeft() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.selection.stuck = .shiftRight
+    f.selection.selected = false
+    f.onCopy = {}
+    try await f.host.removeEquation()
+    #expect(f.keys.sent == [.right, .shiftRight, .backspace])
 }
