@@ -27,10 +27,12 @@ private struct FakeShifter: BaselineShifting {
 
 /// The More Text Options popover never comes (#103). Records each call.
 @MainActor
+/// Times out on the picture's shift (the reset to 0 before the paste works).
 private final class TimeoutShifter: BaselineShifting {
     var calls: [Double] = []
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         calls.append(points)
+        if points == 0 { return ("0 pt", "0 pt") }
         throw PagesBridgeError.axTimeout("More Text Options popover")
     }
 }
@@ -79,6 +81,7 @@ private final class Fake {
     let keys = FakeKeys()
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     var lastPasted: Data?
+    var lastPastedRTFD: Data?
     var caretMoved = false
     let hold = FakeHold()
     let selection = FakeSelection()
@@ -92,6 +95,8 @@ private final class Fake {
         host.keyboardHold = hold
         host.selection = selection
         host.keysTimeout = 0.2
+        // Edit again: the picture is selected (clicked, or as text).
+        selection.selected = target == .object || target == .selection
         hold.keys = keys
         host.pasteboard = pasteboard
         host.isTrusted = { true }
@@ -101,7 +106,10 @@ private final class Fake {
         host.copyTimeout = 0.2
         keys.observer = { [selection] in selection.keySent($0) }
         keys.onSend = { [unowned self] key in
-            if key == .paste { lastPasted = pasteboard.data(forType: .pdf) }
+            if key == .paste {
+                lastPasted = pasteboard.data(forType: .pdf)
+                lastPastedRTFD = pasteboard.data(forType: .rtfd)
+            }
             if key == .copy {
                 if let onCopy {
                     onCopy()
@@ -127,7 +135,7 @@ final class FakeSelection: SelectionReading {
         let value: Bool
         switch key {
         case .shiftLeft: value = true
-        case .paste, .backspace, .right: value = false
+        case .paste, .backspace, .right, .left: value = false
         default: return
         }
         if key == stuck { pending = nil; return }
@@ -165,10 +173,13 @@ final class FakeHold: KeyboardHolding {
     func release() { events.append("release@\(keys?.sent.count ?? -1)") }
 }
 
-/// What one commit sends when nothing has to be selected or deleted first.
-private let commitKeys: [KeySender.Key] = [.paste, .backspace, .shiftLeft, .right]
-/// After File > Update: select the picture before the caret and check it (Cmd+C).
-private let reselect: [KeySender.Key] = [.shiftLeft, .copy]
+/// What one commit sends when nothing has to be selected or deleted first: the paste (the
+/// picture and its U+200B), Left, Shift+Left (the picture), then Right twice (after the U+200B).
+private let commitKeys: [KeySender.Key] = [.paste, .left, .shiftLeft, .right, .right]
+/// After File > Update: select the picture and its U+200B before the caret and check them.
+private let reselect: [KeySender.Key] = [.shiftLeft, .shiftLeft, .copy]
+/// Deletes the selected picture and its U+200B from the caret after them (#109).
+private let deleteBoth: [KeySender.Key] = [.right, .backspace, .backspace]
 
 @MainActor
 private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equation(root: Slot(text: text))) }
@@ -195,7 +206,7 @@ extension PagesCommitFlowTests {
     await Task.yield()
     c.window?.performClose(nil)
     await c.commitTask?.value
-    #expect(f.keys.sent == commitKeys + reselect + commitKeys)
+    #expect(f.keys.sent == commitKeys + reselect + deleteBoth + commitKeys)
     #expect(f.pasteboard.string(forType: .string) == "user text")
     #expect(f.pasteboard.data(forType: .pdf) == nil)
     #expect(updated == 0)
@@ -229,9 +240,9 @@ extension PagesCommitFlowTests {
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
     }
-    #expect(f.keys.sent == reselect)
+    #expect(f.keys.sent == reselect + deleteBoth)
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == reselect + commitKeys)
+    #expect(f.keys.sent == reselect + deleteBoth + commitKeys)
 }
 
 /// #79: after File > Update the user clicked elsewhere in Pages. Shift+Left there selects
@@ -338,9 +349,10 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
 @Test func closeAfterTheUserClickedIntoTheTextInsertsAtTheCaret() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
+    f.selection.selected = false // Edit > Copy off: a caret
     f.onCopy = {}
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy] + commitKeys)
+    #expect(f.keys.sent == commitKeys)
 }
 
 /// #97: another picture (not ours, or another equation) is selected: do not delete it.
@@ -387,7 +399,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     await c.commitTask?.value
     // #109: Right, then Backspace from the caret: Backspace on a selected picture made Pages'
     // smart delete take the space before it too.
-    #expect(f.keys.sent == commitKeys + reselect + [.right, .backspace])
+    #expect(f.keys.sent == commitKeys + reselect + deleteBoth)
     #expect(f.host.target == .caret)
     #expect(f.pasteboard.string(forType: .string) == "user text")
 }
@@ -438,13 +450,13 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     await #expect(throws: PagesBridgeError.insertedButNotFinished("its baseline could not be set (timeout waiting for More Text Options popover)")) {
         try await f.host.commit(p)
     }
-    #expect(f.keys.sent == commitKeys)
-    #expect(shifter.calls == [-p.descent])
+    #expect(f.keys.sent == [.paste, .left, .shiftLeft, .right, .right])
+    #expect(shifter.calls == [0, -p.descent])
     #expect(f.host.target == .lastInsert)
     f.keys.sent = []
     f.host.shifter = FakeShifter()
     try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == reselect + commitKeys)
+    #expect(f.keys.sent == reselect + deleteBoth + commitKeys)
 }
 
 @Test func baselineShifterSeesAGearScrolledOutOfTheInspector() {
@@ -462,9 +474,10 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
 @Test func emptyCloseAfterTheClickedPictureWasDeselectedDeletesNothing() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
+    f.selection.selected = false // Edit > Copy off: a caret
     f.onCopy = {}
     try await f.host.removeEquation()
-    #expect(f.keys.sent == [.copy])
+    #expect(f.keys.sent.isEmpty)
 }
 
 /// A Baseline Shift that fails on the n-th call.
@@ -483,7 +496,14 @@ private struct FailingShifter: BaselineShifting {
 /// popover). The error must say the equation is in, not that it could not be put in.
 @MainActor
 @Test func failureAfterThePasteSaysTheEquationIsIn() async throws {
-    for step in [1, 2] {
+    // Step 1, the reset before the paste, fails before anything went in: a plain error.
+    let f1 = Fake()
+    defer { f1.pasteboard.releaseGlobally() }
+    f1.host.shifter = FailingShifter(failOn: 1, calls: .init())
+    await #expect(throws: PagesBridgeError.axTimeout("More Text Options popover")) { try await f1.host.commit(pdf("x")) }
+    #expect(f1.keys.sent.isEmpty)
+    #expect(f1.host.target == .caret)
+    for step in [2] {
         let f = Fake()
         defer { f.pasteboard.releaseGlobally() }
         f.host.shifter = FailingShifter(failOn: step, calls: .init())
@@ -588,17 +608,17 @@ private struct FailingShifter: BaselineShifting {
     f.host.shifter = shifter
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(shifter.calls.map(\.points) == [-p.descent, 0])
-    #expect(shifter.calls.map(\.selected) == [true, false])
+    #expect(shifter.calls.map(\.points) == [0, -p.descent])
+    #expect(shifter.calls.map(\.selected) == [false, true])
 }
 
-/// #114: Pages never handles Right (the picture stays selected). The reset is not sent: it
-/// would take the picture's shift away. The error says the picture is in.
+/// #114: Pages never handles Shift+Left (no selection). The picture's shift is not sent: it
+/// would go on the caret, and from it on the text typed next. The error says the picture is in.
 @MainActor
-@Test func noResetWhileThePictureIsStillSelected() async throws {
+@Test func noShiftWhileThePictureIsNotSelected() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
-    f.selection.stuck = .right
+    f.selection.stuck = .shiftLeft
     let shifter = RecordingShifter(f.selection)
     f.host.shifter = shifter
     let p = try pdf("x")
@@ -606,10 +626,73 @@ private struct FailingShifter: BaselineShifting {
         try await f.host.commit(p)
     } throws: { error in
         guard case PagesBridgeError.insertedButNotFinished(let why) = error else { return false }
-        return why.contains("could not be reset")
+        return why.contains("baseline could not be set")
     }
-    #expect(shifter.calls.map(\.points) == [-p.descent])
+    #expect(shifter.calls.map(\.points) == [0])
     #expect(f.host.target == .lastInsert)
+}
+
+/// #133: the reset to 0 goes on the caret before the paste, so the picture and its U+200B do
+/// not take a shift from the text before (after another equation, a new paragraph after
+/// one). Text typed after the equation, then or later, gets the U+200B's 0. The commit ends
+/// with the caret after the U+200B, not right after the picture.
+@MainActor
+@Test func theResetGoesOnTheCaretBeforeThePaste() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    var order: [String] = []
+    final class OrderShifter: BaselineShifting {
+        let log: (String) -> Void
+        init(_ log: @escaping (String) -> Void) { self.log = log }
+        func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+            log("shift \(points == 0 ? "0" : "picture")")
+            return ("0 pt", "0 pt")
+        }
+    }
+    f.host.shifter = OrderShifter { order.append($0) }
+    let seen = f.keys.onSend
+    f.keys.onSend = { key in
+        order.append(key == .paste ? "paste" : key == .left ? "left" : key == .shiftLeft ? "shiftLeft" : "right")
+        seen?(key)
+    }
+    try await f.host.commit(pdf("x"))
+    #expect(order == ["shift 0", "paste", "left", "shiftLeft", "shift picture", "right", "right"])
+    // The pasted text is the picture and a U+200B after it.
+    let rtfd = try #require(f.lastPastedRTFD)
+    #expect(NSAttributedString(rtfd: rtfd, documentAttributes: nil)?.string == "\u{FFFC}\u{200B}")
+}
+
+/// #132: edit again on a clicked picture. Right after Pages comes to the front, its Cmd+C took
+/// 1.2-1.3 s, more than the 1 s wait: the check took it for a caret, and the paste over the
+/// still selected picture made a floating copy. The clicked picture's check waits longer.
+@MainActor
+@Test func slowCopyOfTheClickedPictureStillReplacesIt() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.copyTimeout = 0.2
+    f.host.objectCopyTimeout = 2.0
+    let original = try pdf("a").data
+    f.onCopy = {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            pagesObjectCopy(original, to: f.pasteboard)
+        }
+    }
+    try await f.host.commit(pdf("b"))
+    #expect(f.keys.sent == [.copy, .backspace] + commitKeys)
+}
+
+/// #132: the picture is selected but Pages never answers Cmd+C. Nothing is pasted (a paste
+/// over the selected picture makes a floating copy); the next close tries again.
+@MainActor
+@Test func noCopyAnswerOnTheClickedPicturePastesNothing() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.objectCopyTimeout = 0.3
+    f.onCopy = {}
+    await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.host.commit(pdf("b")) }
+    #expect(f.keys.sent == [.copy])
+    #expect(f.host.target == .object)
 }
 
 /// #123: Cmd+E with a plain caret right after our equation. Like MathType, that is a new

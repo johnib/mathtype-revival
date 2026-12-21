@@ -14,19 +14,28 @@ public enum Pages {
 
 /// The editor's host for Pages. Needs Accessibility permission (key events and AX).
 ///
-/// Commit: RTFD + PDF on the pasteboard, Cmd+V, Backspace (drops the U+200B), Shift+Left
-/// (selects the picture as text), Baseline Shift = -descent through AX (#1), Right (caret after
-/// it), Baseline Shift = 0 at the caret (#31). The user's clipboard is put back afterwards.
+/// Commit: Baseline Shift = 0 at the caret, RTFD + PDF on the pasteboard, Cmd+V (the picture
+/// and a U+200B after it), Left, Shift+Left (selects the picture as text), Baseline Shift =
+/// -descent through AX (#1), Right, Right (caret after the U+200B). The user's clipboard is
+/// put back afterwards.
+///
+/// The U+200B stays after the picture with Baseline Shift 0: Pages gives text typed at a caret
+/// the attributes of the character before it, so text typed after the equation, then or later,
+/// takes the U+200B's 0 and not the picture's shift (#31, #133). The reset before the paste
+/// keeps a shift at the caret (text after another equation) off both. Two edits in Pages: one
+/// Cmd+Z takes the shift back, the next the picture (#134).
 ///
 /// Where the paste goes (`Target`):
 /// - `.caret`: a new equation at the caret.
-/// - `.selection`: edit again; Pages still has our picture selected as text, so the paste
-///   replaces it.
+/// - `.selection`: edit again; Pages still has our picture selected as text (`selectedLength`
+///   characters, with its U+200B). Right, then Backspace for each deletes it from the caret,
+///   then the new one goes in there (no paste over the selection: it would take the old
+///   picture's shift).
 /// - `.object`: edit again; the picture is selected as an object (a click on it). A paste over
 ///   an object selection does nothing in Pages, so Delete removes it first and leaves the
 ///   caret in its place.
-/// - `.lastInsert`: after a commit (File > Update) the caret is right after our picture;
-///   Shift+Left selects it again, so the next commit replaces it. The caret is checked first
+/// - `.lastInsert`: after a commit (File > Update) the caret is right after our picture and
+///   its U+200B; Shift+Left twice selects them again, so the next commit replaces them. The caret is checked first
 ///   with Cmd+C: if the selection is not that picture (the user moved the caret), Right
 ///   puts the caret back and the commit goes in at the caret instead.
 ///
@@ -38,6 +47,8 @@ public final class PagesHost: EquationHost {
 
     public let app: NSRunningApplication
     public private(set) var target: Target
+    /// `.selection`: how many characters are selected (the picture, and its U+200B if in).
+    public private(set) var selectedLength: Int
     /// The equation read from the selected picture (edit again), else nil.
     public let original: Equation?
     public var keys: any KeySending = KeySender()
@@ -58,15 +69,20 @@ public final class PagesHost: EquationHost {
     private var lastInsertPDF: Data?
     /// How long to wait for Pages to answer a Cmd+C.
     public var copyTimeout: TimeInterval = 1.0
+    /// The same for the clicked picture: right after Pages comes back to the front it took
+    /// 1.2-1.3 s to answer (#132).
+    public var objectCopyTimeout: TimeInterval = 3.0
     public var activationTimeout: TimeInterval = 2.0
     /// Time for Pages to finish the paste before the next keys.
     public var pasteSettle: TimeInterval = 0.25
     /// Step log (the app writes it to its log).
     public var log: (@MainActor (String) -> Void)?
 
-    public init(app: NSRunningApplication, editing original: Equation? = nil, target: Target? = nil) {
+    public init(app: NSRunningApplication, editing original: Equation? = nil, target: Target? = nil,
+                selectedLength: Int = 1) {
         self.app = app
         self.original = original
+        self.selectedLength = selectedLength
         self.target = target ?? (original == nil ? .caret : .selection)
     }
 
@@ -91,13 +107,19 @@ public final class PagesHost: EquationHost {
         defer { saved.restore(to: pb) }
         try await bringPagesToFront()
         try await selectTarget()
+        try deleteSelection()
+        // A caret: the old picture is gone, or there was none.
+        _ = try await waitForSelection(false)
+        // The paste takes the caret's attributes: a shift there (text after another equation)
+        // would go on the picture and on the U+200B, and from it on the text typed next (#133).
+        let r0 = try shifter.apply(points: 0, pid: app.processIdentifier)
+        log?("baseline shift at the caret: \(r0.before) -> \(r0.after)")
         EquationClipboard.write(pdf, to: pb)
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
-        try keys.send(.backspace)
-        // A caret: the paste and Backspace are done (so the selection seen next is the
-        // picture's, not the one the paste replaced).
+        // The caret is after the U+200B: Left, then Shift+Left selects the picture.
         _ = try await waitForSelection(false)
+        try keys.send(.left)
         try keys.send(.shiftLeft)
         try await Task.sleep(for: .milliseconds(100))
         do {
@@ -110,28 +132,26 @@ public final class PagesHost: EquationHost {
         } catch {
             // The picture is in; do not leave it selected (the next key would replace it).
             try? keys.send(.right)
+            try? keys.send(.right)
             target = .lastInsert
             lastInsertPDF = pdf.data
             throw PagesBridgeError.insertedButNotFinished("its baseline could not be set (\(error))")
         }
+        // Right: the caret after the picture; Right: after the U+200B (its shift is 0).
+        try keys.send(.right)
         try keys.send(.right)
         target = .lastInsert
         lastInsertPDF = pdf.data
-        // The caret takes the attributes of the picture before it: set the shift back to 0
-        // for the text typed next (#31).
-        try await Task.sleep(for: .milliseconds(50))
-        do {
-            // Only at a caret: before Pages handles Right, the picture is still selected and
-            // the reset would take its shift away (#114).
-            guard try await waitForSelection(false) != false else {
-                throw PagesBridgeError.axTimeout("Pages to put the caret after the picture (Right)")
-            }
-            let r = try shifter.apply(points: 0, pid: app.processIdentifier)
-            log?("baseline shift at the caret: \(r.before) -> \(r.after)")
-        } catch {
-            throw PagesBridgeError.insertedButNotFinished(
-                "the baseline after it could not be reset; text typed next may sit too low (\(error))")
-        }
+    }
+
+    /// `.selection`: Right, then Backspace for each selected character, from the caret.
+    /// Backspace on the selection made Pages' smart delete take the space before it too
+    /// (#109), and a paste over it took the old picture's shift.
+    func deleteSelection() throws {
+        guard target == .selection else { return }
+        try keys.send(.right)
+        for _ in 0..<max(selectedLength, 1) { try keys.send(.backspace) }
+        target = .caret
     }
 
     /// Waits until Pages has a selection (`want` true) or a caret (false): the keys sent
@@ -168,11 +188,7 @@ public final class PagesHost: EquationHost {
         try await bringPagesToFront()
         let deleted = try await selectTarget() // .object: deleted here
         if target == .selection {
-            // Right, then Backspace from the caret after the picture: Backspace on the
-            // selection made Pages' smart delete take the space before it too (#109).
-            try keys.send(.right)
-            try keys.send(.backspace)
-            target = .caret
+            try deleteSelection()
         } else if !deleted {
             log?("empty equation: our picture is not at the caret, nothing removed")
             return
@@ -199,24 +215,36 @@ public final class PagesHost: EquationHost {
     func selectTarget() async throws -> Bool {
         switch target {
         case .lastInsert:
+            // The picture and its U+200B.
+            try keys.send(.shiftLeft)
             try keys.send(.shiftLeft)
             target = .selection
+            selectedLength = 2
             let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: copyTimeout)
             guard copied, let last = lastInsertPDF.flatMap(PDFReader.read)?.equation,
-                  PagesSelection.equationPDF(on: pasteboard)?.contents.equation == last else {
+                  PagesSelection.equationPDF(on: pasteboard)?.contents.equation == last,
+                  !Self.hasMoreThanThePicture(pasteboard) else {
                 log?("the caret moved since the last commit: insert at the caret")
                 try keys.send(.right)
                 target = .caret
                 return false
             }
         case .object:
-            // Cmd+C first: Backspace must only delete our clicked picture (#97).
-            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: copyTimeout)
-            target = .caret
-            guard copied else {
+            // A caret (Edit > Copy off): the user clicked into the text; insert there.
+            if try await waitForSelection(true) == false {
                 log?("the picture is no longer selected (a caret): insert at the caret")
+                target = .caret
                 return false
             }
+            // Cmd+C first: Backspace must only delete our clicked picture (#97). Pages can take
+            // over a second to answer right after it comes to the front (#132). Without an
+            // answer nothing is pasted: a paste over the selected picture makes a floating copy.
+            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: objectCopyTimeout)
+            guard copied else {
+                log?("Pages did not answer Cmd+C: nothing changed")
+                throw PagesBridgeError.noCopyAnswer
+            }
+            target = .caret
             guard let found = PagesSelection.equationPDF(on: pasteboard), found.isObjectSelection,
                   found.contents.equation == original else {
                 log?("the selection in Pages changed: nothing deleted")
@@ -286,7 +314,8 @@ public final class PagesHost: EquationHost {
             guard let found = PagesSelection.equationPDF(on: pb) else { return nil }
             if !found.isObjectSelection, hasMoreThanThePicture(pb) { throw PagesBridgeError.selectionNotOnlyEquation }
             return PagesHost(app: app, editing: found.contents.equation,
-                             target: found.isObjectSelection ? .object : .selection)
+                             target: found.isObjectSelection ? .object : .selection,
+                             selectedLength: found.isObjectSelection ? 1 : selectedCharacters(pb))
         }
         // No selection, only a caret: a new equation at the caret, even right after one of
         // ours. Like MathType, only a selected picture is edited again (#123).
@@ -306,4 +335,12 @@ public final class PagesHost: EquationHost {
     }
 
     static let flatRTFD = NSPasteboard.PasteboardType("com.apple.flat-rtfd")
+
+    /// How many characters the copied text selection has (the picture, and its U+200B when
+    /// selected too). 1 when the rich text is not there.
+    static func selectedCharacters(_ pb: NSPasteboard) -> Int {
+        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
+            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
+        return max(rich?.length ?? 1, 1)
+    }
 }

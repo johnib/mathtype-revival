@@ -24,6 +24,7 @@ public struct KeySender: Sendable {
         public static let backspace = Key(kVK_Delete)
         public static let shiftLeft = Key(kVK_LeftArrow, .maskShift)
         public static let right = Key(kVK_RightArrow)
+        public static let left = Key(kVK_LeftArrow)
     }
 
     /// Pause after each key so the target handles it before the next step.
