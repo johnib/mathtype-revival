@@ -67,6 +67,7 @@ CLI: `swift run mtr render eq.json out.pdf` (or `.png`), `swift run mtr dump in.
 
 Release package: `scripts/release.sh` builds and signs the app (as `scripts/bundle.sh` does), zips it into
 `build/MathTypeRevival-<version>.zip` and prints the SHA-256. It installs nothing.
+Homebrew (`brew install --cask`, private tap) and the release steps: [docs/install.md](docs/install.md).
 
 - [User guide](docs/user-guide.md)
 - [Specification](docs/spec.md)
