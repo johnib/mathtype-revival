@@ -54,8 +54,9 @@ public extension EditorWindowController {
         window.setFrame(frame, display: false)
         layoutChrome()
         // The ruler's 0 follows the equation when it scrolls sideways.
-        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
-                                               object: equationScrollView.contentView, queue: .main) { [weak self] _ in
+        scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: equationScrollView.contentView, queue: .main
+        ) { [weak self] _ in
             MainActor.assumeIsolated { self?.syncRulerOrigin() }
         }
 
