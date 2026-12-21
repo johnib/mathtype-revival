@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var openStart: ContinuousClock.Instant?
     /// The open's trace (#311), from Cmd+E or New Equation until the editor window is key.
     private var openFlow: Span?
-    private lazy var appIcon = StatusIcon.appIcon()
+    private lazy var appIcon = StatusIcon.bundleAppIcon()
     /// Cmd+E, registered only while Pages is the front app.
     private var hotKey: AppGatedHotKey?
     /// The reference of the last failure the user saw (MTR-###), for Copy Diagnostics (#328).
@@ -45,19 +45,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
                                                           queue: nil) { _ in Telemetry.flushAfterWake() }
         // Without STIX Two Math no template can be laid out: say so and stop, do not crash (#294).
-        if let problem = MathFont.problem() {
-            Diag.log(.app, .error, "math font missing")
-            NSApp.activate()
-            let alert = AppAlert.make()
-            alert.messageText = "\(AppInfo.name) cannot start"
-            alert.informativeText = problem
-            alert.addButton(withTitle: "Quit")
-            alert.runModal()
-            NSApp.terminate(nil)
-            return
+        // The check runs off the main thread with a time limit: it can wait on the font server,
+        // and an answer that never comes must not freeze the launch (#389).
+        MathFont.checkAtLaunch { [weak self] result in
+            switch result {
+            case .problem(let problem):
+                Diag.log(.app, .error, "math font missing")
+                NSApp.activate()
+                let alert = AppAlert.make()
+                alert.messageText = "\(AppInfo.name) cannot start"
+                alert.informativeText = problem
+                alert.addButton(withTitle: "Quit")
+                alert.runModal()
+                NSApp.terminate(nil)
+            case .timedOut:
+                // Go on: a missing font then stops at the first layout, with the same message.
+                Diag.log(.app, .error, "math font check timed out (\(DiagCode.fontCheckTimeout.reference))",
+                         fields: ["code": .token(DiagCode.fontCheckTimeout)])
+                self?.finishLaunching()
+            case .ok:
+                self?.finishLaunching()
+            }
         }
-        // Font lookups go to the font server; do them once now, not on the first keystroke (#108).
-        FontTable.warmUp()
+    }
+
+    /// The launch after the font check (#389): menus, the status item, Cmd+E.
+    private func finishLaunching() {
+        // Font lookups go to the font server; do them once now, not on the first keystroke (#108),
+        // off the main thread, so a font server stall cannot freeze the app (#386).
+        FontTable.warmUpAtLaunch()
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.

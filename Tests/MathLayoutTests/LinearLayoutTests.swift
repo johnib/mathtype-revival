@@ -7,20 +7,20 @@ private let engine = LinearLayout()
 private func row(_ s: String) -> RowLayout { engine.layout(Slot(text: s)) }
 private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as String }
 
-@Test func fontsPerStyleFromSpec() {
+@Test(.timeLimit(.minutes(1))) func fontsPerStyleFromSpec() {
     let r = row("sinx2+")
     #expect(r.runs.map { psName($0.font) } ==
             ["Times-Roman", "Times-Roman", "Times-Roman", "Times-Italic", "Times-Roman", "Symbol"])
     #expect(r.runs.allSatisfy { CTFontGetSize($0.font) == 12 })
 }
 
-@Test func greekLowerCaseIsSlantedSymbol() {
+@Test(.timeLimit(.minutes(1))) func greekLowerCaseIsSlantedSymbol() {
     let r = row("\u{3B1}")
     #expect(psName(r.runs[0].font) == "Symbol")
     #expect(CTFontGetMatrix(r.runs[0].font).c == FontTable.slant)
 }
 
-@Test func descentIsMaxRunDescent() {
+@Test(.timeLimit(.minutes(1))) func descentIsMaxRunDescent() {
     let times = Double(CTFontGetDescent(CTFontCreateWithName("Times-Italic" as CFString, 12, nil)))
     let symbol = Double(CTFontGetDescent(CTFontCreateWithName("Symbol" as CFString, 12, nil)))
     #expect(symbol != times) // otherwise the test below proves nothing
@@ -31,7 +31,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     #expect(abs(mixed.ascent - mixed.runs.map(\.ascent).max()!) < 1e-9)
 }
 
-@Test func widthGrowsMonotonically() {
+@Test(.timeLimit(.minutes(1))) func widthGrowsMonotonically() {
     let text = "sinx+2y=3"
     var last = -1.0
     for n in 1...text.count {
@@ -41,7 +41,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     }
 }
 
-@Test func emptySlotHasLineHeightOneCaretAndADottedBox() {
+@Test(.timeLimit(.minutes(1))) func emptySlotHasLineHeightOneCaretAndADottedBox() {
     let r = engine.layout(Slot())
     let points = engine.sizes.points(.full)
     #expect(abs(r.width - engine.spacing.emptySlotWidth * points / 100) < 1e-9)
@@ -52,7 +52,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     #expect(box.minY == 0 && abs(Double(box.height) - engine.spacing.emptySlotHeight * points / 100) < 1e-9)
 }
 
-@Test func caretPositionsAreAdvanceSums() {
+@Test(.timeLimit(.minutes(1))) func caretPositionsAreAdvanceSums() {
     let r = row("xy2")
     #expect(r.caretX.count == 4)
     #expect(r.caretX[0] == 0)
@@ -63,7 +63,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     #expect(r.caretX[3] == r.width)
 }
 
-@Test func operatorAndFunctionSpacing() {
+@Test(.timeLimit(.minutes(1))) func operatorAndFunctionSpacing() {
     let full = 12.0
     let plus = row("x+y")
     // Space on both sides of a binary operator.
@@ -77,7 +77,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     #expect(abs(sinx.runs[2].x - sinx.runs[0...1].map(\.advance).reduce(0, +)) < 1e-9)
 }
 
-@Test func hitTestPicksNearestGap() {
+@Test(.timeLimit(.minutes(1))) func hitTestPicksNearestGap() {
     let r = row("xyz")
     for i in r.caretX.indices {
         #expect(r.hitTest(x: r.caretX[i]) == i)
@@ -93,7 +93,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
 
 // MARK: Minus (#82)
 
-@Test func mathStyleHyphenIsDrawnAsAMinusLikePlus() {
+@Test(.timeLimit(.minutes(1))) func mathStyleHyphenIsDrawnAsAMinusLikePlus() {
     // An equation saved before #82 has a Math-style "-": it is drawn as U+2212, as wide as +,
     // in the Symbol style, with binary spacing.
     let legacy = row("b-4"), minus = row("b\u{2212}4"), plus = row("b+4")
@@ -108,7 +108,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
 
 // MARK: Relation spacing (#87)
 
-@Test func elementOfGetsTheSameSpaceAsEquals() {
+@Test(.timeLimit(.minutes(1))) func elementOfGetsTheSameSpaceAsEquals() {
     // ∈ is a relation: the same automatic space as = on each side.
     for rel in ["\u{2208}", "="] {
         let r = row("k\(rel)n")
@@ -119,7 +119,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
 }
 
 // #151: sin²x — the exponent sits on the name; the function space goes after the exponent.
-@Test func functionSpaceGoesAfterTheScriptsOfAName() throws {
+@Test(.timeLimit(.minutes(1))) func functionSpaceGoesAfterTheScriptsOfAName() throws {
     let thin = Spacing.standard.functionArgument * 12 / 100
     for kind in [TemplateKind.superscript, .subscript] {
         let slot = Slot(items: Slot(text: "sin").items + [.template(Template(kind, [Slot(text: "2")], in: .full))] + Slot(text: "x").items)
@@ -133,7 +133,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
 }
 
 // #152: 2 sin x, θ cos θ — a thin space before a recognized name after an operand.
-@Test func functionNameAfterAnOperandGetsAThinSpace() {
+@Test(.timeLimit(.minutes(1))) func functionNameAfterAnOperandGetsAThinSpace() {
     let thin = Spacing.standard.functionArgument * 12 / 100
     for text in ["2sinx", "ycosx", "\u{3B8}cos\u{3B8}"] {
         let r = row(text)
@@ -148,7 +148,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
 }
 
 // #153: ∪ was drawn from a small fallback glyph (Times has none), ∩ full height.
-@Test func unionAndIntersectionMatchAndAreBinary() {
+@Test(.timeLimit(.minutes(1))) func unionAndIntersectionMatchAndAreBinary() {
     let u = row("A\u{222A}B"), n = row("A\u{2229}B")
     let ink = { (r: RowLayout) in CTLineGetBoundsWithOptions(r.runs[1].line, .useGlyphPathBounds) }
     #expect(psName(u.runs[1].font) == "Symbol")
@@ -162,7 +162,7 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
 
 // #154: U+03D5 (Cmd+G, F; LaTeX \phi) is the stroked phi, U+03C6 (Cmd+G, J; \varphi) the loopy one,
 // as in Unicode 3.0 and STIX. The stroke rises above the loop: compare the ink tops with STIX.
-@Test func phiShapesFollowTheCodePoints() {
+@Test(.timeLimit(.minutes(1))) func phiShapesFollowTheCodePoints() {
     let stix = CTFontCreateWithName("STIXTwoMath-Regular" as CFString, 12, nil)
     func top(_ s: String, _ f: CTFont) -> Double {
         Double(CTLineGetBoundsWithOptions(LinearLayout.line(s, f), .useGlyphPathBounds).maxY)

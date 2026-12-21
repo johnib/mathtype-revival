@@ -76,7 +76,8 @@ public enum DiagnosticsReport {
     /// How many log lines go in.
     public static let logLineLimit = 400
 
-    public static func make(_ i: Inputs, logLines: [String], redactor: Redactor = Redactor()) -> String {
+    public static func make(_ i: Inputs, logLines: [String], history: DiagnosticsHistory = DiagnosticsHistory(flows: [], errors: []),
+                            redactor: Redactor = Redactor()) -> String {
         var out = ["## \(AppInfo.name) diagnostics", ""]
         out += [
             "- App: \(i.appVersion) (build \(i.build), commit \(i.commit), \(i.buildKind))",
@@ -88,7 +89,20 @@ public enum DiagnosticsReport {
             "- Last error: \(i.lastErrorReference ?? "none")",
             "- Fast insert: \(i.fastInsert ? "on" : "off")",
             "- Telemetry: not built in",
-            "- Flow records and error history: not kept yet (#312)",
+            "",
+            "### Last \(history.flows.count) flows",
+            "```",
+        ]
+        out += history.flows.isEmpty ? ["none recorded"] : history.flows
+        out += [
+            "```",
+            "",
+            "### Last \(history.errors.count) errors",
+            "```",
+        ]
+        out += history.errors.isEmpty ? ["none recorded"] : history.errors
+        out += [
+            "```",
             "",
             "### Last \(min(logLines.count, logLineLimit)) log lines",
             "```",
@@ -108,7 +122,7 @@ public enum DiagnosticsReport {
         var i = extra
         i.fastInsert = i.fastInsert || defaults.bool(forKey: "MTRFastInsert")
         let inputs = i
-        return await Task.detached(priority: .userInitiated) { make(inputs, logLines: recentLogLines()) }.value
+        return await Task.detached(priority: .userInitiated) { make(inputs, logLines: recentLogLines(), history: DiagnosticsHistory.read(Diag.file)) }.value
     }
 }
 
@@ -123,6 +137,12 @@ public protocol SupportEnvironment: AnyObject {
     func reportForm(diagnostics: String) -> ReportForm?
     /// A short message to the user.
     func tell(_ message: String)
+    /// Shows the user guide's page in the Help window (#379).
+    func showGuide(html: String)
+}
+
+public extension SupportEnvironment {
+    func showGuide(html: String) {}
 }
 
 /// The real one: the browser, the general pasteboard and an alert with an editable text view.
@@ -130,6 +150,11 @@ public protocol SupportEnvironment: AnyObject {
 public final class SystemSupportEnvironment: SupportEnvironment {
     public init() {}
     public func open(_ url: URL) { NSWorkspace.shared.open(url) }
+    public func showGuide(html: String) {
+        let controller = GuideWindowController.shared ?? GuideWindowController()
+        GuideWindowController.shared = controller
+        controller.show(html: html)
+    }
     public func copy(_ text: String) {
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -237,10 +262,22 @@ public final class SupportActions: NSObject {
 
     func text() async -> String {
         let i = inputs(), lines = logLines
-        return await Task.detached(priority: .userInitiated) { DiagnosticsReport.make(i, logLines: lines()) }.value
+        return await Task.detached(priority: .userInitiated) {
+            DiagnosticsReport.make(i, logLines: lines(), history: DiagnosticsHistory.read(Diag.file))
+        }.value
     }
 
-    @objc public func openHelp(_ sender: Any?) { environment.open(SupportLinks.helpURL) }
+    /// The guide inside the app (#379); nil in a build without it (`swift run`).
+    public var guideMarkdown: @MainActor () -> String? = { GuideMarkdown.bundled() }
+
+    /// The guide that ships in the app, offline; the web page only when the app has none.
+    @objc public func openHelp(_ sender: Any?) {
+        if let md = guideMarkdown() {
+            environment.showGuide(html: GuideMarkdown.page(md, onlineURL: SupportLinks.helpURL))
+        } else {
+            environment.open(SupportLinks.helpURL)
+        }
+    }
 
     @objc public func copyDiagnosticsFromMenu(_ sender: Any?) { Task { await copyDiagnostics() } }
     @objc public func reportBugFromMenu(_ sender: Any?) { Task { await reportBug() } }

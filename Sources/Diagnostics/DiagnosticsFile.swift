@@ -44,7 +44,7 @@ public final class DiagnosticsFile: @unchecked Sendable {
     }
 
     /// The JSON line's fields: this closed set and nothing else.
-    struct Entry: Encodable, Equatable {
+    struct Entry: Codable, Equatable {
         var t: String
         var kind: String
         var cat: String?
@@ -109,5 +109,45 @@ public final class DiagnosticsFile: @unchecked Sendable {
         try? fm.removeItem(at: previousURL)
         try? fm.moveItem(at: url, to: previousURL)
         open()
+    }
+}
+
+/// The last flows and failures, read back from `diagnostics.jsonl` and the file before it, for
+/// Copy Diagnostics (#328). One short line each: time, span name, outcome, duration, and the
+/// error code with its MTR reference. Only the file's closed fields go in.
+public struct DiagnosticsHistory: Sendable, Equatable {
+    public var flows: [String]
+    public var errors: [String]
+
+    public init(flows: [String], errors: [String]) {
+        self.flows = flows
+        self.errors = errors
+    }
+
+    /// Flows are the spans with no parent; errors are the spans that ended with a code.
+    public static func read(_ file: DiagnosticsFile?, flowLimit: Int = 20, errorLimit: Int = 10) -> DiagnosticsHistory {
+        guard let file else { return DiagnosticsHistory(flows: [], errors: []) }
+        file.flush()
+        let decoder = JSONDecoder()
+        var spans: [DiagnosticsFile.Entry] = []
+        for url in [file.previousURL, file.url] {
+            guard let data = try? Data(contentsOf: url) else { continue }
+            for line in data.split(separator: 0x0A) {
+                guard let e = try? decoder.decode(DiagnosticsFile.Entry.self, from: Data(line)),
+                      e.kind == "span", e.span != nil else { continue }
+                spans.append(e)
+            }
+        }
+        func text(_ e: DiagnosticsFile.Entry) -> String {
+            var s = "\(e.t) \(e.span ?? "?") \(e.outcome ?? "?")"
+            if let ms = e.ms { s += " \(ms) ms" }
+            if let error = e.error {
+                s += " " + (DiagCode(rawValue: error).map { "\($0.reference) (\(error))" } ?? error)
+            }
+            return s
+        }
+        return DiagnosticsHistory(
+            flows: spans.filter { $0.parent == nil }.suffix(flowLimit).map(text),
+            errors: spans.filter { $0.error != nil }.suffix(errorLimit).map(text))
     }
 }

@@ -92,6 +92,10 @@ public final class PagesHost: EquationHost {
     /// Pages is the front app now (tests replace it). Every key of a commit or a removal goes
     /// only to Pages: a key posted with another app in front goes to that app (#191).
     public var pagesIsFront: @MainActor () -> Bool = { true }
+    /// The commit's moves (written as arrows in this file: Left is back, Right is forward in
+    /// the text) go to Pages in text order, Control+B / Control+F, so they also select the
+    /// picture in a right-to-left paragraph (#376). False: the arrow keys themselves.
+    public var movesInTextOrder = true
     /// The paste was sent in this commit (for an honest error if Pages loses the front).
     private var pasteSent = false
     /// The PDF of this commit's paste.
@@ -334,8 +338,9 @@ public final class PagesHost: EquationHost {
             if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // checked next time
             throw PagesBridgeError.pagesLostFront(pasted: pasteSent)
         }
+        let posted = movesInTextOrder ? key.inTextOrder : key
         // To Pages' process only, never to the front app (#191).
-        if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(key) } else { try keys.send(key) }
+        if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(posted) } else { try keys.send(posted) }
         if key == .paste { pasteSent = true }
     }
 

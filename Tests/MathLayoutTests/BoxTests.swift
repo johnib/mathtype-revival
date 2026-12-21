@@ -1,7 +1,7 @@
 import Testing
 @testable import MathLayout
 
-@Test func appendingKeepsBaselineAndTakesMaxExtents() {
+@Test(.timeLimit(.minutes(1))) func appendingKeepsBaselineAndTakesMaxExtents() {
     let a = Box(width: 5, ascent: 8, descent: 2)
     let b = Box(width: 3, ascent: 6, descent: 4)
     let c = a.appending(b)

@@ -8,13 +8,13 @@ import MathCore
 private let red = EquationColor(red: 255, green: 0, blue: 0)
 private let engine = LinearLayout()
 
-@Test func coloredCharacterAndItsMarksGetTheColor() {
+@Test(.timeLimit(.minutes(1))) func coloredCharacterAndItsMarksGetTheColor() {
     let r = engine.layout(Slot(items: [.char(Char("x", embellishments: [.dot], color: red)), .char(Char("y"))]))
     #expect(r.runs.map(\.color) == [red, nil])
     #expect(!r.glyphs.isEmpty && r.glyphs.allSatisfy { $0.color == red }, "the dot over x")
 }
 
-@Test func coloredTemplateColorsItsOwnParts() {
+@Test(.timeLimit(.minutes(1))) func coloredTemplateColorsItsOwnParts() {
     var t = Template(.fraction, [Slot(items: [.char(Char("a", color: red))]), Slot(text: "b")])
     t.color = red
     let r = engine.layout(Slot(items: [.template(t)]))
@@ -29,7 +29,7 @@ private let engine = LinearLayout()
 }
 
 /// The drawing uses the color: a red x has red pixels, a black one none.
-@Test func rendererDrawsTheColor() throws {
+@Test(.timeLimit(.minutes(1))) func rendererDrawsTheColor() throws {
     func redPixels(_ c: EquationColor?) throws -> Int {
         let layout = engine.layout(Slot(items: [.char(Char("x", size: .symbol, color: c))]))
         let w = 40, h = 40

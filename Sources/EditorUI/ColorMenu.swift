@@ -360,17 +360,16 @@ public final class OtherColorDialog: NSObject {
     }
 }
 
-/// An alert with the app icon (#239, #253). The app sets no icon file, so an alert without one
-/// shows the generic icon.
+/// An alert with the app icon (#239, #253): the bundle's icon (#374), or the code-drawn one when
+/// there is no icon file.
 @MainActor
 public enum AppAlert {
     public static func make() -> NSAlert {
         let a = NSAlert()
-        a.icon = StatusIcon.appIcon(pointSize: 64)
-        // The alert runs modally (.modalPanel). The window's undo manager closes a group at the
-        // end of each event only in its run loop modes, [.default] by default: without this, one
-        // Cmd+Z in a text field undid every edit since the dialog opened (#382).
-        a.window.undoManager?.runLoopModes = [.default, .modalPanel]
+        a.icon = StatusIcon.bundleAppIcon()
+        // One Cmd+Z undoes one edit in the alert and in its fields (#382, ModalUndo).
+        ModalUndo.install()
+        ModalUndo.prepare(a.window)
         return a
     }
 }

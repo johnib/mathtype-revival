@@ -15,7 +15,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 // MARK: Big operators
 
-@Test func sumLimitsAreCenteredOnTheOperatorAndTheOperatorOnTheAxis() throws {
+@Test(.timeLimit(.minutes(1))) func sumLimitsAreCenteredOnTheOperatorAndTheOperatorOnTheAxis() throws {
     let r = engine.layout(eq(tpl(.bigOperator(.sum, .underOver), Slot(text: "x"), Slot(text: "i=1"), Slot(text: "n"))))
     let op = try #require(r.glyphs.first)
     // The operator is drawn at the Symbol size (150% of 12 pt) and centered on the math axis.
@@ -37,14 +37,14 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(close(operand.origin.x, column + engine.spacing.bigOperatorGap * 12 / 100))
 }
 
-@Test func operatorInAScriptUsesTheSubSymbolSize() throws {
+@Test(.timeLimit(.minutes(1))) func operatorInAScriptUsesTheSubSymbolSize() throws {
     let sup = Template(.superscript, [Slot(items: [tpl(.bigOperator(.sum, .none), Slot(text: "k"))])], in: .full)
     let r = engine.layout(eq(.char(Char("e")), .template(sup)))
     let op = try #require(r.glyphs.first)
     #expect(close(op.font.size, 12)) // Sub-symbol, 100%
 }
 
-@Test func scriptLimitsGoRightAndIntegralLowerLimitTucksIn() throws {
+@Test(.timeLimit(.minutes(1))) func scriptLimitsGoRightAndIntegralLowerLimitTucksIn() throws {
     let r = engine.layout(eq(tpl(.bigOperator(.integral, .subSup), Slot(text: "f"), Slot(text: "0"), Slot(text: "1"))))
     let op = try #require(r.glyphs.first)
     let lower = try #require(r.frame(for: path((0, 1)))), upper = try #require(r.frame(for: path((0, 2))))
@@ -56,7 +56,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(upper.origin.x >= Double(op.bounds.maxX) - italic - 0.01, "limits right of the operator")
 }
 
-@Test func underLimitOnlyHasNoUpperSlot() throws {
+@Test(.timeLimit(.minutes(1))) func underLimitOnlyHasNoUpperSlot() throws {
     let r = engine.layout(eq(tpl(.bigOperator(.union, .under), Slot(text: "A"), Slot(text: "i"))))
     #expect(r.slots.count == 3) // root, operand, lower
     let lower = try #require(r.frame(for: path((0, 1))))
@@ -66,7 +66,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 // MARK: Matrices and piles
 
-@Test func matrixColumnsAlignLeftCenterRight() throws {
+@Test(.timeLimit(.minutes(1))) func matrixColumnsAlignLeftCenterRight() throws {
     let cells = ["1", "2", "3", "100", "200", "300"].map { Slot(text: $0) }
     let t = Template(kind: .matrix(rows: 2, columns: 3), slots: cells, alignments: [.left, .center, .right])
     let r = engine.layout(eq(.template(t)))
@@ -85,7 +85,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(close((top + bottom) / 2, c12.axisHeight))
 }
 
-@Test func pileLinesStackWithTheLineSpacing() throws {
+@Test(.timeLimit(.minutes(1))) func pileLinesStackWithTheLineSpacing() throws {
     let t = Template(kind: .pile, slots: [Slot(text: "a"), Slot(text: "bbb"), Slot(text: "c")], alignments: [.right])
     let r = engine.layout(eq(.template(t)))
     let f = (0..<3).map { r.frame(for: path((0, $0)))! }
@@ -97,7 +97,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 // MARK: Bars, accents, arrows, boxes, fences
 
-@Test func overbarSitsAboveTheInkWithTheMathGap() throws {
+@Test(.timeLimit(.minutes(1))) func overbarSitsAboveTheInkWithTheMathGap() throws {
     let r = engine.layout(eq(tpl(.bar(.over), Slot(text: "x"))))
     let rule = try #require(r.rules.first).rect
     let ink = r.runs.map { CTLineGetBoundsWithOptions($0.line, .useGlyphPathBounds) }[0]
@@ -108,7 +108,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(double.rules.allSatisfy { $0.rect.maxY < 0 })
 }
 
-@Test func accentStretchesOverWideContent() throws {
+@Test(.timeLimit(.minutes(1))) func accentStretchesOverWideContent() throws {
     let narrow = engine.layout(eq(tpl(.accent(.overRightArrow), Slot(text: "x"))))
     let wide = engine.layout(eq(tpl(.accent(.overRightArrow), Slot(text: "ABCDE"))))
     let a = try #require(narrow.glyphs.first), b = try #require(wide.glyphs.first)
@@ -120,7 +120,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(try #require(under.glyphs.first).bounds.maxY < 0)
 }
 
-@Test func labeledArrowFitsTheLabelAndCentersIt() throws {
+@Test(.timeLimit(.minutes(1))) func labeledArrowFitsTheLabelAndCentersIt() throws {
     let r = engine.layout(eq(tpl(.labeledArrow(.right, .both), Slot(text: "abcdefgh"), Slot(text: "k"))))
     let arrow = try #require(r.glyphs.first)
     let upper = try #require(r.frame(for: path((0, 0)))), lower = try #require(r.frame(for: path((0, 1))))
@@ -137,7 +137,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(d.glyphs[0].bounds.minY > d.glyphs[1].bounds.maxY)
 }
 
-@Test func boxDrawsItsSides() {
+@Test(.timeLimit(.minutes(1))) func boxDrawsItsSides() {
     #expect(engine.layout(eq(tpl(.box(.all), Slot(text: "E")))).rules.count == 4)
     let bl = engine.layout(eq(tpl(.box([.bottom, .left]), Slot(text: "E"))))
     #expect(bl.rules.count == 2)
@@ -148,7 +148,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(horizontal[0].maxY < 0, "the bottom side, below the baseline")
 }
 
-@Test func oneSidedFenceHasOneGlyph() {
+@Test(.timeLimit(.minutes(1))) func oneSidedFenceHasOneGlyph() {
     let r = engine.layout(eq(tpl(.fence(open: "{", close: nil), Slot(text: "x"))))
     #expect(r.glyphs.count == 1)
     let both = engine.layout(eq(tpl(.fence(open: "\u{230A}", close: "\u{230B}"), Slot(text: "x"))))
@@ -158,7 +158,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 // MARK: Embellishments
 
-@Test func dotSitsCenteredAboveTheCharacter() throws {
+@Test(.timeLimit(.minutes(1))) func dotSitsCenteredAboveTheCharacter() throws {
     let plain = engine.layout(Slot(items: [.char(Char("x", style: .text))]))
     let r = engine.layout(Slot(items: [.char(Char("x", style: .text, embellishments: [.dot]))]))
     let dot = try #require(r.glyphs.first)
@@ -168,7 +168,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(r.width == plain.width, "a dot does not change the advance")
 }
 
-@Test func primeAddsWidthAfterTheCharacter() throws {
+@Test(.timeLimit(.minutes(1))) func primeAddsWidthAfterTheCharacter() throws {
     let plain = engine.layout(Slot(text: "f"))
     let r = engine.layout(Slot(items: [.char(Char("f", embellishments: [.prime]))]))
     #expect(r.runs.count == 2)
@@ -179,7 +179,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(r.ascent == plain.ascent)
 }
 
-@Test func strikeCrossesTheCharacterInk() throws {
+@Test(.timeLimit(.minutes(1))) func strikeCrossesTheCharacterInk() throws {
     let r = engine.layout(Slot(items: [.char(Char("x", embellishments: [.crossOut]))]))
     #expect(r.strokes.count == 2)
     let ink = CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds)
@@ -188,7 +188,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 // MARK: Operator spacing in reduced slots (#55)
 
-@Test func relationInALimitSlotHasNoOperatorSpace() throws {
+@Test(.timeLimit(.minutes(1))) func relationInALimitSlotHasNoOperatorSpace() throws {
     // MathType 5 Mac manual p.103: thick spaces around relations and operators in full-size
     // slots, and none when the slot is smaller, as a subscript is.
     let r = engine.layout(eq(tpl(.bigOperator(.sum, .underOver), Slot(text: "x"), Slot(text: "i=1"), Slot(text: "n"))))
@@ -206,7 +206,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(close(full, fullTight + 2 * engine.spacing.relation * 12 / 100))
 }
 
-@Test func binaryOperatorInAScriptHasNoOperatorSpace() throws {
+@Test(.timeLimit(.minutes(1))) func binaryOperatorInAScriptHasNoOperatorSpace() throws {
     let r = engine.layout(eq(.char(Char("x")), tpl(.superscript, Slot(text: "n+1"))))
     let sup = try #require(r.frame(for: path((1, 0))))
     let tight = ["n", "+", "1"].map { engine.layout(Slot(text: $0, size: .sub)).width }.reduce(0, +)
@@ -215,7 +215,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 // MARK: Function space after a limit (#92)
 
-@Test func limitTemplateGetsTheFunctionSpaceBeforeItsArgument() throws {
+@Test(.timeLimit(.minutes(1))) func limitTemplateGetsTheFunctionSpaceBeforeItsArgument() throws {
     // lim under x→∞, then 1/x: a thin space after the template, as after sin (M5 p.97, p.103).
     let lim = Item.template(Template(kind: .limit(.under), slots: [Slot(text: "lim"), Slot(text: "x", size: .sub)]))
     let frac = Item.template(Template(kind: .fraction, slots: [Slot(text: "1"), Slot(text: "x")]))
@@ -234,7 +234,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 }
 
 // #120: 1/(2πi)∮ — the fraction ran into the integral sign.
-@Test func bigOperatorAfterAnOperandGetsAThinSpace() throws {
+@Test(.timeLimit(.minutes(1))) func bigOperatorAfterAnOperandGetsAThinSpace() throws {
     for op in [BigOperator.contourIntegral, .integral, .sum] {
         let r = engine.layout(eq(tpl(.fraction, Slot(text: "1"), Slot(text: "2i")),
                                  tpl(.bigOperator(op, .sub), Slot(text: "f"), Slot(text: "γ"))))
@@ -253,7 +253,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 // #173: the → assembly abutted the arrow head on the extender with no overlap (the head's start
 // connector is 0), so a hairline showed at high zoom. Each part's ink overlaps the next one.
-@Test func stretchedArrowPartsOverlap() {
+@Test(.timeLimit(.minutes(1))) func stretchedArrowPartsOverlap() {
     for kind in ArrowKind.allCases {
         let r = engine.layout(eq(tpl(.labeledArrow(kind, .upper), Slot(text: "\u{394}"))))
         for g in r.glyphs where g.construction.isAssembly {
@@ -273,7 +273,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 
 // #171 item 3: the arrow over an italic F sat on the box center, left of the slanted letter.
 // Marks and accents over an italic letter center on its MATH top accent attachment.
-@Test func accentsOverItalicLettersCenterOnTheTopAccentAttachment() throws {
+@Test(.timeLimit(.minutes(1))) func accentsOverItalicLettersCenterOnTheTopAccentAttachment() throws {
     for letter in ["F", "A", "V", "x", "f", "\u{3B4}"] as [Unicode.Scalar] {
         let style = Slot(items: [.char(Char(letter))]).resolved()[0].style
         let attach = try #require(engine.topAccentAttachment(Char(letter), style: style, points: 12))
@@ -305,7 +305,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
 /// The x of the gap before item `k` of the slot at `p`.
 private func gapX(_ r: RowLayout, _ p: SlotPath, _ k: Int) -> Double { r.frame(for: p)!.caretX[k] }
 
-@Test func pileAlignsAtTheFirstEqualsSign() throws {
+@Test(.timeLimit(.minutes(1))) func pileAlignsAtTheFirstEqualsSign() throws {
     let t = Template(kind: .pile, slots: [Slot(text: "a=b"), Slot(text: "x+yy=1"), Slot(text: "c")], alignments: [.equals])
     let r = engine.layout(eq(.template(t)))
     let eq0 = gapX(r, path((0, 0)), 1), eq1 = gapX(r, path((0, 1)), 4)
@@ -318,7 +318,7 @@ private func gapX(_ r: RowLayout, _ p: SlotPath, _ k: Int) -> Double { r.frame(f
     #expect(close(r.width, l1.origin.x + l1.width))
 }
 
-@Test func matrixColumnAlignsAtTheDecimalPoint() throws {
+@Test(.timeLimit(.minutes(1))) func matrixColumnAlignsAtTheDecimalPoint() throws {
     let cells = ["3.14", "x", "100.5", "y", "7", "z"].map { Slot(text: $0) }
     let t = Template(kind: .matrix(rows: 3, columns: 2), slots: cells, alignments: [.decimal, .center])
     let r = engine.layout(eq(.template(t)))
@@ -331,7 +331,7 @@ private func gapX(_ r: RowLayout, _ p: SlotPath, _ k: Int) -> Double { r.frame(f
     #expect(x.origin.x > gapX(r, path((0, 0)), 4))
 }
 
-@Test func verticalAlignmentPutsTheFirstOrLastLineOnTheBaseline() throws {
+@Test(.timeLimit(.minutes(1))) func verticalAlignmentPutsTheFirstOrLastLineOnTheBaseline() throws {
     let lines = [Slot(text: "a"), Slot(text: "b"), Slot(text: "c")]
     func first(_ v: VAlignment) -> (Double, Double) {
         let r = engine.layout(eq(.template(Template(kind: .pile, slots: lines, verticalAlignment: v))))
@@ -346,7 +346,7 @@ private func gapX(_ r: RowLayout, _ p: SlotPath, _ k: Int) -> Double { r.frame(f
     #expect(close(engine.layout(eq(.template(m))).frame(for: path((0, 0)))!.origin.y, 0))
 }
 
-@Test func rowAlignmentPlacesCellsAtTheRowTopOrBottom() throws {
+@Test(.timeLimit(.minutes(1))) func rowAlignmentPlacesCellsAtTheRowTopOrBottom() throws {
     // Row 0: a tall cell (a fraction) beside a short one.
     let tall = Slot(items: [.template(Template(.fraction, [Slot(text: "1"), Slot(text: "2")]))])
     func short(_ a: RowAlignment) -> SlotFrame {
@@ -361,7 +361,7 @@ private func gapX(_ r: RowLayout, _ p: SlotPath, _ k: Int) -> Double { r.frame(f
     #expect(close(bottom.origin.y - bottom.descent, tallFrame.origin.y - tallFrame.descent), "bottom edges meet")
 }
 
-@Test func equalColumnWidthsAndRowHeights() throws {
+@Test(.timeLimit(.minutes(1))) func equalColumnWidthsAndRowHeights() throws {
     let tall = Slot(items: [.template(Template(.fraction, [Slot(text: "1"), Slot(text: "2")]))])
     let cells = [Slot(text: "a"), Slot(text: "wwww"), Slot(text: "b"), tall]
     var t = Template(kind: .matrix(rows: 2, columns: 2), slots: cells)
@@ -378,7 +378,7 @@ private func gapX(_ r: RowLayout, _ p: SlotPath, _ k: Int) -> Double { r.frame(f
     #expect(gapEqual > gapPlain)
 }
 
-@Test func partitionLinesAreDrawnBetweenCells() throws {
+@Test(.timeLimit(.minutes(1))) func partitionLinesAreDrawnBetweenCells() throws {
     var t = Template(kind: .matrix(rows: 2, columns: 2), slots: (0..<4).map { _ in Slot(text: "x") })
     #expect(engine.layout(eq(.template(t))).rules.isEmpty)
     t.columnLines = [.solid]

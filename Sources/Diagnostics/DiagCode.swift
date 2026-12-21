@@ -36,6 +36,8 @@ public enum DiagCode: String, CaseIterable, Sendable, DiagToken {
     // 7xx editor
     case pdfBuildFailed = "pdf_build_failed"
     case payloadDecodeFailed = "payload_decode_failed"
+    // 8xx launch
+    case fontCheckTimeout = "font_check_timeout"
     // 9xx
     case unknown
 
@@ -67,6 +69,7 @@ public enum DiagCode: String, CaseIterable, Sendable, DiagToken {
         case .equationTextNotTaken: 602
         case .pdfBuildFailed: 701
         case .payloadDecodeFailed: 702
+        case .fontCheckTimeout: 801
         case .unknown: 901
         }
     }

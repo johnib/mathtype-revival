@@ -46,7 +46,7 @@ private func requestedHeight(_ f: MathFont, _ g: CGGlyph, _ k: Double) -> Double
     return k * Double(base) * f.scale
 }
 
-@Test func stretchedGlyphsHaveNoGaps() throws {
+@Test(.timeLimit(.minutes(1))) func stretchedGlyphsHaveNoGaps() throws {
     let f = try MathFont(size: pointSize)
     for ch in characters {
         let g = try #require(f.glyph(for: ch))
@@ -61,7 +61,7 @@ private func requestedHeight(_ f: MathFont, _ g: CGGlyph, _ k: Double) -> Double
     }
 }
 
-@Test func stretchedHorizontalGlyphsHaveNoGaps() throws {
+@Test(.timeLimit(.minutes(1))) func stretchedHorizontalGlyphsHaveNoGaps() throws {
     let f = try MathFont(size: pointSize)
     // The arrows join a bar to a head whose start connector is 0 (butt joint).
     for ch: Character in ["→", "↔", "↦", "⏞", "⏟"] {
@@ -77,7 +77,7 @@ private func requestedHeight(_ f: MathFont, _ g: CGGlyph, _ k: Double) -> Double
     }
 }
 
-@Test func renderStretchyGlyphSheet() throws {
+@Test(.timeLimit(.minutes(1))) func renderStretchyGlyphSheet() throws {
     let f = try MathFont(size: pointSize)
     let cellW = 70.0
     let tallest = factors.max()! * 1.0 * pointSize * 1.2
@@ -107,7 +107,7 @@ private func requestedHeight(_ f: MathFont, _ g: CGGlyph, _ k: Double) -> Double
     #expect(CGImageDestinationFinalize(dest))
 }
 
-@Test func renderHorizontalStretchySheet() throws {
+@Test(.timeLimit(.minutes(1))) func renderHorizontalStretchySheet() throws {
     let f = try MathFont(size: pointSize)
     let chars: [Character] = ["→", "↔", "⏞", "⏟"]
     let widths = [30.0, 80, 200]
@@ -133,7 +133,7 @@ private func requestedHeight(_ f: MathFont, _ g: CGGlyph, _ k: Double) -> Double
 }
 
 /// Issue #33: a text position left in the text matrix (by CTLineDraw) must not move the glyph.
-@Test func drawIgnoresTextPositionLeftByEarlierText() throws {
+@Test(.timeLimit(.minutes(1))) func drawIgnoresTextPositionLeftByEarlierText() throws {
     let f = try MathFont(size: pointSize)
     let g = try #require(f.glyph(for: "("))
     let c = f.verticalVariant(for: g, minHeight: 0)

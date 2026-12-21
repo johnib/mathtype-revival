@@ -9,7 +9,7 @@ private let engine = LinearLayout()
 private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs(a - b) <= tol }
 private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .init(item: $0.0, slot: $0.1) }) }
 
-@Test func aNudgedItemMovesAndNothingElseDoes() {
+@Test(.timeLimit(.minutes(1))) func aNudgedItemMovesAndNothingElseDoes() {
     let plain = engine.layout(Slot(text: "abc"))
     let nudged = engine.layout(Slot(items: [.char(Char("a")), .char(Char("b", nudge: Nudge(dx: 1.5, dy: -2))), .char(Char("c"))]))
     #expect(close(nudged.runs[1].x, plain.runs[1].x + 1.5) && close(nudged.runs[1].y, -2))
@@ -24,7 +24,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     #expect(close(Double(b.rules[0].rect.minY), Double(a.rules[0].rect.minY) + 3))
 }
 
-@Test func lineSpacingSetsTheGapAboveItsLine() {
+@Test(.timeLimit(.minutes(1))) func lineSpacingSetsTheGapAboveItsLine() {
     var l1 = Slot(text: "b")
     l1.lineSpacing = 300
     let t = Template(kind: .pile, slots: [Slot(text: "a"), l1, Slot(text: "c")])
@@ -34,7 +34,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     #expect(close(y[1] - y[2], engine.spacing.lineSpacing * 12 / 100), "line 2: Define Spacing's")
 }
 
-@Test func fenceAlignmentPlacesTheFenceOrTheContents() throws {
+@Test(.timeLimit(.minutes(1))) func fenceAlignmentPlacesTheFenceOrTheContents() throws {
     // Contents well above the axis: x with a superscript that has a superscript.
     let high = Slot(items: [.char(Char("x")), .template(Template(.superscript, [Slot(items: [
         .char(Char("y")), .template(Template(.superscript, [Slot(text: "z")], in: .sub))])]))])
