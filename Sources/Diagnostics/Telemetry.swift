@@ -70,6 +70,10 @@ public enum TelemetryAttribute: String, CaseIterable, Sendable {
     case permissionState = "mtr.permission.state"
     case previousVersion = "mtr.update.previous_version"
     case frames = "mtr.crash.frames"
+    /// A main-thread stall's length, as a `DurationBucket` (#324).
+    case stallMs = "mtr.stall.ms"
+    /// The flow phase during a stall, a `FlowPhase` (#324).
+    case stallPhase = "mtr.stall.phase"
 }
 
 /// A token: one of our own enums with `String` raw values (`DiagCode`, `FlowOutcome`,
@@ -234,7 +238,7 @@ public enum Telemetry {
 }
 
 /// A duration as a range of milliseconds.
-public enum DurationBucket: String, CaseIterable, Sendable, TelemetryToken {
+public enum DurationBucket: String, CaseIterable, Sendable, TelemetryToken, DiagToken {
     case under50 = "lt_50", under100 = "50_100", under250 = "100_250", under500 = "250_500"
     case under1000 = "500_1000", under2500 = "1000_2500", under5000 = "2500_5000"
     case under10000 = "5000_10000", over10000 = "ge_10000"
