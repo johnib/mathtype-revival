@@ -1485,3 +1485,15 @@ final class FakeDialogs: DialogReading {
     #expect(f.keys.sent == commitKeys)
     #expect(ContinuousClock.now - start < .seconds(2))
 }
+
+/// #190: the commit refused because of a Pages dialog, but the dialog was behind the editor.
+/// The alert says where it is and offers to show it (Pages to the front).
+@Test func theAlertForAPagesDialogOffersToShowIt() {
+    let a = CommitAlert.make(for: PagesBridgeError.pagesShowsDialog, editorOpen: true)
+    #expect(a.buttons.first == CommitAlert.showPagesDialogTitle)
+    #expect(a.firstButtonShowsPages)
+    #expect(a.info.contains("behind this editor"))
+    let other = CommitAlert.make(for: PagesBridgeError.pagesNotFrontmost, editorOpen: true)
+    #expect(other.buttons == ["OK"])
+    #expect(!other.firstButtonShowsPages)
+}

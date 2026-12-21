@@ -357,21 +357,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             showAccessibilityAlert()
             return
         }
+        let spec = CommitAlert.make(for: error, editorOpen: c?.window?.isVisible == true)
         let alert = NSAlert()
-        if case PagesBridgeError.insertedButNotFinished = error {
-            alert.messageText = "The equation is in the document, but not finished."
-        } else {
-            alert.messageText = "The equation could not be put into the document."
-        }
-        alert.informativeText = String(describing: error)
-        if let c, c.window?.isVisible == true {
-            if case PagesBridgeError.insertedButNotFinished = error {
-                alert.informativeText += "\n\nThe equation is still in the editor. Close it again to replace it."
-            } else {
-                alert.informativeText += "\n\nThe equation is still in the editor. Close it again to put it in."
+        alert.messageText = spec.message
+        alert.informativeText = spec.info
+        for b in spec.buttons { alert.addButton(withTitle: b) }
+        let pages = (c?.host as? PagesHost)?.app
+        present(alert, on: c) { r in
+            // Pages' dialog can be behind the editor (#190): Pages to the front shows it.
+            if spec.firstButtonShowsPages, r == .alertFirstButtonReturn, let pages, !pages.isTerminated {
+                Activation.yieldAndActivate(pages)
             }
         }
-        present(alert, on: c)
     }
 
     /// Shows an alert in front (#99): as a sheet on the open editor, else as an app-modal
