@@ -20,7 +20,7 @@ public final class LineSpacingDialog {
 
     public init(percent: Double, fullPoints: Double) {
         self.fullPoints = fullPoints
-        alert = AppAlert.make()
+        alert = AppAlert.editorDialog()
         alert.messageText = "Line Spacing"
         alert.informativeText = "Spacing of the current line, baseline to baseline from the line above."
         alert.addButton(withTitle: "OK")
@@ -87,7 +87,7 @@ public final class FenceAlignmentDialog {
     /// `current`: the fence's alignment, or nil when no fence is selected or around the
     /// insertion point (then only the defaults can change).
     public init(current: FenceAlignment?, defaults: FenceDefaults) {
-        alert = AppAlert.make()
+        alert = AppAlert.editorDialog()
         alert.messageText = "Fence Alignment"
         alert.informativeText = current == nil ? "No fence is selected: only the defaults for new fences change."
                                                : "How the fence lines up with the line around it."

@@ -67,7 +67,7 @@ public final class MatrixDialog {
     private var observers: [NSObjectProtocol] = []
 
     public init(_ spec: MatrixSpec) {
-        alert = AppAlert.make()
+        alert = AppAlert.editorDialog()
         alert.messageText = "Matrix"
         alert.informativeText = "Rows and columns (1–\(Self.maximum))."
         alert.addButton(withTitle: "OK")
@@ -157,7 +157,7 @@ public final class MatrixDialog {
     /// The variable-size row / column dialog: one field, the number of elements.
     /// Returns nil on Cancel or a bad value.
     public static func runVector(row: Bool, length: Int) -> Int? {
-        let alert = AppAlert.make()
+        let alert = AppAlert.editorDialog()
         alert.messageText = row ? "Variable-size row" : "Variable-size column"
         alert.informativeText = (row ? "Columns" : "Rows") + " (1–\(maximum))."
         alert.addButton(withTitle: "OK")
