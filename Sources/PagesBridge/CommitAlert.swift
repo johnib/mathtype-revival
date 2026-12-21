@@ -17,6 +17,8 @@ public struct CommitAlert: Equatable, Sendable {
         if case PagesBridgeError.insertedButNotFinished = error {
             a.message = "The equation is in the document, but not finished."
         }
+        let unknown = Self.resultUnknown(error)
+        if unknown { a.message = "The equation may not be in the document." }
         if case PagesBridgeError.pagesShowsDialog = error {
             // Pages' sheet sits on its document window, often right behind the editor.
             a.info += "\n\nThe dialog is on the Pages document window, maybe behind this editor. "
@@ -27,10 +29,27 @@ public struct CommitAlert: Equatable, Sendable {
         if editorOpen {
             if case PagesBridgeError.insertedButNotFinished = error {
                 a.info += "\n\nThe equation is still in the editor. Close it again to replace it."
+            } else if unknown {
+                a.info += "\n\nThe equation is still in the editor. Check the text in Pages first: closing it again puts it in at the caret."
             } else {
                 a.info += "\n\nThe equation is still in the editor. Close it again to put it in."
             }
         }
         return a
+    }
+
+    /// Show the alert now only while Pages or our app is in front. With another app in front
+    /// the user chose it: taking the front for the alert lost the keys typed there (#195).
+    public static func showNow(front: pid_t?, pages: pid_t?, me: pid_t) -> Bool {
+        guard let front else { return false }
+        return front == me || front == pages
+    }
+
+    /// The paste was sent but its result is not known (#188, #191).
+    static func resultUnknown(_ error: Error) -> Bool {
+        switch error as? PagesBridgeError {
+        case .insertNotConfirmed?, .pagesShowedDialogDuringInsert?, .pagesLostFront(pasted: true)?: true
+        default: false
+        }
     }
 }

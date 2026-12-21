@@ -113,6 +113,7 @@ private final class Fake {
         host.isTrusted = { true }
         host.isRunning = { _ in true }
         host.dialogs = FakeDialogs()
+        host.pagesIsFront = { true }
         host.activator = {}
         host.pasteSettle = 0
         host.copyTimeout = 0.2
@@ -599,7 +600,7 @@ private struct FailingShifter: BaselineShifting {
     #expect(holdDecision(type: .keyUp, ours: true) == .pass)
     #expect(holdDecision(type: .keyDown, ours: false) == .keep)
     #expect(holdDecision(type: .keyUp, ours: false) == .drop)
-    #expect(holdDecision(type: .flagsChanged, ours: false) == .drop)
+    #expect(holdDecision(type: .flagsChanged, ours: false) == .pass) // #198
     #expect(holdDecision(type: .leftMouseDown, ours: false) == .pass)
 }
 
@@ -654,7 +655,8 @@ private struct FailingShifter: BaselineShifting {
 }
 
 /// #114: Pages never handles Shift+Left (no selection). The picture's shift is not sent: it
-/// would go on the caret, and from it on the text typed next. The error says the picture is in.
+/// would go on the caret, and from it on the text typed next. #191: Pages may not have handled
+/// the paste either, so the error does not say the picture is in; the next close checks.
 @MainActor
 @Test func noShiftWhileThePictureIsNotSelected() async throws {
     let f = Fake()
@@ -663,12 +665,7 @@ private struct FailingShifter: BaselineShifting {
     let shifter = RecordingShifter(f.selection)
     f.host.shifter = shifter
     let p = try pdf("x")
-    await #expect {
-        try await f.host.commit(p)
-    } throws: { error in
-        guard case PagesBridgeError.insertedButNotFinished(let why) = error else { return false }
-        return why.contains("baseline could not be set")
-    }
+    await #expect(throws: PagesBridgeError.insertNotConfirmed) { try await f.host.commit(p) }
     #expect(shifter.calls.isEmpty)
     #expect(f.host.target == .lastInsert)
 }
@@ -1497,4 +1494,97 @@ final class FakeDialogs: DialogReading {
     let other = CommitAlert.make(for: PagesBridgeError.pagesNotFrontmost, editorOpen: true)
     #expect(other.buttons == ["OK"])
     #expect(!other.firstButtonShowsPages)
+}
+
+/// #191: the user switched to another app right after Cmd+W. The commit's Cmd+V and arrows
+/// went to that app, and the alert said the equation was in. Every key now goes only while
+/// Pages is in front; otherwise the commit stops: nothing pasted, the equation in the editor.
+@MainActor
+@Test func noCommitKeyGoesToAnotherApp() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.pagesIsFront = { false }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent.isEmpty)
+    #expect(CommitAlert.make(for: PagesBridgeError.pagesLostFront(pasted: false), editorOpen: true).message
+            == "The equation could not be put into the document.")
+}
+
+/// #191: Pages lost the front right after the paste. The rest of the keys are not sent, and
+/// the alert says the equation may not be in (not that it is). The next close checks for the
+/// picture before it replaces anything.
+@MainActor
+@Test func aSwitchAfterThePasteStopsAndSaysTheResultIsNotKnown() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let keys = f.keys
+    f.host.pagesIsFront = { !keys.sent.contains(.paste) }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: true)) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent == [.paste])
+    #expect(f.host.target == .lastInsert)
+    let alert = CommitAlert.make(for: PagesBridgeError.pagesLostFront(pasted: true), editorOpen: true)
+    #expect(alert.message == "The equation may not be in the document.")
+    #expect(CommitAlert.make(for: PagesBridgeError.insertNotConfirmed, editorOpen: true).message
+            == "The equation may not be in the document.")
+}
+
+/// #191: keys typed in another app while the commit holds the keyboard are that app's: they
+/// pass at once and are never typed into Pages later. Keys for Pages are still held.
+@MainActor
+@Test func theHoldKeepsOnlyKeysTypedForPages() throws {
+    let hold = KeyboardHold()
+    hold.allowedFront = { $0 == 42 }
+    let key = try keyDown(kVK_ANSI_X, "x")
+    hold.noteFront(7) // TextEdit in front
+    #expect(hold.decide(.keyDown, key) == .pass)
+    hold.noteFront(42) // Pages in front
+    #expect(hold.decide(.keyDown, key) == .keep)
+}
+
+/// #195: a failed commit's alert activated our app and took the front from TextEdit, which
+/// the user had switched to: keys typed there were lost. The alert waits until Pages or our
+/// app is in front again.
+@Test func theCommitAlertWaitsWhileAnotherAppIsInFront() {
+    let me: pid_t = 10, pages: pid_t = 20, textEdit: pid_t = 30
+    #expect(!CommitAlert.showNow(front: textEdit, pages: pages, me: me))
+    #expect(!CommitAlert.showNow(front: nil, pages: pages, me: me))
+    #expect(CommitAlert.showNow(front: pages, pages: pages, me: me))
+    #expect(CommitAlert.showNow(front: me, pages: pages, me: me))
+}
+
+/// #196: the native Pages equation fallback sent Cmd+Option+E, Cmd+A and Cmd+V to whatever
+/// app was in front. With Pages not in front it now sends nothing and says so.
+@MainActor
+@Test func theNativeEquationFallbackSendsNoKeyToAnotherApp() async throws {
+    let keys = FakeKeys()
+    var dialog = PagesEquationDialog()
+    dialog.keys = keys
+    dialog.isFront = { _ in false }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) {
+        try await dialog.insert(latex: "x^2", pid: 1)
+    }
+    #expect(keys.sent.isEmpty)
+}
+
+/// #198: the hold dropped the user's modifier changes (flagsChanged) while it held the keys.
+/// A Shift up dropped that way left the system thinking Shift was down: "xy" typed in another
+/// app came out "Xy". Modifier changes always pass; only key presses are held.
+@Test func theHoldNeverDropsTheUsersModifierChanges() {
+    #expect(holdDecision(type: .flagsChanged, ours: false) == .pass)
+    #expect(holdDecision(type: .flagsChanged, ours: false, hotKey: true) == .pass)
+    #expect(holdDecision(type: .keyDown, ours: false) == .keep)
+}
+
+/// #197: a key aimed at another app (its own target pid, set by the system) passes at once,
+/// even while the hold still thinks Pages is in front.
+@MainActor
+@Test func theHoldPassesAKeyAimedAtAnotherApp() throws {
+    let hold = KeyboardHold()
+    hold.noteFront(nil)
+    hold.setAllowedTargets([42])
+    let key = try keyDown(kVK_ANSI_X, "x")
+    key.setIntegerValueField(.eventTargetUnixProcessID, value: 7) // TextEdit
+    #expect(hold.decide(.keyDown, key) == .pass)
+    key.setIntegerValueField(.eventTargetUnixProcessID, value: 42) // Pages
+    #expect(hold.decide(.keyDown, key) == .keep)
 }

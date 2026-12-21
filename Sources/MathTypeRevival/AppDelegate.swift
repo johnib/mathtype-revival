@@ -230,6 +230,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 c.window?.makeKeyAndOrderFront(nil)
             }
             controller.onCommitError = { [weak self] c, error in self?.commitFailed(error, editor: c) }
+            controller.mayTakeKeyboard = { [weak controller] in
+                let pages = (controller?.host as? PagesHost)?.app.processIdentifier
+                return CommitAlert.showNow(front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                           pages: pages, me: getpid())
+            }
             editor = controller
         }
         if controller.keepsHostInFront {
@@ -343,8 +348,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    /// A commit alert waiting for the user to come back to Pages or our app (#195).
+    private var pendingAlert: (error: Error, editor: EditorWindowController?)?
+    private var pendingAlertObserver: NSObjectProtocol?
+
     private func commitFailed(_ error: Error, editor c: EditorWindowController? = nil) {
         note("commit failed: \(error)")
+        let pages = (c?.host as? PagesHost)?.app.processIdentifier ?? Pages.running?.processIdentifier
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard CommitAlert.showNow(front: front, pages: pages, me: getpid()) else {
+            // Another app is in front, chosen by the user: do not take the front from it. The
+            // equation stays in the editor; the alert comes when Pages or we are in front.
+            note("commit failed with another app in front: the alert waits for Pages or the editor")
+            pendingAlert = (error, c)
+            if pendingAlertObserver == nil {
+                pendingAlertObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                    forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+                ) { [weak self] note in
+                    let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                    MainActor.assumeIsolated { self?.showPendingAlert(front: pid) }
+                }
+            }
+            return
+        }
+        showCommitAlert(error, editor: c)
+    }
+
+    private func showPendingAlert(front: pid_t?) {
+        guard let p = pendingAlert else { return }
+        let pages = (p.editor?.host as? PagesHost)?.app.processIdentifier ?? Pages.running?.processIdentifier
+        guard CommitAlert.showNow(front: front, pages: pages, me: getpid()) else { return }
+        pendingAlert = nil
+        if let o = pendingAlertObserver { NSWorkspace.shared.notificationCenter.removeObserver(o) }
+        pendingAlertObserver = nil
+        showCommitAlert(p.error, editor: p.editor)
+    }
+
+    private func showCommitAlert(_ error: Error, editor c: EditorWindowController?) {
         if let c, c.window?.isVisible == true, NSApp.activationPolicy() != .regular {
             // A failed Close and Return: the editor is back with the equation (#75). Menu bar
             // and Dock icon as at open; the next close returns to Pages again.
