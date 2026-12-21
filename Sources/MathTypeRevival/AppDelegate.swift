@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import EditorUI
+import MathLayout
 import os
 import PagesBridge
 
@@ -34,6 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return
         }
+        // Font lookups go to the font server; do them once now, not on the first keystroke (#108).
+        FontTable.warmUp()
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.

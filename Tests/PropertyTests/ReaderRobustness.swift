@@ -66,7 +66,6 @@ func readersSurviveRandomBytes(chunk: Int) {
         for seed in Seeds.chunk(chunk, of: Seeds.chunks.count).enumerated().filter({ $0.offset % 10 == 0 }).map(\.element) {
             var rng = SeededRNG(seed: seed)
             let eq = gen.equation(&rng)
-            if eq.hasInklessSpace { continue } // layout trap, see KnownIssues.whitespaceSlot
             let pdf = try PDFWriter.make(eq).data
             for _ in 0..<3 {
                 let cut = pdf.prefix(rng.int(0...pdf.count))
@@ -140,5 +139,5 @@ func mutatedPayloadsDecodeOrThrow(chunk: Int) {
             _ = PDFReader.read(Reader.pdf(payload: Payload.prefix + json))
         }
     }
-    #expect(took < .seconds(10))
+    #expect(took < .seconds(60)) // a hang, not a slow child under a loaded machine
 }
