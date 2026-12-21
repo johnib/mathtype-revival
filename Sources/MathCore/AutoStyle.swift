@@ -29,6 +29,8 @@ public enum AutoStyle {
     static let binaryOperators: Set<Unicode.Scalar> = [
         "+", "-", "\u{2212}", "\u{00B1}", "\u{2213}", "\u{00D7}", "\u{00F7}", "\u{22C5}", "\u{2022}",
         "\u{2217}", "\u{2295}", "\u{2297}", "*",
+        // ∪ ∩ (#153): binary like TeX \cup \cap, and Symbol style: Times has no ∪ (a small fallback glyph).
+        "\u{222A}", "\u{2229}",
     ]
     static let relations: Set<Unicode.Scalar> = [
         "=", "<", ">", "\u{2264}", "\u{2265}", "\u{2260}", "\u{2248}", "\u{2261}", "\u{223C}",

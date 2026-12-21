@@ -313,6 +313,16 @@ extension LinearLayout {
 
     // MARK: Characters and embellishments
 
+    /// The character to ask `font` for, so the drawn shape is the Unicode reference shape of the
+    /// stored code point. The Symbol font maps the two phis the pre-Unicode-3.0 way: U+03D5 gets
+    /// the loopy "phi1" glyph and U+03C6 the stroked "phi". Swap them there, so U+03D5 (Cmd+G, F,
+    /// LaTeX \phi) draws stroked and U+03C6 (Cmd+G, J, \varphi) loopy, as in STIX and the export (#154).
+    static func drawnScalar(_ ch: Char, in font: CTFont) -> Unicode.Scalar {
+        let s = AutoStyle.displayScalar(ch)
+        guard s == "\u{03D5}" || s == "\u{03C6}", CTFontCopyPostScriptName(font) as String == "Symbol" else { return s }
+        return s == "\u{03D5}" ? "\u{03C6}" : "\u{03D5}"
+    }
+
     /// One character at x = 0 with its marks: primes after (back prime before),
     /// marks over and under stacked outward from the ink, strikes across the ink.
     func charPiece(_ ch: Char, style: Style, points: Double) -> Piece {
@@ -344,7 +354,8 @@ extension LinearLayout {
         if let mf {
             for e in marks where e.placement == .before { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
         }
-        let charInk = run(String(Character(AutoStyle.displayScalar(ch))), fonts.font(for: ch, style: style, points: points), style, inkMetrics: false)
+        let font = fonts.font(for: ch, style: style, points: points)
+        let charInk = run(String(Character(Self.drawnScalar(ch, in: font))), font, style, inkMetrics: false)
         // MathType spaces have their own width, whatever the font gives (#90).
         if let w = MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
             x += w - p.runs[last].advance

@@ -141,8 +141,11 @@ public struct LinearLayout: Sendable {
         var children = Piece()
         var itemInk: [CGRect] = []
 
+        let functionSpace = functionSpaces(slot, resolved)
         for (i, item) in slot.items.enumerated() {
             var (before, after) = space(around: i, resolved, in: slot.size)
+            before += functionSpace[i].before
+            after += functionSpace[i].after
             // lim under x→∞, then its argument: the function space, as after sin (#92).
             if case .template(let t) = item, case .limit = t.kind, t.slots[0].resolved().last?.endsFunction == true,
                i + 1 < resolved.count, resolved[i + 1].mathClass == .ordinary || resolved[i + 1].mathClass == .open {
@@ -504,13 +507,36 @@ public struct LinearLayout: Sendable {
             return (i == 0 ? 0 : spacing.relation, i == r.count - 1 ? 0 : spacing.relation)
         case .punctuation: return (0, i == r.count - 1 ? 0 : spacing.punctuation)
         default:
-            // sin x: space after the name when an operand follows.
-            if r[i].endsFunction, i + 1 < r.count,
-               r[i + 1].mathClass == .ordinary || r[i + 1].mathClass == .open {
-                return (0, spacing.functionArgument)
-            }
             return (0, 0)
         }
+    }
+
+    /// The function spaces of each item, in percent of full size:
+    /// - sin x: after the name when an operand follows. With scripts on the name (sin²x),
+    ///   the space goes after the scripts, not between the name and its exponent (#151).
+    /// - 2 sin x, θ cos θ: before a recognized name when an operand comes before it, as TeX puts
+    ///   a thin space between Ord and Op (#152). Not twice: a name right after another name or
+    ///   its scripts already has the space after those.
+    private func functionSpaces(_ slot: Slot, _ r: [ResolvedChar]) -> [(before: Double, after: Double)] {
+        var out = [(before: Double, after: Double)](repeating: (0, 0), count: r.count)
+        func isOperand(_ j: Int) -> Bool { j < r.count && (r[j].mathClass == .ordinary || r[j].mathClass == .open) }
+        func isScripts(_ j: Int) -> Bool {
+            guard j < slot.items.count, case .template(let t) = slot.items[j] else { return false }
+            return t.kind == .superscript || t.kind == .subscript || t.kind == .subSuperscript
+        }
+        // Where each function name (and its scripts) ends, with its space after.
+        var spaced = [Bool](repeating: false, count: r.count)
+        for i in r.indices where r[i].endsFunction {
+            var end = i
+            while isScripts(end + 1) { end += 1 }
+            if isOperand(end + 1) { out[end].after += spacing.functionArgument; spaced[end] = true }
+        }
+        for i in r.indices where i > 0 && slot.items[i].char?.style == nil && r[i].style == .function
+            && (r[i - 1].style != .function || r[i - 1].endsFunction) {
+            let prev = r[i - 1].mathClass
+            if (prev == .ordinary || prev == .close) && !spaced[i - 1] { out[i].before += spacing.functionArgument }
+        }
+        return out
     }
 }
 

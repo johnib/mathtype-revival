@@ -222,6 +222,9 @@ U+03D5 is drawn stroked and U+03C6 loopy (STIX Two Math, the app's math font, fo
 F = "Greek phi symbol" (U+03D5) and J = "Greek small letter phi" (U+03C6), which keeps the shapes. So the code
 maps F to U+03D5 ϕ and J to U+03C6 φ: Cmd+G, F shows the same stroked shape as 6.x. (Old text extractors map
 Symbol f to U+03C6 by glyph name, which is why the M5 text layer says φ.)
+The Symbol font itself still maps the code points the old way (U+03D5 gives the loopy "phi1", U+03C6 the
+stroked "phi"), so the layout asks Symbol for the other phi: the drawn shape, the code point and the LaTeX
+(`\phi` stroked, `\varphi` loopy) agree (#154).
 
 Shortcut display format in Mac menus and status bar: `⇧⌘L` style in menus, `^M,D` for two-key sequences (comma between keys). Verified (DM picture).
 
@@ -274,7 +277,8 @@ Automatic spacing between items (not a Define Spacing row; "Operator spacing 100
 | Around + − ± (binary), full-size slots | 17% (about 1/6 em) | M5 p.103 says "thick spaces" (1/3 em) around relations and arithmetic operators. Our measure of the M5 p.42 screen picture (12 pt, 100%) gives about 0.2-0.3 em including glyph side bearings: between thin and thick. Kept: best guess, not verified on 6.7h |
 | Around = ≤ ∈ (relation), full-size slots | 22% | same; best guess, not verified on 6.7h. ∈ gets the same space as = (#87); it looks a little tighter only because its Symbol glyph has smaller side bearings (26 vs 42 units/1000, 0.2 pt at 12 pt) |
 | None in Subscript / Sub-subscript slots | 0 | M5 p.103 (Inferred, strong) |
-| Function name and argument (sin x) | 17% (thin space, 1/6 em) | M5 p.97, p.103 (Inferred, strong) |
+| Function name and argument (sin x) | 17% (thin space, 1/6 em). With scripts on the name the space goes after the scripts: sin²x (#151) | M5 p.97, p.103 (Inferred, strong); TeX `\sin^2 x` |
+| Before a function name after an operand (2 sin x, θ cos θ) | 17% (thin space) | TeX Ord-Op thin space (#152). Best guess, not verified on 6.7h |
 | After , and ; | 17% | best guess, not verified on 6.7h |
 | Before a big operator (∫ ∮ ∑) after an operand: 1/(2πi)∮ | 17% (thin space) | TeX Ord-Op thin space; the issue screenshot shows MathType 6 leaves a gap (#120). Best guess, not verified on 6.7h |
 | Italic letter before an opening fence: f( | its italics correction | TeX italic correction; MathType 6 output keeps the f hook clear of "(" (#119) |
