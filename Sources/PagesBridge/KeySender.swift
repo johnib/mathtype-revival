@@ -41,6 +41,9 @@ public struct KeySender: Sendable {
         else { throw PagesBridgeError.eventCreation }
         down.flags = key.flags
         up.flags = key.flags
+        // KeyboardHold lets these through while it holds the user's keys (#96).
+        down.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
+        up.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: gap)

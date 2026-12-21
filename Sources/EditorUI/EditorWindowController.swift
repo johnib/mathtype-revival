@@ -347,17 +347,22 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
             await previous?.value
+            var failure: Error?
             do {
                 try await host.commit(pdf)
-                if let self { done(self) }
             } catch {
-                if let self {
-                    if reopenOnError { self.showWindow(nil) }
-                    self.onCommitError?(self, error)
-                }
+                failure = error
             }
+            guard let self else { return }
+            // Over before the callbacks: the app's alert must not keep the commit busy (#99).
             // A later commit may be queued: leave its task in place.
-            if let self, self.commitGeneration == generation { self.commitTask = nil }
+            if self.commitGeneration == generation { self.commitTask = nil }
+            if let failure {
+                if reopenOnError { self.showWindow(nil) }
+                self.onCommitError?(self, failure)
+            } else {
+                done(self)
+            }
         }
     }
 

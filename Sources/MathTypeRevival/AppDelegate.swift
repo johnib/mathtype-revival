@@ -248,21 +248,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         let alert = NSAlert()
-        if case PagesBridgeError.baselineNotSet(let why) = error {
-            // The picture is in the document, only not on the baseline (#103).
-            alert.messageText = "The equation is in the document, but it sits too high."
-            alert.informativeText = "Its baseline could not be set: \(why)"
-            if let c, c.window?.isVisible == true {
-                alert.informativeText += "\n\nClose the editor again to try again; it replaces that picture."
-            }
+        if case PagesBridgeError.insertedButNotFinished = error {
+            alert.messageText = "The equation is in the document, but not finished."
         } else {
             alert.messageText = "The equation could not be put into the document."
-            alert.informativeText = String(describing: error)
-            if let c, c.window?.isVisible == true {
+        }
+        alert.informativeText = String(describing: error)
+        if let c, c.window?.isVisible == true {
+            if case PagesBridgeError.insertedButNotFinished = error {
+                alert.informativeText += "\n\nThe equation is still in the editor. Close it again to replace it."
+            } else {
                 alert.informativeText += "\n\nThe equation is still in the editor. Close it again to put it in."
             }
         }
-        alert.runModal()
+        present(alert, on: c)
+    }
+
+    /// Shows an alert in front (#99): as a sheet on the open editor, else as an app-modal
+    /// alert after the app is active. The sheet does not block the run loop, so Cmd+E and
+    /// the editor keep working while it is up.
+    private func present(_ alert: NSAlert, on c: EditorWindowController? = nil,
+                         then done: @escaping @MainActor (NSApplication.ModalResponse) -> Void = { _ in }) {
+        if let window = c?.window, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+            alert.beginSheetModal(for: window) { r in MainActor.assumeIsolated { done(r) } }
+            return
+        }
+        NSApp.activate()
+        done(alert.runModal())
     }
 
     /// PagesHost needs Accessibility (key events and the Baseline Shift field). macOS does not
@@ -277,8 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn {
-            AccessibilityPermission.openSettings()
+        present(alert, on: editor) { r in
+            if r == .alertFirstButtonReturn { AccessibilityPermission.openSettings() }
         }
     }
 

@@ -102,4 +102,23 @@ final class FailingHost: EquationHost {
     #expect(updated == 0)
     #expect(!c.isOpen)
 }
+
+/// #99: the app shows the error from onCommitError (an alert). The commit must be over by
+/// then: while `commitTask` is set, Cmd+E waits for it and File > Update is off, so an alert
+/// that stays up would block both.
+@MainActor
+@Test func commitIsOverWhenTheErrorIsReported() async {
+    let host = FailingHost()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    var busyDuringError: [Bool] = []
+    c.onCommitError = { c, _ in busyDuringError.append(c.commitTask != nil) }
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.updateHost(nil)
+    await c.commitTask?.value
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+    #expect(busyDuringError == [false, false])
+}
 }

@@ -42,6 +42,8 @@ public final class PagesHost: EquationHost {
     public let original: Equation?
     public var keys: any KeySending = KeySender()
     public var shifter: any BaselineShifting = BaselineShifter()
+    /// Holds the user's keys while we type into Pages; they go in after (#96).
+    public var keyboardHold: any KeyboardHolding = KeyboardHold()
     /// The pasteboard used for the paste (the user's clipboard is put back on it).
     public var pasteboard: NSPasteboard = .general
     public var isTrusted: @MainActor () -> Bool = { AccessibilityPermission.isGranted }
@@ -76,6 +78,10 @@ public final class PagesHost: EquationHost {
     public func commit(_ pdf: EquationPDF) async throws {
         guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        // Keys typed during the commit go in after it, at the caret after the picture (#96).
+        // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
+        keyboardHold.hold()
+        defer { keyboardHold.release() }
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
@@ -91,13 +97,11 @@ public final class PagesHost: EquationHost {
             let r = try shifter.apply(points: -pdf.descent, pid: app.processIdentifier)
             log?("baseline shift on the picture: \(r.before) -> \(r.after)")
         } catch {
-            // The picture is in; do not leave it selected (the next key would replace it),
-            // and say what happened: it is in, only too high (#103).
+            // The picture is in; do not leave it selected (the next key would replace it).
             try? keys.send(.right)
             target = .lastInsert
             lastInsertPDF = pdf.data
-            if case PagesBridgeError.noAccessibilityPermission = error { throw error }
-            throw PagesBridgeError.baselineNotSet(String(describing: error))
+            throw PagesBridgeError.insertedButNotFinished("its baseline could not be set (\(error))")
         }
         try keys.send(.right)
         target = .lastInsert
@@ -105,8 +109,13 @@ public final class PagesHost: EquationHost {
         // The caret takes the attributes of the picture before it: set the shift back to 0
         // for the text typed next (#31).
         try await Task.sleep(for: .milliseconds(50))
-        let r = try shifter.apply(points: 0, pid: app.processIdentifier)
-        log?("baseline shift at the caret: \(r.before) -> \(r.after)")
+        do {
+            let r = try shifter.apply(points: 0, pid: app.processIdentifier)
+            log?("baseline shift at the caret: \(r.before) -> \(r.after)")
+        } catch {
+            throw PagesBridgeError.insertedButNotFinished(
+                "the baseline after it could not be reset; text typed next may sit too low (\(error))")
+        }
     }
 
     /// The editor closed with an empty equation: delete our picture, as MathType deletes an
@@ -118,16 +127,20 @@ public final class PagesHost: EquationHost {
         guard target != .caret else { return }
         guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        keyboardHold.hold()
+        defer { keyboardHold.release() }
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
         try await bringPagesToFront()
-        let wasObject = target == .object
-        try await selectTarget() // .object: deleted here
+        let deleted = try await selectTarget() // .object: deleted here
         if target == .selection {
+            // Right, then Backspace from the caret after the picture: Backspace on the
+            // selection made Pages' smart delete take the space before it too (#109).
+            try keys.send(.right)
             try keys.send(.backspace)
             target = .caret
-        } else if !wasObject {
+        } else if !deleted {
             log?("empty equation: our picture is not at the caret, nothing removed")
             return
         }
@@ -143,7 +156,14 @@ public final class PagesHost: EquationHost {
     /// `.lastInsert`: Shift+Left, then Cmd+C must give the picture the last commit put in.
     /// If not (the user clicked elsewhere in Pages, #79), Right puts the caret back and the
     /// commit goes in at the caret. Uses `pasteboard`; the caller restores it.
-    func selectTarget() async throws {
+    ///
+    /// `.object`: Cmd+C must give the clicked picture (our equation, as an object) before
+    /// Backspace (#97). With no selection the commit goes in at the caret; with another
+    /// selection nothing is sent and `selectionChanged` is thrown (the next commit goes in at
+    /// the caret).
+    /// Returns true when the old picture was deleted here (`.object`).
+    @discardableResult
+    func selectTarget() async throws -> Bool {
         switch target {
         case .lastInsert:
             try keys.send(.shiftLeft)
@@ -154,13 +174,26 @@ public final class PagesHost: EquationHost {
                 log?("the caret moved since the last commit: insert at the caret")
                 try keys.send(.right)
                 target = .caret
-                return
+                return false
             }
         case .object:
-            try keys.send(.backspace)
+            // Cmd+C first: Backspace must only delete our clicked picture (#97).
+            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: copyTimeout)
             target = .caret
+            guard copied else {
+                log?("the picture is no longer selected (a caret): insert at the caret")
+                return false
+            }
+            guard let found = PagesSelection.equationPDF(on: pasteboard), found.isObjectSelection,
+                  found.contents.equation == original else {
+                log?("the selection in Pages changed: nothing deleted")
+                throw PagesBridgeError.selectionChanged
+            }
+            try keys.send(.backspace)
+            return true
         case .caret, .selection: break
         }
+        return false
     }
 
     /// Cmd+C; true when Pages wrote the pasteboard within `timeout`.
