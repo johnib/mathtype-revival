@@ -274,13 +274,20 @@ extension LinearLayout {
             return frame.caretX[k] - frame.origin.x
         }
         let leftW = (0..<columns).map { c in (0..<rows).map { splitX($0, c) ?? 0 }.max() ?? 0 }
-        let colW = (0..<columns).map { c in
+        var colW = (0..<columns).map { c in
             alignment(c).splits
                 ? leftW[c] + ((0..<rows).map { cell($0, c).width - (splitX($0, c) ?? 0) }.max() ?? 0)
                 : (0..<rows).map { cell($0, c).width }.max() ?? 0
         }
-        let rowA = (0..<rows).map { r in (0..<columns).map { cell(r, $0).ascent }.max() ?? 0 }
-        let rowD = (0..<rows).map { r in (0..<columns).map { cell(r, $0).descent }.max() ?? 0 }
+        var rowA = (0..<rows).map { r in (0..<columns).map { cell(r, $0).ascent }.max() ?? 0 }
+        var rowD = (0..<rows).map { r in (0..<columns).map { cell(r, $0).descent }.max() ?? 0 }
+        // Matrix dialog, Equal column widths / Equal row heights (#164): every column as wide
+        // as the widest, every row as tall as the tallest.
+        if t.equalColumnWidths { colW = Array(repeating: colW.max() ?? 0, count: columns) }
+        if t.equalRowHeights {
+            rowA = Array(repeating: rowA.max() ?? 0, count: rows)
+            rowD = Array(repeating: rowD.max() ?? 0, count: rows)
+        }
         var rowY = [0.0]
         for r in 1..<max(rows, 1) {
             rowY.append(rowY[r - 1] - max(rowSpacing * points / 100, rowD[r - 1] + rowA[r] + minGap))
@@ -316,7 +323,45 @@ extension LinearLayout {
         p.ascent = max(p.ascent, top + shift)
         p.descent = max(p.descent, -(bottom + shift))
         p.width = (colX.last ?? 0) + (colW.last ?? 0)
+        // Partition lines (#164), in the middle of the gap between two columns or two rows,
+        // across the whole grid.
+        let thick = spacing.matrixLineThickness * points / 100
+        for c in 0..<max(columns - 1, 0) where t.columnLine(c) != .none {
+            let x = colX[c] + colW[c] + columnGap / 2 - thick / 2
+            for r in Self.lineRects(t.columnLine(c), along: CGRect(x: x, y: bottom + shift, width: thick, height: top - bottom),
+                                    thickness: thick) { p.addRule(r) }
+        }
+        for r in 0..<max(rows - 1, 0) where t.rowLine(r) != .none {
+            let y = ((rowY[r] - rowD[r]) + (rowY[r + 1] + rowA[r + 1])) / 2 + shift - thick / 2
+            for rect in Self.lineRects(t.rowLine(r), along: CGRect(x: 0, y: y, width: p.width, height: thick),
+                                       thickness: thick) { p.addRule(rect) }
+        }
         return p
+    }
+
+    /// A partition line as filled rectangles: one for solid, dashes of 4 thicknesses with gaps
+    /// of 2 for dashed, squares with gaps of 2 thicknesses for dotted (best guess, not
+    /// verified on 6.7h). `rect` is the whole line; its long side gives the direction.
+    static func lineRects(_ line: MatrixLine, along rect: CGRect, thickness t: Double) -> [CGRect] {
+        let (on, off): (Double, Double)
+        switch line {
+        case .none: return []
+        case .solid: return [rect]
+        case .dashed: (on, off) = (4 * t, 2 * t)
+        case .dotted: (on, off) = (t, 2 * t)
+        }
+        guard on > 0 else { return [rect] }
+        let vertical = rect.height > rect.width
+        let length = Double(vertical ? rect.height : rect.width)
+        var out: [CGRect] = []
+        var s = 0.0
+        while s < length {
+            let l = min(on, length - s)
+            out.append(vertical ? CGRect(x: rect.minX, y: rect.minY + s, width: rect.width, height: l)
+                                : CGRect(x: rect.minX + s, y: rect.minY, width: l, height: rect.height))
+            s += on + off
+        }
+        return out
     }
 
     // MARK: Boxes

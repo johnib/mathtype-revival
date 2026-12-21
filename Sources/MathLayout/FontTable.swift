@@ -189,6 +189,8 @@ public struct Spacing: Equatable, Sendable {
     public var boxGap: Double = 10
     /// Strike lines (Define Spacing 27, StrikeThruThick 5%).
     public var strikeThickness: Double = 5
+    /// Matrix partition lines (Define Spacing 28, MatrixLineThick 5%) (#164).
+    public var matrixLineThickness: Double = 5
     /// Labeled arrow length beyond the widest label, each side.
     public var labeledArrowPadding: Double = 15
     /// Shortest labeled arrow.

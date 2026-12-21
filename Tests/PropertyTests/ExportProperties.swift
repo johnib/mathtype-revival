@@ -216,8 +216,9 @@ func latexIsBalancedAndEscaped(chunk: Int) {
             switch t.kind {
             case .matrix(_, let c):
                 let a = (0..<c).map { t.alignment(column: $0) }
-                guard a.contains(where: { $0 != .center }) || t.verticalAlignment != .center else { continue }
-                spec = a.map { $0.latexColumn }.joined()
+                guard a.contains(where: { $0 != .center }) || t.verticalAlignment != .center
+                        || !t.columnLines.isEmpty || !t.rowLines.isEmpty else { continue }
+                spec = a.indices.map { a[$0].latexColumn + ($0 < c - 1 && t.columnLine($0) != .none ? "|" : "") }.joined()
             case .pile: spec = t.alignment().latexColumn
             default: continue
             }
@@ -241,7 +242,9 @@ func mathMLIsWellFormedXML(chunk: Int) {
             case .matrix(let r, let c):
                 names = (0..<c).map { t.alignment(column: $0) }
                 guard names.contains(where: { $0 != .center }) || t.verticalAlignment != .center
-                        || (0..<r).contains(where: { t.rowAlignment($0) != .baseline }) else { continue }
+                        || (0..<r).contains(where: { t.rowAlignment($0) != .baseline })
+                        || !t.columnLines.isEmpty || !t.rowLines.isEmpty || t.equalColumnWidths || t.equalRowHeights
+                else { continue }
             case .pile: names = [t.alignment()]
             default: continue
             }

@@ -105,8 +105,9 @@ public enum LaTeXWriter {
     /// A pile, or a matrix with a column that is not centered or a vertical alignment, as an
     /// `array` with one l / c / r per column, so Format > Align survives (#121). Align At = / .
     /// is an `r@{}l` column pair split at the line's split point; Align At Top / Bottom is
-    /// `array[t]` / `array[b]` (#164). Matrix row alignment has no LaTeX form and is lost.
-    /// Nil: use the table.
+    /// `array[t]` / `array[b]`; partition lines are `|` and `\hline` (dashed and dotted too:
+    /// plain LaTeX has no dashed rule) (#164). Matrix row alignment and equal widths / heights
+    /// have no LaTeX form and are lost. Nil: use the table.
     static func alignedArray(_ t: Template) -> String? {
         let columns: Int, align: [HAlignment]
         switch t.kind {
@@ -114,21 +115,26 @@ public enum LaTeXWriter {
         case .matrix(_, let c):
             columns = c
             align = (0..<c).map { t.alignment(column: $0) }
-            guard align.contains(where: { $0 != .center }) || t.verticalAlignment != .center else { return nil }
+            guard align.contains(where: { $0 != .center }) || t.verticalAlignment != .center
+                    || !t.columnLines.isEmpty || !t.rowLines.isEmpty else { return nil }
         default: return nil
         }
-        let spec = align.map { a -> String in
-            switch a {
+        let spec = align.indices.map { c -> String in
+            let column = switch align[c] {
             case .left: "l"
             case .center: "c"
             case .right: "r"
             case .equals, .decimal: "r@{}l"
             }
+            return column + (c < columns - 1 && t.columnLine(c) != .none ? "|" : "")
         }.joined()
         let cells = t.slots.indices.map { i in splitCell(t.slots[i], align[i % columns]).joined(separator: "&") }
         let rows = stride(from: 0, to: cells.count, by: columns).map { cells[$0..<min($0 + columns, cells.count)].joined(separator: "&") }
+        let body = rows.indices.map { r in
+            r == 0 ? rows[r] : "\\\\" + (t.rowLine(r - 1) != .none ? "\\hline " : "") + rows[r]
+        }.joined()
         let position = t.verticalAlignment == .top ? "[t]" : t.verticalAlignment == .bottom ? "[b]" : ""
-        return "\\begin{array}\(position){\(spec)}" + rows.joined(separator: "\\\\") + "\\end{array}"
+        return "\\begin{array}\(position){\(spec)}" + body + "\\end{array}"
     }
 
     /// A cell's LaTeX: one part, or for Align At = / . the parts before and after the split

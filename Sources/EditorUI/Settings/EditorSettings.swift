@@ -249,6 +249,7 @@ public final class EditorSettings {
         (.embellishmentGap, \.embellishmentGap),
         (.boxStrokeThickness, \.boxStrokeThickness),
         (.strikeThroughThickness, \.strikeThickness),
+        (.matrixLineThickness, \.matrixLineThickness),
     ]
 
     /// Define Spacing rows that scale MATH table constants or a layout value tuned on its own:
@@ -265,8 +266,7 @@ public final class EditorSettings {
     /// Rows with no layout meaning here (shown, kept, and marked in the dialog):
     /// - Limit line spacing: a limit is one line; a pile in a limit uses Line spacing.
     /// - Radical width: the radical sign is the STIX Two Math glyph at its own width.
-    /// - Matrix line thickness: matrices have no partition lines yet.
-    public static let unusedDimensions: Set<SpacingDimension> = [.limitLineSpacing, .radicalWidth, .matrixLineThickness]
+    public static let unusedDimensions: Set<SpacingDimension> = [.limitLineSpacing, .radicalWidth]
 
     /// Spacing for the layout: the Define Spacing dimensions that the layout uses.
     public var layoutSpacing: Spacing {

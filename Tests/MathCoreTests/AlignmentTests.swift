@@ -84,3 +84,47 @@ private func matrix(_ s: EditorState) -> Template { s.equation.root.items[0].tem
     #expect(old.verticalAlignment == .center && old.rowAlignments.isEmpty)
     #expect(Equation.currentFormatVersion == 5)
 }
+
+// MARK: #164: Matrix dialog, equal widths / heights, partition lines
+
+@Test func partitionLinesMoveWithTheirRowsAndColumns() {
+    var t = Template(.matrix(rows: 2, columns: 2), (0..<4).map { _ in Slot() })
+    t.columnLines = [.solid]
+    t.rowLines = [.dashed]
+    var s = EditorState(equation: Equation(root: Slot(items: [.template(t)])))
+    s.setCursor(Cursor(path: p((0, 0)), index: 0))
+    s.apply(.matrix(.addColumnLeft))
+    #expect(matrix(s).columnLines == [.none, .solid], "the new boundary has no line")
+    s.apply(.matrix(.addRowBelow))
+    #expect(matrix(s).rowLines == [.dashed, .none], "the line stays under row 0; the new boundary has none")
+    s.apply(.matrix(.deleteColumn))
+    #expect(matrix(s).columnLines == [.solid])
+    s.apply(.resizeMatrix(rows: 1, columns: 2))
+    #expect(matrix(s).rowLines.isEmpty && matrix(s).columnLines == [.solid])
+    s.apply(.resizeMatrix(rows: 1, columns: 1))
+    #expect(matrix(s).columnLines.isEmpty, "no boundary: no line")
+}
+
+@Test func matrixLineCyclesAndNormalizes() {
+    #expect(MatrixLine.none.next == .solid && MatrixLine.solid.next == .dashed)
+    #expect(MatrixLine.dashed.next == .dotted && MatrixLine.dotted.next == MatrixLine.none)
+    #expect(Template.normalized([.none, .none], count: 2) == [])
+    #expect(Template.normalized([.solid], count: 3) == [.solid, .none, .none])
+    #expect(Template.normalized([.solid, .dashed, .dotted], count: 1) == [.solid])
+}
+
+@Test func matrixFormatRoundTripsAndDefaultsAreNotWritten() throws {
+    var t = Template(.matrix(rows: 2, columns: 2), (0..<4).map { _ in Slot(text: "1") })
+    t.equalColumnWidths = true
+    t.equalRowHeights = true
+    t.columnLines = [.dotted]
+    t.rowLines = [.solid]
+    let eq = Equation(root: Slot(items: [.template(t)]))
+    let data = try EquationCodec.encode(eq)
+    #expect(try EquationCodec.decode(data) == eq)
+    let json = String(decoding: data, as: UTF8.self)
+    #expect(json.contains(#""equalColumns":true"#) && json.contains(#""equalRows":true"#))
+    #expect(json.contains(#""columnLines":["dotted"]"#) && json.contains(#""rowLines":["solid"]"#))
+    let plain = String(decoding: try EquationCodec.encode(Equation(root: Slot(items: [.template(Template(.matrix(rows: 2, columns: 2)))]))), as: UTF8.self)
+    for key in ["equalColumns", "equalRows", "columnLines", "rowLines"] { #expect(!plain.contains(key)) }
+}

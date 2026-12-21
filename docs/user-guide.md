@@ -84,7 +84,10 @@ Preferences > Equation Preferences loads the factory settings or the preferences
 or saves the current ones as the preferences for new equations.
 
 The Matrix dialog (Control+M, N and Format > Matrix > Change Matrix) sets the rows, the columns,
-the column alignment (Left, Center, Right, At =, At .) and the row alignment (Top, Baseline, Bottom).
+the column alignment (Left, Center, Right, At =, At .), the row alignment (Top, Baseline, Bottom),
+Equal column widths and Equal row heights. A click between two cells in its preview adds a partition
+line there; more clicks make it dashed, dotted, then none. "Clear all lines" removes them all. The
+line width is Define Spacing > Matrix line thickness.
 
 Format > Align At = lines up the lines of a pile (or the cells of a matrix column) at their first
 relation symbol (=, <, ≤…, not one inside a template); Align At . at their first decimal point. A
@@ -108,7 +111,9 @@ XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column
 pile, are written as `\begin{array}{lc}...` (MathML: `<mtable columnalign="left center">`) so
 Format > Align is kept. Align At = / . is a split `r@{}l` column (MathML: a right / left column pair
 with no space between), Align At Top / Bottom is `array[t]` / `array[b]` (MathML `align="baseline 1"`
-/ `"baseline -1"`). The matrix row alignment is kept in MathML (`rowalign`) only. Each palette item has its own LaTeX: a partial box is an array with rules
+/ `"baseline -1"`). The matrix row alignment is kept in MathML (`rowalign`) only. Partition lines are `|` and
+`\hline` (dashed and dotted are solid in LaTeX; MathML `columnlines` / `rowlines`, dotted as
+dashed); equal widths and heights are MathML `equalcolumns` / `equalrows` only. Each palette item has its own LaTeX: a partial box is an array with rules
 (`\begin{array}{|c}\hline x\end{array}`), the horizontal strike is `\hcancel` (hcancel package), ∙
 is `\vysmblkcircle` and • `\bullet`, and a long arrow over a short one is a `\substack`.
 
