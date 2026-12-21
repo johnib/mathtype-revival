@@ -9,13 +9,11 @@ import MathCore
 
 @MainActor
 private func fresh(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 @MainActor
-@Test func colorMenuIsBuiltFromTheStoredList() throws {
+@Test(.ownDefaults) func colorMenuIsBuiltFromTheStoredList() throws {
     let settings = fresh()
     #expect(settings.menuColors.map(\.name) == ColorMenu.colors.map(\.name))
     let d = EditColorMenuDialog(settings: settings)

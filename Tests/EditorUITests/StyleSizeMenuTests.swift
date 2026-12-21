@@ -24,15 +24,13 @@ private func type(_ v: EquationView, _ text: String) {
 /// A fresh settings store on its own defaults suite.
 @MainActor
 private func freshSettings(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 // MARK: Menus and shortcuts
 
 /// Makes editor windows: offscreen, and none may stay visible (#86).
-@Suite(.noVisibleWindows) struct StyleSizeMenuTests {}
+@Suite(.noVisibleWindows, .ownDefaults) struct StyleSizeMenuTests {}
 
 extension StyleSizeMenuTests {
 
@@ -444,7 +442,9 @@ extension StyleSizeMenuTests {
     let saved = app.mainMenu
     defer { app.mainMenu = saved }
     app.mainMenu = MainMenu.make()
-    let board = NSPasteboard(name: .init("MTRTests.\(#function)"))
+    // A name of its own: named pasteboards are shared by every process (#266).
+    let board = NSPasteboard(name: .init("MTRTests.\(#function).\(UUID().uuidString)"))
+    defer { board.releaseGlobally() }
     let c = EditorWindowController(host: StandaloneHost(pasteboard: board), settings: freshSettings())
     type(c.equationView, "x")
     #expect(app.keyWindow !== c.window)
@@ -471,7 +471,7 @@ extension StyleSizeMenuTests {
 
 /// #157: every Define Spacing row MathType uses changes the layout; the others say so in the dialog.
 @MainActor
-@Test func everyUsedDefineSpacingRowChangesTheLayout() throws {
+@Test(.ownDefaults) func everyUsedDefineSpacingRowChangesTheLayout() throws {
     func t(_ k: TemplateKind, _ s: Slot...) -> Item { .template(Template(k, s, in: .full)) }
     func eq(_ items: Item...) -> Equation { Equation(root: Slot(items: items)) }
     let x = Slot(text: "x"), two = Slot(text: "2")

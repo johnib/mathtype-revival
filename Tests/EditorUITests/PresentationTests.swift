@@ -5,15 +5,13 @@ import Testing
 
 /// #86: `swift test` puts no window, sheet, popup or alert on the screen. Each path that shows
 /// one goes through the presenter, and the suite trait fails a test that leaves a window visible.
-@Suite(.noVisibleWindows) struct PresentationTests {}
+@Suite(.noVisibleWindows, .ownDefaults) struct PresentationTests {}
 
 extension PresentationTests {
 
 @MainActor
 private func settings(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 @MainActor

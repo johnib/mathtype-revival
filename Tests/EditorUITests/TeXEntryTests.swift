@@ -8,9 +8,7 @@ import MathCore
 
 @MainActor
 private func fresh(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 @MainActor
@@ -19,7 +17,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test func texEntryStartsWithBackslashAndEndsWithReturn() throws {
+@Test(.ownDefaults) func texEntryStartsWithBackslashAndEndsWithReturn() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let v = c.equationView
@@ -53,7 +51,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test func pastedTeXIsReadWhenTeXEntryIsOn() throws {
+@Test(.ownDefaults) func pastedTeXIsReadWhenTeXEntryIsOn() throws {
     let settings = fresh()
     _ = NSApplication.shared
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))

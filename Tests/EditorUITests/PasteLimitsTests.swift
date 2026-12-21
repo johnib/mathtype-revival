@@ -21,7 +21,8 @@ private func hugePDF(_ pdf: Data) throws -> Data {
 @MainActor
 private func view(_ name: String) -> EquationView {
     let v = EquationView(frame: .zero)
-    v.pasteboard = NSPasteboard(name: .init("MTRTests.\(name)"))
+    // A name of its own: named pasteboards are shared by every process (#266).
+    v.pasteboard = NSPasteboard(name: .init("MTRTests.\(name).\(UUID().uuidString)"))
     v.pasteboard.clearContents()
     return v
 }
@@ -29,6 +30,7 @@ private func view(_ name: String) -> EquationView {
 @MainActor
 @Test func pasteIgnoresAHugePDF() throws {
     let v = view(#function)
+    defer { v.pasteboard.releaseGlobally() }
     let pdf = try hugePDF(PDFWriter.make(Equation(root: Slot(text: "x"))).data)
     v.pasteboard.setData(pdf, forType: .pdf)
     #expect(v.pasted == nil)
@@ -38,6 +40,7 @@ private func view(_ name: String) -> EquationView {
 @Test(arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
 func editAgainIgnoresAHugePagesPDF(pagesType: String) throws {
     let v = view("\(#function).\(pagesType)")
+    defer { v.pasteboard.releaseGlobally() }
     let pdf = try hugePDF(PDFWriter.make(Equation(root: Slot(text: "x"))).data)
     v.pasteboard.setData(pdf, forType: .init(pagesType))
     #expect(PagesSelection.equationPDF(on: v.pasteboard) == nil)
@@ -48,6 +51,7 @@ func editAgainIgnoresAHugePagesPDF(pagesType: String) throws {
 @MainActor
 @Test func pasteReadsThePasteboardOncePerChange() throws {
     let v = view(#function)
+    defer { v.pasteboard.releaseGlobally() }
     let eq = Equation(root: Slot(text: "x"))
     v.pasteboard.setData(try PDFWriter.make(eq).data, forType: .pdf)
     #expect(v.pasted == .equation(eq))
@@ -64,6 +68,7 @@ func editAgainIgnoresAHugePagesPDF(pagesType: String) throws {
 @MainActor
 @Test func viewRefusesATemplatePastTheDepthLimit() throws {
     let v = view(#function)
+    defer { v.pasteboard.releaseGlobally() }
     for _ in 0..<EquationCodec.Limits.maxDepth { #expect(v.perform(.insertTemplate(.fraction))) }
     let before = v.state
     #expect(!v.perform(.insertTemplate(.fraction)))

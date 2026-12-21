@@ -14,12 +14,12 @@ private struct Editor {
 
     init(_ name: String) throws {
         app.mainMenu = MainMenu.make()
-        board = NSPasteboard(name: .init("MTRTests.\(name)"))
+        // A name of its own: a named pasteboard is shared by every process, and two test runs at
+        // once (another worktree) cleared and wrote each other's (#266).
+        board = NSPasteboard(name: .init("MTRTests.\(name).\(UUID().uuidString)"))
         board.clearContents()
-        let suite = "MTRTests.\(name)"
-        UserDefaults().removePersistentDomain(forName: suite)
         controller = EditorWindowController(host: StandaloneHost(pasteboard: board),
-                                            settings: EditorSettings(defaults: UserDefaults(suiteName: suite)!))
+                                            settings: EditorSettings(defaults: testDefaults(name)))
         edit = try #require(app.mainMenu?.item(withTitle: "Edit")?.submenu)
     }
 
@@ -42,10 +42,11 @@ private struct Editor {
 }
 
 @MainActor
-@Test func selectAllSelectsTheWholeEquation() throws {
+@Test(.ownDefaults) func selectAllSelectsTheWholeEquation() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     #expect(!e.enabled("Select All")) // empty equation
     e.type("ab")
     #expect(e.pick("Select All"))
@@ -54,10 +55,11 @@ private struct Editor {
 }
 
 @MainActor
-@Test func cutPutsTheSelectionOnThePasteboardAndRemovesIt() throws {
+@Test(.ownDefaults) func cutPutsTheSelectionOnThePasteboardAndRemovesIt() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     e.type("ab")
     #expect(!e.enabled("Cut")) // no selection
     e.pick("Select All")
@@ -69,10 +71,11 @@ private struct Editor {
 }
 
 @MainActor
-@Test func pasteInsertsOurEquationAtTheCaret() throws {
+@Test(.ownDefaults) func pasteInsertsOurEquationAtTheCaret() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     #expect(!e.enabled("Paste")) // empty pasteboard
     e.type("a")
     let pdf = try PDFWriter.make(Equation(root: Slot(text: "x+1")), layout: e.view.layoutEngine)
@@ -82,10 +85,11 @@ private struct Editor {
 }
 
 @MainActor
-@Test func pasteInsertsPlainTextAsCharacters() throws {
+@Test(.ownDefaults) func pasteInsertsPlainTextAsCharacters() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     e.type("a")
     e.board.clearContents()
     e.board.setString("y2", forType: .string)
@@ -94,10 +98,11 @@ private struct Editor {
 }
 
 @MainActor
-@Test func pasteReplacesTheSelection() throws {
+@Test(.ownDefaults) func pasteReplacesTheSelection() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
+    defer { e.board.releaseGlobally() }
     e.type("ab")
     e.pick("Select All")
     e.board.clearContents()
@@ -110,11 +115,12 @@ private struct Editor {
 /// the original PDF rides under a Pages type (object selection: content-language resource;
 /// text selection: TSPData). Paste rebuilds the equation from it (#70).
 @MainActor
-@Test(arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
+@Test(.ownDefaults, arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
 func pasteRebuildsAnEquationCopiedFromPages(pagesType: String) throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor("\(#function).\(pagesType)")
+    defer { e.board.releaseGlobally() }
     e.type("a")
     let eq = Equation(root: Slot(text: "x+1"))
     let ours = try PDFWriter.make(eq, layout: e.view.layoutEngine)

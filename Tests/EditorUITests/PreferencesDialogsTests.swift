@@ -10,9 +10,7 @@ import MathExport
 
 @MainActor
 private func fresh(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 /// A controller on a private pasteboard: tests do not touch the user's clipboard.
@@ -29,7 +27,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test func preferencesMenuHasTheDialogsAndTheFileItems() throws {
+@Test(.ownDefaults) func preferencesMenuHasTheDialogsAndTheFileItems() throws {
     let prefs = try #require(MainMenu.make().item(withTitle: "Preferences")?.submenu)
     #expect(prefs.items.map(\.title) == ["Cut and Copy Preferences…", "Functions Recognized…", "Workspace Preferences…",
                                          "Customize Keyboard…", "Equation Preferences"])
@@ -39,7 +37,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test func functionsRecognizedChangesTheListTheLayoutUses() throws {
+@Test(.ownDefaults) func functionsRecognizedChangesTheListTheLayoutUses() throws {
     let settings = fresh()
     let (c, pb) = controller(settings)
     defer { pb.releaseGlobally() }
@@ -70,7 +68,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test func cutAndCopyPreferencesPutATranslationOnTheClipboardThatPastesBack() throws {
+@Test(.ownDefaults) func cutAndCopyPreferencesPutATranslationOnTheClipboardThatPastesBack() throws {
     let settings = fresh()
     let (c, pb) = controller(settings)
     defer { pb.releaseGlobally() }
@@ -106,7 +104,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test func workspacePreferencesChangeTheCaretAndColors() throws {
+@Test(.ownDefaults) func workspacePreferencesChangeTheCaretAndColors() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let v = c.equationView
@@ -125,7 +123,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test func equationPreferencesSaveToAndLoadFromAFile() throws {
+@Test(.ownDefaults) func equationPreferencesSaveToAndLoadFromAFile() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     var sizes = settings.sizes
