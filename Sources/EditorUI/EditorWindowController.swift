@@ -122,9 +122,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() {
-            // Its own style definitions (#429), before the layout.
-            if let own = eq.styles {
-                settings.applyEquationStyles(own)
+            // Its own style, size and spacing definitions (#429, #436), before the layout.
+            if eq.styles != nil || eq.sizes != nil || eq.spacing != nil {
+                if let own = eq.styles { settings.applyEquationStyles(own) }
+                settings.applyEquationSizes(eq.sizes, spacing: eq.spacing)
                 equationView.layoutEngine = settings.layout
             }
             equationView.load(eq)
@@ -623,8 +624,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     public func currentPicture() -> Picture {
         var eq = equationView.state.equation
         guard !eq.root.items.isEmpty else { return .empty }
-        // The equation's own style definitions go with it (#429).
+        // The equation's own style, size and spacing definitions go with it (#429, #436).
         eq.styles = settings.equationStyles
+        eq.sizes = settings.equationSizes
+        eq.spacing = settings.equationSpacing
         guard let pdf = try? makePDF(eq, equationView.layoutEngine) else { return .failed }
         return .made(pdf)
     }

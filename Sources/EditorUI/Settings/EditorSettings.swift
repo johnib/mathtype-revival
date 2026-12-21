@@ -214,6 +214,57 @@ public final class EditorSettings {
         })
     }
 
+    /// The sizes for new equations: the factory ones with the saved Define Sizes.
+    public var sizesForNewEquations: SizeTable {
+        var out = Self.factorySizes
+        if let data = defaults.data(forKey: Self.sizesKey), let d = try? JSONDecoder().decode(Stored.self, from: data) {
+            if let f = d.full { out.fullPoints = f }
+            for (k, v) in d.percent ?? [:] { if let r = SizeRole(rawValue: k) { out.percent[r] = v } }
+            if let i = d.increment { out.increment = i }
+        }
+        return out
+    }
+
+    /// The spacing for new equations: the factory values with the saved Define Spacing.
+    public var spacingForNewEquations: [SpacingDimension: Double] {
+        var out = Self.factorySpacing
+        if let data = defaults.data(forKey: Self.spacingKey),
+           let d = try? JSONDecoder().decode([String: Double].self, from: data) {
+            for (k, v) in d { if let sd = SpacingDimension(rawValue: k) { out[sd] = v } }
+        }
+        return out
+    }
+
+    /// The equation's own sizes for its payload (#436): nil when they are the sizes for new equations.
+    public var equationSizes: SizeDefinition? {
+        guard sizes != sizesForNewEquations else { return nil }
+        return SizeDefinition(full: sizes.fullPoints,
+                              percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
+                              increment: sizes.increment)
+    }
+
+    /// The equation's own spacing for its payload (#436): nil when it is the spacing for new equations.
+    public var equationSpacing: [String: Double]? {
+        guard spacing != spacingForNewEquations else { return nil }
+        return Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) })
+    }
+
+    /// An equation opened again: its own sizes and spacing, for it only (#436).
+    public func applyEquationSizes(_ own: SizeDefinition?, spacing ownSpacing: [String: Double]?) {
+        if let own {
+            var t = sizes
+            t.fullPoints = own.full
+            for (k, v) in own.percent { if let r = SizeRole(rawValue: k) { t.percent[r] = v } }
+            t.increment = own.increment
+            setSizes(t, forNewEquations: false)
+        }
+        if let ownSpacing {
+            var new = spacing
+            for (k, v) in ownSpacing { if let sd = SpacingDimension(rawValue: k) { new[sd] = v } }
+            setSpacing(new, forNewEquations: false)
+        }
+    }
+
     /// An equation opened again: its own styles, for it only (#429).
     public func applyEquationStyles(_ own: [String: StyleDefinition]) {
         var new: [Style: StyleFont] = [:]

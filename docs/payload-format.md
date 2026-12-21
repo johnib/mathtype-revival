@@ -80,6 +80,11 @@ x² + 1/2:
   `lcGreek`, ...), each value `{ "family": ..., "bold": ..., "italic": ... }`. Without it the
   equation uses the styles for new equations. A reader drops style data with more than 32
   entries or a family name over 256 characters, and keeps the equation.
+- `sizes` (optional, version 6) is the equation's own Size > Define: `{ "full": points,
+  "percent": { "sub": 58, ... }, "increment": points }`. `spacing` (optional, version 6) is its
+  own Format > Define Spacing, by dimension name (`lineSpacing`, ...), in percent. Both are
+  written only with "Use for new equations" off. A reader drops a table with values out of range
+  (Full 1–1000 pt, percents 1–1000, spacing 0–10000) and keeps the equation.
 - Keys that a reader does not know are ignored, so later additions stay readable by older
   readers as far as possible.
 
@@ -96,7 +101,7 @@ to the current one. A reader refuses a higher version than it knows.
 | 3 | Big operators, matrices, piles, bars, accents, labeled arrows, boxes, fences, embellishments. |
 | 4 | Bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator. |
 | 5 | Align At = and At ., pile and matrix alignment, partition lines, colors, nudges, line spacing, fence alignment, Inline Equation. |
-| 6 | The equation's own style definitions (`styles`). |
+| 6 | The equation's own style, size and spacing definitions (`styles`, `sizes`, `spacing`). |
 
 The full list of keys is the code: `Sources/MathCore/Model.swift` and `Template.swift`.
 

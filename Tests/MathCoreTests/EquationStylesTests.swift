@@ -35,3 +35,31 @@ import Testing
     let tooMany = #"{"formatVersion":6,"root":{"size":"full","items":[]},"styles":{\#(many)}}"#
     #expect(try EquationCodec.decode(Data(tooMany.utf8)).styles == nil)
 }
+
+// #436: the equation's own sizes and spacing go into the payload too.
+
+@Test func equationSizesAndSpacingRoundTripInTheJSON() throws {
+    var eq = Equation(root: Slot(text: "ab"))
+    eq.sizes = SizeDefinition(full: 14, percent: ["symbol": 250, "sub": 60], increment: 2)
+    eq.spacing = ["lineSpacing": 200, "subscriptDepth": 30]
+    let data = try EquationCodec.encode(eq)
+    let back = try EquationCodec.decode(data)
+    #expect(back.sizes == eq.sizes)
+    #expect(back.spacing == eq.spacing)
+    #expect(back == eq)
+    let plain = String(decoding: try EquationCodec.encode(Equation(root: Slot(text: "x"))), as: UTF8.self)
+    #expect(!plain.contains("sizes") && !plain.contains("spacing"))
+}
+
+/// Out-of-range or too many values drop that table, not the equation.
+@Test func badSizeAndSpacingDefinitionsAreDropped() throws {
+    func decode(_ extra: String) throws -> Equation {
+        try EquationCodec.decode(Data(#"{"formatVersion":6,"root":{"size":"full","items":[]},\#(extra)}"#.utf8))
+    }
+    #expect(try decode(#""sizes":{"full":0,"percent":{},"increment":1}"#).sizes == nil)
+    #expect(try decode(#""sizes":{"full":12,"percent":{"symbol":1e9},"increment":1}"#).sizes == nil)
+    #expect(try decode(#""sizes":{"full":12,"percent":{"symbol":150},"increment":1}"#).sizes != nil)
+    #expect(try decode(#""spacing":{"lineSpacing":-5}"#).spacing == nil)
+    let many = (0..<100).map { #""d\#($0)":10"# }.joined(separator: ",")
+    #expect(try decode(#""spacing":{\#(many)}"#).spacing == nil)
+}
