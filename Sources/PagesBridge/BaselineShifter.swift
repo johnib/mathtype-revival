@@ -7,11 +7,18 @@ import ApplicationServices
 public protocol BaselineShifting {
     @discardableResult
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String)
+    /// `apply` on a selection already at the default shift (`reset` just before): no Use
+    /// Default again, which is one more Cmd+Z step in Pages (#231).
+    @discardableResult
+    func applyFromDefault(points: Double, pid: pid_t) throws -> (before: String, after: String)
     /// Baseline Shift 0 on the selection or caret. Returns the log text.
     func reset(pid: pid_t) throws -> String
 }
 
 public extension BaselineShifting {
+    func applyFromDefault(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        try apply(points: points, pid: pid)
+    }
     func reset(pid: pid_t) throws -> String {
         let r = try apply(points: 0, pid: pid)
         return "\(r.before) -> \(r.after)"
@@ -46,10 +53,18 @@ public struct BaselineShifter: Sendable {
         return try applyByPopover(points: points, pid: pid)
     }
 
+    @discardableResult
+    public func applyFromDefault(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        if let r = try applyByMenu(points: points, pid: pid, useDefault: false) { return r }
+        return try applyByPopover(points: points, pid: pid)
+    }
+
     /// Format > Font > Baseline: Use Default (0), then Lower or Raise once per point (each
     /// is exactly 1 pt, checked on screen: 13 x Lower read -13 pt). Nil when the shift is not
     /// whole points or the items are not there (then the popover is used).
-    func applyByMenu(points: Double, pid: pid_t) throws -> (before: String, after: String)? {
+    /// `useDefault` false: the selection is at the default shift already (#231).
+    func applyByMenu(points: Double, pid: pid_t, useDefault: Bool = true) throws -> (before: String, after: String)? {
         let n = Int(points.rounded())
         guard Double(n) == points, abs(n) <= 200 else { return nil }
         var t = StepTimes()
@@ -69,7 +84,7 @@ public struct BaselineShifter: Sendable {
         t.mark("find")
         AXUIElementSetMessagingTimeout(app.ref, Float(timeout))
         guard items.0.value(kAXEnabledAttribute) as? Bool != false else { return nil }
-        try items.0.perform(kAXPressAction, "Format > Font > Baseline > Use Default")
+        if useDefault { try items.0.perform(kAXPressAction, "Format > Font > Baseline > Use Default") }
         for _ in 0..<abs(n) { try items.1.perform(kAXPressAction, "Format > Font > Baseline > \(step)") }
         t.mark("press")
         return ("?", Self.fieldText(points: points) + " (menu)")
