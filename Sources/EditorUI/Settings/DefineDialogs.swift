@@ -180,7 +180,7 @@ public class DefineDialog: NSObject {
             return
         }
         if let window {
-            panel.setFrameOrigin(Self.origin(for: panel.frame.size, beside: window.frame, in: window.screen?.visibleFrame))
+            panel.setFrameOrigin(Self.origin(for: panel.frame.size, beside: window.frame, in: Self.screenFrame(window)))
             followLevel(of: window)
         } else {
             panel.center()
@@ -198,6 +198,9 @@ public class DefineDialog: NSObject {
         panel.becomesKeyOnlyIfNeeded = false
         panel.isFloatingPanel = true
     }
+
+    /// The visible frame of the screen `window` is on (tests set a screen of their own, #448).
+    nonisolated(unsafe) static var screenFrame: @MainActor (NSWindow) -> NSRect? = { $0.screen?.visibleFrame }
 
     /// Where a panel of `size` goes so it does not cover `editor`: to its right, else to its
     /// left, else below it, else above; top aligned with the editor when beside it.
