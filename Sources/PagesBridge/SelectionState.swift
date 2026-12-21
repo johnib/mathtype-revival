@@ -7,6 +7,12 @@ import ApplicationServices
 public protocol SelectionReading {
     /// true: something is selected; false: a caret; nil: cannot tell.
     func hasSelection(pid: pid_t) -> Bool?
+    /// False when no read can ever answer (no Accessibility): then nil is final, not "busy".
+    var canRead: Bool { get }
+}
+
+public extension SelectionReading {
+    var canRead: Bool { true }
 }
 
 /// Reads Edit > Copy in Pages' menu bar: Pages enables it only for a non-empty selection, and
@@ -16,6 +22,8 @@ public final class MenuSelectionReader: SelectionReading {
     private var cached: (pid: pid_t, copy: AXElement)?
 
     public init() {}
+
+    public var canRead: Bool { AXIsProcessTrusted() }
 
     public func hasSelection(pid: pid_t) -> Bool? {
         guard AXIsProcessTrusted() else { return nil }

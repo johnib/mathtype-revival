@@ -975,3 +975,80 @@ private final class RecordingDialog: NativeEquationDialog {
     #expect(f.keys.sent.isEmpty)
     #expect(PagesBridgeError.unsupportedInPagesEquation(["frac"]).description.contains("\\frac"))
 }
+
+/// Edit > Copy read: no answer for the first `busy` reads (Pages busy), then `value`.
+@MainActor
+private final class BusySelection: SelectionReading {
+    var busy: Int
+    let value: Bool
+    var reads = 0
+    init(busy: Int, then value: Bool) { self.busy = busy; self.value = value }
+    func hasSelection(pid: pid_t) -> Bool? {
+        reads += 1
+        if busy > 0 { busy -= 1; return nil }
+        return value
+    }
+}
+
+/// #169: Cmd+E with a caret while Pages is busy: the Edit > Copy read gave no answer, so the
+/// open went on to a Cmd+C that waited the whole 1 s copy timeout. The read is tried again;
+/// a caret opens a new equation at once, with no Cmd+C.
+@MainActor
+@Test func newEquationOpenReadsTheSelectionAgainInsteadOfWaitingForCmdC() async throws {
+    let keys = FakeKeys()
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let reader = BusySelection(busy: 3, then: false)
+    let start = ContinuousClock.now
+    let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: reader,
+                                                 isTrusted: true, copyTimeout: 1.0)
+    #expect(host == nil)
+    #expect(!keys.sent.contains(.copy))
+    #expect(reader.reads == 4)
+    #expect(ContinuousClock.now - start < .milliseconds(800))
+}
+
+/// #168: keys typed between Cmd+E and the editor window are held for the editor, shortcuts
+/// too (Cmd+T starts a template there). The commit's hold still drops shortcuts (#113).
+@MainActor
+@Test func openHoldKeepsShortcutsForTheEditor() throws {
+    let hold = KeyboardHold()
+    hold.keepsShortcuts = true
+    var replayed: [HeldKey] = []
+    var beeps = 0
+    hold.replay = { replayed = $0 }
+    hold.beep = { beeps += 1 }
+    hold.take(try keyDown(kVK_ANSI_Y, "y"))
+    hold.take(try keyDown(kVK_ANSI_T, "t", .maskCommand))
+    hold.take(try keyDown(kVK_ANSI_X, "x"))
+    hold.release()
+    #expect(replayed.count == 3)
+    #expect(replayed.map(\.text) == ["y", nil, "x"])
+    #expect(replayed[1].keyCode == CGKeyCode(kVK_ANSI_T))
+    #expect(CGEventFlags(rawValue: replayed[1].flags).contains(.maskCommand))
+    #expect(beeps == 0)
+}
+
+/// #168: a Cmd+E typed while the editor opens is held for the editor (superscript there); the
+/// commit's hold still lets it through to the hot key (#138).
+@MainActor
+@Test func openHoldKeepsCmdEForTheEditor() throws {
+    let cmdE = try keyDown(kVK_ANSI_E, "e", .maskCommand)
+    let commit = KeyboardHold()
+    #expect(commit.decide(.keyDown, cmdE) == .pass)
+    let open = KeyboardHold()
+    open.passesHotKey = false
+    #expect(open.decide(.keyDown, cmdE) == .keep)
+}
+
+/// #170: the editor kept the keyboard from open to close, so Pages got no click: the clicked
+/// picture is still selected. No Cmd+C check (about 1.1 s for a picture) before Backspace.
+@MainActor
+@Test func clickedPictureIsDeletedWithoutTheCopyCheckWhenNothingReachedPages() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnchanged = true
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent.first == .backspace)
+    #expect(f.keys.sent.firstIndex(of: .copy).map { $0 > 0 } ?? true)
+}
