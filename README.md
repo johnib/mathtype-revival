@@ -29,6 +29,9 @@ The app lives in the menu bar. Choose New Equation to open the editor. If the me
 the icon is hidden, open the app again (`open build/MathTypeRevival.app`, Finder, Spotlight or the
 Dock) while it runs: that opens a new equation too.
 
+The Debug menu (Insert Test Equation) shows only in debug builds. In a release build (`scripts/bundle.sh`),
+turn it on with `defaults write com.example.mathtyperevival MTRShowDebugMenu -bool YES` and open the app again.
+
 ## Use with Pages
 
 | Step | What happens |
