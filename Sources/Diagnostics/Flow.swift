@@ -241,8 +241,13 @@ public enum Flow {
     @TaskLocal public static var current: Span?
     /// A sink for the flows begun in this task (tests).
     @TaskLocal public static var sinkOverride: (any FlowSink)?
-    /// Where ended spans go (the app sets it once at launch).
-    nonisolated(unsafe) public static var sink: any FlowSink = NoFlowSink()
+    private static let sinkLock = OSAllocatedUnfairLock<any FlowSink>(initialState: NoFlowSink())
+    /// Where ended spans go. `Telemetry.sink` sets it at launch and when the user turns telemetry
+    /// on or off, while flows may begin on other threads.
+    public static var sink: any FlowSink {
+        get { sinkLock.withLock { $0 } }
+        set { sinkLock.withLock { $0 = newValue } }
+    }
 
     public static var context: FlowContext? { current?.context }
 
