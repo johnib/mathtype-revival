@@ -1,57 +1,81 @@
 [
   {
     "name": "mtr.app.install",
-    "description": "First launch of an install.",
+    "description": "The first launch (no version stored before).",
     "attributes": [],
-    "status": "planned",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "note": "not sent yet (#318)"
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
   },
   {
     "name": "mtr.app.update",
-    "description": "First launch after an update.",
+    "description": "The first launch of a new version.",
     "attributes": [
-      "mtr.update.previous_version"
+      "mtr.update.from_version"
     ],
-    "status": "planned",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "note": "not sent yet (#318)"
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
   },
   {
     "name": "mtr.app.launch",
     "description": "A launch.",
-    "attributes": [],
-    "status": "planned",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "note": "not sent yet (#318)"
+    "attributes": [
+      "mtr.launch.ms",
+      "mtr.ax.granted",
+      "mtr.hotkey.ok",
+      "mtr.fast_insert"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
   },
   {
     "name": "mtr.app.active_day",
-    "description": "The first launch on a calendar day.",
+    "description": "The first use on a UTC day (at launch, at activation, and hourly while the app runs).",
+    "attributes": [],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.app.second_instance",
+    "description": "A second copy of the app handed over to this one.",
     "attributes": [],
     "status": "planned",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "note": "not sent yet (#318)"
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": "not sent yet (no way yet to tell a hand-over from a reopen)"
   },
   {
-    "name": "mtr.permission",
-    "description": "Accessibility permission changed.",
+    "name": "mtr.permission.ax",
+    "description": "The Accessibility permission: its state at launch, the alert, Open System Settings, granted later.",
     "attributes": [
-      "mtr.permission.state"
+      "mtr.ax.change",
+      "mtr.ax.granted",
+      "mtr.ax.trigger",
+      "mtr.ax.granted_after"
     ],
-    "status": "planned",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "note": "not sent yet (#318)"
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
   },
   {
-    "name": "mtr.hotkey",
-    "description": "Cmd+E registration result.",
+    "name": "mtr.hotkey.register_failed",
+    "description": "Cmd+E could not be set up (another app holds it).",
     "attributes": [
-      "mtr.error.code"
+      "mtr.os_status"
     ],
-    "status": "planned",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "note": "not sent yet (#318)"
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.keyhold.tap_unavailable",
+    "description": "The keyboard event tap could not be made.",
+    "attributes": [],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
   },
   {
     "name": "mtr.feature.use",
@@ -66,21 +90,17 @@
   },
   {
     "name": "mtr.error",
-    "description": "A failed flow, rate-limited.",
+    "description": "An error outside a flow, once per code and source per UTC day.",
     "attributes": [
       "error.type",
       "mtr.error.code",
       "mtr.error.number",
-      "mtr.error.user_fixable",
-      "mtr.flow",
-      "mtr.step",
-      "mtr.duration.bucket",
-      "mtr.duration.ms",
-      "mtr.front_app"
+      "mtr.error.source",
+      "mtr.severity"
     ],
-    "status": "planned",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "note": "not sent yet (#318)"
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
   },
   {
     "name": "mtr.crash",

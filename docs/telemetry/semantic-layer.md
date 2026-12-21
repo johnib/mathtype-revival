@@ -14,14 +14,16 @@ Privacy classes: `closed-token` one value of a closed list in the code; `number`
 
 | Event | Status | Attributes | Description |
 |---|---|---|---|
-| `mtr.app.install` | not sent yet (#318) |  | First launch of an install. |
-| `mtr.app.update` | not sent yet (#318) | `mtr.update.previous_version` | First launch after an update. |
-| `mtr.app.launch` | not sent yet (#318) |  | A launch. |
-| `mtr.app.active_day` | not sent yet (#318) |  | The first launch on a calendar day. |
-| `mtr.permission` | not sent yet (#318) | `mtr.permission.state` | Accessibility permission changed. |
-| `mtr.hotkey` | not sent yet (#318) | `mtr.error.code` | Cmd+E registration result. |
+| `mtr.app.install` | sent |  | The first launch (no version stored before). |
+| `mtr.app.update` | sent | `mtr.update.from_version` | The first launch of a new version. |
+| `mtr.app.launch` | sent | `mtr.launch.ms`, `mtr.ax.granted`, `mtr.hotkey.ok`, `mtr.fast_insert` | A launch. |
+| `mtr.app.active_day` | sent |  | The first use on a UTC day (at launch, at activation, and hourly while the app runs). |
+| `mtr.app.second_instance` | not sent yet (no way yet to tell a hand-over from a reopen) |  | A second copy of the app handed over to this one. |
+| `mtr.permission.ax` | sent | `mtr.ax.change`, `mtr.ax.granted`, `mtr.ax.trigger`, `mtr.ax.granted_after` | The Accessibility permission: its state at launch, the alert, Open System Settings, granted later. |
+| `mtr.hotkey.register_failed` | sent | `mtr.os_status` | Cmd+E could not be set up (another app holds it). |
+| `mtr.keyhold.tap_unavailable` | sent |  | The keyboard event tap could not be made. |
 | `mtr.feature.use` | not sent yet (#322) | `mtr.feature`, `mtr.size.class` | An editor feature was used. |
-| `mtr.error` | not sent yet (#318) | `error.type`, `mtr.error.code`, `mtr.error.number`, `mtr.error.user_fixable`, `mtr.flow`, `mtr.step`, `mtr.duration.bucket`, `mtr.duration.ms`, `mtr.front_app` | A failed flow, rate-limited. |
+| `mtr.error` | sent | `error.type`, `mtr.error.code`, `mtr.error.number`, `mtr.error.source`, `mtr.severity` | An error outside a flow, once per code and source per UTC day. |
 | `mtr.crash` | sent | `mtr.crash.exception_type`, `mtr.crash.exception_code`, `mtr.crash.signal`, `mtr.crash.app_version`, `mtr.stack.hash`, `mtr.stack.top_frames` | A crash from MetricKit. |
 | `mtr.hang` | sent | `mtr.hang.ms`, `mtr.crash.app_version`, `mtr.stack.hash`, `mtr.stack.top_frames` | A hang from MetricKit. |
 | `mtr.stall` | sent | `mtr.stall.ms`, `mtr.stall.phase` | The main thread did not answer for more than 1 s. |
@@ -59,7 +61,7 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 
 | Attribute | Type | Values | Unit | On | Absent when | Privacy | Source |
 |---|---|---|---|---|---|---|---|
-| `error.type` | token | `no_accessibility_permission` `hot_key_registration` `event_tap_unavailable` `event_creation` `pages_not_running` `pages_not_frontmost` `no_pages_window` `pages_shows_dialog` `pasteboard_write` `keys_not_handled` `no_copy_answer` `selection_changed` `selection_not_only_equation` `pages_lost_front` `pages_lost_front_pasted` `insert_not_confirmed` `pages_showed_dialog_during_insert` `inserted_but_not_finished` `ax_call` `ax_timeout` `ax_element_not_found` `value_mismatch` `unsupported_in_pages_equation` `equation_text_not_taken` `pdf_build_failed` `payload_decode_failed` `font_check_timeout` `unknown` | - | `mtr.error` | Not emitted yet (#318). | closed-token | `Sources/Diagnostics/Telemetry.swift` |
+| `error.type` | token | `no_accessibility_permission` `hot_key_registration` `event_tap_unavailable` `event_creation` `pages_not_running` `pages_not_frontmost` `no_pages_window` `pages_shows_dialog` `pasteboard_write` `keys_not_handled` `no_copy_answer` `selection_changed` `selection_not_only_equation` `pages_lost_front` `pages_lost_front_pasted` `insert_not_confirmed` `pages_showed_dialog_during_insert` `inserted_but_not_finished` `ax_call` `ax_timeout` `ax_element_not_found` `value_mismatch` `unsupported_in_pages_equation` `equation_text_not_taken` `pdf_build_failed` `payload_decode_failed` `font_check_timeout` `unknown` | - | `mtr.error` | Never absent on mtr.error. | closed-token | `Sources/Diagnostics/Lifecycle.swift` |
 | `mtr.crash.exception_type` | int | integer | - | `mtr.crash` | The payload has no exception type. | number | `Sources/Telemetry/CrashReports.swift` |
 | `mtr.crash.exception_code` | int | integer | - | `mtr.crash` | The payload has no exception code. | number | `Sources/Telemetry/CrashReports.swift` |
 | `mtr.crash.signal` | int | integer | - | `mtr.crash` | The payload has no signal. | number | `Sources/Telemetry/CrashReports.swift` |
@@ -70,16 +72,16 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `mtr.daily.launch_ms` | int | integer | ms | `mtr.daily_metrics` | No launch that day. | number | `Sources/Telemetry/CrashReports.swift` |
 | `mtr.daily.hang_count` | int | integer | - | `mtr.daily_metrics` | Never absent on mtr.daily_metrics. | number | `Sources/Telemetry/CrashReports.swift` |
 | `mtr.daily.app_version` | version | x.y.z | - | `mtr.daily_metrics` | The payload's version is not x.y.z. | version | `Sources/Telemetry/CrashReports.swift` |
-| `mtr.error.code` | token | `no_accessibility_permission` `hot_key_registration` `event_tap_unavailable` `event_creation` `pages_not_running` `pages_not_frontmost` `no_pages_window` `pages_shows_dialog` `pasteboard_write` `keys_not_handled` `no_copy_answer` `selection_changed` `selection_not_only_equation` `pages_lost_front` `pages_lost_front_pasted` `insert_not_confirmed` `pages_showed_dialog_during_insert` `inserted_but_not_finished` `ax_call` `ax_timeout` `ax_element_not_found` `value_mismatch` `unsupported_in_pages_equation` `equation_text_not_taken` `pdf_build_failed` `payload_decode_failed` `font_check_timeout` `unknown` | - | `spans`, `mtr.error` | The span ended without an error. | closed-token | `Sources/Telemetry/Export/OTLP.swift` |
-| `mtr.error.number` | int | integer | - | `spans`, `mtr.error` | The span ended without an error. | number | `Sources/Telemetry/Export/OTLP.swift` |
-| `mtr.error.user_fixable` | bool | true, false | - | `mtr.error` | Not emitted yet (#318). | flag | `Sources/Diagnostics/Telemetry.swift` |
+| `mtr.error.code` | token | `no_accessibility_permission` `hot_key_registration` `event_tap_unavailable` `event_creation` `pages_not_running` `pages_not_frontmost` `no_pages_window` `pages_shows_dialog` `pasteboard_write` `keys_not_handled` `no_copy_answer` `selection_changed` `selection_not_only_equation` `pages_lost_front` `pages_lost_front_pasted` `insert_not_confirmed` `pages_showed_dialog_during_insert` `inserted_but_not_finished` `ax_call` `ax_timeout` `ax_element_not_found` `value_mismatch` `unsupported_in_pages_equation` `equation_text_not_taken` `pdf_build_failed` `payload_decode_failed` `font_check_timeout` `unknown` | - | `spans`, `mtr.error` | The span ended without an error; never absent on mtr.error. | closed-token | `Sources/Telemetry/Export/OTLP.swift` |
+| `mtr.error.number` | int | integer | - | `spans`, `mtr.error` | The span ended without an error; never absent on mtr.error. | number | `Sources/Telemetry/Export/OTLP.swift` |
+| `mtr.error.user_fixable` | bool | true, false | - | - | Not emitted: no event uses it yet. | flag | `Sources/Diagnostics/Telemetry.swift` |
 | `mtr.outcome` | token | `ok` `refused` `nothing_inserted` `result_unknown` `inserted_not_finished` `cancelled` | - | `spans` | Never absent on spans. | closed-token | `Sources/Telemetry/Export/OTLP.swift` |
-| `mtr.flow` | token | `mtr.open` `mtr.edit_again.read` `mtr.document_name` `mtr.commit` `mtr.remove` `mtr.native_insert` `mtr.test_insert` `mtr.baseline_shift` `mtr.native.open_dialog` `mtr.native.fill_text` `mtr.native.press_insert` `mtr.alert` | - | `mtr.error` | Not emitted yet (#318). | closed-token | `Sources/Diagnostics/Telemetry.swift` |
-| `mtr.step` | token | `front` `select` `caret` `paste` `default` `select_picture` `baseline` | - | `mtr.error` | Not emitted yet (#318). | closed-token | `Sources/Diagnostics/Telemetry.swift` |
+| `mtr.flow` | token | `mtr.open` `mtr.edit_again.read` `mtr.document_name` `mtr.commit` `mtr.remove` `mtr.native_insert` `mtr.test_insert` `mtr.baseline_shift` `mtr.native.open_dialog` `mtr.native.fill_text` `mtr.native.press_insert` `mtr.alert` | - | - | Not emitted: no event uses it yet. | closed-token | `Sources/Diagnostics/Telemetry.swift` |
+| `mtr.step` | token | `front` `select` `caret` `paste` `default` `select_picture` `baseline` | - | - | Not emitted: no event uses it yet. | closed-token | `Sources/Diagnostics/Telemetry.swift` |
 | `mtr.ax.step` | token | `pages_window` `format_inspector` `format_toolbar_button` `format_inspector_menu` `format_text_tab` `text_tab` `style_sub_tab` `more_text_options_button` `more_text_options_popover` `popover` `late_popover` `popover_close` `gear_close` `baseline_shift_field` `baseline_shift` `baseline_shift_focus` `baseline_shift_value` `inspector_scroll` `baseline_menu` `baseline_use_default` `baseline_raise` `baseline_lower` `zero_width_space_select` `equation_dialog` `equation_dialog_close` `insert_equation_dialog` `closed_equation_dialog` `insert_equation_menu` `insert_button` `insert_button_enabled` `cancel_button` `equation_text` `equation_text_focus` | - | `mtr.commit`, `mtr.native_insert`, `mtr.test_insert` | The flow did not fail in an Accessibility step. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.ax.error` | int | integer | - | `mtr.commit`, `mtr.native_insert`, `mtr.test_insert` | The flow did not fail in an Accessibility call. | number | `Sources/PagesBridge/PagesHost.swift` |
-| `mtr.duration.bucket` | token | `lt_50` `50_100` `100_250` `250_500` `500_1000` `1000_2500` `2500_5000` `5000_10000` `ge_10000` | - | `mtr.error` | Not emitted yet (#318). | closed-token | `Sources/Diagnostics/Telemetry.swift` |
-| `mtr.duration.ms` | int | integer | ms | `mtr.error` | Not emitted yet (#318). | number | `Sources/Diagnostics/Telemetry.swift` |
+| `mtr.duration.bucket` | token | `lt_50` `50_100` `100_250` `250_500` `500_1000` `1000_2500` `2500_5000` `5000_10000` `ge_10000` | - | - | Not emitted: no event uses it yet. | closed-token | `Sources/Diagnostics/Telemetry.swift` |
+| `mtr.duration.ms` | int | integer | ms | - | Not emitted: no event uses it yet. | number | `Sources/Diagnostics/Telemetry.swift` |
 | `mtr.count` | int | integer | - | `mtr.telemetry.dropped` | Never absent on mtr.telemetry.dropped. | number | `Sources/Telemetry/Export/OTLPExporter.swift` |
 | `mtr.size.class` | token | `xs` `s` `m` `l` | - | `mtr.feature.use` | Not emitted yet (#322). | closed-token | `Sources/Diagnostics/Telemetry.swift` |
 | `mtr.open.source` | token | `hot_key` `status_menu` `reopen` `launch_hook` | - | `mtr.open` | The open did not reach the editor. | closed-token | `Sources/Diagnostics/OpenTrace.swift` |
@@ -96,18 +98,25 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `mtr.baseline.path` | token | `menu` `popover` `none` | - | `mtr.commit` | Never absent on mtr.commit. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.pages.relaunched` | bool | true, false | - | `mtr.commit` | Never absent on mtr.commit. | flag | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.selection.unknown` | bool | true, false | - | `mtr.commit` | Never absent on mtr.commit. | flag | `Sources/PagesBridge/PagesHost.swift` |
-| `mtr.fast_insert` | bool | true, false | - | `mtr.commit`, `mtr.remove` | Never absent on mtr.commit and mtr.remove. | flag | `Sources/EditorUI/EditorWindowController.swift` |
-| `mtr.ax.granted` | bool | true, false | - | `mtr.commit`, `mtr.remove` | Never absent on mtr.commit. | flag | `Sources/PagesBridge/PagesHost.swift` |
+| `mtr.fast_insert` | bool | true, false | - | `mtr.commit`, `mtr.remove`, `mtr.app.launch` | Never absent on mtr.commit, mtr.remove and mtr.app.launch. | flag | `Sources/EditorUI/EditorWindowController.swift` |
+| `mtr.ax.granted` | bool | true, false | - | `mtr.commit`, `mtr.remove`, `mtr.app.launch`, `mtr.permission.ax` | Never absent on mtr.commit, mtr.app.launch and mtr.permission.ax. | flag | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.pages.ui_language` | token | `en` `other` | - | `mtr.commit` | Pages' language could not be read. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.equation.size` | token | `xs` `s` `m` `l` | - | `mtr.commit` | Never absent on mtr.commit. | closed-token | `Sources/EditorUI/EditorWindowController.swift` |
 | `mtr.keyhold.kept` | int | integer | - | `mtr.commit` | No key hold ran. | number | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.keyhold.dropped_shortcuts` | int | integer | - | `mtr.commit` | No key hold ran. | number | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.activation.ax_frontmost_ok` | bool | true, false | - | `mtr.open` | The open did not need Accessibility to come to the front. | flag | `Sources/PagesBridge/Activation.swift` |
 | `mtr.menu_lookup.failed` | token | `edit_copy` `format_baseline` | - | `mtr.commit` | Every menu lookup worked. | closed-token | `Sources/Diagnostics/CommitTrace.swift` |
-| `mtr.front_app` | token | `pages` `self` `other` `none` | - | `mtr.error` | Not emitted yet (#318). | closed-token | `Sources/Diagnostics/Diag.swift` |
+| `mtr.front_app` | token | `pages` `self` `other` `none` | - | - | Not emitted: no event uses it yet. | closed-token | `Sources/Diagnostics/Diag.swift` |
 | `mtr.feature` | token | - | - | `mtr.feature.use` | Not emitted yet (#322); its token type comes with #322. | closed-token | `Sources/Diagnostics/Telemetry.swift` |
-| `mtr.permission.state` | token | - | - | `mtr.permission` | Not emitted yet (#318); its token type comes with #318. | closed-token | `Sources/Diagnostics/Telemetry.swift` |
-| `mtr.update.previous_version` | version | x.y.z | - | `mtr.app.update` | Not emitted yet (#318). | version | `Sources/Diagnostics/Telemetry.swift` |
+| `mtr.update.from_version` | version | x.y.z | - | `mtr.app.update` | The stored version is not x.y.z. | version | `Sources/Diagnostics/Lifecycle.swift` |
+| `mtr.launch.ms` | int | integer | ms | `mtr.app.launch` | Never absent on mtr.app.launch. | number | `Sources/MathTypeRevival/AppDelegate.swift` |
+| `mtr.hotkey.ok` | bool | true, false | - | `mtr.app.launch` | Never absent on mtr.app.launch. | flag | `Sources/MathTypeRevival/AppDelegate.swift` |
+| `mtr.ax.change` | token | `launch_state` `alert_shown` `settings_opened` `granted_later` | - | `mtr.permission.ax` | Never absent on mtr.permission.ax. | closed-token | `Sources/Diagnostics/Lifecycle.swift` |
+| `mtr.ax.trigger` | token | `hotkey` `commit` | - | `mtr.permission.ax` | On launch_state, and on granted_later when no alert was shown. | closed-token | `Sources/Diagnostics/Lifecycle.swift` |
+| `mtr.ax.granted_after` | token | `lt_1` `1_5` `5_30` `30_120` `ge_120` | - | `mtr.permission.ax` | Only on granted_later. | closed-token | `Sources/Diagnostics/Lifecycle.swift` |
+| `mtr.os_status` | int | integer | - | `mtr.hotkey.register_failed` | Never absent on mtr.hotkey.register_failed. | number | `Sources/Diagnostics/Lifecycle.swift` |
+| `mtr.error.source` | token | `hotkey` `keyhold` `editor` `app` | - | `mtr.error` | Never absent on mtr.error. | closed-token | `Sources/Diagnostics/Lifecycle.swift` |
+| `mtr.severity` | token | `error` `fault` | - | `mtr.error` | Never absent on mtr.error. | closed-token | `Sources/Diagnostics/Lifecycle.swift` |
 | `mtr.crash.frames` | frames | `<UUID>+0x<hex>` list | - | - | Never emitted. | code-location | `Sources/Diagnostics/Telemetry.swift` |
 | `mtr.native.unsupported_count` | int | integer | - | `mtr.native_insert` | The native insert did not reach the LaTeX check. | number | `Sources/PagesBridge/PagesEquationDialog.swift` |
 | `mtr.channel` | token | `debug` `release` | - | `mtr.test_insert` | Never absent on mtr.test_insert. | closed-token | `Sources/MathTypeRevival/AppDelegate.swift` |
