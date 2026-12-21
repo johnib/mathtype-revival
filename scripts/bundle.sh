@@ -38,6 +38,12 @@ cp "$BIN_DIR/mtr" "$APP/Contents/MacOS/mtr"
 cp LICENSE NOTICE "$APP/Contents/Resources/"
 # mtr's man page and shell completions (the cask links them; see share/).
 cp share/man/man1/mtr.1 share/completions/_mtr share/completions/mtr.bash "$APP/Contents/Resources/"
+# The app icon, from the icon the code draws (StatusIcon.appIcon): one source (#279).
+ICONSET="build/AppIcon.iconset"
+rm -rf "$ICONSET"
+"$BIN_DIR/$PRODUCT" --write-iconset "$ICONSET"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -46,6 +52,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleExecutable</key><string>$PRODUCT</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>$APP_NAME</string>
