@@ -539,6 +539,23 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
     }
 
+    /// Runs `work` as the running commit, after any before it: Cmd+E's edit-again, File >
+    /// Update and a close wait for it (the native Pages insert, #243).
+    public func runAsCommit(_ work: @escaping @MainActor () async throws -> Void) async throws {
+        let previous = commitTask
+        commitGeneration += 1
+        let generation = commitGeneration
+        var failure: Error?
+        let task = Task { @MainActor in
+            await previous?.value
+            do { try await work() } catch { failure = error }
+        }
+        commitTask = task
+        await task.value
+        if commitGeneration == generation { commitTask = nil }
+        if let failure { throw failure }
+    }
+
     /// Commits are serialized: one waits for the one before it (#74). A close during File >
     /// Update then commits after it, against the picture that Update put in, and each commit
     /// takes and restores the user's clipboard on its own.

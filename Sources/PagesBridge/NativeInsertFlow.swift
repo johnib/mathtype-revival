@@ -28,7 +28,9 @@ public enum NativeInsertFlow {
         guard !equation.root.items.isEmpty else { NSSound.beep(); return }
         editor.window?.orderOut(nil)
         do {
-            try await inserter.insertNative(equation)
+            // As a running commit: a Cmd+E now waits, its Cmd+C would go into Pages'
+            // equation dialog (#243).
+            try await editor.runAsCommit { try await inserter.insertNative(equation) }
         } catch {
             editor.showWindow(nil)
             throw error
