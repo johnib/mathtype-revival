@@ -129,6 +129,32 @@ public struct LinearLayout: Sendable {
     /// The MATH-table font at the size of a role. Constants come from it.
     public func mathFont(_ role: SizeRole) -> MathFont { MathFontCache.font(size: sizes.points(role)) }
 
+    /// The MATH constants at the size of a role, scaled by the Define Spacing rows (#157).
+    public func constants(_ role: SizeRole) -> MathConstants {
+        var c = mathFont(role).constants
+        let k = spacing.scale
+        c.superscriptShiftUp *= k(.superscriptHeight)
+        c.subscriptShiftDown *= k(.subscriptDepth)
+        c.subSuperscriptGapMin *= k(.subSupGap)
+        c.upperLimitGapMin *= k(.limitHeight)
+        c.upperLimitBaselineRiseMin *= k(.limitHeight)
+        c.lowerLimitGapMin *= k(.limitDepth)
+        c.lowerLimitBaselineDropMin *= k(.limitDepth)
+        c.fractionNumeratorShiftUp *= k(.numeratorHeight)
+        c.fractionNumeratorDisplayStyleShiftUp *= k(.numeratorHeight)
+        c.fractionDenominatorShiftDown *= k(.denominatorDepth)
+        c.fractionDenominatorDisplayStyleShiftDown *= k(.denominatorDepth)
+        c.fractionRuleThickness *= k(role == .sub || role == .subSub ? .subfractionBarThickness : .fractionBarThickness)
+        c.fractionNumeratorGapMin *= k(.fractionGap)
+        c.fractionNumDisplayStyleGapMin *= k(.fractionGap)
+        c.fractionDenominatorGapMin *= k(.fractionGap)
+        c.fractionDenomDisplayStyleGapMin *= k(.fractionGap)
+        c.radicalVerticalGap *= k(.radicalGapVertical)
+        c.radicalDisplayStyleVerticalGap *= k(.radicalGapVertical)
+        c.radicalRuleThickness *= k(.radicalStrokeThickness)
+        return c
+    }
+
     // MARK: Slots
 
     private func layoutSlot(_ slot: Slot, path: SlotPath) -> Piece {
@@ -149,7 +175,7 @@ public struct LinearLayout: Sendable {
             // lim under x→∞, then its argument: the function space, as after sin (#92).
             if case .template(let t) = item, case .limit = t.kind, t.slots[0].resolved().last?.endsFunction == true,
                i + 1 < resolved.count, resolved[i + 1].mathClass == .ordinary || resolved[i + 1].mathClass == .open {
-                after += spacing.functionArgument
+                after += spacing.functionArgument * spacing.scale(.nonOperatorSpacing)
             }
             // f(x): an italic letter before an opening fence gets its italics correction, so its
             // top hook stays clear of the fence (#119).
@@ -159,8 +185,10 @@ public struct LinearLayout: Sendable {
             // 1/(2πi)∮: a thin space between an operand and a big operator, as TeX (Ord-Op) (#120).
             if case .template(let t) = item, case .bigOperator = t.kind, i > 0,
                resolved[i - 1].mathClass == .ordinary || resolved[i - 1].mathClass == .close {
-                before += spacing.beforeBigOperator
+                before += spacing.beforeBigOperator * spacing.scale(.operatorSpacing)
             }
+            // Define Spacing, Character width: extra space after each character (#157).
+            if item.char != nil { after += spacing.characterWidth * sizes.points(slot.size) / full }
             x += before * full / 100
             switch item {
             case .char(let ch):
@@ -242,7 +270,7 @@ public struct LinearLayout: Sendable {
         if let p = layoutMore(t, slots, slotSize: slotSize, nextInk: nextInk ?? .zero) { return p }
         let points = sizes.points(slotSize)
         let mf = mathFont(slotSize)
-        let c = mf.constants
+        let c = constants(slotSize)
         switch t.kind {
         case .fraction, .reducedFraction:
             return fraction(num: slots[0], den: slots[1], c: c, points: points,
@@ -403,7 +431,7 @@ public struct LinearLayout: Sendable {
 
     private func radical(_ radicand: Piece, index: Piece?, slotSize: SizeRole, font mf: MathFont) -> Piece {
         var rad = radicand
-        let c = mf.constants
+        let c = constants(slotSize)
         let points = sizes.points(slotSize)
         let cap = Double(CTFontGetCapHeight(fonts.font(for: .text, points: points)))
         let rule = c.radicalRuleThickness
@@ -501,11 +529,14 @@ public struct LinearLayout: Sendable {
     private func space(around i: Int, _ r: [ResolvedChar], in size: SizeRole) -> (Double, Double) {
         let reduced = size == .sub || size == .subSub
         switch r[i].mathClass {
-        case .binary: return reduced ? (0, 0) : (spacing.binary, spacing.binary)
+        case .binary:
+            let b = spacing.binary * spacing.scale(.operatorSpacing)
+            return reduced ? (0, 0) : (b, b)
         case .relation:
             if reduced { return (0, 0) }
-            return (i == 0 ? 0 : spacing.relation, i == r.count - 1 ? 0 : spacing.relation)
-        case .punctuation: return (0, i == r.count - 1 ? 0 : spacing.punctuation)
+            let rel = spacing.relation * spacing.scale(.operatorSpacing)
+            return (i == 0 ? 0 : rel, i == r.count - 1 ? 0 : rel)
+        case .punctuation: return (0, i == r.count - 1 ? 0 : spacing.punctuation * spacing.scale(.nonOperatorSpacing))
         default:
             return (0, 0)
         }
@@ -519,6 +550,7 @@ public struct LinearLayout: Sendable {
     ///   its scripts already has the space after those.
     private func functionSpaces(_ slot: Slot, _ r: [ResolvedChar]) -> [(before: Double, after: Double)] {
         var out = [(before: Double, after: Double)](repeating: (0, 0), count: r.count)
+        let thin = spacing.functionArgument * spacing.scale(.nonOperatorSpacing)
         func isOperand(_ j: Int) -> Bool { j < r.count && (r[j].mathClass == .ordinary || r[j].mathClass == .open) }
         func isScripts(_ j: Int) -> Bool {
             guard j < slot.items.count, case .template(let t) = slot.items[j] else { return false }
@@ -529,12 +561,12 @@ public struct LinearLayout: Sendable {
         for i in r.indices where r[i].endsFunction {
             var end = i
             while isScripts(end + 1) { end += 1 }
-            if isOperand(end + 1) { out[end].after += spacing.functionArgument; spaced[end] = true }
+            if isOperand(end + 1) { out[end].after += thin; spaced[end] = true }
         }
         for i in r.indices where i > 0 && slot.items[i].char?.style == nil && r[i].style == .function
             && (r[i - 1].style != .function || r[i - 1].endsFunction) {
             let prev = r[i - 1].mathClass
-            if (prev == .ordinary || prev == .close) && !spaced[i - 1] { out[i].before += spacing.functionArgument }
+            if (prev == .ordinary || prev == .close) && !spaced[i - 1] { out[i].before += thin }
         }
         return out
     }

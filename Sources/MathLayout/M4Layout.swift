@@ -43,7 +43,7 @@ extension LinearLayout {
 
     private func bigOperator(_ op: BigOperator, _ limits: Limits, _ slots: [Piece], slotSize: SizeRole) -> Piece {
         let points = sizes.points(slotSize)
-        let c = mathFont(slotSize).constants
+        let c = constants(slotSize)
         let of = MathFontCache.font(size: sizes.points(Self.operatorRole(in: slotSize)))
         let g = of.glyph(for: Character(op.scalar)) ?? 0
         let cons = of.verticalVariant(for: g, minHeight: spacing.bigOperatorMinHeight * points / 100)
@@ -108,7 +108,7 @@ extension LinearLayout {
     /// Over- and under-scripts centered on a base (lim under a function name),
     /// with the MATH limit gaps.
     func limit(_ p: ScriptPlacement, _ slots: [Piece], slotSize: SizeRole) -> Piece {
-        let c = mathFont(slotSize).constants
+        let c = constants(slotSize)
         var base = slots[0]
         let under: Piece? = p == .over ? nil : slots[1]
         let over: Piece? = p == .over ? slots[1] : (p == .overUnder ? slots[2] : nil)
@@ -137,7 +137,7 @@ extension LinearLayout {
 
     private func bar(_ kind: BarKind, _ content: Piece, slotSize: SizeRole) -> Piece {
         let points = sizes.points(slotSize)
-        let c = mathFont(slotSize).constants
+        let c = constants(slotSize)
         var p = Piece()
         p.width = content.width
         let ink = content.ink.isNull ? CGRect(x: 0, y: 0, width: content.width, height: 0) : content.ink
@@ -331,17 +331,17 @@ extension LinearLayout {
         let mf = ch.embellishments.isEmpty ? nil : MathFontCache.font(size: points)
 
         @discardableResult
-        func run(_ s: String, _ font: CTFont, _ style: Style, inkMetrics: Bool) -> CGRect {
+        func run(_ s: String, _ font: CTFont, _ style: Style, inkMetrics: Bool, dy: Double = 0) -> CGRect {
             let line = Self.line(s, font)
             var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
             let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
             let glyphInk = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-            let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: 0)
+            let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: dy)
             // Primes come from the math font, whose line metrics are much taller than
             // a letter's; they count with their ink only.
             let asc = inkMetrics ? max(0, Double(placed.isNull ? 0 : placed.maxY)) : Double(a)
             let desc = inkMetrics ? max(0, -Double(placed.isNull ? 0 : placed.minY)) : Double(d)
-            p.runs.append(GlyphRun(line: line, font: font, style: style, x: x, advance: advance,
+            p.runs.append(GlyphRun(line: line, font: font, style: style, x: x, y: dy, advance: advance,
                                    ascent: asc, descent: desc))
             p.ink = p.ink.union(placed)
             p.ascent = max(p.ascent, asc)
@@ -362,7 +362,11 @@ extension LinearLayout {
             p.runs[last].advance = w
         }
         guard let mf else { p.width = x; p.inkOnBaselineIfNone(); return p }
-        for e in marks where e.placement == .after { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
+        // Define Spacing, Prime height: primes move up by the change from the factory value (#157).
+        let primeRaise = spacing.primeRaise * points / 100
+        for e in marks where e.placement == .after {
+            run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true, dy: primeRaise)
+        }
 
         let base = charInk.isNull ? CGRect(x: 0, y: 0, width: x, height: 0) : charInk
         let gap = spacing.embellishmentGap * points / 100

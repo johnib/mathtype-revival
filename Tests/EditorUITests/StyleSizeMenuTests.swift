@@ -466,3 +466,71 @@ extension StyleSizeMenuTests {
     #expect(c.equationView.state.equation.root.items.isEmpty)
 }
 }
+
+/// #157: every Define Spacing row MathType uses changes the layout; the others say so in the dialog.
+@MainActor
+@Test func everyUsedDefineSpacingRowChangesTheLayout() throws {
+    func t(_ k: TemplateKind, _ s: Slot...) -> Item { .template(Template(k, s, in: .full)) }
+    func eq(_ items: Item...) -> Equation { Equation(root: Slot(items: items)) }
+    let x = Slot(text: "x"), two = Slot(text: "2")
+    let fraction = eq(t(.fraction, Slot(text: "a"), Slot(text: "b")))
+    let sum = eq(t(.bigOperator(.sum, .underOver), x, Slot(text: "i=1"), Slot(text: "n")))
+    let root = eq(t(.squareRoot, x))
+    let samples: [SpacingDimension: (Double, Equation)] = [
+        .lineSpacing: (300, eq(.template(Template(kind: .pile, slots: [Slot(text: "a"), Slot(text: "b")])))),
+        .matrixRowSpacing: (300, eq(t(.matrix(rows: 2, columns: 1), Slot(text: "a"), Slot(text: "b")))),
+        .matrixColumnSpacing: (300, eq(t(.matrix(rows: 1, columns: 2), Slot(text: "a"), Slot(text: "b")))),
+        .superscriptHeight: (90, eq(.char(Char("x")), t(.superscript, two))),
+        .subscriptDepth: (60, eq(.char(Char("x")), t(.subscript, two))),
+        .subSupGap: (60, eq(.char(Char("x")), t(.subSuperscript, two, two))),
+        .limitHeight: (100, sum), .limitDepth: (300, sum),
+        .numeratorHeight: (100, fraction), .denominatorDepth: (300, fraction),
+        .fractionBarOverhang: (50, fraction), .fractionBarThickness: (30, fraction),
+        .subfractionBarThickness: (20, eq(.char(Char("x")), t(.superscript, Slot(items: [t(.fraction, Slot(text: "a"), Slot(text: "b"))])))),
+        .fractionGap: (40, fraction),
+        .fenceOverhang: (50, eq(t(.parentheses, x))),
+        .operatorSpacing: (300, eq(.char(Char("a")), .char(Char("+")), .char(Char("b")), .char(Char("=")), .char(Char("c")))),
+        .nonOperatorSpacing: (300, Equation(root: Slot(text: "sinx,y"))),
+        .characterWidth: (20, Equation(root: Slot(text: "ab"))),
+        .minimumGap: (60, eq(.template(Template(kind: .pile, slots: [Slot(text: "a"), Slot(items: [t(.fraction, Slot(text: "a"), Slot(text: "b"))])])))),
+        .radicalGapVertical: (80, root), .radicalGapHorizontal: (40, root),
+        .embellishmentGap: (60, eq(.char(Char("x", embellishments: [.dot])))),
+        .primeHeight: (90, eq(.char(Char("f", embellishments: [.prime])))),
+        .boxStrokeThickness: (30, eq(t(.box(.all), x))),
+        .strikeThroughThickness: (30, eq(.char(Char("x", embellishments: [.strikeThrough])))),
+        .radicalStrokeThickness: (30, root),
+        .horizontalFenceGap: (60, eq(t(.parentheses, x))),
+    ]
+    // Every row is wired or marked as not used.
+    for dim in SpacingDimension.allCases {
+        #expect((samples[dim] != nil) != EditorSettings.unusedDimensions.contains(dim), "\(dim)")
+    }
+    func signature(_ r: RowLayout) -> [Double] {
+        var out: [Double] = [r.width, r.ascent, r.descent]
+        for run in r.runs { out += [run.x, run.y] }
+        for rule in r.rules { out += [Double(rule.rect.minX), Double(rule.rect.minY), Double(rule.rect.width), Double(rule.rect.height)] }
+        for g in r.glyphs { out += [Double(g.origin.x), Double(g.origin.y)] }
+        for st in r.strokes { out += [st.width, Double(st.from.x), Double(st.from.y)] }
+        for f in r.slots { out += [Double(f.origin.x), Double(f.origin.y)] }
+        return out
+    }
+    let factory = freshSettings()
+    for (dim, (value, equation)) in samples {
+        let settings = freshSettings("\(#function).\(dim.rawValue)")
+        var spacing = settings.spacing
+        spacing[dim] = value
+        settings.setSpacing(spacing)
+        let before = signature(factory.layout.layout(equation)), after = signature(settings.layout.layout(equation))
+        #expect(before != after, "\(dim) = \(value) changes nothing")
+    }
+    // The issue's case: Fraction bar thickness 5 -> 30 makes the bar 6 times thicker.
+    let thick = freshSettings("\(#function).thick")
+    var s = thick.spacing
+    s[.fractionBarThickness] = 30
+    thick.setSpacing(s)
+    let bar0 = try #require(factory.layout.layout(fraction).rules.first).rect.height
+    let bar1 = try #require(thick.layout.layout(fraction).rules.first).rect.height
+    #expect(abs(bar1 / bar0 - 6) < 1e-9)
+    // The factory values keep the layout as it was.
+    #expect(factory.layoutSpacing == Spacing.standard)
+}

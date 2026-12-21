@@ -188,6 +188,49 @@ public struct Spacing: Equatable, Sendable {
     /// Space left and right of a labeled arrow.
     public var arrowSideSpace: Double = 10
 
+    // Define Spacing rows whose value the MATH table gives (#157). Each one scales its MATH
+    // constants by (row value / factory value), so the factory values keep the MATH layout.
+    /// A Define Spacing row that scales MATH table constants.
+    public enum Scale: Hashable, Sendable {
+        /// 4 Superscript height: superscript shift up.
+        case superscriptHeight
+        /// 5 Subscript depth: subscript shift down.
+        case subscriptDepth
+        /// 6 Sub/superscript gap: least gap between a subscript and a superscript.
+        case subSupGap
+        /// 7 Limit height: gap and rise of an upper limit.
+        case limitHeight
+        /// 8 Limit depth: gap and drop of a lower limit.
+        case limitDepth
+        /// 10 Numerator height: numerator shift up.
+        case numeratorHeight
+        /// 11 Denominator depth: denominator shift down.
+        case denominatorDepth
+        /// 13 Fraction bar thickness (fractions in Full and Symbol size slots).
+        case fractionBarThickness
+        /// 14 Subfraction bar thickness (fractions in Subscript and Sub-subscript slots).
+        case subfractionBarThickness
+        /// 15 Fraction gap: least gap between the bar and the numerator / denominator.
+        case fractionGap
+        /// 17 Operator spacing: the spaces around binary operators, relations and big operators.
+        case operatorSpacing
+        /// 18 Non-operator spacing: the function and punctuation spaces.
+        case nonOperatorSpacing
+        /// 21 Radical gap, vertical: gap between the radicand and the overbar.
+        case radicalGapVertical
+        /// 29 Radical stroke thickness: the overbar.
+        case radicalStrokeThickness
+    }
+    /// Scale per row; a missing row is 1 (the factory value).
+    public var scales: [Scale: Double] = [:]
+    public func scale(_ s: Scale) -> Double { scales[s] ?? 1 }
+    /// Define Spacing 19, Character width: space added after each character, % of the slot size
+    /// (factory 0).
+    public var characterWidth: Double = 0
+    /// Define Spacing 25, Prime height, as a change from its factory 45%: primes move up by this
+    /// % of the slot size (0 keeps the STIX prime glyph where it is).
+    public var primeRaise: Double = 0
+
     // Empty slot (dotted box), % of the slot size.
     public var emptySlotWidth: Double = 55
     public var emptySlotHeight: Double = 70

@@ -194,12 +194,37 @@ public final class EditorSettings {
         (.strikeThroughThickness, \.strikeThickness),
     ]
 
+    /// Define Spacing rows that scale MATH table constants or a layout value tuned on its own:
+    /// the layout value times (row value / factory value), so factory values keep the layout (#157).
+    static let scaleFields: [(SpacingDimension, Spacing.Scale)] = [
+        (.superscriptHeight, .superscriptHeight), (.subscriptDepth, .subscriptDepth), (.subSupGap, .subSupGap),
+        (.limitHeight, .limitHeight), (.limitDepth, .limitDepth), (.numeratorHeight, .numeratorHeight),
+        (.denominatorDepth, .denominatorDepth), (.fractionBarThickness, .fractionBarThickness),
+        (.subfractionBarThickness, .subfractionBarThickness), (.fractionGap, .fractionGap),
+        (.operatorSpacing, .operatorSpacing), (.nonOperatorSpacing, .nonOperatorSpacing),
+        (.radicalGapVertical, .radicalGapVertical), (.radicalStrokeThickness, .radicalStrokeThickness),
+    ]
+
+    /// Rows with no layout meaning here (shown, kept, and marked in the dialog):
+    /// - Limit line spacing: a limit is one line; a pile in a limit uses Line spacing.
+    /// - Radical width: the radical sign is the STIX Two Math glyph at its own width.
+    /// - Matrix line thickness: matrices have no partition lines yet.
+    public static let unusedDimensions: Set<SpacingDimension> = [.limitLineSpacing, .radicalWidth, .matrixLineThickness]
+
     /// Spacing for the layout: the Define Spacing dimensions that the layout uses.
     public var layoutSpacing: Spacing {
         var s = Spacing.standard
         for (dim, field) in Self.layoutFields {
             if let v = spacing[dim] { s[keyPath: field] = v }
         }
+        for (dim, scale) in Self.scaleFields {
+            if let v = spacing[dim], v != dim.factoryValue { s.scales[scale] = v / dim.factoryValue }
+        }
+        if let v = spacing[.horizontalFenceGap] {
+            s.fenceGap = Spacing.standard.fenceGap * v / SpacingDimension.horizontalFenceGap.factoryValue
+        }
+        if let v = spacing[.characterWidth] { s.characterWidth = v }
+        if let v = spacing[.primeHeight] { s.primeRaise = v - SpacingDimension.primeHeight.factoryValue }
         return s
     }
 
