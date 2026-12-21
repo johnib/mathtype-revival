@@ -11,12 +11,14 @@ private final class FakeInserter: NativeEquationInserter {
     let error: Error?
     var inserted: [Equation] = []
     var editorEquationDuringInsert: Equation?
+    var commitRunningDuringInsert: Bool?
     weak var editor: EditorWindowController?
 
     init(failingWith error: Error? = nil) { self.error = error }
 
     func insertNative(_ equation: Equation) async throws {
         editorEquationDuringInsert = editor?.equationView.state.equation
+        commitRunningDuringInsert = editor?.commitTask != nil
         if let error { throw error }
         inserted.append(equation)
     }
@@ -72,5 +74,22 @@ extension NativeInsertFlowTests {
     #expect(!c.isOpen)
     await c.commitTask?.value
     #expect(pb.data(forType: .pdf) == nil) // closed without the picture commit
+}
+
+/// A Cmd+E during the native insert started an edit-again at once: its Cmd+C went into Pages
+/// while the insert typed into Pages' Insert > Equation dialog. Cmd+E waits for the editor's
+/// running commit (AppDelegate.hotKeyPressed); the native insert is one now.
+@MainActor
+@Test func theNativeInsertIsARunningCommitThatCmdEWaitsFor() async throws {
+    for failing in [false, true] {
+        let (c, pb, _) = editorWithEquation()
+        defer { pb.releaseGlobally() }
+        let fake = FakeInserter(failingWith: failing ? PagesBridgeError.pagesShowsDialog : nil)
+        fake.editor = c
+        try? await NativeInsertFlow.run(c, inserter: fake)
+        #expect(fake.commitRunningDuringInsert == true)
+        #expect(c.commitTask == nil) // over: the next Cmd+E, Update or close does not wait
+        if c.isOpen { c.closeWithoutCommit() }
+    }
 }
 }
