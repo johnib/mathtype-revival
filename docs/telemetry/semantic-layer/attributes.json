@@ -2,14 +2,14 @@
   {
     "name": "error.type",
     "type": "token",
-    "description": "OpenTelemetry error type: the error code of a failed flow (same values as mtr.error.code).",
-    "source": "Sources/Diagnostics/Telemetry.swift",
+    "description": "OpenTelemetry error type: the error code (same value as mtr.error.code).",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
     "on": [
       "mtr.error"
     ],
-    "absent": "Not emitted yet (#318).",
+    "absent": "Never absent on mtr.error.",
     "privacy": "closed-token",
-    "status": "planned",
+    "status": "emitted",
     "values": [
       "no_accessibility_permission",
       "hot_key_registration",
@@ -170,13 +170,13 @@
   {
     "name": "mtr.error.code",
     "type": "token",
-    "description": "Stable error code of a failed flow (DiagCode, snake_case).",
+    "description": "Stable error code (DiagCode, snake_case).",
     "source": "Sources/Telemetry/Export/OTLP.swift",
     "on": [
       "spans",
       "mtr.error"
     ],
-    "absent": "The span ended without an error.",
+    "absent": "The span ended without an error; never absent on mtr.error.",
     "privacy": "closed-token",
     "status": "emitted",
     "values": [
@@ -220,7 +220,7 @@
       "spans",
       "mtr.error"
     ],
-    "absent": "The span ended without an error.",
+    "absent": "The span ended without an error; never absent on mtr.error.",
     "privacy": "number",
     "status": "emitted"
   },
@@ -229,10 +229,8 @@
     "type": "bool",
     "description": "The user can fix the error (permission, Pages state).",
     "source": "Sources/Diagnostics/Telemetry.swift",
-    "on": [
-      "mtr.error"
-    ],
-    "absent": "Not emitted yet (#318).",
+    "on": [],
+    "absent": "Not emitted: no event uses it yet.",
     "privacy": "flag",
     "status": "planned"
   },
@@ -262,10 +260,8 @@
     "type": "token",
     "description": "The flow an event belongs to.",
     "source": "Sources/Diagnostics/Telemetry.swift",
-    "on": [
-      "mtr.error"
-    ],
-    "absent": "Not emitted yet (#318).",
+    "on": [],
+    "absent": "Not emitted: no event uses it yet.",
     "privacy": "closed-token",
     "status": "planned",
     "values": [
@@ -289,10 +285,8 @@
     "type": "token",
     "description": "The commit step an event belongs to.",
     "source": "Sources/Diagnostics/Telemetry.swift",
-    "on": [
-      "mtr.error"
-    ],
-    "absent": "Not emitted yet (#318).",
+    "on": [],
+    "absent": "Not emitted: no event uses it yet.",
     "privacy": "closed-token",
     "status": "planned",
     "values": [
@@ -375,10 +369,8 @@
     "type": "token",
     "description": "A duration as a range of milliseconds.",
     "source": "Sources/Diagnostics/Telemetry.swift",
-    "on": [
-      "mtr.error"
-    ],
-    "absent": "Not emitted yet (#318).",
+    "on": [],
+    "absent": "Not emitted: no event uses it yet.",
     "privacy": "closed-token",
     "status": "planned",
     "values": [
@@ -399,10 +391,8 @@
     "type": "int",
     "description": "A duration in milliseconds.",
     "source": "Sources/Diagnostics/Telemetry.swift",
-    "on": [
-      "mtr.error"
-    ],
-    "absent": "Not emitted yet (#318).",
+    "on": [],
+    "absent": "Not emitted: no event uses it yet.",
     "privacy": "number",
     "status": "planned",
     "unit": "ms"
@@ -670,9 +660,10 @@
     "source": "Sources/EditorUI/EditorWindowController.swift",
     "on": [
       "mtr.commit",
-      "mtr.remove"
+      "mtr.remove",
+      "mtr.app.launch"
     ],
-    "absent": "Never absent on mtr.commit and mtr.remove.",
+    "absent": "Never absent on mtr.commit, mtr.remove and mtr.app.launch.",
     "privacy": "flag",
     "status": "emitted"
   },
@@ -683,9 +674,11 @@
     "source": "Sources/PagesBridge/PagesHost.swift",
     "on": [
       "mtr.commit",
-      "mtr.remove"
+      "mtr.remove",
+      "mtr.app.launch",
+      "mtr.permission.ax"
     ],
-    "absent": "Never absent on mtr.commit.",
+    "absent": "Never absent on mtr.commit, mtr.app.launch and mtr.permission.ax.",
     "privacy": "flag",
     "status": "emitted"
   },
@@ -783,10 +776,8 @@
     "type": "token",
     "description": "The front app as pages, self, other or none (never another app's ID).",
     "source": "Sources/Diagnostics/Diag.swift",
-    "on": [
-      "mtr.error"
-    ],
-    "absent": "Not emitted yet (#318).",
+    "on": [],
+    "absent": "Not emitted: no event uses it yet.",
     "privacy": "closed-token",
     "status": "planned",
     "values": [
@@ -810,28 +801,145 @@
     "status": "planned"
   },
   {
-    "name": "mtr.permission.state",
-    "type": "token",
-    "description": "Accessibility permission state.",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "on": [
-      "mtr.permission"
-    ],
-    "absent": "Not emitted yet (#318); its token type comes with #318.",
-    "privacy": "closed-token",
-    "status": "planned"
-  },
-  {
-    "name": "mtr.update.previous_version",
+    "name": "mtr.update.from_version",
     "type": "version",
     "description": "The version before an update.",
-    "source": "Sources/Diagnostics/Telemetry.swift",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
     "on": [
       "mtr.app.update"
     ],
-    "absent": "Not emitted yet (#318).",
+    "absent": "The stored version is not x.y.z.",
     "privacy": "version",
-    "status": "planned"
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.launch.ms",
+    "type": "int",
+    "description": "From the process start to the end of the launch.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "on": [
+      "mtr.app.launch"
+    ],
+    "absent": "Never absent on mtr.app.launch.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.hotkey.ok",
+    "type": "bool",
+    "description": "Cmd+E was set up at launch.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "on": [
+      "mtr.app.launch"
+    ],
+    "absent": "Never absent on mtr.app.launch.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.ax.change",
+    "type": "token",
+    "description": "What happened to the Accessibility permission.",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "on": [
+      "mtr.permission.ax"
+    ],
+    "absent": "Never absent on mtr.permission.ax.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "launch_state",
+      "alert_shown",
+      "settings_opened",
+      "granted_later"
+    ],
+    "token_type": "AXChange"
+  },
+  {
+    "name": "mtr.ax.trigger",
+    "type": "token",
+    "description": "What made the app ask for Accessibility.",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "on": [
+      "mtr.permission.ax"
+    ],
+    "absent": "On launch_state, and on granted_later when no alert was shown.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "hotkey",
+      "commit"
+    ],
+    "token_type": "AXTrigger"
+  },
+  {
+    "name": "mtr.ax.granted_after",
+    "type": "token",
+    "description": "Minutes from when the permission was first missing in this run to when it was there.",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "on": [
+      "mtr.permission.ax"
+    ],
+    "absent": "Only on granted_later.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "lt_1",
+      "1_5",
+      "5_30",
+      "30_120",
+      "ge_120"
+    ],
+    "token_type": "MinutesBucket"
+  },
+  {
+    "name": "mtr.os_status",
+    "type": "int",
+    "description": "The Carbon OSStatus of a failed Cmd+E registration.",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "on": [
+      "mtr.hotkey.register_failed"
+    ],
+    "absent": "Never absent on mtr.hotkey.register_failed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.error.source",
+    "type": "token",
+    "description": "Where an error outside a flow came from.",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Never absent on mtr.error.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "hotkey",
+      "keyhold",
+      "editor",
+      "app"
+    ],
+    "token_type": "ErrorSource"
+  },
+  {
+    "name": "mtr.severity",
+    "type": "token",
+    "description": "How bad an error outside a flow is.",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Never absent on mtr.error.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "error",
+      "fault"
+    ],
+    "token_type": "Severity"
   },
   {
     "name": "mtr.crash.frames",

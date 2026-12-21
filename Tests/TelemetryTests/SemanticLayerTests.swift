@@ -169,6 +169,8 @@ private let tokenTypes: [String: [String]] = {
         "BaselinePath": v(BaselinePath.self), "PagesUILanguage": v(PagesUILanguage.self),
         "MenuLookup": v(MenuLookup.self), "FrontApp": v(FrontApp.self), "InstallAge": v(InstallAge.self),
         "AlertAction": v(AlertAction.self), "BuildChannel": v(BuildChannel.self),
+        "AXChange": v(AXChange.self), "AXTrigger": v(AXTrigger.self), "MinutesBucket": v(MinutesBucket.self),
+        "ErrorSource": v(ErrorSource.self), "Severity": v(Severity.self),
     ]
 }()
 
@@ -203,6 +205,11 @@ private func sample(_ a: LayerAttribute) -> TelemetryValue? {
         case "FrontApp": return .token(FrontApp.pages)
         case "AlertAction": return .token(AlertAction.ok)
         case "BuildChannel": return .token(BuildChannel.release)
+        case "AXChange": return .token(AXChange.grantedLater)
+        case "AXTrigger": return .token(AXTrigger.hotkey)
+        case "MinutesBucket": return .token(MinutesBucket.under5)
+        case "ErrorSource": return .token(ErrorSource.keyhold)
+        case "Severity": return .token(Severity.fault)
         default: return nil // planned, with no token type yet
         }
     default: return nil

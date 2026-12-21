@@ -136,7 +136,7 @@ private func names(in body: Data) -> [String] {
     rig.stub.answer(503)
     do {
         let a = rig.exporter()
-        await a.add([event(1, .appLaunch), event(2, .hotKey), event(3, .featureUse)])
+        await a.add([event(1, .appLaunch), event(2, .hotkeyRegisterFailed), event(3, .featureUse)])
         #expect(await a.flush() == .retryLater)
     }
     rig.stub.answer(200)
@@ -147,7 +147,7 @@ private func names(in body: Data) -> [String] {
     #expect(await b.buffer.isEmpty)
     let last = rig.stub.requests.last
     #expect(last?.url.path.hasSuffix("/v1/logs") == true)
-    #expect(names(in: last?.body ?? Data()) == ["mtr.app.launch", "mtr.hotkey", "mtr.feature.use"])
+    #expect(names(in: last?.body ?? Data()) == ["mtr.app.launch", "mtr.hotkey.register_failed", "mtr.feature.use"])
     // Sent: the queue on disk is empty, a third start has nothing to send.
     let c = rig.exporter()
     await c.load()
@@ -286,7 +286,7 @@ private func names(in body: Data) -> [String] {
     span.end = 1_800_000_000_250_000_000
     let log = ExportItem(event: TelemetryRecord(event: .error, attributes: [
         .errorCode: .token(DiagCode.noCopyAnswer), .errorNumber: .int(302), .errorUserFixable: .bool(false),
-        .previousVersion: .version(AppVersion(major: 1, minor: 2, patch: 0)),
+        .updateFromVersion: .version(AppVersion(major: 1, minor: 2, patch: 0)),
     ], time: Date(timeIntervalSince1970: 1_800_000_000)))
     let resource = OTLP.resource([("service.name", "mathtype-revival"), ("service.version", "1.0.0")])
     let scope = OTLP.Scope(name: "mtr", version: "1.0.0")
