@@ -14,14 +14,14 @@ final class FakeLoginItem: LoginItemService {
     }
 }
 
-@Test(.ownDefaults) func theWelcomeShowsOnce() {
+@Test(.noVisibleWindows, .ownDefaults) func theWelcomeShowsOnce() {
     let d = testDefaults("welcome")
     #expect(FirstRun.shouldShowWelcome(defaults: d))
     FirstRun.markWelcomeShown(defaults: d)
     #expect(!FirstRun.shouldShowWelcome(defaults: d))
 }
 
-@Test func theWelcomeExplainsTheMenuBarIconAndAccessibility() {
+@Test(.noVisibleWindows) func theWelcomeExplainsTheMenuBarIconAndAccessibility() {
     let w = FirstRun.welcome(appName: "App", accessibilityGranted: false)
     #expect(w.title.contains("App"))
     #expect(w.body.contains("menu bar") && w.body.contains("Cmd+E") && w.body.contains("Accessibility"))
@@ -30,7 +30,7 @@ final class FakeLoginItem: LoginItemService {
     #expect(granted.buttons == ["OK"], "nothing to allow")
 }
 
-@Test func launchAtLoginTogglesTheService() throws {
+@Test(.noVisibleWindows) func launchAtLoginTogglesTheService() throws {
     let s = FakeLoginItem()
     #expect(try FirstRun.toggleLaunchAtLogin(s) == true && s.isEnabled)
     #expect(try FirstRun.toggleLaunchAtLogin(s) == false && !s.isEnabled)
@@ -38,7 +38,7 @@ final class FakeLoginItem: LoginItemService {
     #expect(throws: (any Error).self) { try FirstRun.toggleLaunchAtLogin(s) }
 }
 
-@Test(.ownDefaults) func pagesMissingIsShownUntilTheUserSaysNotAgain() {
+@Test(.noVisibleWindows, .ownDefaults) func pagesMissingIsShownUntilTheUserSaysNotAgain() {
     let d = testDefaults("pagesMissing")
     #expect(FirstRun.shouldWarnPagesMissing(pagesInstalled: false, defaults: d))
     #expect(!FirstRun.shouldWarnPagesMissing(pagesInstalled: true, defaults: d))
@@ -47,7 +47,7 @@ final class FakeLoginItem: LoginItemService {
     #expect(FirstRun.pagesMissingMessage(appName: "App").contains("Pages"))
 }
 
-@Test func hotKeyFailureNamesTheReference() {
+@Test(.noVisibleWindows) func hotKeyFailureNamesTheReference() {
     let m = FirstRun.hotKeyFailureMessage(reference: "MTR-102")
     #expect(m.contains("Cmd+E") && m.contains("MTR-102"))
 }
