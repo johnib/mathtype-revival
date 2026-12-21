@@ -85,3 +85,38 @@ public struct PagesDialogReader: DialogReading {
         return win.children.contains { $0.role == "AXSheet" }
     }
 }
+
+/// Whether Pages has a text insertion point (#449). With nothing selected (Esc: the Format
+/// sidebar says "Nothing selected"), Edit > Copy is off as it is for a caret, but a paste goes
+/// in as a floating object in the middle of the page.
+@MainActor
+public protocol TextCaretReading {
+    /// true: the focus is in text (a caret or a text selection); false: it is not; nil:
+    /// cannot tell (no answer): then the commit goes on as before.
+    func hasTextFocus(pid: pid_t) -> Bool?
+}
+
+/// Reads Insert > Line Break in Pages' menu bar: Pages enables it only with a text insertion
+/// point (a caret or a text selection) and turns it off with nothing selected. Checked on
+/// screen (Pages 15, #449): caret on, text selection on, Esc ("Nothing selected") off. The
+/// focused element does not tell: it is the page's scroll area in both states. Menu titles
+/// other than English (or no answer): nil, and the commit goes on as before.
+public final class MenuTextCaretReader: TextCaretReading {
+    private var cached: (pid: pid_t, item: AXElement)?
+
+    public init() {}
+
+    public func hasTextFocus(pid: pid_t) -> Bool? {
+        guard AXIsProcessTrusted() else { return nil }
+        if let c = cached, c.pid == pid, let enabled = c.item.value(kAXEnabledAttribute) as? Bool { return enabled }
+        cached = nil
+        let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
+        guard let bar = app.element(kAXMenuBarAttribute) else { return nil }
+        let insert = bar.children.first { $0.string(kAXTitleAttribute) == "Insert" }
+        guard let item = insert?.children.first?.children.first(where: { $0.string(kAXTitleAttribute) == "Line Break" }),
+              let enabled = item.value(kAXEnabledAttribute) as? Bool else { return nil }
+        AXUIElementSetMessagingTimeout(item.ref, 0.5)
+        cached = (pid, item)
+        return enabled
+    }
+}

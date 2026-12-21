@@ -119,6 +119,7 @@ private final class Fake {
         host.isTrusted = { true }
         host.isRunning = { _ in true }
         host.dialogs = FakeDialogs()
+        host.textCaret = FakeCaret()
         host.pagesIsFront = { true }
         host.activator = {}
         host.pasteSettle = 0
@@ -1509,6 +1510,44 @@ private final class PendingAwareSelection: SelectionReading {
 final class FakeDialogs: DialogReading {
     var shows = false
     func showsDialog(pid: pid_t) -> Bool? { shows }
+}
+
+/// Pages' text focus: a caret in the text unless a test says otherwise (#449).
+final class FakeCaret: TextCaretReading {
+    var focus: Bool? = true
+    init(_ focus: Bool? = true) { self.focus = focus }
+    func hasTextFocus(pid: pid_t) -> Bool? { focus }
+}
+
+/// #449: Pages has no text insertion point (Esc: "Nothing selected"). The paste made a
+/// floating object in the middle of the page, then the baseline step timed out (MTR-403).
+/// Now nothing is sent, the error says to click in the text, and the next close tries again.
+@MainActor
+@Test func noKeysWithoutATextInsertionPoint() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.textCaret = FakeCaret(false)
+    await #expect(throws: PagesBridgeError.noTextCaret) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent.isEmpty, "a key, or the paste, went to Pages")
+    #expect(f.lastPasted == nil)
+    #expect(f.host.target == .caret)
+    let alert = CommitAlert.make(for: PagesBridgeError.noTextCaret, editorOpen: true)
+    #expect(alert.message == "The equation could not be put into the document.")
+    #expect(alert.info.contains("Click in the text in Pages"))
+    // With the caret back in the text, the next close puts it in.
+    f.host.textCaret = FakeCaret(true)
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent.contains(.paste))
+}
+
+/// When Pages does not answer the focus read, the commit goes on as before (no false alert).
+@MainActor
+@Test func anUnansweredFocusReadDoesNotStopTheCommit() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.textCaret = FakeCaret(nil)
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent.contains(.paste))
 }
 
 /// #180: Pages shows a sheet (its close sheet after a Cmd+W that reached it). Keys would go

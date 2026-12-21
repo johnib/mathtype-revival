@@ -124,6 +124,8 @@ public final class PagesHost: EquationHost {
     private var pastedPDF: Data?
     /// Tells when Pages shows a sheet or a dialog: keys would go into it, not the text (#180).
     public var dialogs: any DialogReading = PagesDialogReader()
+    /// Whether Pages has a text insertion point (#449; tests replace it).
+    public var textCaret: any TextCaretReading = MenuTextCaretReader()
     /// How long to wait for Pages to answer a Cmd+C.
     public var copyTimeout: TimeInterval = 1.0
     /// The same for the checks of the picture to replace (clicked, or after Update): right
@@ -232,6 +234,7 @@ public final class PagesHost: EquationHost {
         defer { saved.restore(to: pb) }
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
+        try refuseIfPagesHasNoTextCaret()
         flow.step(.select)
         // Keys that change the selection before the paste: the old picture's select or
         // delete (any target but a caret), or the Right past an unknown selection. Only then
@@ -415,6 +418,15 @@ public final class PagesHost: EquationHost {
 
     /// A sheet or dialog in Pages (its close sheet after a Cmd+W, #180) takes the keys: then
     /// nothing is sent and the equation stays in the editor.
+    /// With no text insertion point in Pages (nothing selected, after Esc), a paste goes in as
+    /// a floating object in the middle of the page (#449): stop before any key. A clicked picture
+    /// (`.object`) has the focus on the picture, not in text. No answer: go on as before.
+    func refuseIfPagesHasNoTextCaret() throws {
+        guard target != .object, textCaret.hasTextFocus(pid: app.processIdentifier) == false else { return }
+        Diag.log(.commit, .error, "Pages has no text insertion point: nothing pasted")
+        throw PagesBridgeError.noTextCaret
+    }
+
     func refuseIfPagesShowsADialog() throws {
         guard dialogs.showsDialog(pid: app.processIdentifier) == true else { return }
         Diag.log(.commit, .error, "Pages shows a dialog: nothing pasted")

@@ -14,6 +14,7 @@ public enum DiagCode: String, CaseIterable, Sendable, DiagToken {
     case noPagesWindow = "no_pages_window"
     case pagesShowsDialog = "pages_shows_dialog"
     case pasteboardWrite = "pasteboard_write"
+    case noTextCaret = "no_text_caret"
     // 3xx keys and selection
     case keysNotHandled = "keys_not_handled"
     case noCopyAnswer = "no_copy_answer"
@@ -52,6 +53,7 @@ public enum DiagCode: String, CaseIterable, Sendable, DiagToken {
         case .noPagesWindow: 203
         case .pagesShowsDialog: 204
         case .pasteboardWrite: 205
+        case .noTextCaret: 206
         case .keysNotHandled: 301
         case .noCopyAnswer: 302
         case .selectionChanged: 303
