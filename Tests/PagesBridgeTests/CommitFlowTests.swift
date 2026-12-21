@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import EditorUI
 import MathCore
 import MathExport
@@ -450,6 +451,22 @@ private struct FailingShifter: BaselineShifting {
     #expect(holdDecision(type: .keyUp, ours: false) == .drop)
     #expect(holdDecision(type: .flagsChanged, ours: false) == .drop)
     #expect(holdDecision(type: .leftMouseDown, ours: false) == .pass)
+}
+
+/// #96 on screen: while we send Shift+Left, the event's own string follows the session's
+/// Shift ("a" read as "A"). The key is translated with the event's own modifiers.
+@MainActor
+@Test func heldKeysIgnoreOurShift() throws {
+    guard let layout = HeldKey.currentLayout() else { return } // no keyboard layout (CI)
+    let src = CGEventSource(stateID: .privateState)
+    let a = try #require(CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_A), keyDown: true))
+    a.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("A".utf16))
+    a.flags = []
+    let lower = HeldKey.translate(CGKeyCode(kVK_ANSI_A), flags: [], layout: layout)
+    #expect(HeldKey(a, layout: layout).text == lower)
+    #expect(lower != "A")
+    a.flags = .maskShift
+    #expect(HeldKey(a, layout: layout).text == HeldKey.translate(CGKeyCode(kVK_ANSI_A), flags: .maskShift, layout: layout))
 }
 
 /// A held key is kept as its characters (exact, with Shift as typed), a shortcut or arrow

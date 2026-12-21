@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
@@ -36,15 +37,48 @@ public struct HeldKey: Equatable, Sendable {
     }
 
     /// From a key-down event, as it was typed (the characters are read when it comes in).
-    public init(_ e: CGEvent) {
+    /// `layout`: the keyboard layout (read on the main thread; TIS is main-thread only).
+    public init(_ e: CGEvent, layout: Data? = nil) {
         var n = 0
         var chars = [UniChar](repeating: 0, count: 16)
         e.keyboardGetUnicodeString(maxStringLength: chars.count, actualStringLength: &n, unicodeString: &chars)
-        let s = String(utf16CodeUnits: chars, count: n)
+        let code = CGKeyCode(e.getIntegerValueField(.keyboardEventKeycode))
+        // The event's own string follows the session's modifier state, which has our Shift
+        // while we send Shift+Left: "a" came out as "A". Translate the key with the event's
+        // own modifiers instead; the event's string only when that fails.
+        let s = layout.flatMap { Self.translate(code, flags: e.flags, layout: $0) }
+            ?? String(utf16CodeUnits: chars, count: n)
         let shortcut = !e.flags.intersection([.maskCommand, .maskControl]).isEmpty
         let printable = !s.isEmpty && s.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }
         self.init(text: shortcut || !printable ? nil : s,
-                  keyCode: CGKeyCode(e.getIntegerValueField(.keyboardEventKeycode)), flags: e.flags.rawValue)
+                  keyCode: code, flags: e.flags.rawValue)
+    }
+
+    /// The current keyboard layout (main thread).
+    @MainActor
+    public static func currentLayout() -> Data? {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let ptr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        return Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue() as Data
+    }
+
+    /// The characters `code` types on `layout` with `flags`.
+    static func translate(_ code: CGKeyCode, flags: CGEventFlags, layout: Data) -> String? {
+        var mods: UInt32 = 0
+        if flags.contains(.maskShift) { mods |= UInt32(shiftKey >> 8) }
+        if flags.contains(.maskAlphaShift) { mods |= UInt32(alphaLock >> 8) }
+        if flags.contains(.maskAlternate) { mods |= UInt32(optionKey >> 8) }
+        var dead: UInt32 = 0
+        var length = 0
+        var chars = [UniChar](repeating: 0, count: 8)
+        let status = layout.withUnsafeBytes { raw -> OSStatus in
+            guard let base = raw.baseAddress else { return -1 }
+            return UCKeyTranslate(base.assumingMemoryBound(to: UCKeyboardLayout.self), code, UInt16(kUCKeyActionDown),
+                                  mods, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                                  &dead, chars.count, &length, &chars)
+        }
+        guard status == noErr, length > 0 else { return nil }
+        return String(utf16CodeUnits: chars, count: length)
     }
 }
 
@@ -68,6 +102,7 @@ public final class KeyboardHold: @unchecked Sendable {
     private var keptKeys: [HeldKey] = []
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
+    private var layout: Data?
     /// Types the held keys again (tests replace it).
     public var replay: @MainActor ([HeldKey]) -> Void = { KeyboardHold.type($0) }
     public private(set) var timeouts = 0
@@ -79,7 +114,11 @@ public final class KeyboardHold: @unchecked Sendable {
     @MainActor
     public func hold() {
         guard tap == nil else { return }
-        lock.withLock { keptKeys = [] }
+        let layout = HeldKey.currentLayout()
+        lock.withLock {
+            keptKeys = []
+            self.layout = layout
+        }
         let ready = DispatchSemaphore(value: 0)
         let thread = Thread { [self] in
             let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
@@ -119,7 +158,7 @@ public final class KeyboardHold: @unchecked Sendable {
         case .pass: return Unmanaged.passUnretained(event)
         case .drop: return nil
         case .keep:
-            let key = HeldKey(event)
+            let key = HeldKey(event, layout: lock.withLock { layout })
             lock.withLock { keptKeys.append(key) }
             return nil
         }
