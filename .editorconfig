@@ -10,7 +10,8 @@ indent_size = 4
 
 [*.swift]
 # Longest line today is 163 columns. Most lines stay below 120.
-max_line_length = 160
+# The same limit as lineLength in .swift-format.
+max_line_length = 200
 
 [*.{yml,yaml,json}]
 indent_size = 2
