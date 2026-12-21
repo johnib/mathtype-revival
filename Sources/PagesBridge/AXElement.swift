@@ -37,6 +37,16 @@ public struct AXElement: @unchecked Sendable {
 
     public var role: String { string(kAXRoleAttribute) }
 
+    /// Position and size in screen coordinates, or nil.
+    public var frame: CGRect? {
+        guard let p = value(kAXPositionAttribute), let z = value(kAXSizeAttribute),
+              CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(z) == AXValueGetTypeID() else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        // swiftlint:disable:next force_cast
+        guard AXValueGetValue(p as! AXValue, .cgPoint, &origin), AXValueGetValue(z as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+
     /// Depth-first search.
     public func find(maxDepth: Int = 25, _ match: (AXElement) -> Bool) -> AXElement? {
         if match(self) { return self }
