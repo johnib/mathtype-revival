@@ -143,10 +143,29 @@ private func submenu(_ main: NSMenu, _ title: String) throws -> NSMenu {
 
 // MARK: Define dialogs
 
+/// Runs `body` with the dialogs placed on a screen of the test's own (#448): the placement
+/// then does not depend on the Mac's display (the CI runner's is small).
+@MainActor
+private func onScreen<T>(_ frame: @escaping @MainActor (NSWindow) -> NSRect, _ body: () throws -> T) rethrows -> T {
+    let saved = DefineDialog.screenFrame
+    defer { DefineDialog.screenFrame = saved }
+    DefineDialog.screenFrame = { frame($0) }
+    return try body()
+}
+
+/// A screen with room on every side of the editor window.
+@MainActor
+private func roomyScreen(_ w: NSWindow) -> NSRect { w.frame.insetBy(dx: -2_000, dy: -1_500) }
+
 @MainActor
 @Test func defineDialogsOpenBesideTheEditorNotAsASheet() throws {
+    try onScreen({ roomyScreen($0) }) { try defineDialogsOpenBeside() }
+}
+
+@MainActor
+private func defineDialogsOpenBeside() throws {
     let p = NoVisibleWindows.presenter
-    let c = EditorWindowController(settings: prefs(#function))
+    let c = EditorWindowController(settings: prefs("defineDialogsOpenBesideTheEditorNotAsASheet()"))
     let window = try #require(c.window)
     for open in [c.defineSizes, c.defineSpacing, c.defineStyles] {
         open(nil)
@@ -168,9 +187,35 @@ private func submenu(_ main: NSMenu, _ title: String) throws -> NSMenu {
     other.pressOK()
 }
 
+/// #448: on a screen too small for the editor and the dialog side by side (the CI runner's,
+/// 1024 x 768), the dialog is still a panel, not a sheet, and stays on the screen. It covers
+/// part of the editor then: there is no room anywhere else without moving the editor.
+@MainActor
+@Test func defineDialogsOnASmallScreenStayPanelsOnTheScreen() throws {
+    let small: @MainActor (NSWindow) -> NSRect = { w in NSRect(x: w.frame.midX - 512, y: w.frame.midY - 384, width: 1024, height: 743) }
+    try onScreen(small) {
+        let p = NoVisibleWindows.presenter
+        let c = EditorWindowController(settings: prefs(#function))
+        let window = try #require(c.window)
+        let screen = small(window)
+        for open in [c.defineSizes, c.defineSpacing, c.defineStyles] {
+            open(nil)
+            let d = try #require(c.openDialog)
+            #expect(!d.presentsAsSheet && !p.sheets.contains { $0 === d.panel })
+            #expect(screen.contains(d.panel.frame), "\(d.panel.title) \(d.panel.frame) off the screen \(screen)")
+            d.pressOK()
+        }
+    }
+}
+
 @MainActor
 @Test func defineDialogBesideTheFastInsertPanelFloatsWithIt() throws {
-    let c = EditorWindowController(settings: prefs(#function), keepsHostInFront: true)
+    try onScreen({ roomyScreen($0) }) { try defineDialogBesideTheFastInsertPanel() }
+}
+
+@MainActor
+private func defineDialogBesideTheFastInsertPanel() throws {
+    let c = EditorWindowController(settings: prefs("defineDialogBesideTheFastInsertPanelFloatsWithIt()"), keepsHostInFront: true)
     let window = try #require(c.window)
     #expect(window is EditorPanel)
     c.defineSizes(nil)
