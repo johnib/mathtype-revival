@@ -137,6 +137,12 @@ public protocol SupportEnvironment: AnyObject {
     func reportForm(diagnostics: String) -> ReportForm?
     /// A short message to the user.
     func tell(_ message: String)
+    /// Shows the user guide's page in the Help window (#379).
+    func showGuide(html: String)
+}
+
+public extension SupportEnvironment {
+    func showGuide(html: String) {}
 }
 
 /// The real one: the browser, the general pasteboard and an alert with an editable text view.
@@ -144,6 +150,11 @@ public protocol SupportEnvironment: AnyObject {
 public final class SystemSupportEnvironment: SupportEnvironment {
     public init() {}
     public func open(_ url: URL) { NSWorkspace.shared.open(url) }
+    public func showGuide(html: String) {
+        let controller = GuideWindowController.shared ?? GuideWindowController()
+        GuideWindowController.shared = controller
+        controller.show(html: html)
+    }
     public func copy(_ text: String) {
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -256,7 +267,17 @@ public final class SupportActions: NSObject {
         }.value
     }
 
-    @objc public func openHelp(_ sender: Any?) { environment.open(SupportLinks.helpURL) }
+    /// The guide inside the app (#379); nil in a build without it (`swift run`).
+    public var guideMarkdown: @MainActor () -> String? = { GuideMarkdown.bundled() }
+
+    /// The guide that ships in the app, offline; the web page only when the app has none.
+    @objc public func openHelp(_ sender: Any?) {
+        if let md = guideMarkdown() {
+            environment.showGuide(html: GuideMarkdown.page(md, onlineURL: SupportLinks.helpURL))
+        } else {
+            environment.open(SupportLinks.helpURL)
+        }
+    }
 
     @objc public func copyDiagnosticsFromMenu(_ sender: Any?) { Task { await copyDiagnostics() } }
     @objc public func reportBugFromMenu(_ sender: Any?) { Task { await reportBug() } }
