@@ -600,7 +600,7 @@ private struct FailingShifter: BaselineShifting {
     #expect(holdDecision(type: .keyUp, ours: true) == .pass)
     #expect(holdDecision(type: .keyDown, ours: false) == .keep)
     #expect(holdDecision(type: .keyUp, ours: false) == .drop)
-    #expect(holdDecision(type: .flagsChanged, ours: false) == .drop)
+    #expect(holdDecision(type: .flagsChanged, ours: false) == .pass) // #198
     #expect(holdDecision(type: .leftMouseDown, ours: false) == .pass)
 }
 
@@ -1563,4 +1563,27 @@ final class FakeDialogs: DialogReading {
         try await dialog.insert(latex: "x^2", pid: 1)
     }
     #expect(keys.sent.isEmpty)
+}
+
+/// #198: the hold dropped the user's modifier changes (flagsChanged) while it held the keys.
+/// A Shift up dropped that way left the system thinking Shift was down: "xy" typed in another
+/// app came out "Xy". Modifier changes always pass; only key presses are held.
+@Test func theHoldNeverDropsTheUsersModifierChanges() {
+    #expect(holdDecision(type: .flagsChanged, ours: false) == .pass)
+    #expect(holdDecision(type: .flagsChanged, ours: false, hotKey: true) == .pass)
+    #expect(holdDecision(type: .keyDown, ours: false) == .keep)
+}
+
+/// #197: a key aimed at another app (its own target pid, set by the system) passes at once,
+/// even while the hold still thinks Pages is in front.
+@MainActor
+@Test func theHoldPassesAKeyAimedAtAnotherApp() throws {
+    let hold = KeyboardHold()
+    hold.noteFront(nil)
+    hold.setAllowedTargets([42])
+    let key = try keyDown(kVK_ANSI_X, "x")
+    key.setIntegerValueField(.eventTargetUnixProcessID, value: 7) // TextEdit
+    #expect(hold.decide(.keyDown, key) == .pass)
+    key.setIntegerValueField(.eventTargetUnixProcessID, value: 42) // Pages
+    #expect(hold.decide(.keyDown, key) == .keep)
 }

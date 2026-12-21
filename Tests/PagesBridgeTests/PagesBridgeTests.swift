@@ -93,7 +93,7 @@ import MathExport
 @Test func keyboardHoldLetsTheHotKeyThrough() throws {
     #expect(holdDecision(type: .keyDown, ours: false, hotKey: true) == .pass)
     #expect(holdDecision(type: .keyUp, ours: false, hotKey: true) == .pass)
-    #expect(holdDecision(type: .flagsChanged, ours: false, hotKey: true) == .drop)
+    #expect(holdDecision(type: .flagsChanged, ours: false, hotKey: true) == .pass) // #198
     func key(_ code: Int, _ flags: CGEventFlags) throws -> CGEvent {
         let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
                                      virtualKey: CGKeyCode(code), keyDown: true))

@@ -113,7 +113,10 @@ func holdDecision(type: CGEventType, ours: Bool, hotKey: Bool = false) -> HoldDe
     if hotKey, type == .keyDown || type == .keyUp { return .pass }
     switch type {
     case .keyDown: return .keep
-    case .keyUp, .flagsChanged: return .drop
+    case .keyUp: return .drop
+    // The user's modifier changes always pass: a dropped Shift up left Shift down for the
+    // next app ("xy" came out "Xy", #198). Held key presses carry their own flags.
+    case .flagsChanged: return .pass
     default: return .pass
     }
 }
@@ -263,12 +266,21 @@ public final class KeyboardHold: @unchecked Sendable {
         // Another app in front (the user switched right after Cmd+W): its keys are its own,
         // not for Pages. They pass at once and are never typed into Pages later (#191).
         if !lock.withLock({ frontAllowedNow }) { return .pass }
+        // The event's own target, set by the system for each key: live, unlike the front app
+        // we learn from a notification on the main run loop (#197).
+        let target = pid_t(truncatingIfNeeded: event.getIntegerValueField(.eventTargetUnixProcessID))
+        if target > 0, let allowed = lock.withLock({ allowedTargets }), !allowed.contains(target) { return .pass }
         return holdDecision(type: type, ours: OwnEvents.isOurs(event), hotKey: passesHotKey && Self.isHotKey(event))
     }
 
     /// The front app while held is one the keys are for (`allowedFront`). Read by the tap.
     private var frontAllowedNow = true
+    /// The pids the held keys are for (from `allowedFront`, read at hold), nil: any.
+    private var allowedTargets: Set<pid_t>?
     private var activationObserver: NSObjectProtocol?
+
+    /// For tests: the pids the held keys are for.
+    func setAllowedTargets(_ pids: Set<pid_t>?) { lock.withLock { allowedTargets = pids } }
 
     /// The front app changed to `pid` (nil: none).
     @MainActor
@@ -280,6 +292,10 @@ public final class KeyboardHold: @unchecked Sendable {
     @MainActor
     private func watchFront() {
         noteFront(frontmost())
+        let targets = allowedFront.map { check in
+            Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier).filter(check) + [getpid()])
+        }
+        lock.withLock { allowedTargets = targets }
         if activationObserver == nil {
             activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -294,7 +310,10 @@ public final class KeyboardHold: @unchecked Sendable {
     private func stopWatchingFront() {
         if let o = activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(o) }
         activationObserver = nil
-        lock.withLock { frontAllowedNow = true }
+        lock.withLock {
+            frontAllowedNow = true
+            allowedTargets = nil
+        }
     }
 
     /// The app's hot key, Cmd+E (AppDelegate registers it): it is not held.

@@ -46,7 +46,9 @@ public struct KeySender: Sendable {
     public func posting(to pid: pid_t) -> KeySender { KeySender(gap: gap, targetPID: pid) }
 
     public func send(_ key: Key) throws {
-        let src = CGEventSource(stateID: .combinedSessionState)
+        // Our own state, not the session's: our Shift+arrows must not change the modifier
+        // state other apps see (#198).
+        let src = CGEventSource(stateID: .privateState)
         // Keys pressed by the user (Cmd from a hot key) must not leak into our events.
         src?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
                                                         state: .eventSuppressionStateSuppressionInterval)
