@@ -373,11 +373,11 @@ Rows (2), Columns (2); [ ] Equal column widths; Column alignment: Left / Center 
 - Default window size and default zoom.
 - What 6.x does when an equation window from a document closes empty (we delete the equation, #85).
 - Whether 6.7h changed any default shortcut versus 7.x (for example Delete Column ^M,^D in the Mac picture vs ^M,Shift+D in 7.x docs).
-- The 2013 MacBook (issue #5) can close all of these in one session.
+- A Mac with MathType 6.7h (issue #5) can close all of these in one session.
 
 ## Best-guess values (not verified on 6.7h)
 
-Every item below is a best guess, not verified on 6.7h. The code uses these values until the reference machine (issue #5) confirms or corrects them.
+Every item below is a best guess, not verified on 6.7h. The code uses these values until a Mac with MathType 6.7h (issue #5) confirms or corrects them.
 
 | # | Item | Our value (in code) | Source of the guess |
 |---|---|---|---|
