@@ -118,6 +118,7 @@ public final class EditorSettings {
     static let sizesKey = "MTRDefineSizes"
     static let spacingKey = "MTRDefineSpacing"
     static let zoomKey = "MTRZoom"
+    static let functionsKey = "MTRFunctionsRecognized"
     static let workspaceKey = "MTRWorkspace"
     static let selectedTabKey = "MTRSelectedTab"
 
@@ -191,6 +192,71 @@ public final class EditorSettings {
     /// (Preferences > Equation Preferences > Save to Preferences for New Equations).
     public func saveForNewEquations() { save([.styles, .sizes, .spacing]) }
 
+    // MARK: Preferences > Equation Preferences > Load from File… / Save to File… (#222)
+
+    /// An equation preferences file: this app's JSON of the styles, sizes and spacing (not the
+    /// MathType .eqp format). Extension `mtrprefs`.
+    public static let preferencesFileExtension = "mtrprefs"
+
+    struct PreferencesFile: Codable {
+        static let formatName = "MathTypeRevival.EquationPreferences"
+        var format = formatName
+        var version = 1
+        var styles: [String: StyleFont]
+        var sizes: Stored
+        var spacing: [String: Double]
+    }
+
+    public enum PreferencesFileError: Error, Equatable { case notAPreferencesFile }
+
+    /// The current styles, sizes and spacing as a preferences file.
+    public func preferencesFileData() throws -> Data {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys, .prettyPrinted]
+        let file = PreferencesFile(
+            styles: Dictionary(uniqueKeysWithValues: styles.map { ($0.key.rawValue, $0.value) }),
+            sizes: Stored(full: sizes.fullPoints,
+                          percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
+                          increment: sizes.increment),
+            spacing: Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) }))
+        return try enc.encode(file)
+    }
+
+    /// Loads a preferences file into this equation and, when `forNewEquations`, into the
+    /// preferences for new equations. Unknown names are skipped; bad values are not taken.
+    public func loadPreferencesFile(_ data: Data, forNewEquations: Bool = true) throws {
+        guard data.count < 1 << 20, let file = try? JSONDecoder().decode(PreferencesFile.self, from: data),
+              file.format == PreferencesFile.formatName else { throw PreferencesFileError.notAPreferencesFile }
+        var st = Self.factoryStyles
+        for (k, v) in file.styles { if let s = Style(rawValue: k), !v.family.isEmpty { st[s] = v } }
+        var sz = Self.factorySizes
+        if let f = file.sizes.full, f.isFinite, f > 0, f < 1000 { sz.fullPoints = f }
+        for (k, v) in file.sizes.percent ?? [:] {
+            if let r = SizeRole(rawValue: k), v.isFinite, v > 0, v < 10_000 { sz.percent[r] = v }
+        }
+        if let i = file.sizes.increment, i.isFinite, i > 0, i < 1000 { sz.increment = i }
+        var sp = Self.factorySpacing
+        for (k, v) in file.spacing { if let d = SpacingDimension(rawValue: k), v.isFinite, v >= 0, v < 10_000 { sp[d] = v } }
+        styles = st
+        sizes = sz
+        spacing = sp
+        commit(forNewEquations ? [.styles, .sizes, .spacing] : [])
+    }
+
+    /// Preferences > Functions Recognized (#222): the names the Math style sets in the Function
+    /// style, longest first. Kept in user defaults; Reset gives `AutoStyle.functionNames`.
+    public private(set) var functionNames = AutoStyle.functionNames
+
+    public func setFunctionNames(_ names: [String]) {
+        functionNames = AutoStyle.sortedFunctions(names.filter(AutoStyle.isValidFunctionName))
+        if functionNames == AutoStyle.functionNames {
+            defaults.removeObject(forKey: Self.functionsKey)
+        } else {
+            defaults.set(functionNames, forKey: Self.functionsKey)
+        }
+        onChange?()
+    }
+
     /// Sets the zoom (clamped to `zoomRange`) and keeps it in user defaults.
     public func setZoom(_ new: CGFloat) {
         zoom = min(max(new, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
@@ -224,7 +290,7 @@ public final class EditorSettings {
 
     /// The layout engine for these tables.
     public var layout: LinearLayout {
-        LinearLayout(fonts: fontTable, sizes: sizes, spacing: layoutSpacing)
+        LinearLayout(fonts: fontTable, sizes: sizes, spacing: layoutSpacing, functionNames: functionNames)
     }
 
     /// FontTable for the styles. Factory entries keep the standard PostScript names.
@@ -304,7 +370,7 @@ public final class EditorSettings {
 
     // MARK: User defaults
 
-    private struct Stored: Codable {
+    struct Stored: Codable {
         var styles: [String: StyleFont]?
         var full: Double?
         var percent: [String: Double]?
@@ -330,6 +396,9 @@ public final class EditorSettings {
             zoom = CGFloat(z)
         }
         if let tab = defaults.object(forKey: Self.selectedTabKey) as? Int, tab >= 0 { selectedTab = tab }
+        if let names = defaults.stringArray(forKey: Self.functionsKey) {
+            functionNames = AutoStyle.sortedFunctions(names.filter(AutoStyle.isValidFunctionName))
+        }
         if let data = defaults.data(forKey: Self.workspaceKey), let w = try? JSONDecoder().decode(Workspace.self, from: data) {
             workspace = w
         }

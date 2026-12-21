@@ -14,7 +14,7 @@ public enum Renderer {
     /// like a MathType equation in a document.
     public static func draw(_ layout: RowLayout, in ctx: CGContext, at origin: CGPoint,
                             color: CGColor = CGColor(gray: 0, alpha: 1), showEmptySlots: Bool = false,
-                            emptySlotLineWidth: Double = 0.5) {
+                            emptySlotLineWidth: Double = 0.5, emptySlotColor: CGColor = Renderer.emptySlotColor) {
         ctx.saveGState()
         ctx.textMatrix = .identity
         // Format > Color (#164): each part in its own color, else `color`.
@@ -43,7 +43,7 @@ public enum Renderer {
             }
         }
         if showEmptySlots {
-            ctx.setStrokeColor(emptySlotColor)
+            ctx.setStrokeColor(emptySlotColor) // Workspace Preferences can change it (#222)
             ctx.setLineWidth(emptySlotLineWidth)
             ctx.setLineDash(phase: 0, lengths: [emptySlotLineWidth, emptySlotLineWidth * 1.5])
             for box in layout.slots.compactMap(\.emptyBox) {

@@ -29,12 +29,12 @@ extension EditorWindowController {
     @objc public func copyAsLaTeX(_ sender: Any?) {
         let eq = equationView.state.equation
         guard !eq.root.items.isEmpty else { NSSound.beep(); return }
-        CopyAsText.write(LaTeXWriter.latex(eq), to: host.copyPasteboard)
+        CopyAsText.write(LaTeXWriter.latex(eq, functions: settings.functionNames), to: host.copyPasteboard)
     }
 
     @objc public func copyAsMathML(_ sender: Any?) {
         let eq = equationView.state.equation
         guard !eq.root.items.isEmpty else { NSSound.beep(); return }
-        CopyAsText.write(MathMLWriter.mathML(eq), to: host.copyPasteboard)
+        CopyAsText.write(MathMLWriter.mathML(eq, functions: settings.functionNames), to: host.copyPasteboard)
     }
 }

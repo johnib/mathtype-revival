@@ -95,18 +95,27 @@ public enum MainMenu {
     public static let toolbarTitle = "Toolbar"
     public static let rulerTitle = "Ruler"
 
-    /// Preferences > Equation Preferences: the items that work on this app's styles, sizes and
-    /// spacing. The other 6.x items (Cut and Copy, Web and GIF, Functions Recognized, Workspace,
-    /// Customize Keyboard, Object Editing, load / save a file) have no dialog here yet (#159).
+    /// Preferences > Equation Preferences, in the 6.x / 7.x order (MN7).
     public static let equationPreferencesTitle = "Equation Preferences"
     public static let equationPreferencesItems: [(String, Selector)] = [
         ("Load from Default Settings…", #selector(EditorWindowController.loadFactoryPreferences(_:))),
         ("Load from Preferences for New Equations", #selector(EditorWindowController.loadPreferencesForNewEquations(_:))),
+        ("Load from File…", #selector(EditorWindowController.loadPreferencesFromFile(_:))),
         ("Save to Preferences for New Equations", #selector(EditorWindowController.savePreferencesForNewEquations(_:))),
+        ("Save to File…", #selector(EditorWindowController.savePreferencesToFile(_:))),
+    ]
+
+    /// The Preferences dialogs this app has (#222), in the 6.x menu order. Web and GIF, Customize
+    /// Keyboard and Object Editing are not here (see #222).
+    public static let preferencesItems: [(String, Selector)] = [
+        ("Cut and Copy Preferences…", #selector(EditorWindowController.cutCopyPreferences(_:))),
+        ("Functions Recognized…", #selector(EditorWindowController.functionsRecognized(_:))),
+        ("Workspace Preferences…", #selector(EditorWindowController.workspacePreferences(_:))),
     ]
 
     private static func preferencesMenu() -> NSMenu {
         let m = NSMenu()
+        for (title, action) in preferencesItems { m.addItem(withTitle: title, action: action, keyEquivalent: "") }
         let prefs = NSMenu()
         for (title, action) in equationPreferencesItems { prefs.addItem(withTitle: title, action: action, keyEquivalent: "") }
         m.addItem(submenuItem(prefs, title: equationPreferencesTitle))

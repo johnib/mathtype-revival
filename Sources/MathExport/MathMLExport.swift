@@ -47,7 +47,13 @@ public enum MathMLWriter {
     }
 
     /// A whole `<math>` element.
-    public static func mathML(_ equation: Equation, display: Bool = false) -> String {
+    /// `functions`: Preferences > Functions Recognized (#222).
+    public static func mathML(_ equation: Equation, display: Bool = false,
+                              functions: [String] = AutoStyle.functionNames) -> String {
+        AutoStyle.$recognized.withValue(functions) { mathMLElement(equation, display: display) }
+    }
+
+    static func mathMLElement(_ equation: Equation, display: Bool) -> String {
         "<math xmlns=\"\(namespace)\" display=\"\(display ? "block" : "inline")\">\(row(equation.root))</math>"
     }
 

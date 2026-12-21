@@ -33,7 +33,7 @@ private func submenu(_ main: NSMenu, _ title: String) throws -> NSMenu {
     #expect(titles[size + 2] == "Window")
     let eqPrefs = try submenu(try submenu(main, "Preferences"), MainMenu.equationPreferencesTitle)
     #expect(eqPrefs.items.map(\.title) == ["Load from Default Settings…", "Load from Preferences for New Equations",
-                                           "Save to Preferences for New Equations"])
+                                           "Load from File…", "Save to Preferences for New Equations", "Save to File…"])
     let c = EditorWindowController(settings: prefs(#function))
     c.bindMenuTargets(in: main)
     #expect(eqPrefs.items.allSatisfy { $0.target === c })

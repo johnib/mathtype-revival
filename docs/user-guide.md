@@ -81,7 +81,17 @@ app keeps these for the next equation.
 Style > Define, Size > Define and Format > Define Spacing open beside the editor, so Apply shows
 its effect on the equation. With "Use for new equations" off, the change is for this equation only.
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
-or saves the current ones as the preferences for new equations.
+or saves the current ones as the preferences for new equations. Load from File… and Save to File…
+read and write the styles, sizes and spacing as a `.mtrprefs` file (this app's format, not MathType's
+.eqp); a loaded file is also kept for new equations.
+
+Preferences > Functions Recognized… lists the names the Math style sets upright (sin, cos, log…):
+Add a name (1 to 15 letters) or Remove one; Reset gives the factory list. Copy as LaTeX writes a
+name TeX does not know as `\mathrm{...}`. Preferences > Cut and Copy Preferences… chooses what
+Cut and Copy put on the clipboard: the equation picture (default), or LaTeX or MathML text, with
+an optional translator-name comment and the equation data in a comment, so Paste in the editor gets
+the equation back. Preferences > Workspace Preferences… sets the insertion point and empty slot
+thickness and the selection, background and empty slot colors.
 
 The Matrix dialog (Control+M, N and Format > Matrix > Change Matrix) sets the rows, the columns,
 the column alignment (Left, Center, Right, At =, At .), the row alignment (Top, Baseline, Bottom),

@@ -7,7 +7,11 @@ public enum StatusText {
     /// slot), or the style the Style menu set for the next characters. Size: the
     /// size name and its points, as MathType shows it ("Size: Full = 12", #43).
     public static func make(state: EditorState, zoom: CGFloat, sizes: SizeTable = SizeTable(),
-                            pendingPrefix: String? = nil) -> String {
+                            pendingPrefix: String? = nil, functions: [String] = AutoStyle.functionNames) -> String {
+        AutoStyle.$recognized.withValue(functions) { text(state: state, zoom: zoom, sizes: sizes, pendingPrefix: pendingPrefix) }
+    }
+
+    static func text(state: EditorState, zoom: CGFloat, sizes: SizeTable, pendingPrefix: String?) -> String {
         let slot = state.currentSlot
         let i = state.cursor.index
         let left = i == 0 ? nil : slot.items[i - 1].char

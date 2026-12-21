@@ -80,6 +80,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView = EquationView(frame: NSRect(x: 0, y: 0, width: b.width, height: b.height - h))
         equationView.layoutEngine = settings.layout
         equationView.zoom = settings.zoom
+        equationView.workspacePreferences = settings.workspacePreferences
         equationScrollView = EquationScrollView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h),
                                                 equationView: equationView)
         equationScrollView.autoresizingMask = [.width, .height]
@@ -101,15 +102,23 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
         equationView.onChange = { [weak self] _ in self?.updateStatus() }
         window.delegate = self
-        equationView.onCopy = { [weak self] pdf in
-            guard let pasteboard = self?.host.copyPasteboard else { return }
-            EquationClipboard.write(pdf, to: pasteboard)
+        equationView.onCopy = { [weak self] pdf, equation in
+            guard let self else { return }
+            let pasteboard = self.host.copyPasteboard
+            // Cut and Copy Preferences (#222): a translation as text, else the equation object.
+            if let text = self.settings.copyPreferences.text(for: equation, functions: self.settings.functionNames) {
+                CopyAsText.write(text, to: pasteboard)
+            } else {
+                EquationClipboard.write(pdf, to: pasteboard)
+            }
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() { equationView.load(eq) }
         settings.onChange = { [weak self] in
             guard let self else { return }
             self.equationView.layoutEngine = self.settings.layout
+            self.equationView.workspacePreferences = self.settings.workspacePreferences
+            self.updateStatus()
         }
         updateStatus()
         installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
@@ -174,6 +183,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(toggleToolbarPart(_:)), #selector(toggleToolbar(_:)), #selector(toggleRuler(_:)),
         #selector(loadFactoryPreferences(_:)), #selector(loadPreferencesForNewEquations(_:)),
         #selector(savePreferencesForNewEquations(_:)),
+        #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)),
+        #selector(cutCopyPreferences(_:)), #selector(functionsRecognized(_:)), #selector(workspacePreferences(_:)),
     ])
 
     /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
@@ -255,7 +266,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The status bar text for the current state.
     public var statusText: String {
         StatusText.make(state: equationView.state, zoom: equationView.zoom, sizes: settings.sizes,
-                        pendingPrefix: equationView.keys.pendingPrefixDescription)
+                        pendingPrefix: equationView.keys.pendingPrefixDescription, functions: settings.functionNames)
     }
 
     /// The status text, with the Color swatch (■) drawn in the color (#164).
@@ -345,6 +356,49 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// Save to Preferences for New Equations.
     @objc public func savePreferencesForNewEquations(_ sender: Any?) { settings.saveForNewEquations() }
+
+    /// Asks where to save a preferences file (nil: cancelled). Tests replace it.
+    public var savePreferencesPrompt: () -> URL? = {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Equation Preferences." + EditorSettings.preferencesFileExtension
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Asks for a preferences file to load (nil: cancelled). Tests replace it.
+    public var openPreferencesPrompt: () -> URL? = {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Equation Preferences > Save to File… (MN7): this equation's styles, sizes and spacing (#222).
+    @objc public func savePreferencesToFile(_ sender: Any?) {
+        guard let url = savePreferencesPrompt() else { return }
+        do { try settings.preferencesFileData().write(to: url, options: .atomic) } catch { showError("The preferences file could not be saved.") }
+    }
+
+    /// Equation Preferences > Load from File… (MN7): the file's styles, sizes and spacing for this
+    /// equation and for new equations (MathType 7: only Shift with a recent file limits it to this
+    /// equation) (#222).
+    @objc public func loadPreferencesFromFile(_ sender: Any?) {
+        guard let url = openPreferencesPrompt() else { return }
+        guard let data = try? Data(contentsOf: url), (try? settings.loadPreferencesFile(data)) != nil else {
+            showError("This file is not an equation preferences file.")
+            return
+        }
+    }
+
+    private func showError(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.addButton(withTitle: "OK")
+        _ = Presentation.presenter.runModal(alert)
+    }
+
+    @objc public func functionsRecognized(_ sender: Any?) { present(FunctionsRecognizedDialog(settings: settings)) }
+    @objc public func cutCopyPreferences(_ sender: Any?) { present(CutCopyPreferencesDialog(settings: settings)) }
+    @objc public func workspacePreferences(_ sender: Any?) { present(WorkspacePreferencesDialog(settings: settings)) }
 
     // MARK: Define and Other dialogs
 

@@ -400,6 +400,9 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 17 | Align At Top / Bottom (#164) | Top: the first line's baseline on the baseline; Bottom: the last line's (`M4Layout.grid`) | MathType 7 docs; LaTeX `array[t]` / `[b]` mean the same |
 | 18 | Matrix partition lines (#164) | Only between cells (no outer border); dashed = dashes of 4 line widths with gaps of 2, dotted = squares with gaps of 2 (`M4Layout.lineRects`) | DL7 picture shows lines between cells; dash lengths are ours |
 | 19 | Format > Color menu (#164) | Black, Red, Green, Blue, Cyan, Magenta, Yellow as pure RGB (#000000, #FF0000, #00FF00, …), then Other… (`ColorMenu.colors`). No Edit Color Menu… | MN7 lists the basic colors, no values |
+| 27 | Cut and Copy Preferences (#222) | Choices: equation object (default, DL7), LaTeX or MathML text. "Include translator name" off by default, as a first comment line `% Translator: LaTeX (…)`; "Include equation data" on (DL7: "should normally be checked") as a last comment line `MTRV1B64:` + base64 of the equation JSON, which Paste reads back | DL7 gives the options, not the 6.x text forms |
+| 28 | Workspace Preferences (#222) | Small / Medium / Large = 1 / 2 / 3 screen points for the insertion point and the empty slot outline; colors: selection #B3D6FF, background white, empty slots #009900 | DL7 names the choices and colors (aqua, white, green), not the sizes |
+| 29 | Equation preferences files (#222) | This app's JSON (`.mtrprefs`) of the styles, sizes and spacing; Load from File… sets this equation and new equations | MN7: Load / Save to File; the .eqp format is not copied |
 
 ### Screenshots to take on the 6.7h machine
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.
