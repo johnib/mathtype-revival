@@ -931,8 +931,11 @@ private struct FixedSelection: SelectionReading {
             pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: data, to: pb)
         }
     }
+    // A 30 s wait in place of the 3 s default: a busy machine cannot push the 0.5 s answer
+    // past it (#298).
     let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb,
-                                                 selection: FixedSelection(selected: true), isTrusted: true)
+                                                 selection: FixedSelection(selected: true), isTrusted: true,
+                                                 copyTimeout: 30)
     #expect(host?.target == .selection)
     #expect(host?.selectedLength == 2)
 }
