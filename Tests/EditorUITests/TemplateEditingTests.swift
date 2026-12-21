@@ -165,7 +165,38 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
     let edit = try #require(menu.item(withTitle: "Edit")?.submenu)
     #expect(edit.item(withTitle: "Undo")?.action == #selector(EquationView.undo(_:)))
     #expect(edit.item(withTitle: "Redo")?.action == #selector(EquationView.redo(_:)))
-    #expect(edit.item(withTitle: "Redo")?.keyEquivalentModifierMask == [.command, .shift])
+    // #423: Redo is Cmd+Y, as in MathType 6 (docs/reference/mathtype6-mac-ui.md, Edit menu);
+    // Shift+Cmd+Z stays a second key for it.
+    #expect(edit.item(withTitle: "Redo")?.keyEquivalent == "y")
+    #expect(edit.item(withTitle: "Redo")?.keyEquivalentModifierMask == [.command])
+    let redoKeys = edit.items.filter { $0.action == #selector(EquationView.redo(_:)) }
+        .map { "\($0.keyEquivalentModifierMask.rawValue)-\($0.keyEquivalent)" }
+    #expect(Set(redoKeys) == ["\(NSEvent.ModifierFlags.command.rawValue)-y",
+                              "\(NSEvent.ModifierFlags([.command, .shift]).rawValue)-z"])
+}
+
+/// #423: Cmd+Y redoes one step, through the main menu as the app sends it.
+@MainActor
+@Test(.noVisibleWindows) func cmdYRedoes() throws {
+    let app = NSApplication.shared
+    let saved = app.mainMenu
+    defer { app.mainMenu = saved }
+    let menu = MainMenu.make()
+    app.mainMenu = menu
+    let (c, v) = editor()
+    c.bindMenuTargets(in: menu)
+    type(v, "x"); press(v, Keys.letter("e", .command)); type(v, "2")
+    v.undo(nil)
+    v.undo(nil)
+    #expect(v.accessibilityValue() as? String == "x")
+    #expect(menu.performKeyEquivalent(with: Keys.letter("y", .command)))
+    #expect(v.accessibilityValue() as? String == "x^()")
+    // Shift+Cmd+Z: the hidden second Redo item keeps its key (a synthetic Shift event does
+    // not reach menu key equivalents in a test, so its setup is checked).
+    let edit = try #require(menu.item(withTitle: "Edit")?.submenu)
+    let mac = try #require(edit.items.first { $0.action == #selector(EquationView.redo(_:)) && $0.keyEquivalent == "z" })
+    #expect(mac.isHidden && mac.allowsKeyEquivalentWhenHidden)
+    #expect(mac.keyEquivalentModifierMask == [.command, .shift])
 }
 
 @MainActor
