@@ -1,7 +1,7 @@
 #!/bin/bash
 # Release package: build/MathTypeRevival.app with mtr inside (scripts/bundle.sh), zipped into
-# build/MathTypeRevival-<version>.zip with LICENSE and NOTICE beside the app, and
-# build/SHA256SUMS. Installs and uploads nothing.
+# build/MathTypeRevival-<version>.zip with LICENSE and NOTICE beside the app, the dSYMs in
+# build/MathTypeRevival-<version>.dSYM.zip, and build/SHA256SUMS. Installs and uploads nothing.
 #
 # Usage: scripts/release.sh [tag]
 #   tag             v<version>; the script stops when it does not agree with
@@ -67,6 +67,16 @@ else
     echo "release.sh: not notarized (no DEVELOPER_ID): a local build, not for a public release" >&2
 fi
 
-(cd build && shasum -a 256 "$(basename "$ZIP")" > SHA256SUMS)
+# The dSYMs of the shipped binaries (#325), for scripts/symbolicate.sh. Their UUIDs go into
+# the release notes.
+DSYM_ZIP="build/$PRODUCT-$VERSION.dSYM.zip"
+rm -f "$DSYM_ZIP"
+ditto -c -k --sequesterRsrc build/dSYM "$DSYM_ZIP"
+cp build/dSYM/UUIDS "build/$PRODUCT-$VERSION.dSYM-UUIDS.txt"
+
+(cd build && shasum -a 256 "$(basename "$ZIP")" "$(basename "$DSYM_ZIP")" > SHA256SUMS)
 echo "zip: $ZIP"
+echo "dSYMs: $DSYM_ZIP"
+echo "UUIDs (for the release notes):"
+cat build/dSYM/UUIDS
 echo "SHA256SUMS: $(cat build/SHA256SUMS)"
