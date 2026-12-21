@@ -103,6 +103,8 @@ public final class Span: @unchecked Sendable {
     private let signpostName: StaticString
     private let lock = NSLock()
     private var currentStep: (step: FlowStep, span: Span)?
+    /// A root flow's name: its phase is what the stall watchdog reports (#324).
+    var rootName: SpanName?
     private var steps: [(String, Int)] = []
     private var ended = false
 
@@ -147,6 +149,7 @@ public final class Span: @unchecked Sendable {
         let s = Span(name: next.rawValue, field: .token(next), signpostName: next.signpostName,
                      category: category, traceID: traceID, parent: spanID, sink: sink)
         lock.withLock { currentStep = (next, s) }
+        if let rootName { Flow.setPhase(of: spanID, FlowPhase(rootName, next)) }
         Diag.log(category, .info, "flow step",
                  fields: ["span": field, "step": .token(next), "n": .int(at + 1), "trace": .trace(traceID)])
     }
@@ -161,6 +164,7 @@ public final class Span: @unchecked Sendable {
     public func end(outcome: FlowOutcome = .ok, error: DiagCode? = nil) {
         step(nil)
         guard finish(outcome: outcome, error: error) else { return }
+        if rootName != nil { Flow.setPhase(of: spanID, nil) }
         Diag.log(category, outcome == .ok ? .notice : .error, "flow end",
                  fields: ["span": field, "outcome": .token(outcome), "trace": .trace(traceID)])
     }
@@ -207,8 +211,28 @@ public enum Flow {
         let trace = TraceID()
         let s = Span(name: name.rawValue, field: .token(name), signpostName: name.signpostName,
                      category: name.category, traceID: trace, parent: nil, sink: sinkOverride ?? sink)
+        s.rootName = name
+        setPhase(of: s.spanID, FlowPhase(name, nil))
         Diag.log(name.category, .notice, "flow begin", fields: ["span": .token(name), "trace": .trace(trace)])
         return s
+    }
+
+    /// The phases of the root flows that run, oldest first (#324).
+    private static let phases = OSAllocatedUnfairLock<[(SpanID, FlowPhase)]>(initialState: [])
+
+    /// The phase of the newest root flow that runs, or `idle`: what the main thread is doing,
+    /// for the stall watchdog, which reads it from its own thread.
+    public static var activePhase: FlowPhase { phases.withLock { $0.last?.1 ?? .idle } }
+
+    /// Sets (nil: removes) the phase of root flow `id`.
+    static func setPhase(of id: SpanID, _ phase: FlowPhase?) {
+        phases.withLock { list in
+            if let i = list.firstIndex(where: { $0.0 == id }) {
+                if let phase { list[i].1 = phase } else { list.remove(at: i) }
+            } else if let phase {
+                list.append((id, phase))
+            }
+        }
     }
 
     /// Runs `body` in a child span of the current one (none: just runs it).
