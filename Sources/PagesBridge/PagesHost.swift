@@ -72,6 +72,8 @@ public final class PagesHost: EquationHost {
     /// the front, #218) leaves the picture selected, or the caret right after it, or its
     /// U+200B selected.
     static let selectFromAfter: [KeySender.Key] = [.shiftLeft, .shiftLeft]
+    /// From a selection that ends after the U+200B (the picture and it, #231).
+    static let selectWithItsZeroWidthSpace: [KeySender.Key] = [.right, .shiftLeft, .shiftLeft]
     var lastInsertSelect: [KeySender.Key] = selectFromAfter
     /// Nothing reached Pages since the editor opened (the editor kept the keyboard all the
     /// time): the clicked picture is still the selection, so the Cmd+C check before Backspace
@@ -201,21 +203,24 @@ public final class PagesHost: EquationHost {
             target = .caret
             throw PagesBridgeError.pagesShowedDialogDuringInsert
         }
-        try sendToPages(.left)
-        try sendToPages(.shiftLeft)
+        // The paste takes the shift of the text before (#149), the picture and its U+200B
+        // both. Use Default on the two together, then Lower on the picture alone: the U+200B
+        // is reset with no extra Cmd+Z step. The menu cannot tell the shift before, so a
+        // reset only when it was not 0 never ran (#231).
+        try sendAfterThePicture(.shiftLeft, leaves: Self.selectWithItsZeroWidthSpace)
+        try sendAfterThePicture(.shiftLeft, leaves: Self.selectWithItsZeroWidthSpace)
         var inherited = false
         do {
-            // The shift must go on the picture, not on the caret before Shift+Left is handled.
-            switch try await waitForSelection(true) {
-            case false:
-                // Pages did not handle Shift+Left: maybe not the paste either. Not known (#191).
-                pasteNotConfirmed(pdf)
-                throw PagesBridgeError.insertNotConfirmed
-            case nil: try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
-            case true: break
-            }
+            try await waitForTheSelectionAfterThePaste(pdf)
+            let reset = try shifter.reset(pid: app.processIdentifier)
+            log?("baseline of the picture and its U+200B: \(reset)")
+            t.mark("default")
+            try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
+            try sendAfterThePicture(.left, leaves: [.shiftLeft])
+            try sendAfterThePicture(.shiftLeft, leaves: [])
+            try await waitForTheSelectionAfterThePaste(pdf)
             t.mark("selectPicture")
-            let r = try shifter.apply(points: -pdf.descent, pid: app.processIdentifier)
+            let r = try shifter.applyFromDefault(points: -pdf.descent, pid: app.processIdentifier)
             t.mark("shift")
             log?("baseline shift on the picture: \(r.before) -> \(r.after)")
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
@@ -225,10 +230,10 @@ public final class PagesHost: EquationHost {
             pasteNotConfirmed(pdf)
             throw e
         } catch {
-            // The picture is in; do not leave it selected (the next key would replace it).
-            lastInsertSelect = []
-            try? sendAfterThePicture(.right, leaves: [.shiftLeft])
-            try? sendAfterThePicture(.right, leaves: Self.selectFromAfter)
+            // The picture is in; do not leave it selected (the next key would replace it). Right
+            // until the caret is after its U+200B.
+            if lastInsertSelect == [] { try? sendAfterThePicture(.right, leaves: [.shiftLeft]) }
+            if lastInsertSelect != Self.selectFromAfter { try? sendAfterThePicture(.right, leaves: Self.selectFromAfter) }
             target = .lastInsert
             lastInsertPDF = pdf.data
             throw PagesBridgeError.insertedButNotFinished("its baseline could not be set (\(error))")
@@ -272,6 +277,18 @@ public final class PagesHost: EquationHost {
             }
         }
         try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
+    }
+
+    /// The shift must go on the selection, not on the caret before Shift+Left is handled.
+    private func waitForTheSelectionAfterThePaste(_ pdf: EquationPDF) async throws {
+        switch try await waitForSelection(true) {
+        case false:
+            // Pages did not handle Shift+Left: maybe not the paste either. Not known (#191).
+            pasteNotConfirmed(pdf)
+            throw PagesBridgeError.insertNotConfirmed
+        case nil: try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
+        case true: break
+        }
     }
 
     /// A key after the picture is in; `select` selects the picture from where it leaves the
@@ -553,7 +570,7 @@ public final class PagesHost: EquationHost {
             for key in select { try sendToPages(key) }
             lastInsertSelect = Self.selectFromAfter
             target = .selection
-            selectedLength = select == Self.selectFromAfter ? 2 : 1
+            selectedLength = select.suffix(2) == Self.selectFromAfter[...] ? 2 : 1
             // Nothing selected (the caret is at the start of the text): not our picture.
             if try await waitForSelection(true) == false {
                 log?("the caret moved since the last commit: insert at the caret")
@@ -569,7 +586,7 @@ public final class PagesHost: EquationHost {
                 target = .lastInsert
                 // Right leaves the caret at the selection's end: after the U+200B, or right
                 // after the picture (#218).
-                if select != Self.selectFromAfter { lastInsertSelect = [.shiftLeft] }
+                if select.suffix(2) != Self.selectFromAfter[...] { lastInsertSelect = [.shiftLeft] }
                 throw PagesBridgeError.noCopyAnswer
             }
             guard let last = lastInsertPDF.flatMap(PDFReader.read)?.equation,

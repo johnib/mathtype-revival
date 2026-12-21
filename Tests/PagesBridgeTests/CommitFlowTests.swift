@@ -197,8 +197,9 @@ final class FakeHold: KeyboardHolding {
 }
 
 /// What one commit sends when nothing has to be selected or deleted first: the paste (the
-/// picture and its U+200B), Left, Shift+Left (the picture), then Right twice (after the U+200B).
-private let commitKeys: [KeySender.Key] = [.paste, .left, .shiftLeft, .right, .right]
+/// picture and its U+200B), Shift+Left twice (both, for Use Default, #231), Right, Left,
+/// Shift+Left (the picture, for its shift), then Right twice (after the U+200B).
+private let commitKeys: [KeySender.Key] = [.paste, .shiftLeft, .shiftLeft, .right, .left, .shiftLeft, .right, .right]
 /// After File > Update: select the picture and its U+200B before the caret and check them.
 private let reselect: [KeySender.Key] = [.shiftLeft, .shiftLeft, .copy]
 /// After an old picture is deleted alone: Shift+Right, Cmd+C on the character after it; not
@@ -533,8 +534,8 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     await #expect(throws: PagesBridgeError.insertedButNotFinished("its baseline could not be set (timeout waiting for More Text Options popover)")) {
         try await f.host.commit(p)
     }
-    #expect(f.keys.sent == [.paste, .left, .shiftLeft, .right, .right])
-    #expect(shifter.calls == [-p.descent])
+    #expect(f.keys.sent == commitKeys)
+    #expect(shifter.calls == [0, -p.descent]) // the reset (#231), then the picture's shift
     #expect(f.host.target == .lastInsert)
     f.keys.sent = []
     f.host.shifter = FakeShifter()
@@ -685,8 +686,8 @@ private struct FailingShifter: BaselineShifting {
     f.host.shifter = shifter
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(shifter.calls.map(\.points) == [-p.descent])
-    #expect(shifter.calls.map(\.selected) == [true])
+    #expect(shifter.calls.map(\.points) == [0, -p.descent]) // picture and U+200B (#231), then the picture
+    #expect(shifter.calls.map(\.selected) == [true, true])
 }
 
 /// #114: Pages never handles Shift+Left (no selection). The picture's shift is not sent: it
@@ -728,7 +729,8 @@ private struct FailingShifter: BaselineShifting {
         seen?(key)
     }
     try await f.host.commit(pdf("x"))
-    #expect(order == ["paste", "left", "shiftLeft", "shift picture", "right", "right"])
+    #expect(order == ["paste", "shiftLeft", "shiftLeft", "shift 0", "right", "left", "shiftLeft",
+                      "shift picture", "right", "right"])
     // The pasted text is the picture and a U+200B after it.
     let rtfd = try #require(f.lastPastedRTFD)
     #expect(NSAttributedString(rtfd: rtfd, documentAttributes: nil)?.string == "\u{FFFC}\u{200B}")
@@ -970,7 +972,8 @@ private struct FixedSelection: SelectionReading {
     f.host.shifter = r
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(r.calls == ["apply \(-p.descent)"]) // no reset before the paste (#149)
+    // No reset before the paste (#149); after it, one on the picture and its U+200B (#231).
+    #expect(r.calls == ["reset", "apply \(-p.descent)"])
     #expect(PagesHost(app: .current).pasteSettle == 0)
 }
 
@@ -1031,9 +1034,10 @@ private final class RecordingDialog: NativeEquationDialog {
     f.host.shifter = s
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(s.calls.map(\.0) == [-p.descent, 0])
-    #expect(s.calls.map(\.1) == [true, true]) // the picture, then the U+200B, each selected
-    #expect(f.keys.sent == [.paste, .left, .shiftLeft, .right, .shiftRight, .right])
+    // The reset of both (#231), the picture; a "before" not 0 still resets the U+200B again.
+    #expect(s.calls.map(\.0) == [0, -p.descent, 0])
+    #expect(s.calls.map(\.1) == [true, true, true])
+    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft, .right, .left, .shiftLeft, .right, .shiftRight, .right])
 }
 
 /// The common case: the paste brought no shift; nothing more is sent, and no reset before the
@@ -1046,7 +1050,7 @@ private final class RecordingDialog: NativeEquationDialog {
     f.host.shifter = shifter
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(shifter.calls.map(\.points) == [-p.descent])
+    #expect(shifter.calls.map(\.points) == [0, -p.descent])
     #expect(f.keys.sent == commitKeys)
 }
 
@@ -1892,10 +1896,12 @@ private func copiesFollowTheSelection(_ f: Fake) {
         f.host.shifter = shifter
         copiesFollowTheSelection(f)
         let keys = f.keys
-        f.host.pagesIsFront = { shifter.calls.isEmpty || keys.sent.filter { $0 == .right }.count < rights }
+        // The picture's shift is the second call (the first: the reset, #231).
+        f.host.pagesIsFront = { shifter.calls.count < 2 || keys.sent.filter { $0 == .right }.count < rights + 1 }
         var failure: Error?
         do { try await f.host.commit(pdf("x")) } catch { failure = error }
-        #expect(f.keys.sent == [.paste, .left, .shiftLeft] + Array(repeating: .right, count: rights))
+        #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft, .right, .left, .shiftLeft]
+                + Array(repeating: .right, count: rights))
         let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
         #expect(alert.message == "The equation is in the document, but not finished.")
         f.keys.sent.removeAll()
@@ -1915,10 +1921,10 @@ private func copiesFollowTheSelection(_ f: Fake) {
     let shifter = InheritedShifter()
     f.host.shifter = shifter
     copiesFollowTheSelection(f)
-    f.host.pagesIsFront = { shifter.calls.count < 2 }
+    f.host.pagesIsFront = { shifter.calls.count < 3 } // the reset, the picture, the U+200B
     var failure: Error?
     do { try await f.host.commit(pdf("x")) } catch { failure = error }
-    #expect(f.keys.sent == [.paste, .left, .shiftLeft, .right, .shiftRight])
+    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft, .right, .left, .shiftLeft, .right, .shiftRight])
     let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
     #expect(alert.message == "The equation is in the document, but not finished.")
     f.keys.sent.removeAll()
@@ -1926,4 +1932,70 @@ private func copiesFollowTheSelection(_ f: Fake) {
     try? await f.host.commit(pdf("y"))
     #expect(Array(f.keys.sent.prefix(10))
             == [.left, .shiftLeft, .copy, .right, .shiftRight, .copy, .right, .backspace, .backspace, .paste])
+}
+
+/// Pages' Format > Font > Baseline menu as the shifter uses it (#231): the shift before is not
+/// known ("?"). Records each menu press and the keys sent before it.
+@MainActor
+private final class MenuShifter: BaselineShifting {
+    let keys: FakeKeys
+    var presses: [(item: String, keys: [KeySender.Key])] = []
+    init(_ keys: FakeKeys) { self.keys = keys }
+    private func press(_ items: [String]) { for i in items { presses.append((i, keys.sent)) } }
+    private func moves(_ points: Double) -> [String] {
+        Array(repeating: points < 0 ? "Lower" : "Raise", count: Int(abs(points.rounded())))
+    }
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        press(["Use Default"] + moves(points))
+        return ("?", "\(points) pt (menu)")
+    }
+    func applyFromDefault(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        press(moves(points))
+        return ("0 pt", "\(points) pt (menu)")
+    }
+    func reset(pid: pid_t) throws -> String {
+        press(["Use Default"])
+        return "Use Default"
+    }
+}
+
+/// #231: with the menu the shift before is not known ("?"), so the U+200B never got the #149
+/// reset: after an equation put in after shifted text, the text typed next took that shift.
+/// Now one Use Default goes on the picture and its U+200B together (selected with two
+/// Shift+Left after the paste), and the picture then gets only Lower: still one Use Default,
+/// so Cmd+Z still takes three steps (#226).
+@MainActor
+@Test func theZeroWidthSpaceGetsTheDefaultShiftWithTheMenu() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let menu = MenuShifter(f.keys)
+    f.host.shifter = menu
+    let p = try pdf("x")
+    try await f.host.commit(p)
+    let useDefault = menu.presses.filter { $0.item == "Use Default" }
+    #expect(useDefault.count == 1)
+    // On the picture and its U+200B: two Shift+Left from the caret after the paste.
+    #expect(useDefault.first?.keys == [.paste, .shiftLeft, .shiftLeft])
+    // Then the picture alone: Lower, once per point.
+    let lowers = menu.presses.filter { $0.item == "Lower" }
+    #expect(lowers.count == Int(p.descent.rounded()))
+    #expect(lowers.first.map { Array($0.keys.suffix(2)) } == [.left, .shiftLeft])
+    #expect(f.keys.sent.suffix(2) == [.right, .right])
+}
+
+/// #231: another app came to the front with the picture and its U+200B selected for the reset
+/// (Right after it not sent). The next close starts from there: Right, then the two Shift+Left
+/// as after any commit, and replaces both.
+@MainActor
+@Test func aSwitchDuringTheResetLetsTheRetryReplaceThePicture() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let keys = f.keys
+    f.host.pagesIsFront = { keys.sent != [.paste, .shiftLeft, .shiftLeft] }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: true)) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft])
+    f.keys.sent.removeAll()
+    f.host.pagesIsFront = { true }
+    try await f.host.commit(pdf("y"))
+    #expect(Array(f.keys.sent.prefix(8)) == [.right, .shiftLeft, .shiftLeft, .copy, .right, .backspace, .backspace, .paste])
 }
