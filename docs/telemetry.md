@@ -111,6 +111,8 @@ without the key. `scripts/tests/telemetry-plist-test.sh` checks this with a made
   Every span counts as one event: a commit is one root span, its steps (up to 7) and its
   children, so about 10 events. Keep new spans to flows a user starts; do not span per keystroke
   or per poll.
+- If the key in the app is abused, a Cloudflare Worker proxy can hold the key instead. The plan,
+  and the signals that start it: [telemetry/proxy-plan.md](telemetry/proxy-plan.md) (#331).
 
 ## Adding an event or an attribute
 
