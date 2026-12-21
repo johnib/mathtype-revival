@@ -39,22 +39,6 @@ enum Reader {
         return #"{"formatVersion":4,"root":{"size":"full","items":["#
             + String(repeating: open, count: depth) + String(repeating: close, count: depth) + "]}}"
     }
-
-    /// True if a JSON payload holds a matrix whose rows x columns overflows Int (#73).
-    static func hasOverflowingMatrix(_ json: String) -> Bool {
-        guard let obj = try? JSONSerialization.jsonObject(with: Data(json.utf8), options: [.fragmentsAllowed]) else { return false }
-        func walk(_ o: Any) -> Bool {
-            if let d = o as? [String: Any] {
-                if let r = d["rows"] as? NSNumber, let c = d["columns"] as? NSNumber,
-                   r.int64Value.multipliedReportingOverflow(by: c.int64Value).overflow
-                    || r.doubleValue * c.doubleValue > Double(Int.max) { return true }
-                return d.values.contains(where: walk)
-            }
-            if let a = o as? [Any] { return a.contains(where: walk) }
-            return false
-        }
-        return walk(obj)
-    }
 }
 
 @Test(arguments: Seeds.chunks)
@@ -105,7 +89,6 @@ func mutatedPayloadsDecodeOrThrow(chunk: Int) {
     var gen = EquationGenerator()
     gen.maxDepth = 3
     let edgeNumbers = ["-1", "0", "1e308", "-9223372036854775808", "9223372036854775807", "4294967296", "1.5", "\"7\"", "null"]
-    var skippedOverflow = 0
     for seed in Seeds.chunk(chunk, of: Seeds.chunks.count) {
         var rng = SeededRNG(seed: seed)
         var s = Array(gen.equation(&rng).json.unicodeScalars)
@@ -124,14 +107,8 @@ func mutatedPayloadsDecodeOrThrow(chunk: Int) {
             }
         }
         let json = String(String.UnicodeScalarView(s))
-        if Reader.hasOverflowingMatrix(json) { skippedOverflow += 1; continue } // traps: #73
         if let p = Reader.problem(Data(json.utf8)) { Issue.record("seed \(seed): \(p)\n\(json)") }
         if let p = Reader.problem(Reader.pdf(payload: Payload.prefix + json)) { Issue.record("seed \(seed) in a PDF: \(p)") }
-    }
-    if skippedOverflow > 0 {
-        withKnownIssue("#73: matrix rows x columns overflow traps on decode", isIntermittent: true) {
-            Issue.record("\(skippedOverflow) mutated payloads with an overflowing matrix were not run")
-        }
     }
 }
 

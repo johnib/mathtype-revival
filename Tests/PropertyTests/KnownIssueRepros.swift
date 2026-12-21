@@ -54,14 +54,12 @@ import MathExport
     }
 }
 
-// MARK: #73: matrix rows x columns overflow
+// MARK: #73 (fixed): matrix rows x columns overflow
 
 @Test func overflowingMatrixPayloadDoesNotCrash() async {
-    await withKnownIssue("#73: matrix rows x columns overflow traps on decode") {
-        await #expect(processExitsWith: .success) {
-            let json = #"{"formatVersion":4,"root":{"size":"full","items":[{"template":{"kind":"matrix","rows":4611686018427387904,"columns":4,"slots":[]}}]}}"#
-            _ = Payload.decode(Payload.prefix + json)
-        }
+    await #expect(processExitsWith: .success) {
+        let json = #"{"formatVersion":4,"root":{"size":"full","items":[{"template":{"kind":"matrix","rows":4611686018427387904,"columns":4,"slots":[]}}]}}"#
+        _ = Payload.decode(Payload.prefix + json)
     }
 }
 

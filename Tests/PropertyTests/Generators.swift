@@ -42,7 +42,7 @@ struct EquationGenerator {
         + ["\u{2211}", "\u{222B}", "\u{221E}", "\u{2202}", "\u{2264}", "\u{2260}", "\u{2192}", "\u{2208}", "\u{00D7}",
            "\u{2212}", "\u{22C5}", "\u{2026}", "\u{00B0}", "\u{2032}", "\u{210F}"]
         + ["\u{1D538}", "\u{1D465}", "\u{1D4AE}", "\u{1D7D9}", "\u{1F600}", "\u{10348}"] // 𝔸 𝑥 𝒮 𝟙 😀 𐍈
-        + ["\u{00E9}", "\u{05D0}", "\u{4E2D}", " ", "\u{2006}", "\u{2004}"]
+        + ["\u{00E9}", "\u{05D0}", "\u{4E2D}", " "] + MathSpace.all
 
     /// The fences the palettes offer, plus missing sides.
     static let fenceScalars: [Unicode.Scalar?] = ["(", ")", "[", "]", "{", "}", "|", "\u{2016}", "\u{27E8}", "\u{27E9}",
