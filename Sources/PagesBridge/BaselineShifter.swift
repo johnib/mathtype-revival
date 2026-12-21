@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Diagnostics
 
 /// Sets the Baseline Shift of the selected text. `BaselineShifter` does it in Pages through
 /// AX; tests use a fake.
@@ -37,8 +38,6 @@ public struct BaselineShifter: Sendable {
     public static let fieldLabel = "Baseline Shift"
 
     public var timeout: TimeInterval
-    /// Step times of each `apply`, for the log (#137). Set once at launch.
-    nonisolated(unsafe) public static var trace: (@Sendable (String) -> Void)?
 
     public init(timeout: TimeInterval = 2.0) { self.timeout = timeout }
 
@@ -68,7 +67,7 @@ public struct BaselineShifter: Sendable {
         let n = Int(points.rounded())
         guard Double(n) == points, abs(n) <= 200 else { return nil }
         var t = StepTimes()
-        defer { Self.trace?("baseline shift \(n) pt by menu times (ms): \(t)") }
+        defer { Diag.log(.baseline, .info, "baseline shift \(n) pt by menu times (ms): \(t)") }
         let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
         func item(_ menu: AXElement?, _ title: String) -> AXElement? {
             menu?.children.first?.children.first { $0.string(kAXTitleAttribute) == title }
@@ -92,7 +91,7 @@ public struct BaselineShifter: Sendable {
 
     func applyByPopover(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         var t = StepTimes()
-        defer { Self.trace?("baseline shift \(Self.fieldText(points: points)) times (ms): \(t)") }
+        defer { Diag.log(.baseline, .info, "baseline shift \(Self.fieldText(points: points)) times (ms): \(t)") }
         // Short calls, retried: right after an activation change Pages answers no AX call
         // for 1.5-2.3 s; a 2 s call waited out the whole timeout (#137).
         let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
@@ -240,7 +239,7 @@ extension BaselineShifter: BaselineShifting {
     public func reset(pid: pid_t) throws -> String {
         guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         var t = StepTimes()
-        defer { Self.trace?("baseline use default times (ms): \(t)") }
+        defer { Diag.log(.baseline, .info, "baseline use default times (ms): \(t)") }
         // Short calls, retried: right after an activation change Pages answers no AX call
         // for 1.5-2.3 s (#137).
         let app = AXElement.application(pid: pid, messagingTimeout: 0.5)

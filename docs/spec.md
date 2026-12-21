@@ -90,19 +90,21 @@ Sources:
 - https://help.apple.com/pages/mac/5.6/en.lproj/tanc121c3e2e.html
 
 ## Reference machine
-A 2013 MacBook Pro still runs the original MathType 6.x with Pages. It is the reference for "exact".
+The reference for "exact" is a Mac with MathType 6.7h that still runs with Pages.
 Get from it: screenshots of each palette, tab, menu and dialog, plus the Help files and the 6.7h shortcut list.
-Not done: access to it.
+Not done: access to one.
 
 ## Plan
 | Phase | Result | Status |
 |---|---|---|
 | 1. Test | Paste a PDF equation inline in Pages. Check baseline, size, wrap and metadata. | Done. See [phase1-results.md](archive/phase1-results.md). |
-| 2. Editor | Build the structure editor, palettes, shortcuts, styles and sizes. | Not started. |
-| 3. Pages flow | Connect Cmd+E, the insert on close, and the edit again. | Not started. |
-| 4. Compare | Compare each screen with the reference machine and correct the differences. | Not started. |
+| 2. Editor | Build the structure editor, palettes, shortcuts, styles and sizes. | Done. Released in 0.1.0 (pre-release). |
+| 3. Pages flow | Connect Cmd+E, the insert on close, and the edit again. | Done. Released in 0.1.0 (pre-release). See [phase3-results.md](archive/phase3-results.md). |
+| 4. Compare | Compare each screen with MathType 6.7h on a Mac and correct the differences. | Not started. Waits for access to a Mac with MathType 6.7h. |
+
+The current project status is in the [README](../README.md).
 
 ## Open questions
 - The exact 6.7h Mac shortcuts (Control or Command for nudge, for Cmd+T second keys, and for matrices).
 - The exact 6.x default tab contents and the Define Spacing values.
-- Until the reference machine answers these, the code uses documented best guesses: see "Best-guess values (not verified on 6.7h)" in [reference/mathtype6-mac-ui.md](reference/mathtype6-mac-ui.md).
+- Until a Mac with MathType 6.7h answers these, the code uses documented best guesses: see "Best-guess values (not verified on 6.7h)" in [reference/mathtype6-mac-ui.md](reference/mathtype6-mac-ui.md).

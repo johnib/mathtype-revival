@@ -66,10 +66,10 @@ the editor's shortcuts still work. Off by default; the change applies from the n
 
 1. Click the equation in Pages once (or select only it with Shift+arrow).
 2. Press Cmd+E. The editor opens with that equation.
+3. Change it and press Cmd+W. The new equation replaces the old one.
 
 With only a caret, Cmd+E always opens a new, empty equation, even right after an existing one
 (as in MathType).
-3. Change it and press Cmd+W. The new equation replaces the old one.
 
 ## File > Update
 
