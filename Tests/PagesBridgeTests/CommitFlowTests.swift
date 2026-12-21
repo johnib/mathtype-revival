@@ -136,6 +136,7 @@ final class FakeSelection: SelectionReading {
         let value: Bool
         switch key {
         case .shiftLeft: value = true
+        case .shiftRight: value = true
         case .paste, .backspace, .right, .left: value = false
         default: return
         }
@@ -179,6 +180,9 @@ final class FakeHold: KeyboardHolding {
 private let commitKeys: [KeySender.Key] = [.paste, .left, .shiftLeft, .right, .right]
 /// After File > Update: select the picture and its U+200B before the caret and check them.
 private let reselect: [KeySender.Key] = [.shiftLeft, .shiftLeft, .copy]
+/// After an old picture is deleted alone: Shift+Right, Cmd+C on the character after it; not
+/// a U+200B, so Left puts the caret back (#141).
+private let lookAfter: [KeySender.Key] = [.shiftRight, .copy, .left]
 /// Deletes the selected picture and its U+200B from the caret after them (#109).
 private let deleteBoth: [KeySender.Key] = [.right, .backspace, .backspace]
 
@@ -224,9 +228,9 @@ extension PagesCommitFlowTests {
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
     }
-    #expect(f.keys.sent == [.copy, .backspace])
+    #expect(f.keys.sent == [.copy, .backspace] + lookAfter)
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == [.copy, .backspace] + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
 }
 
 /// #76, after File > Update: the failed native insert already sent Shift+Left (the picture
@@ -353,7 +357,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     let original = try pdf("a").data
     f.onCopy = { pagesObjectCopy(original, to: f.pasteboard) }
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace] + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
 }
 
 /// #97: the user selected some text in Pages while the editor was open. Backspace would
@@ -452,7 +456,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
         f.onCopy = { pagesObjectCopy(original, to: f.pasteboard) }
         try await f.host.removeEquation()
         // A clicked picture is checked first (#97).
-        #expect(f.keys.sent == (target == .object ? [.copy, .backspace] : [.right, .backspace]), "\(target)")
+        #expect(f.keys.sent == (target == .object ? [.copy, .backspace] + lookAfter : [.right, .backspace] + lookAfter), "\(target)")
         #expect(f.host.target == .caret)
     }
     let f = Fake()
@@ -568,7 +572,7 @@ private struct FailingShifter: BaselineShifting {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.removeEquation()
-    #expect(f.hold.events == ["hold@0", "release@2"])
+    #expect(f.hold.events == ["hold@0", "release@\(2 + lookAfter.count)"])
     f.hold.events = []
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
@@ -704,7 +708,7 @@ private struct FailingShifter: BaselineShifting {
         }
     }
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace] + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
 }
 
 /// #132: the picture is selected but Pages never answers Cmd+C. Nothing is pasted (a paste
@@ -791,4 +795,50 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     hold.take(try keyDown(kVK_ANSI_E, "\u{B4}", .maskAlternate))
     hold.release()
     #expect(replayed.map(\.text) == ["\u{B4}"])
+}
+
+/// #141: edit again on a clicked picture deleted only the picture; its U+200B stayed, and the
+/// paste added another, so they piled up (N+1 after N edits). After the old picture is gone,
+/// Shift+Right and Cmd+C look at the character after it: a U+200B is deleted too.
+@MainActor
+@Test func reEditKeepsOneZeroWidthSpace() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    let original = try pdf("a").data
+    var copies = 0
+    f.onCopy = {
+        copies += 1
+        if copies == 1 { pagesObjectCopy(original, to: f.pasteboard) } // the clicked picture
+        else { pagesCopy(rich: "\u{200B}", plain: "", pdf: nil, to: f.pasteboard) } // the char after
+    }
+    try await f.host.commit(pdf("b"))
+    #expect(f.keys.sent == [.copy, .backspace, .shiftRight, .copy, .right, .backspace] + commitKeys)
+}
+
+/// #141: the character after the old picture is the user's (an older picture without a
+/// U+200B): Left puts the caret back, nothing else is deleted.
+@MainActor
+@Test func reEditKeepsTheUsersCharacterAfterThePicture() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    let original = try pdf("a").data
+    var copies = 0
+    f.onCopy = {
+        copies += 1
+        if copies == 1 { pagesObjectCopy(original, to: f.pasteboard) }
+        else { pagesCopy(rich: "x", plain: "x", pdf: nil, to: f.pasteboard) }
+    }
+    try await f.host.commit(pdf("b"))
+    #expect(f.keys.sent == [.copy, .backspace, .shiftRight, .copy, .left] + commitKeys)
+}
+
+/// #141: edit again of a picture selected as text (one character) also drops its U+200B; an
+/// empty edit removes both.
+@MainActor
+@Test func reEditOfATextSelectionDropsTheZeroWidthSpaceToo() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "\u{200B}", plain: "", pdf: nil, to: f.pasteboard) }
+    try await f.host.removeEquation()
+    #expect(f.keys.sent == [.right, .backspace, .shiftRight, .copy, .right, .backspace])
 }

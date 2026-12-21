@@ -107,7 +107,7 @@ public final class PagesHost: EquationHost {
         defer { saved.restore(to: pb) }
         try await bringPagesToFront()
         try await selectTarget()
-        try deleteSelection()
+        try await deleteSelection()
         // A caret: the old picture is gone, or there was none.
         _ = try await waitForSelection(false)
         // The paste takes the caret's attributes: a shift there (text after another equation)
@@ -147,11 +147,37 @@ public final class PagesHost: EquationHost {
     /// `.selection`: Right, then Backspace for each selected character, from the caret.
     /// Backspace on the selection made Pages' smart delete take the space before it too
     /// (#109), and a paste over it took the old picture's shift.
-    func deleteSelection() throws {
+    func deleteSelection() async throws {
         guard target == .selection else { return }
         try keys.send(.right)
         for _ in 0..<max(selectedLength, 1) { try keys.send(.backspace) }
         target = .caret
+        // Only the picture was selected: its U+200B may follow.
+        if selectedLength < 2 { try await dropZeroWidthSpaceAfterCaret() }
+    }
+
+    /// The old picture is gone and the caret is where it was: if its U+200B follows, delete it
+    /// too, so the new picture's U+200B is the only one (#141). Shift+Right, Cmd+C: a U+200B
+    /// alone is deleted (Right, Backspace); any other character stays (Left puts the caret
+    /// back). Nothing selected (end of the text) or no answer: nothing to do.
+    func dropZeroWidthSpaceAfterCaret() async throws {
+        try keys.send(.shiftRight)
+        if try await waitForSelection(true) == false { return }
+        let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: copyTimeout)
+        if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
+            try keys.send(.right)
+            try keys.send(.backspace)
+            log?("the old picture's U+200B removed")
+        } else {
+            try keys.send(.left)
+        }
+    }
+
+    /// The copied text is one U+200B.
+    static func isOnlyZeroWidthSpace(_ pb: NSPasteboard) -> Bool {
+        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
+            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
+        return (rich?.string ?? pb.string(forType: .string)) == EquationClipboard.zeroWidthSpace
     }
 
     /// Waits until Pages has a selection (`want` true) or a caret (false): the keys sent
@@ -188,7 +214,7 @@ public final class PagesHost: EquationHost {
         try await bringPagesToFront()
         let deleted = try await selectTarget() // .object: deleted here
         if target == .selection {
-            try deleteSelection()
+            try await deleteSelection()
         } else if !deleted {
             log?("empty equation: our picture is not at the caret, nothing removed")
             return
@@ -264,6 +290,7 @@ public final class PagesHost: EquationHost {
                 throw PagesBridgeError.selectionChanged
             }
             try keys.send(.backspace)
+            try await dropZeroWidthSpaceAfterCaret()
             return true
         case .caret, .selection: break
         }

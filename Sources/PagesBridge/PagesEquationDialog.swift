@@ -158,7 +158,7 @@ extension PagesHost {
         let saved = PasteboardSnapshot(pasteboard)
         defer { saved.restore(to: pasteboard) }
         try await selectTarget()
-        try deleteSelection()
+        try await deleteSelection()
         do {
             try await dialog.insert(latex: LaTeXWriter.latex(equation), pid: app.processIdentifier)
         } catch {
