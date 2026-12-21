@@ -25,6 +25,7 @@ cask "mathtype-revival" do
 
   zap trash: [
     "~/Library/Caches/com.example.mathtyperevival",
+    "~/Library/Logs/MathType Revival",
     "~/Library/HTTPStorages/com.example.mathtyperevival",
     "~/Library/Preferences/com.example.mathtyperevival.plist",
     "~/Library/Saved Application State/com.example.mathtyperevival.savedState",

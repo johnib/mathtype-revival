@@ -60,11 +60,11 @@ the same certificate. Details: [user guide](user-guide.md#accessibility-permissi
 
 ```sh
 brew uninstall --cask mathtype-revival          # quits the app, removes it from /Applications
-brew uninstall --cask --zap mathtype-revival    # also removes its preferences and caches
+brew uninstall --cask --zap mathtype-revival    # also removes its preferences, caches and logs
 brew untap johnib/tap
 ```
 
-`--zap` removes `~/Library/Preferences/com.example.mathtyperevival.plist` and the app's caches.
+`--zap` removes `~/Library/Preferences/com.example.mathtyperevival.plist`, the app's caches and its local diagnostics log (`~/Library/Logs/MathType Revival`, which never leaves your Mac).
 The Accessibility entry stays in System Settings; remove it there (the minus button) or with
 `tccutil reset Accessibility com.example.mathtyperevival`.
 
