@@ -12,11 +12,14 @@ public enum Activation {
     /// That is only true right after the key press: after the Cmd+C round trip of edit again,
     /// or after File > Update gave Pages the focus, macOS ignores the request. Then this sets
     /// AXFrontmost on our own process (needs Accessibility permission).
-    public static func activateSelf() {
+    /// `stillWanted`: checked before the delayed AXFrontmost step. An editor closed in the
+    /// meantime (a Cmd+W typed during the open, #176) must not take the front back from the
+    /// app it just returned to.
+    public static func activateSelf(stillWanted: @escaping @MainActor () -> Bool = { true }) {
         NSApp.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             MainActor.assumeIsolated {
-                guard !NSApp.isActive, AXIsProcessTrusted() else { return }
+                guard !NSApp.isActive, stillWanted(), AXIsProcessTrusted() else { return }
                 let me = AXUIElementCreateApplication(getpid())
                 AXUIElementSetAttributeValue(me, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
             }

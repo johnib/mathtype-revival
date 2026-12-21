@@ -146,7 +146,7 @@ final class FakeSelection: SelectionReading {
     func keySent(_ key: KeySender.Key) {
         let value: Bool
         switch key {
-        case .shiftLeft: value = true
+        case .shiftLeft, .shiftRight: value = true
         case .shiftRight: value = true
         case .paste, .backspace, .right, .left: value = false
         default: return
@@ -318,7 +318,8 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     defer { pb.releaseGlobally() }
     let data = try pdf("a").data
     keys.onSend = { if $0 == .copy { pagesCopy(rich: rich, plain: plain, pdf: data, to: pb) } }
-    return try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, isTrusted: true)
+    return try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb,
+                                             selection: FixedSelection(selected: true), isTrusted: true)
 }
 
 /// #78: Cmd+E on "see <picture> here" selected: the close would paste over all of it. Refuse.
@@ -749,10 +750,11 @@ private struct FailingShifter: BaselineShifting {
         // Nothing selected: Cmd+C copies nothing. After Shift+Left: the picture.
         if key == .copy, selected { pagesCopy(rich: "\u{FFFC}", plain: " ", pdf: data, to: pb) }
     }
-    let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, isTrusted: true,
+    let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb,
+                                                 selection: FixedSelection(selected: false), isTrusted: true,
                                                  copyTimeout: 0.2)
     #expect(host == nil)
-    #expect(keys.sent == [.copy])
+    #expect(keys.sent.isEmpty)
 }
 
 @MainActor
@@ -1051,4 +1053,65 @@ private final class BusySelection: SelectionReading {
     try await f.host.commit(pdf("x"))
     #expect(f.keys.sent.first == .backspace)
     #expect(f.keys.sent.firstIndex(of: .copy).map { $0 > 0 } ?? true)
+}
+
+/// Pages is busy while a Cmd+C of ours waits for its answer: Edit > Copy gives no answer.
+@MainActor
+private final class PendingAwareSelection: SelectionReading {
+    let base: FakeSelection
+    let pending: () -> Bool
+    init(_ base: FakeSelection, pending: @escaping () -> Bool) { self.base = base; self.pending = pending }
+    func hasSelection(pid: pid_t) -> Bool? { pending() ? nil : base.hasSelection(pid: pid) }
+}
+
+/// #175: edit again, Pages in its stall. The U+200B check's Cmd+C is answered after its
+/// timeout; Pages handles keys in order, so its late copy (a U+200B) landed on the pasteboard
+/// just before our Cmd+V, and the paste put in a U+200B: the equation was gone. The commit
+/// now waits for that answer before it writes the picture, so the paste is the picture.
+@MainActor
+@Test func aLateCopyAnswerCannotReplaceThePictureOnThePasteboard() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.objectCopyTimeout = 0.1
+    var pending = false
+    var deferredPaste = false
+    var pasted: Data??
+    let pb = f.pasteboard
+    f.keys.onSend = { key in
+        switch key {
+        case .copy:
+            pending = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                pagesCopy(rich: "\u{200B}", plain: "\u{200B}", pdf: nil, to: pb)
+                pending = false
+                if deferredPaste { pasted = .some(pb.data(forType: .pdf)); deferredPaste = false }
+            }
+        case .paste:
+            if pending { deferredPaste = true } else { pasted = .some(pb.data(forType: .pdf)) }
+        default: break
+        }
+    }
+    f.host.selection = PendingAwareSelection(f.selection) { pending }
+    let p = try pdf("x")
+    try await f.host.commit(p)
+    try await Task.sleep(for: .milliseconds(600))
+    #expect(pasted == .some(p.data))
+    // The late U+200B was read as the old picture's and deleted (Right, Backspace).
+    #expect(f.keys.sent.prefix(6).elementsEqual([.right, .backspace, .shiftRight, .copy, .right, .backspace]))
+}
+
+/// #169: Edit > Copy gives no answer at all (Pages in a long stall): a new equation at once,
+/// with no Cmd+C (on a caret it is never answered; waiting for it made opens 2.7 s).
+@MainActor
+@Test func newEquationOpenDoesNotWaitForAStalledPages() async throws {
+    let keys = FakeKeys()
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let reader = BusySelection(busy: 1_000_000, then: false)
+    let start = ContinuousClock.now
+    let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: reader,
+                                                 isTrusted: true)
+    #expect(host == nil)
+    #expect(keys.sent.isEmpty)
+    #expect(ContinuousClock.now - start < .milliseconds(900))
 }

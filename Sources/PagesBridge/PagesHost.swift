@@ -76,6 +76,12 @@ public final class PagesHost: EquationHost {
     /// The same for the checks of the picture to replace (clicked, or after Update): right
     /// after Pages comes back to the front it took 1.2-1.3 s to answer (#132).
     public var objectCopyTimeout: TimeInterval = 3.0
+    /// How long to wait for a late answer to a Cmd+C before the paste (#175).
+    public var lateCopyTimeout: TimeInterval = 10.0
+    /// The pasteboard change count before a Cmd+C that Pages has not answered yet. Pages
+    /// handles keys in order: its late answer would replace our picture on the pasteboard
+    /// just before our Cmd+V, and the paste put in a U+200B, not the equation (#175).
+    private var unansweredCopy: Int?
     public var activationTimeout: TimeInterval = 2.0
     /// Time for Pages to finish the paste before the next keys. 0: Pages handles keys in
     /// order, and the steps after the paste wait for the selection state (#137, checked on
@@ -125,6 +131,9 @@ public final class PagesHost: EquationHost {
         let r0 = try shifter.reset(pid: app.processIdentifier)
         log?("baseline shift at the caret: \(r0)")
         t.mark("caretShift")
+        // No Cmd+C of ours may still be waiting for Pages: its answer would replace the
+        // picture on the pasteboard just before the paste (#175).
+        try await settleCopies()
         EquationClipboard.write(pdf, to: pb)
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
@@ -180,7 +189,9 @@ public final class PagesHost: EquationHost {
         try keys.send(.shiftRight)
         if try await waitForSelection(true) == false { return }
         // The first Cmd+C after Pages comes to the front can take over a second (#132).
-        let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: objectCopyTimeout)
+        var copied = try await copy(timeout: objectCopyTimeout)
+        // No answer yet: wait for it, so it decides here and cannot land on our paste (#175).
+        if !copied { copied = try await settleCopies() }
         log?("U+200B check: \(Self.ms(since: start)) ms")
         if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
             try keys.send(.right)
@@ -271,7 +282,8 @@ public final class PagesHost: EquationHost {
                 return false
             }
             // Pages can take over a second to answer right after it comes to the front (#132).
-            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: objectCopyTimeout)
+            var copied = try await copy(timeout: objectCopyTimeout)
+            if !copied { copied = try await settleCopies() } // a late answer decides too (#175)
             guard copied else {
                 log?("Pages did not answer Cmd+C: nothing changed")
                 try keys.send(.right)
@@ -302,7 +314,8 @@ public final class PagesHost: EquationHost {
             // over a second to answer right after it comes to the front (#132). Without an
             // answer nothing is pasted: a paste over the selected picture makes a floating copy.
             let copyStart = ContinuousClock.now
-            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: objectCopyTimeout)
+            var copied = try await copy(timeout: objectCopyTimeout)
+            if !copied { copied = try await settleCopies() } // a late answer decides too (#175)
             log?("clicked picture check: Cmd+C answered in \(Self.ms(since: copyStart)) ms")
             guard copied else {
                 log?("Pages did not answer Cmd+C: nothing changed")
@@ -323,6 +336,48 @@ public final class PagesHost: EquationHost {
     }
 
     static func ms(since t: ContinuousClock.Instant) -> Int { Int((ContinuousClock.now - t) / .milliseconds(1)) }
+
+    /// Cmd+C on `pasteboard`. A copy with no answer in `timeout` is remembered: see
+    /// `settleCopies`.
+    func copy(timeout: TimeInterval) async throws -> Bool {
+        let start = pasteboard.changeCount
+        if try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: timeout) { return true }
+        unansweredCopy = start
+        return false
+    }
+
+    /// Waits until a Cmd+C with no answer is answered late, or Pages shows it will not answer
+    /// (it answers AX again, so it has handled the keys before, and still no copy). True when
+    /// the late answer came: the pasteboard has Pages' copy. Throws `noCopyAnswer` when Pages
+    /// stays busy past `lateCopyTimeout`: then nothing may be pasted (#175).
+    @discardableResult
+    func settleCopies() async throws -> Bool {
+        guard let start = unansweredCopy else { return false }
+        let pid = app.processIdentifier
+        let end = ContinuousClock.now + .seconds(lateCopyTimeout)
+        var quietSince: ContinuousClock.Instant?
+        while ContinuousClock.now < end {
+            if pasteboard.changeCount != start {
+                unansweredCopy = nil
+                try await Task.sleep(for: .milliseconds(50)) // Pages may write the types in steps
+                log?("a late Cmd+C answer came in")
+                return true
+            }
+            if selection.hasSelection(pid: pid) != nil || !selection.canRead {
+                // Pages answers again: give a write in progress a moment, then it is none.
+                if let q = quietSince, ContinuousClock.now - q > .milliseconds(200) {
+                    unansweredCopy = nil
+                    return false
+                }
+                quietSince = quietSince ?? .now
+            } else {
+                quietSince = nil
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        log?("Pages did not answer a Cmd+C: nothing pasted")
+        throw PagesBridgeError.noCopyAnswer
+    }
 
     /// Cmd+C; true when Pages wrote the pasteboard within `timeout`.
     static func copySelection(keys: any KeySending, pasteboard pb: NSPasteboard,
@@ -369,14 +424,14 @@ public final class PagesHost: EquationHost {
                                      pasteboard pb: NSPasteboard = .general,
                                      selection: any SelectionReading = MenuSelectionReader(),
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
-                                     copyTimeout: TimeInterval = 1.0,
-                                     selectionTimeout: TimeInterval = 1.5) async throws -> PagesHost? {
+                                     copyTimeout: TimeInterval = 3.0,
+                                     selectionTimeout: TimeInterval = 0.6) async throws -> PagesHost? {
         guard isTrusted else { throw PagesBridgeError.noAccessibilityPermission }
         // Edit > Copy off: a plain caret, a new equation at once (no Cmd+C, no wait). With a
         // selection, Cmd+C may take a while if Pages is still busy with the keys that made it
         // (0.3 s missed a picture + U+200B selection, #143).
-        // A read with no answer (Pages busy, each read gives up after 0.5 s) is read again:
-        // falling through to Cmd+C waited the whole 1 s copy timeout on a caret (#169).
+        // A read with no answer (Pages busy, each read gives up after 0.5 s) is read again
+        // for a moment (#169).
         let end = ContinuousClock.now + .seconds(selectionTimeout)
         var selected = selection.hasSelection(pid: app.processIdentifier)
         while selected == nil, selection.canRead, ContinuousClock.now < end {
@@ -384,6 +439,9 @@ public final class PagesHost: EquationHost {
             selected = selection.hasSelection(pid: app.processIdentifier)
         }
         if selected == false { return nil }
+        // Still no answer (Pages busy): a new equation at once, with no Cmd+C. A Cmd+C on a
+        // caret is never answered, and waiting for it made these opens 1.6-2.7 s (#169).
+        if selected == nil, selection.canRead { return nil }
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
 
