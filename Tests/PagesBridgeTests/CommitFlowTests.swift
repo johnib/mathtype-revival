@@ -21,6 +21,16 @@ private struct FakeShifter: BaselineShifting {
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) { ("0 pt", "0 pt") }
 }
 
+/// The More Text Options popover never comes (#103). Records each call.
+@MainActor
+private final class TimeoutShifter: BaselineShifting {
+    var calls: [Double] = []
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        calls.append(points)
+        throw PagesBridgeError.axTimeout("More Text Options popover")
+    }
+}
+
 @MainActor
 private struct FailingDialog: NativeEquationDialog {
     func insert(latex: String, pid: pid_t) async throws {
@@ -270,5 +280,36 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.removeEquation()
     #expect(f.keys.sent.isEmpty)
+}
+
+/// #103: the picture is in, but its Baseline Shift could not be set. The error says so (not
+/// "could not be put in"), Right leaves the caret after the picture (a key typed next must
+/// not replace it), and no other shift is set (the caret reset would hit whatever is
+/// selected). The next commit replaces that picture.
+@MainActor
+@Test func failedBaselineShiftReportsThePictureIsInAndMovesTheCaretAfterIt() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let shifter = TimeoutShifter()
+    f.host.shifter = shifter
+    let p = try pdf("x")
+    await #expect(throws: PagesBridgeError.baselineNotSet("timeout waiting for More Text Options popover")) {
+        try await f.host.commit(p)
+    }
+    #expect(f.keys.sent == commitKeys)
+    #expect(shifter.calls == [-p.descent])
+    #expect(f.host.target == .lastInsert)
+    f.keys.sent = []
+    f.host.shifter = FakeShifter()
+    try await f.host.commit(pdf("y"))
+    #expect(f.keys.sent == reselect + commitKeys)
+}
+
+@Test func baselineShifterSeesAGearScrolledOutOfTheInspector() {
+    let inspector = CGRect(x: 995, y: 244, width: 270, height: 680)
+    #expect(BaselineShifter.isVisible(CGRect(x: 1170, y: 353, width: 80, height: 26), in: inspector))
+    #expect(!BaselineShifter.isVisible(CGRect(x: 1170, y: 230, width: 80, height: 26), in: inspector))
+    #expect(!BaselineShifter.isVisible(CGRect(x: 1170, y: 100, width: 80, height: 26), in: inspector))
+    #expect(!BaselineShifter.isVisible(.zero, in: inspector))
 }
 }

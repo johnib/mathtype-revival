@@ -14,6 +14,8 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
     case axCall(String, AXError)
     case valueMismatch(expected: String, actual: String)
     case selectionNotOnlyEquation
+    /// The picture went in, but its Baseline Shift could not be set: it sits too high (#103).
+    case baselineNotSet(String)
 
     public var description: String {
         switch self {
@@ -29,6 +31,7 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
         case .axCall(let w, let e): "\(w) -> AXError \(e.rawValue)"
         case .valueMismatch(let e, let a): "field reads \(a), expected \(e)"
         case .selectionNotOnlyEquation: "the selection has more than the equation in it"
+        case .baselineNotSet(let e): "the equation is in, but its baseline could not be set (\(e))"
         }
     }
 }

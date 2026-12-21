@@ -67,8 +67,7 @@ public struct BaselineShifter: Sendable {
                 p.role == "AXPopover" && p.find { $0.string(kAXValueAttribute) == Self.popoverTitle } != nil
             }
         }
-        if popover() == nil { try gear.perform(kAXPressAction, "More Text Options button") }
-        let pop = try AXElement.wait("More Text Options popover", timeout: timeout) { popover() }
+        let pop = try openPopover(gear: gear, popover: popover)
         defer {
             // Close the popover: AXCancel, else press the gear again.
             if (try? pop.perform(kAXCancelAction, "popover")) == nil { try? gear.perform(kAXPressAction, "gear (close)") }
@@ -97,6 +96,42 @@ public struct BaselineShifter: Sendable {
             throw PagesBridgeError.valueMismatch(expected: text, actual: "\(last) (was \(before))")
         }
         return (before, after)
+    }
+
+    /// Presses the gear and waits for the popover. The gear must be inside the visible part
+    /// of the inspector: for a gear scrolled out of view Pages shows no popover, and after
+    /// that the gear of that window opens none again, not even on a click (#103). So the
+    /// inspector is scrolled to the top first. One more press if the popover does not come.
+    func openPopover(gear: AXElement, popover: () -> AXElement?) throws -> AXElement {
+        if let pop = popover() { return pop }
+        for attempt in 1...2 {
+            Self.scrollIntoView(gear)
+            try gear.perform(kAXPressAction, "More Text Options button")
+            do {
+                return try AXElement.wait("More Text Options popover", timeout: timeout) { popover() }
+            } catch where attempt == 1 {
+                continue
+            }
+        }
+        // A popover that comes late would take the next keys: close it.
+        if let late = popover(), (try? late.perform(kAXCancelAction, "late popover")) == nil {
+            try? gear.perform(kAXPressAction, "gear (close)")
+        }
+        throw PagesBridgeError.axTimeout("More Text Options popover")
+    }
+
+    /// Scrolls the inspector so `element` is fully in view, if it is not.
+    static func scrollIntoView(_ element: AXElement) {
+        var area: AXElement? = element.element(kAXParentAttribute)
+        while let a = area, a.role != kAXScrollAreaRole { area = a.element(kAXParentAttribute) }
+        guard let area, let bar = area.element(kAXVerticalScrollBarAttribute),
+              let f = element.frame, let visible = area.frame, !isVisible(f, in: visible) else { return }
+        try? bar.set(kAXValueAttribute, 0 as CFNumber, "inspector scroll to top")
+    }
+
+    /// True when `rect` lies fully inside `visible` (screen coordinates).
+    public static func isVisible(_ rect: CGRect, in visible: CGRect) -> Bool {
+        !rect.isEmpty && visible.contains(rect)
     }
 
     /// "-3 pt", "-2.7 pt". Pages shows one decimal.

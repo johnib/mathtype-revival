@@ -245,10 +245,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         let alert = NSAlert()
-        alert.messageText = "The equation could not be put into the document."
-        alert.informativeText = String(describing: error)
-        if let c, c.window?.isVisible == true {
-            alert.informativeText += "\n\nThe equation is still in the editor. Close it again to put it in."
+        if case PagesBridgeError.baselineNotSet(let why) = error {
+            // The picture is in the document, only not on the baseline (#103).
+            alert.messageText = "The equation is in the document, but it sits too high."
+            alert.informativeText = "Its baseline could not be set: \(why)"
+            if let c, c.window?.isVisible == true {
+                alert.informativeText += "\n\nClose the editor again to try again; it replaces that picture."
+            }
+        } else {
+            alert.messageText = "The equation could not be put into the document."
+            alert.informativeText = String(describing: error)
+            if let c, c.window?.isVisible == true {
+                alert.informativeText += "\n\nThe equation is still in the editor. Close it again to put it in."
+            }
         }
         alert.runModal()
     }

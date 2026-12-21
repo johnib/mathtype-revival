@@ -91,11 +91,13 @@ public final class PagesHost: EquationHost {
             let r = try shifter.apply(points: -pdf.descent, pid: app.processIdentifier)
             log?("baseline shift on the picture: \(r.before) -> \(r.after)")
         } catch {
-            // The picture is in; do not leave it selected (the next key would replace it).
+            // The picture is in; do not leave it selected (the next key would replace it),
+            // and say what happened: it is in, only too high (#103).
             try? keys.send(.right)
             target = .lastInsert
             lastInsertPDF = pdf.data
-            throw error
+            if case PagesBridgeError.noAccessibilityPermission = error { throw error }
+            throw PagesBridgeError.baselineNotSet(String(describing: error))
         }
         try keys.send(.right)
         target = .lastInsert
