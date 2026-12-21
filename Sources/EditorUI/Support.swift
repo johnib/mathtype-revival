@@ -30,7 +30,8 @@ public struct Redactor: Sendable {
         #"(?i)\b(authorization|x-honeycomb-team|x-api-key|api[-_]?key|token|password|secret)\s*[:=]\s*\S+(\s+\S+)?"#,
         #"\bsk-[A-Za-z0-9_-]{8,}"#,
         #"\bgh[pousr]_[A-Za-z0-9]{16,}"#,
-        #"\b[A-Za-z0-9+/_-]{32,}={0,2}"#,
+        // Long key-like runs; a UUID (the session and install IDs, #328) is not a key.
+        #"\b(?![0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b)[A-Za-z0-9+/_-]{32,}={0,2}"#,
     ].map { try! NSRegularExpression(pattern: $0) }
 
     public func redact(_ text: String) -> String {
@@ -60,6 +61,16 @@ public enum DiagnosticsReport {
         public var hotKey: String
         public var lastErrorReference: String?
         public var fastInsert: Bool
+        /// The state of the key hold's event tap (#328).
+        public var eventTap: String = "not used yet"
+        /// "on", or "off (<reasons>)" (#314); never the ingest key.
+        public var telemetry: String = "off"
+        /// This run's random ID, and the install's if there is one (#314).
+        public var sessionID: String?
+        public var installID: String?
+        /// One line per kept MetricKit report, newest first (#323). Read where the text is
+        /// built, off the main thread.
+        public var crashReports: @Sendable () -> [String] = { [] }
 
         public init(appVersion: String, build: String, commit: String, bundleID: String, signature: String,
                     buildKind: String, macOS: String, arch: String, pagesVersion: String?, pagesLanguage: String?,
@@ -88,7 +99,20 @@ public enum DiagnosticsReport {
             "- Cmd+E: \(i.hotKey)",
             "- Last error: \(i.lastErrorReference ?? "none")",
             "- Fast insert: \(i.fastInsert ? "on" : "off")",
-            "- Telemetry: not built in",
+            "- Key hold (event tap): \(i.eventTap)",
+            "- Telemetry: \(i.telemetry)",
+            "- Session ID: \(i.sessionID ?? "none")",
+            "- Install ID: \(i.installID ?? "none")",
+            "",
+        ]
+        let crashes = i.crashReports()
+        out += [
+            "### MetricKit reports (\(crashes.count))",
+            "```",
+        ]
+        out += crashes.isEmpty ? ["none kept"] : crashes
+        out += [
+            "```",
             "",
             "### Last \(history.flows.count) flows",
             "```",

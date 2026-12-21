@@ -23,7 +23,10 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
                    "Accessibility: allowed", "Cmd+E: registered", "MTR-401", "Fast insert: off", "[app] started"] {
         #expect(text.contains(needle), "\(needle)")
     }
-    #expect(text.contains("Telemetry: not built in"))
+    #expect(text.contains("Telemetry: off"))
+    #expect(text.contains("Key hold (event tap): not used yet"))
+    #expect(text.contains("Session ID: none") && text.contains("Install ID: none"))
+    #expect(text.contains("### MetricKit reports (0)") && text.contains("none kept"))
     #expect(text.hasPrefix("## \(AppInfo.name) diagnostics"))
 }
 
@@ -113,4 +116,30 @@ final class FakeSupportEnv: SupportEnvironment {
     let help = try #require(MainMenu.make().item(withTitle: "Help")?.submenu)
     #expect(help.items.map(\.title) == ["\(AppInfo.name) Help", "Report a Bug…", "Copy Diagnostics…"])
     #expect(help.items.allSatisfy { $0.action != nil })
+}
+
+/// #328: the telemetry state with its reasons, the session and install IDs (kept whole: a UUID
+/// is not taken for a key), the event tap state and the MetricKit summaries; a key-like value
+/// still comes out redacted.
+@Test(.noVisibleWindows) func theReportHasTelemetryIDsTapAndMetricKit() {
+    var i = inputs()
+    i.telemetry = "off (no_destination, no_consent)"
+    i.sessionID = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+    i.installID = "0E984725-C51C-4BF4-9960-E1C80E27ABA0"
+    i.eventTap = "ready"
+    i.crashReports = { ["2026-12-21 21:00 UTC: hang, 2500 ms, app 0.1.0, 3 frames of ours"] }
+    let text = DiagnosticsReport.make(i, logLines: ["x-honeycomb-team: FAKEVALUEFORTEST"])
+    #expect(text.contains("Telemetry: off (no_destination, no_consent)"))
+    #expect(text.contains("Session ID: 6F9619FF-8B86-D011-B42D-00C04FC964FF"))
+    #expect(text.contains("Install ID: 0E984725-C51C-4BF4-9960-E1C80E27ABA0"))
+    #expect(text.contains("Key hold (event tap): ready"))
+    #expect(text.contains("### MetricKit reports (1)") && text.contains("hang, 2500 ms"))
+    #expect(!text.contains("FAKEVALUEFORTEST"), "an ingest key header in a log line is redacted")
+}
+
+/// The redactor keeps a UUID but still takes out a long key-like run.
+@Test(.noVisibleWindows) func aUUIDIsNotAKey() {
+    let r = Redactor(home: "/Users/someone", user: "someone", host: "mac.local")
+    #expect(r.redact("id 6F9619FF-8B86-D011-B42D-00C04FC964FF") == "id 6F9619FF-8B86-D011-B42D-00C04FC964FF")
+    #expect(r.redact("k AbCdEfGhIjKlMnOpQrStUvWxYz0123456789") == "k <redacted>")
 }
