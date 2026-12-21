@@ -367,6 +367,10 @@ public enum AppAlert {
     public static func make() -> NSAlert {
         let a = NSAlert()
         a.icon = StatusIcon.appIcon(pointSize: 64)
+        // The alert runs modally (.modalPanel). The window's undo manager closes a group at the
+        // end of each event only in its run loop modes, [.default] by default: without this, one
+        // Cmd+Z in a text field undid every edit since the dialog opened (#382).
+        a.window.undoManager?.runLoopModes = [.default, .modalPanel]
         return a
     }
 }
