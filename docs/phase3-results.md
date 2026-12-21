@@ -91,3 +91,25 @@ sets the LaTeX in the sheet's text area through AX, waits for Insert to be enabl
 |---|---|
 | Cmd+E, x, Cmd+E, 2, then the fallback item | Works: `x^{2}` goes in as a native Pages equation (Edit menu: Undo Insert Equation). |
 | First try | Failed: the LaTeX went into the inspector's font size field (#60). Fixed: only sheets and popovers are searched, and only their text area. |
+
+### What Pages' equation dialog takes (#130)
+Measured on macOS 27.3 Pages: the LaTeX is set in the dialog's text area through AX, then the
+Insert button is checked 2 s later (0.8 s is too soon: the preview is not ready). Every
+command the LaTeX writer emits was tried (about 390 strings, bisected). `PagesLaTeX` uses the
+result.
+
+| Pages rejects | Fallback writes instead |
+|---|---|
+| unicode-math names: `\hrectangle` `\parallelogram` `\adots` `\nwsearrow` `\neswarrow` `\carriagereturn` and the arrow-over-short-arrow forms | the character in `\text{}` (`\text{▭}` measured). The bare Unicode character is rejected. |
+| ƛ (`\mathchar`) | `\text{ƛ}` |
+| `\llbracket` `\rrbracket` | `[\![` `]\!]`, `\left[\!\left[ … \right]\!\right]` |
+| `\stackrel` (≙) | `\overset{\wedge}{=}` |
+| `\,` `\;` `\hspace{1pt}` (`\quad` is fine) | the MathType space character in `\text{}` |
+| `\textdagger` | † in `\text{}` |
+| `\begin{array}` (piles, aligned matrix columns) | pile: `aligned` with `&` before (left) or after (right) each line, `matrix` when centered. Matrix: `matrix`, so a column alignment is lost (`\hfill` is rejected) |
+| `\xleftrightarrow` `\xrightleftharpoons` | `\overset{a}{\underset{b}{\longleftrightarrow}}`, same with `\rightleftharpoons` |
+| `\boxed` (and `\fbox`), `\overbracket` `\underbracket`, `\xcancel` `\bcancel` | nothing: the fallback refuses before it touches Pages, and names them (close the editor to insert a picture) |
+
+Taken as is: `\mathbb` `\mathfrak` `\Bbbk` `\oiint` `\ointclockwise` `\cancel` `\xrightarrow`
+`\xleftarrow` `\overset` `\underset` `\mathop` `\begin{matrix}` `\begin{aligned}` `\begin{cases}`
+and the other amssymb symbols.
