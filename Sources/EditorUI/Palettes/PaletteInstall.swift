@@ -31,6 +31,7 @@ public extension EditorWindowController {
               !content.subviews.contains(where: { $0 is PaletteToolbarView }) else { return }
         let b = content.bounds
         let toolbar = PaletteToolbarView(width: b.width)
+        toolbar.scale = settings.workspacePreferences.toolbarSize.scale
         toolbar.parts = settings.workspace.parts
         // The tab in front last time (#172).
         toolbar.selectTab(settings.selectedTab)
@@ -46,7 +47,7 @@ public extension EditorWindowController {
         // The window grows by the toolbar and the ruler; the equation area keeps its height.
         var frame = window.frame
         let h = chromeHeight
-        frame.size.width = max(frame.width, PaletteToolbarView.minimumWidth)
+        frame.size.width = max(frame.width, toolbarMinimumWidth)
         frame.size.height += h
         frame.origin.y -= h
         window.setFrame(frame, display: false)
@@ -75,10 +76,16 @@ public extension EditorWindowController {
         }
     }
 
+    /// Workspace Preferences > Toolbar size (#249).
+    var toolbarScale: CGFloat { settings.workspacePreferences.toolbarSize.scale }
+
+    /// Width the toolbar rows need at the toolbar size.
+    var toolbarMinimumWidth: CGFloat { PaletteToolbarView.minimumWidth * toolbarScale }
+
     /// Height of the toolbar and the ruler that show.
     var chromeHeight: CGFloat {
         let w = settings.workspace
-        let toolbar = w.toolbar ? PaletteToolbarView.height(for: w.parts) : 0
+        let toolbar = w.toolbar ? PaletteToolbarView.height(for: w.parts) * toolbarScale : 0
         return toolbar + (w.ruler && ruler != nil ? RulerView.height : 0)
     }
 
@@ -88,7 +95,7 @@ public extension EditorWindowController {
         guard let window, let content = window.contentView else { return }
         let w = settings.workspace
         let toolbarShown = w.toolbar && !w.parts.isEmpty
-        let minWidth = toolbarShown ? PaletteToolbarView.minimumWidth : 320
+        let minWidth = toolbarShown ? toolbarMinimumWidth : 320
         let minHeight = 160 + chromeHeight
         window.minSize = NSSize(width: minWidth, height: minHeight)
         var frame = window.frame
@@ -102,6 +109,7 @@ public extension EditorWindowController {
         let b = content.bounds
         var top = b.height
         if let toolbar = paletteToolbar {
+            toolbar.scale = toolbarScale
             toolbar.parts = w.parts
             toolbar.isHidden = !toolbarShown
             let th = toolbar.preferredHeight

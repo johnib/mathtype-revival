@@ -96,7 +96,7 @@ Add a name (1 to 15 letters) or Remove one; Reset gives the factory list. Copy a
 name TeX does not know as `\mathrm{...}`. Preferences > Cut and Copy Preferences… chooses what
 Cut and Copy put on the clipboard: the equation picture (default), or LaTeX or MathML text, with
 an optional translator-name comment and the equation data in a comment, so Paste in the editor gets
-the equation back. Preferences > Workspace Preferences… sets the insertion point and empty slot
+the equation back. Preferences > Workspace Preferences… sets the toolbar size (Small, Medium, Large), the insertion point and empty slot
 thickness, the selection, background, empty slot and spaces colors, and the ruler units (inches,
 centimeters, points, picas). The last 4 preference files saved or loaded are at the end of the
 Preferences menu; choose one to load it (with Shift: for this equation only).

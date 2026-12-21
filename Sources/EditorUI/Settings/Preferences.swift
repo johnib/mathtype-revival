@@ -56,12 +56,15 @@ public struct WorkspacePreferences: Codable, Equatable, Sendable {
     public var spacesColor = EquationColor(red: 128, green: 128, blue: 128)
     /// The ruler's scale (DL7: inches, centimeters, points, picas) (#234).
     public var rulerUnits = RulerUnit.inches
+    /// Toolbar size (M5 p.13, #249).
+    public var toolbarSize = ToolbarSize.small
     /// Allow TeX language entry from the keyboard (DL7; off by default, best guess) (#249).
     public var allowTeXEntry = false
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case insertionPoint, emptySlot, selectionColor, backgroundColor, emptySlotColor, spacesColor, rulerUnits, allowTeXEntry
+        case insertionPoint, emptySlot, selectionColor, backgroundColor, emptySlotColor, spacesColor, rulerUnits, toolbarSize
+        case allowTeXEntry
     }
 
     public init(from decoder: Decoder) throws {
@@ -75,6 +78,7 @@ public struct WorkspacePreferences: Codable, Equatable, Sendable {
         spacesColor = try c.decodeIfPresent(EquationColor.self, forKey: .spacesColor) ?? d.spacesColor
         rulerUnits = try c.decodeIfPresent(RulerUnit.self, forKey: .rulerUnits) ?? d.rulerUnits
         allowTeXEntry = try c.decodeIfPresent(Bool.self, forKey: .allowTeXEntry) ?? d.allowTeXEntry
+        toolbarSize = try c.decodeIfPresent(ToolbarSize.self, forKey: .toolbarSize) ?? d.toolbarSize
     }
 }
 
@@ -253,17 +257,19 @@ public final class WorkspacePreferencesDialog: DefineDialog {
     public let emptySlotWell = NSColorWell(frame: .zero)
     public let spacesWell = NSColorWell(frame: .zero)
     public let rulerUnitsPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    public let toolbarSizePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     public let texEntryBox = NSButton(checkboxWithTitle: "Allow TeX language entry from the keyboard", target: nil, action: nil)
 
     public init(settings: EditorSettings = .shared) {
-        super.init(title: "Workspace Preferences", settings: settings, contentHeight: 250, width: 440)
+        super.init(title: "Workspace Preferences", settings: settings, contentHeight: 280, width: 440)
+        toolbarSizePopup.addItems(withTitles: ToolbarSize.allCases.map(\.title))
         rulerUnitsPopup.addItems(withTitles: RulerUnit.allCases.map(\.title))
         applyButton.isHidden = true
         let content = panel.contentView!
         for p in [insertionPointPopup, emptySlotPopup] {
             p.addItems(withTitles: WorkspacePreferences.Thickness.allCases.map(\.title))
         }
-        let rows: [(String, NSView)] = [("Insertion point thickness:", insertionPointPopup),
+        let rows: [(String, NSView)] = [("Toolbar size:", toolbarSizePopup), ("Insertion point thickness:", insertionPointPopup),
                                         ("Empty slot thickness:", emptySlotPopup), ("Selection color:", selectionWell),
                                         ("Background color:", backgroundWell), ("Empty slot color:", emptySlotWell),
                                         ("Spaces color:", spacesWell), ("Ruler units:", rulerUnitsPopup)]
@@ -286,6 +292,7 @@ public final class WorkspacePreferencesDialog: DefineDialog {
         spacesWell.color = Self.nsColor(p.spacesColor)
         rulerUnitsPopup.selectItem(withTitle: p.rulerUnits.title)
         texEntryBox.state = p.allowTeXEntry ? .on : .off
+        toolbarSizePopup.selectItem(withTitle: p.toolbarSize.title)
     }
 
     static func nsColor(_ c: EquationColor) -> NSColor {
@@ -306,6 +313,7 @@ public final class WorkspacePreferencesDialog: DefineDialog {
         p.spacesColor = ColorMenu.rgb(spacesWell.color)
         p.rulerUnits = RulerUnit.allCases[max(rulerUnitsPopup.indexOfSelectedItem, 0)]
         p.allowTeXEntry = texEntryBox.state == .on
+        p.toolbarSize = ToolbarSize.allCases[max(toolbarSizePopup.indexOfSelectedItem, 0)]
         return p
     }
 
