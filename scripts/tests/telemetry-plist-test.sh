@@ -34,12 +34,21 @@ check "release: key is the one given" "same" \
 check "release: the output does not show the key" "0" "$(grep -c "$DUMMY" <<< "$OUT" || true)"
 check "release: still a valid plist" "OK" "$(plutil -lint "$WORK/Info.plist" | awk '{print $NF}')"
 
-# A release with no key stops.
+# A release with no key: by default one warning and telemetry off; with
+# MTR_REQUIRE_TELEMETRY_KEY=1 it stops.
 fresh
-if env -u MTR_HONEYCOMB_INGEST_KEY MTR_CHANNEL=release "$SCRIPT" "$WORK/Info.plist" >/dev/null 2>&1; then
-    check "release without a key stops" "exit 1" "exit 0"
+if WARN=$(env -u MTR_HONEYCOMB_INGEST_KEY -u MTR_REQUIRE_TELEMETRY_KEY MTR_CHANNEL=release "$SCRIPT" "$WORK/Info.plist" 2>&1 >/dev/null); then
+    check "release without a key goes on by default" "exit 0" "exit 0"
 else
-    check "release without a key stops" "exit 1" "exit 1"
+    check "release without a key goes on by default" "exit 0" "exit 1"
+fi
+check "release without a key: one warning line" "1" "$(grep -c '^telemetry-plist.sh: warning: ' <<< "$WARN" || true)"
+check "release without a key: no key in the plist" "no" "$(has_key)"
+fresh
+if env -u MTR_HONEYCOMB_INGEST_KEY MTR_REQUIRE_TELEMETRY_KEY=1 MTR_CHANNEL=release "$SCRIPT" "$WORK/Info.plist" >/dev/null 2>&1; then
+    check "release without a key stops with MTR_REQUIRE_TELEMETRY_KEY=1" "exit 1" "exit 0"
+else
+    check "release without a key stops with MTR_REQUIRE_TELEMETRY_KEY=1" "exit 1" "exit 1"
 fi
 
 # A key left from an earlier run is taken out when the next build has none.

@@ -78,12 +78,14 @@ clears the queue until the app version changes (deleting the key is the remote o
 `scripts/bundle.sh` calls `scripts/telemetry-plist.sh`, which writes `MTRGitCommit`,
 `MTRChannel` and, only when `MTR_HONEYCOMB_INGEST_KEY` is set, `MTRHoneycombIngestKey`. The key
 goes to `PlistBuddy` through a temporary file (mode 600), never on a command line, and is never
-printed. A `release` channel with no key stops the build. `scripts/tests/telemetry-plist-test.sh`
-checks this with a made-up key.
+printed. A `release` channel with no key prints one warning and ships with telemetry off;
+with `MTR_REQUIRE_TELEMETRY_KEY=1` it stops instead. The flag is off until the Honeycomb key
+exists (#307); the release workflow sets it once #307 is done, so no release can then go out
+without the key. `scripts/tests/telemetry-plist-test.sh` checks this with a made-up key.
 
 - **Release builds:** the release workflow (#275) passes `secrets.HONEYCOMB_INGEST_KEY` from the
   protected GitHub environment `release` as `MTR_HONEYCOMB_INGEST_KEY`, and sets
-  `MTR_CHANNEL=release`. The release job runs only when `github.repository` is the owner's
+  `MTR_CHANNEL=release` and (after #307) `MTR_REQUIRE_TELEMETRY_KEY=1`. The release job runs only when `github.repository` is the owner's
   repository, so forks never get the secret. GitHub masks the secret in the log. Check that a
   release has the key without printing it: `plutil -extract MTRHoneycombIngestKey raw <app>/Contents/Info.plist >/dev/null && echo present`.
 - **The owner's dev builds:** load the dev environment's key from `.env` (ignored by git), for

@@ -8,8 +8,12 @@
 #                             (or the owner's .env for a dev build). Unset: no key in the plist,
 #                             and the app can send nothing (forks, swift build, CI, Homebrew from
 #                             source).
-# A release channel with no key stops the build. The key is never printed, never on a command
-# line (ps would show it): it reaches PlistBuddy through a temporary file.
+#   MTR_REQUIRE_TELEMETRY_KEY 1: a release channel with no key stops the build. Default off (until
+#                             the Honeycomb key exists, #307): such a release prints one warning
+#                             and ships with telemetry off. The release workflow sets it to 1
+#                             once #307 is done.
+# The key is never printed, never on a command line (ps would show it): it reaches PlistBuddy
+# through a temporary file.
 set -euo pipefail
 { set +x; } 2>/dev/null
 
@@ -27,11 +31,15 @@ plutil -replace MTRChannel -string "$CHANNEL" "$PLIST"
 plutil -remove MTRHoneycombIngestKey "$PLIST" >/dev/null 2>&1 || true
 
 if [ -z "${MTR_HONEYCOMB_INGEST_KEY:-}" ]; then
-    if [ "$CHANNEL" = release ]; then
-        echo "telemetry-plist.sh: a release build needs MTR_HONEYCOMB_INGEST_KEY" >&2
+    if [ "$CHANNEL" = release ] && [ "${MTR_REQUIRE_TELEMETRY_KEY:-0}" = 1 ]; then
+        echo "telemetry-plist.sh: a release build needs MTR_HONEYCOMB_INGEST_KEY (MTR_REQUIRE_TELEMETRY_KEY=1)" >&2
         exit 1
     fi
-    echo "telemetry-plist.sh: no telemetry key (channel $CHANNEL): this build sends nothing"
+    if [ "$CHANNEL" = release ]; then
+        echo "telemetry-plist.sh: warning: release build with no telemetry key: it ships with telemetry off" >&2
+    else
+        echo "telemetry-plist.sh: no telemetry key (channel $CHANNEL): this build sends nothing"
+    fi
     exit 0
 fi
 case "$MTR_HONEYCOMB_INGEST_KEY" in
