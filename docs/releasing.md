@@ -31,6 +31,19 @@ Then publish without `--prerelease`, so the cask's `livecheck` finds it. Not don
 a release workflow on `v*` tags that runs this with the secrets in a protected environment,
 and updates the tap (#275).
 
+## Install counts from release downloads (#330)
+
+`scripts/release-stats.sh` reads `download_count` of each asset of each release with `gh api`
+and builds one OTLP/HTTP JSON log record `mtr.release.downloads` for each asset (attributes
+`mtr.release.tag`, `mtr.release.asset_name`, `mtr.release.asset_kind` `app_zip` / `dsym` /
+`checksums` / `other`, `mtr.release.download_count`). `mtr` ships inside the app zip, so the
+`app_zip` count is its count too. Without `--send` it only prints the records. With `--send` it
+posts them to `$OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs` (default Honeycomb) with
+`HONEYCOMB_INGEST_KEY`, and needs `MTR_TELEMETRY_DATASET`, which waits for the product name
+(#274) and the Honeycomb environment (#307). A weekly workflow, the semantic layer entries and
+the "Usage" board chart come with #307 and #329. `scripts/tests/release-stats-test.sh` checks it
+with a fixture and a stubbed `curl`.
+
 ## When the repository becomes public
 
 The token is then not needed. In the cask, drop `asset_id`, `token` and `headers`, and use the
