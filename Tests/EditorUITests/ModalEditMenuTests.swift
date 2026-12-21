@@ -5,6 +5,8 @@ import Testing
 // #265: while a modal dialog is up, Edit > Select All, Cut, Copy, Paste, Undo with its keys go
 // to the dialog's text field, not to the equation.
 
+extension ModalLoopTests {
+
 @MainActor
 @Test(.noVisibleWindows) func editMenuReachesTheFieldOfAModalDialog() throws {
     let app = NSApplication.shared
@@ -60,6 +62,8 @@ import Testing
     // Undo goes to the dialog: Cmd+Z after typing in the field does not touch the equation.
     _ = menu.performKeyEquivalent(with: Keys.letter("z", .command))
     #expect(c.equationView.state.equation.linearText == "xy")
+}
+
 }
 
 /// A panel that cannot become key, so a test's modal session cannot take the keyboard (#339).
