@@ -183,7 +183,7 @@ final class RecordingShifter: BaselineShifting {
 final class FakeHold: KeyboardHolding {
     weak var keys: FakeKeys?
     var events: [String] = []
-    func hold() { events.append("hold@\(keys?.sent.count ?? -1)") }
+    func hold(keepAppKeys: Bool) { events.append("hold@\(keys?.sent.count ?? -1)") }
     func release() { events.append("release@\(keys?.sent.count ?? -1)") }
 }
 
@@ -195,6 +195,11 @@ private let reselect: [KeySender.Key] = [.shiftLeft, .shiftLeft, .copy]
 /// After an old picture is deleted alone: Shift+Right, Cmd+C on the character after it; not
 /// a U+200B, so Left puts the caret back (#141).
 private let lookAfter: [KeySender.Key] = [.shiftRight, .copy, .left]
+/// #179: a picture selected alone as text. Right (caret after it, a stable anchor), Shift+Right
+/// and Cmd+C on the next character, while the picture is still there; its U+200B: Backspace
+/// deletes it, then Backspace the picture. (Looking after the deletion went wrong at the end
+/// of the document: the caret was back before the letter in front of the picture.)
+private let lookFirstThenDeleteBoth: [KeySender.Key] = [.right, .shiftRight, .copy, .right, .backspace, .backspace]
 /// Deletes the selected picture and its U+200B from the caret after them (#109).
 private let deleteBoth: [KeySender.Key] = [.right, .backspace, .backspace]
 
@@ -469,7 +474,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
         f.onCopy = { pagesObjectCopy(original, to: f.pasteboard) }
         try await f.host.removeEquation()
         // A clicked picture is checked first (#97).
-        #expect(f.keys.sent == (target == .object ? [.copy, .backspace] + lookAfter : [.right, .backspace] + lookAfter), "\(target)")
+        #expect(f.keys.sent == (target == .object ? [.copy, .backspace] + lookAfter : [.right, .shiftRight, .copy, .left, .backspace]), "\(target)")
         #expect(f.host.target == .caret)
     }
     let f = Fake()
@@ -577,6 +582,7 @@ private struct FailingShifter: BaselineShifting {
 @Test func removalAndNativeInsertHoldTheUsersKeys() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "x", plain: "x", pdf: nil, to: f.pasteboard) } // a letter after it
     try await f.host.removeEquation()
     #expect(f.hold.events == ["hold@0", "release@\(2 + lookAfter.count)"])
     f.hold.events = []
@@ -846,7 +852,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     defer { f.pasteboard.releaseGlobally() }
     f.onCopy = { pagesCopy(rich: "\u{200B}", plain: "", pdf: nil, to: f.pasteboard) }
     try await f.host.removeEquation()
-    #expect(f.keys.sent == [.right, .backspace, .shiftRight, .copy, .right, .backspace])
+    #expect(f.keys.sent == lookFirstThenDeleteBoth)
 }
 
 /// #141 on screen: the look at the character after the old picture is the first Cmd+C after
@@ -865,7 +871,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
         }
     }
     try await f.host.removeEquation()
-    #expect(f.keys.sent == [.right, .backspace, .shiftRight, .copy, .right, .backspace])
+    #expect(f.keys.sent == lookFirstThenDeleteBoth)
 }
 
 /// Edit > Copy as a fixed answer.
@@ -1130,8 +1136,8 @@ private final class PendingAwareSelection: SelectionReading {
     try await f.host.commit(p)
     try await Task.sleep(for: .milliseconds(600))
     #expect(pasted == .some(p.data))
-    // The late U+200B was read as the old picture's and deleted (Right, Backspace).
-    #expect(f.keys.sent.prefix(6).elementsEqual([.right, .backspace, .shiftRight, .copy, .right, .backspace]))
+    // The late U+200B was read as the old picture's and deleted (looked at first, #179).
+    #expect(f.keys.sent.prefix(6).elementsEqual(lookFirstThenDeleteBoth))
 }
 
 /// #169: Edit > Copy gives no answer at all (Pages in a long stall): a new equation at once,
@@ -1181,6 +1187,70 @@ private final class PendingAwareSelection: SelectionReading {
     #expect(f.keys.sent.isEmpty)
     try await f.host.removeEquation()
     #expect(f.keys.sent.isEmpty)
+}
+
+/// #181: the hold starts when the editor says a commit is coming (before Pages gets the
+/// front), and a removal with nothing to remove still releases it.
+@MainActor
+@Test func theHoldStartsAtWillCommitAndIsAlwaysReleased() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.willCommit(closing: true)
+    #expect(f.hold.events == ["hold@0"])
+    try await f.host.removeEquation() // a new equation never went in: nothing to remove
+    #expect(f.hold.events.last?.hasPrefix("release") == true)
+    f.hold.events = []
+    f.host.isTrusted = { false }
+    f.host.willCommit(closing: true)
+    await #expect(throws: PagesBridgeError.noAccessibilityPermission) { try await f.host.commit(pdf("x")) }
+    #expect(f.hold.events.last?.hasPrefix("release") == true)
+}
+
+/// #179: edit again of the last equation of the document, selected alone as text. The look at
+/// the next character comes before the picture is deleted; no Left after a Backspace (it
+/// moved the caret before the letter in front of the picture, and the paste went there).
+@MainActor
+@Test func editAgainAtTheEndLooksBeforeDeleting() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "\u{200B}", plain: "", pdf: nil, to: f.pasteboard) }
+    try await f.host.commit(pdf("b"))
+    #expect(Array(f.keys.sent.prefix(6)) == lookFirstThenDeleteBoth)
+    #expect(Array(f.keys.sent.dropFirst(6)) == commitKeys)
+}
+
+/// #179: nothing after the picture (no U+200B, end of the text): Shift+Right selects nothing;
+/// no Left (it would move the caret), Backspace deletes the picture.
+@MainActor
+@Test func editAgainWithNothingAfterThePictureSendsNoLeft() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.selection.stuck = .shiftRight
+    f.selection.selected = false
+    f.onCopy = {}
+    try await f.host.removeEquation()
+    #expect(f.keys.sent == [.right, .shiftRight, .backspace])
+}
+
+/// #181 on screen: a key typed in the same instant as Cmd+W reached our own app before the
+/// hold's tap existed, and was lost. While held, a key our app gets with no window of ours
+/// key is kept too, and typed after the commit like the others.
+@MainActor
+@Test func aKeyOurAppGetsDuringTheHoldIsKept() throws {
+    let hold = KeyboardHold()
+    var replayed: [HeldKey] = []
+    hold.replay = { replayed = $0 }
+    hold.beginHolding() // as hold() does, without the tap
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) == nil)
+    // The editor is open and key (File > Update): its keys stay in the editor.
+    #expect(hold.keepLocal(t, ourWindowIsKey: true) === t)
+    hold.release()
+    #expect(replayed.map(\.text) == ["t"])
+    // Not held: nothing is taken.
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) === t)
 }
 
 /// Pages' sheets and dialogs, faked.
@@ -1241,6 +1311,93 @@ final class FakeDialogs: DialogReading {
     #expect(f.host.target == .caret)
 }
 
+/// #181 on screen, the first commit after launch: the key typed with Cmd+W came while the
+/// closing editor was still the key window, so it went to the editor and was lost. For a close,
+/// every key our app gets during the hold is kept, key window or not.
+@MainActor
+@Test func aKeyForTheClosingEditorIsKept() throws {
+    let hold = KeyboardHold()
+    var replayed: [HeldKey] = []
+    hold.replay = { replayed = $0 }
+    hold.beginHolding(keepAppKeys: true)
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    #expect(hold.keepLocal(t, ourWindowIsKey: true) == nil)
+    hold.release()
+    #expect(replayed.map(\.text) == ["t"])
+}
+
+/// #181 on screen: a key typed with Cmd+W reached our app ~0.75 s late, after the commit had
+/// released the hold, and was lost. After a close's hold, keys our app still gets (no window of
+/// ours key) are typed into Pages at once; shortcuts stay with our app.
+@MainActor
+@Test func aLateKeyAfterACloseGoesToPages() throws {
+    let hold = KeyboardHold()
+    var typed: [HeldKey] = []
+    hold.replay = { typed += $0 }
+    hold.hold(keepAppKeys: true)
+    hold.release()
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) == nil)
+    #expect(typed.map(\.text) == ["t"])
+    let cmdT = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                             windowNumber: 0, context: nil, characters: "t",
+                                             charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    #expect(hold.keepLocal(cmdT, ourWindowIsKey: false) === cmdT)
+    // An Update's hold does not forward: the open editor keeps its keys.
+    let h2 = KeyboardHold()
+    h2.replay = { _ in Issue.record("forwarded") }
+    h2.hold(keepAppKeys: false)
+    h2.release()
+    #expect(h2.keepLocal(t, ourWindowIsKey: false) === t)
+}
+
+/// #186: the held keys (and late keys) were typed with a global post, whatever app was in
+/// front. Switched to another app during a commit, the user's keys went there. They go out
+/// only while Pages (or our editor) is in front; else they are kept out, with a beep.
+@MainActor
+@Test func heldKeysGoOutOnlyWhilePagesIsInFront() throws {
+    let pagesPid: pid_t = 4242
+    let hold = KeyboardHold()
+    var front: pid_t = 999 // another app
+    var typed: [HeldKey] = []
+    var beeps = 0
+    hold.frontmost = { front }
+    hold.allowedFront = { $0 == pagesPid }
+    hold.replay = { typed += $0 }
+    hold.beep = { beeps += 1 }
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    hold.hold(keepAppKeys: true)
+    _ = hold.keepLocal(t, ourWindowIsKey: false)
+    hold.release()
+    #expect(typed.isEmpty)
+    #expect(beeps == 1)
+    // A late key with another app in front: not typed either (kept from our app, beep).
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) == nil)
+    #expect(typed.isEmpty)
+    #expect(beeps == 2)
+    // Pages in front: typed.
+    front = pagesPid
+    hold.hold(keepAppKeys: true)
+    _ = hold.keepLocal(t, ourWindowIsKey: false)
+    hold.release()
+    #expect(typed.map(\.text) == ["t"])
+}
+
+/// PagesHost lets the held keys go to its Pages and to our own app only.
+@MainActor
+@Test func pagesHostAllowsOnlyItsPagesAndUs() {
+    let host = PagesHost(app: .current)
+    let hold = host.keyboardHold as? KeyboardHold
+    #expect(hold?.allowedFront?(NSRunningApplication.current.processIdentifier) == true)
+    #expect(hold?.allowedFront?(1) == false)
+}
+
 /// #188: edit again in a Pages stall. Pages had not handled Right and Backspace (the old
 /// picture still selected) when the wait gave up, and the commit went on: the paste and the
 /// shift went on the old selection, and it said nothing. Now it stops before the paste and
@@ -1249,6 +1406,7 @@ final class FakeDialogs: DialogReading {
 @Test func editAgainStopsWhenPagesDoesNotHandleTheDelete() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "x", plain: "x", pdf: nil, to: f.pasteboard) } // a letter after it
     f.host.selection = FixedSelection(selected: true) // the old picture stays selected
     await #expect(throws: PagesBridgeError.keysNotHandled) { try await f.host.commit(pdf("x")) }
     #expect(!f.keys.sent.contains(.paste))
@@ -1269,6 +1427,50 @@ final class FakeDialogs: DialogReading {
     #expect(f.keys.sent.contains(.paste))
 }
 
+/// #187 (seen on screen): when the U+200B is the last character of the document, Shift+Right
+/// over it also takes the character before it: the look copied picture + U+200B, and its Left
+/// went before the picture; the Backspace then deleted the letter in front of it. A copy of
+/// one character + U+200B is that U+200B: Right, Backspace deletes it, and the caret is back
+/// where it was.
+@MainActor
+@Test func atTheEndTheLookTakesThePictureTooAndOnlyTheZeroWidthSpaceGoes() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: nil, to: f.pasteboard) }
+    try await f.host.commit(pdf("b"))
+    #expect(Array(f.keys.sent.prefix(6)) == [.right, .shiftRight, .copy, .right, .backspace, .backspace])
+    #expect(Array(f.keys.sent.dropFirst(6)) == commitKeys)
+}
+
+/// #187, clicked picture at the end: after its Backspace the look copied the letter before +
+/// the U+200B; Left put the paste before the letter. Same rule: Right, Backspace.
+@MainActor
+@Test func atTheEndAfterAClickedPictureOnlyTheZeroWidthSpaceGoes() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    let original = try pdf("a").data
+    var copies = 0
+    f.onCopy = {
+        copies += 1
+        if copies == 1 { pagesObjectCopy(original, to: f.pasteboard) }
+        else { pagesCopy(rich: "Q\u{200B}", plain: "Q", pdf: nil, to: f.pasteboard) }
+    }
+    try await f.host.commit(pdf("b"))
+    #expect(Array(f.keys.sent.prefix(6)) == [.copy, .backspace, .shiftRight, .copy, .right, .backspace])
+    #expect(Array(f.keys.sent.dropFirst(6)) == commitKeys)
+}
+
+/// Anything else with the picture in the copy (not ours to guess): nothing is deleted, the
+/// editor comes back (selectionChanged).
+@MainActor
+@Test func aLookWithMoreThanThatChangesNothing() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "\u{FFFC}ab", plain: " ab", pdf: nil, to: f.pasteboard) }
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("b")) }
+    #expect(!f.keys.sent.contains(.backspace))
+}
+
 /// #188 follow-up (seen on screen): a new equation while the user has text selected in Pages.
 /// No key of ours changes that selection, so there is no caret to wait for: the paste goes
 /// on at once (it replaces the selected text), not after an 8 s wait and an error.
@@ -1282,4 +1484,17 @@ final class FakeDialogs: DialogReading {
     try await f.host.commit(pdf("x"))
     #expect(f.keys.sent == commitKeys)
     #expect(ContinuousClock.now - start < .seconds(2))
+}
+
+/// #190: the commit refused because of a Pages dialog, but the dialog was behind the editor.
+/// The alert says where it is and offers to show it (Pages to the front).
+@Test func theAlertForAPagesDialogOffersToShowIt() {
+    let a = CommitAlert.make(for: PagesBridgeError.pagesShowsDialog, editorOpen: true)
+    #expect(a.buttons.first == CommitAlert.showPagesDialogTitle)
+    #expect(a.firstButtonShowsPages)
+    #expect(a.info.contains("behind this editor"))
+    #expect(a.info.contains("Cmd+E")) // how to get the editor back (#192)
+    let other = CommitAlert.make(for: PagesBridgeError.pagesNotFrontmost, editorOpen: true)
+    #expect(other.buttons == ["OK"])
+    #expect(!other.firstButtonShowsPages)
 }

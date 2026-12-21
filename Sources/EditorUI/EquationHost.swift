@@ -19,6 +19,12 @@ public protocol EquationHost: AnyObject {
     /// Update) or opened for editing, so the document holds what the window held (#85).
     /// Nothing to do if there is none.
     func removeEquation() async throws
+    /// A commit or removal is about to start (Close and Return, File > Update), before the
+    /// close gives the other app the front. A host that types into that app holds the user's
+    /// keys from here (#181).
+    /// `closing`: the editor is closing (Close and Return); every key the app gets until the
+    /// commit is done belongs to the other app.
+    func willCommit(closing: Bool)
     /// Name of the document the equation goes to, for the window title (nil: none).
     var documentName: String? { get }
 }
@@ -27,6 +33,7 @@ public extension EquationHost {
     var copyPasteboard: NSPasteboard { .general }
     var documentName: String? { nil }
     func removeEquation() async throws {}
+    func willCommit(closing: Bool) {}
 }
 
 /// No document: commit puts the picture on the pasteboard, like Edit > Copy.

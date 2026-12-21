@@ -103,6 +103,13 @@ public final class PagesHost: EquationHost {
         self.original = original
         self.selectedLength = selectedLength
         self.target = target ?? (original == nil ? .caret : .selection)
+        // The held keys go only to this Pages (also after a relaunch: `app` is read each
+        // time) or to our own app (#186).
+        if let hold = keyboardHold as? KeyboardHold {
+            hold.allowedFront = { [weak self] pid in
+                pid == self?.app.processIdentifier || pid == ProcessInfo.processInfo.processIdentifier
+            }
+        }
     }
 
     public convenience init() throws {
@@ -115,12 +122,13 @@ public final class PagesHost: EquationHost {
     public func load() -> Equation? { original }
 
     public func commit(_ pdf: EquationPDF) async throws {
-        try usePagesThatRuns()
-        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // Keys typed during the commit go in after it, at the caret after the picture (#96).
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
+        // Also on the early errors: willCommit may have started the hold (#181).
         keyboardHold.hold()
         defer { keyboardHold.release() }
+        try usePagesThatRuns()
+        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         var t = StepTimes()
         defer { log?("commit times (ms): \(t)") }
         let pb = pasteboard
@@ -278,10 +286,49 @@ public final class PagesHost: EquationHost {
     func deleteSelection() async throws {
         guard target == .selection else { return }
         try keys.send(.right)
+        // Only the picture was selected: its U+200B may follow. Look now, with the caret right
+        // after the picture (a stable anchor): after the Backspace, at the end of the document
+        // the caret went back before the letter in front of the picture, and the look's Left
+        // put the paste there (#179).
+        if selectedLength < 2 { try await dropZeroWidthSpaceAhead(pictureBefore: true) }
         for _ in 0..<max(selectedLength, 1) { try keys.send(.backspace) }
         target = .caret
-        // Only the picture was selected: its U+200B may follow.
-        if selectedLength < 2 { try await dropZeroWidthSpaceAfterCaret() }
+    }
+
+    /// Shift+Right and Cmd+C on the character after the caret; its U+200B is deleted.
+    /// - one U+200B: Right, Backspace.
+    /// - one character + U+200B: at the end of the document, Shift+Right over a last U+200B
+    ///   takes the character before it too (#187). It is still that U+200B: Right, Backspace,
+    ///   and the caret is where it was.
+    /// - anything else: Left takes the caret back (the left edge of the selection); with our
+    ///   picture in it (`pictureBefore`), nothing is deleted: `selectionChanged`.
+    /// - nothing selected (end of the text): no key.
+    /// Returns true when the U+200B was deleted. The log has counts only (#189).
+    @discardableResult
+    func dropZeroWidthSpaceAhead(pictureBefore: Bool) async throws -> Bool {
+        let start = ContinuousClock.now
+        try keys.send(.shiftRight)
+        if try await waitForSelection(true) == false { return false }
+        // The first Cmd+C after Pages comes to the front can take over a second (#132).
+        var copied = try await copy(timeout: objectCopyTimeout)
+        // No answer yet: wait for it, so it decides here and cannot land on our paste (#175).
+        if !copied { copied = try await settleCopies() }
+        let text = copied ? Array(Self.copiedText(pasteboard).unicodeScalars) : []
+        let zw = EquationClipboard.zeroWidthSpace.unicodeScalars.first!
+        let isZW = text == [zw] || (text.count == 2 && text[1] == zw && text[0] != zw)
+        log?("U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), \(text.count) characters, U+200B: \(isZW ? "yes" : "no")")
+        if isZW {
+            try keys.send(.right)
+            try keys.send(.backspace)
+            log?("the old picture's U+200B removed")
+            return true
+        }
+        if pictureBefore, text.contains("\u{FFFC}") {
+            log?("the selection in Pages is not what was expected: nothing deleted")
+            throw PagesBridgeError.selectionChanged
+        }
+        try keys.send(.left)
+        return false
     }
 
     /// The old picture is gone and the caret is where it was: if its U+200B follows, delete it
@@ -289,21 +336,14 @@ public final class PagesHost: EquationHost {
     /// alone is deleted (Right, Backspace); any other character stays (Left puts the caret
     /// back). Nothing selected (end of the text) or no answer: nothing to do.
     func dropZeroWidthSpaceAfterCaret() async throws {
-        let start = ContinuousClock.now
-        try keys.send(.shiftRight)
-        if try await waitForSelection(true) == false { return }
-        // The first Cmd+C after Pages comes to the front can take over a second (#132).
-        var copied = try await copy(timeout: objectCopyTimeout)
-        // No answer yet: wait for it, so it decides here and cannot land on our paste (#175).
-        if !copied { copied = try await settleCopies() }
-        log?("U+200B check: \(Self.ms(since: start)) ms")
-        if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
-            try keys.send(.right)
-            try keys.send(.backspace)
-            log?("the old picture's U+200B removed")
-        } else {
-            try keys.send(.left)
-        }
+        try await dropZeroWidthSpaceAhead(pictureBefore: false)
+    }
+
+    /// The copied text (rich text when there, else plain), for the log.
+    static func copiedText(_ pb: NSPasteboard) -> String {
+        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
+            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
+        return rich?.string ?? pb.string(forType: .string) ?? ""
     }
 
     /// The copied text is one U+200B.
@@ -338,13 +378,21 @@ public final class PagesHost: EquationHost {
     /// (`.lastInsert`) Shift+Left and a Cmd+C check, then Backspace; edit again: Backspace on
     /// the selected picture. If the caret moved since Update, or there is no picture of ours
     /// (`.caret`), nothing is deleted.
+    /// Holds the user's keys from the Cmd+W (or Update) on: the close gives Pages the front
+    /// before the commit task runs, and a key typed in that moment went in before the picture or
+    /// was lost (#181). The commit or removal releases it.
+    public func willCommit(closing: Bool) { keyboardHold.hold(keepAppKeys: closing) }
+
     public func removeEquation() async throws {
-        guard target != .caret else { return }
+        keyboardHold.hold()
+        defer { keyboardHold.release() }
+        guard target != .caret else {
+            log?("empty equation: nothing of ours to remove")
+            return
+        }
         try usePagesThatRuns()
         guard target != .caret else { return } // a new Pages: our picture is not known there
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        keyboardHold.hold()
-        defer { keyboardHold.release() }
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }

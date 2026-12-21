@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Font lookups go to the font server; do them once now, not on the first keystroke (#108).
         FontTable.warmUp()
         BaselineShifter.trace = { note($0) }
+        KeyboardHold.trace = { note($0) }
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.
@@ -121,8 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func hotKeyPressed() {
         let front = NSWorkspace.shared.frontmostApplication
         note("hot key Cmd+E (front: \(front?.bundleIdentifier ?? "none"))")
-        if let editor, editor.window?.isVisible == true {
-            note("editor already open: bring it to the front")
+        if let editor, editor.window?.isVisible == true || editor.isParked {
+            note(editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
             openEditor(returnTo: front, host: editor.host)
             return
         }
@@ -140,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self else { return }
             // A Close and Return may still be pasting into Pages: let it finish first.
             await self.editor?.commitTask?.value
-            if let editor = self.editor, editor.window?.isVisible == true {
+            if let editor = self.editor, editor.window?.isVisible == true || editor.isParked {
                 // That commit failed and the editor came back (#75).
                 self.openEditor(returnTo: front, host: editor.host)
                 return
@@ -203,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func newEquation(_ sender: Any?) {
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = NSWorkspace.shared.frontmostApplication
-        if let editor, editor.window?.isVisible == true {
+        if let editor, editor.window?.isVisible == true || editor.isParked {
             openEditor(returnTo: nil, host: editor.host)
             return
         }
@@ -356,21 +357,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             showAccessibilityAlert()
             return
         }
+        let spec = CommitAlert.make(for: error, editorOpen: c?.window?.isVisible == true)
         let alert = NSAlert()
-        if case PagesBridgeError.insertedButNotFinished = error {
-            alert.messageText = "The equation is in the document, but not finished."
-        } else {
-            alert.messageText = "The equation could not be put into the document."
-        }
-        alert.informativeText = String(describing: error)
-        if let c, c.window?.isVisible == true {
-            if case PagesBridgeError.insertedButNotFinished = error {
-                alert.informativeText += "\n\nThe equation is still in the editor. Close it again to replace it."
-            } else {
-                alert.informativeText += "\n\nThe equation is still in the editor. Close it again to put it in."
+        alert.messageText = spec.message
+        alert.informativeText = spec.info
+        for b in spec.buttons { alert.addButton(withTitle: b) }
+        let pages = (c?.host as? PagesHost)?.app
+        present(alert, on: c) { r in
+            // Pages' dialog can be behind the editor (#190): Pages to the front shows it.
+            if spec.firstButtonShowsPages, r == .alertFirstButtonReturn, let pages, !pages.isTerminated {
+                // Out of the way, with its equation; Cmd+E brings it back (#192).
+                c?.park()
+                Activation.yieldAndActivate(pages, allWindows: true)
+                note("editor parked to show the Pages dialog")
             }
         }
-        present(alert, on: c)
     }
 
     /// Shows an alert in front (#99): as a sheet on the open editor, else as an app-modal

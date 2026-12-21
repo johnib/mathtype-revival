@@ -121,4 +121,52 @@ final class FailingHost: EquationHost {
     await c.commitTask?.value
     #expect(busyDuringError == [false, false])
 }
+
+/// #181: a key typed in the same instant as Cmd+W went before the equation or was lost: the
+/// close gives Pages the front (onClose) before the commit starts holding the keys. The host
+/// hears about the commit first, so it can hold the keys before Pages gets them.
+@MainActor
+@Test func theHostHearsOfTheCommitBeforeTheCloseGivesPagesTheFront() async {
+    final class OrderHost: EquationHost {
+        var log: [String] = []
+        var returnTitle: String { "Close and Return to Test" }
+        let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+        func load() -> Equation? { nil }
+        func willCommit(closing: Bool) { log.append(closing ? "willCommit(close)" : "willCommit") }
+        func commit(_ pdf: EquationPDF) async throws { log.append("commit") }
+        func removeEquation() async throws { log.append("remove") }
+    }
+    let host = OrderHost()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    c.onClose = { _ in host.log.append("close") }
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.updateHost(nil)
+    await c.commitTask?.value
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+    #expect(host.log == ["willCommit", "commit", "willCommit(close)", "close", "commit"])
+}
+
+/// #192: "Show the Dialog in Pages" brought Pages forward, but the editor stayed above its
+/// window and the dialog stayed hidden. The editor is parked: out of the way, with its
+/// equation, still open (not closed, no commit), and the next open shows it again.
+@MainActor
+@Test func aParkedEditorKeepsItsEquationAndComesBack() async {
+    let host = GatedHost()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.park()
+    #expect(c.isParked)
+    #expect(c.isOpen)
+    #expect(c.window?.isVisible == false)
+    #expect(host.started == 0) // no commit
+    #expect(!c.equationView.state.equation.root.items.isEmpty)
+    c.showWindow(nil)
+    #expect(!c.isParked)
+    c.window?.orderOut(nil)
+}
 }
