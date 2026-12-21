@@ -48,9 +48,21 @@ public struct FontTable: Sendable {
     }
 
     /// The font of one character: its Style > Other font if it has one, else its style's font.
+    /// A character that font has no glyph for comes from STIX Two Math when it has one, so a
+    /// math symbol never falls back to a system font of another size and weight (#162).
     public func font(for char: Char, style: Style, points: Double) -> CTFont {
-        guard let choice = char.font else { return font(for: style, points: points) }
-        return Self.font(choice, points: points)
+        let primary = char.font.map { Self.font($0, points: points) } ?? font(for: style, points: points)
+        let scalar = AutoStyle.displayScalar(char)
+        guard !Self.hasGlyph(primary, scalar) else { return primary }
+        let math = font(for: .extraMath, points: points)
+        return Self.hasGlyph(math, scalar) ? math : primary
+    }
+
+    /// True when `font` itself (not a fallback) has a glyph for `s`.
+    static func hasGlyph(_ font: CTFont, _ s: Unicode.Scalar) -> Bool {
+        var chars = Array(String(Character(s)).utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: chars.count)
+        return CTFontGetGlyphsForCharacters(font, &chars, &glyphs, chars.count)
     }
 
     /// A family with bold / italic traits. A family without an italic face is slanted.

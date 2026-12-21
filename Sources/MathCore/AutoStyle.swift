@@ -45,10 +45,15 @@ public enum AutoStyle {
         case 0x391...0x3A9: return .ucGreek
         default: break
         }
-        if binaryOperators.contains(s) || relations.contains(s) { return .symbol }
+        if binaryOperators.contains(s) || relations.contains(s) || isMathSymbol(s) { return .symbol }
         if s.properties.isAlphabetic { return .variable }
         return .text
     }
+
+    /// Arrows, mathematical operators, technical and geometric symbols, math brackets and
+    /// supplemental operators (U+2190-U+2BFF): Symbol style in the Math style, like MathType,
+    /// not Text, whose Times has none of most of them (#162).
+    static func isMathSymbol(_ s: Unicode.Scalar) -> Bool { (0x2190...0x2BFF).contains(s.value) }
 
     public static func mathClass(for s: Unicode.Scalar) -> MathClass {
         if binaryOperators.contains(s) { return .binary }
