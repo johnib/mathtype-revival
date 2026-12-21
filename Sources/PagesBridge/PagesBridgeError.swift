@@ -18,6 +18,8 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
     case pagesShowsDialog
     /// Pages did not handle the commit's keys in time: nothing was pasted (#188).
     case keysNotHandled
+    /// Another app came to the front during the commit: its keys stopped there (#191).
+    case pagesLostFront(pasted: Bool)
     /// Pages did not handle the paste in time: the equation may not be in (#188).
     case insertNotConfirmed
     /// A sheet or dialog came up in Pages during the paste: the equation may not be in (#180).
@@ -28,6 +30,11 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
     case insertedButNotFinished(String)
     /// Pages' equation dialog does not take these LaTeX commands (#130); nothing was sent.
     case unsupportedInPagesEquation([String])
+
+    public var isLostFront: Bool {
+        if case .pagesLostFront = self { return true }
+        return false
+    }
 
     public var description: String {
         switch self {
@@ -43,6 +50,10 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
         case .axCall(let w, let e): "\(w) -> AXError \(e.rawValue)"
         case .valueMismatch(let e, let a): "field reads \(a), expected \(e)"
         case .selectionNotOnlyEquation: "the selection has more than the equation in it"
+        case .pagesLostFront(let pasted):
+            pasted
+                ? "another app came to the front during the insert; the equation may be in the document but not finished. Check the text, then close the editor again"
+                : "another app came to the front; nothing was pasted. Close the editor again with Pages in front"
         case .keysNotHandled: "Pages did not answer in time (it is busy); nothing was pasted. Close the editor again in a moment"
         case .insertNotConfirmed: "Pages did not answer in time (it is busy); the equation may not be in the document. Check the text, then close the editor again"
         case .pagesShowsDialog: "Pages shows a dialog; nothing was pasted. Close the dialog in Pages, then close the editor again"

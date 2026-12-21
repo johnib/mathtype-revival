@@ -76,6 +76,13 @@ public final class PagesHost: EquationHost {
     public var selectionUnknown = false
     /// Finds Pages again after it quit and came back (a crash and relaunch, #182).
     public var findPages: @MainActor () -> NSRunningApplication? = { Pages.running }
+    /// Pages is the front app now (tests replace it). Every key of a commit or a removal goes
+    /// only to Pages: a key posted with another app in front goes to that app (#191).
+    public var pagesIsFront: @MainActor () -> Bool = { true }
+    /// The paste was sent in this commit (for an honest error if Pages loses the front).
+    private var pasteSent = false
+    /// The PDF of this commit's paste.
+    private var pastedPDF: Data?
     /// Tells when Pages shows a sheet or a dialog: keys would go into it, not the text (#180).
     public var dialogs: any DialogReading = PagesDialogReader()
     /// How long to wait for Pages to answer a Cmd+C.
@@ -103,6 +110,9 @@ public final class PagesHost: EquationHost {
         self.original = original
         self.selectedLength = selectedLength
         self.target = target ?? (original == nil ? .caret : .selection)
+        pagesIsFront = { [unowned self] in
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == self.app.processIdentifier
+        }
         // The held keys go only to this Pages (also after a relaunch: `app` is read each
         // time) or to our own app (#186).
         if let hold = keyboardHold as? KeyboardHold {
@@ -131,6 +141,7 @@ public final class PagesHost: EquationHost {
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         var t = StepTimes()
         defer { log?("commit times (ms): \(t)") }
+        pasteSent = false
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
@@ -164,12 +175,13 @@ public final class PagesHost: EquationHost {
         try await settleCopies()
         try refuseIfPagesShowsADialog()
         EquationClipboard.write(pdf, to: pb)
-        try keys.send(.paste)
+        pastedPDF = pdf.data
+        try sendToPages(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
         // The caret is after the U+200B: Left, then Shift+Left selects the picture. The paste
         // not handled in time: its result is not known, say so (#188).
         guard try await waitForSelection(false) != false else {
-            target = .caret
+            pasteNotConfirmed(pdf)
             throw PagesBridgeError.insertNotConfirmed
         }
         t.mark("paste")
@@ -180,13 +192,16 @@ public final class PagesHost: EquationHost {
             target = .caret
             throw PagesBridgeError.pagesShowedDialogDuringInsert
         }
-        try keys.send(.left)
-        try keys.send(.shiftLeft)
+        try sendToPages(.left)
+        try sendToPages(.shiftLeft)
         var inherited = false
         do {
             // The shift must go on the picture, not on the caret before Shift+Left is handled.
             switch try await waitForSelection(true) {
-            case false: throw PagesBridgeError.axTimeout("Pages to select the picture (Shift+Left)")
+            case false:
+                // Pages did not handle Shift+Left: maybe not the paste either. Not known (#191).
+                pasteNotConfirmed(pdf)
+                throw PagesBridgeError.insertNotConfirmed
             case nil: try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
             case true: break
             }
@@ -195,36 +210,63 @@ public final class PagesHost: EquationHost {
             t.mark("shift")
             log?("baseline shift on the picture: \(r.before) -> \(r.after)")
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
+        } catch PagesBridgeError.insertNotConfirmed {
+            throw PagesBridgeError.insertNotConfirmed
+        } catch let e as PagesBridgeError where e.isLostFront {
+            pasteNotConfirmed(pdf)
+            throw e
         } catch {
             // The picture is in; do not leave it selected (the next key would replace it).
-            try? keys.send(.right)
-            try? keys.send(.right)
+            try? sendToPages(.right)
+            try? sendToPages(.right)
             target = .lastInsert
             lastInsertPDF = pdf.data
             throw PagesBridgeError.insertedButNotFinished("its baseline could not be set (\(error))")
         }
         // Right: the caret after the picture; Right: after the U+200B (its shift is 0).
-        try keys.send(.right)
+        try sendToPages(.right)
         target = .lastInsert
         lastInsertPDF = pdf.data
         if inherited {
             // The paste took a shift from the text before (the picture's "before" was not 0): the
             // U+200B has it too, and the text typed after it would take it, then the next
             // equation (#149). Select the U+200B and set 0.
-            try keys.send(.shiftRight)
+            try sendToPages(.shiftRight)
             do {
                 guard try await waitForSelection(true) != false else {
                     throw PagesBridgeError.axTimeout("Pages to select the U+200B (Shift+Right)")
                 }
                 let r = try shifter.apply(points: 0, pid: app.processIdentifier)
                 log?("baseline shift on the U+200B: \(r.before) -> \(r.after)")
+            } catch let e as PagesBridgeError where e.isLostFront {
+                throw e
             } catch {
-                try? keys.send(.right)
+                try? sendToPages(.right)
                 throw PagesBridgeError.insertedButNotFinished(
                     "the shift after it could not be reset; text typed next may sit too low (\(error))")
             }
         }
-        try keys.send(.right)
+        try sendToPages(.right)
+    }
+
+    /// The paste was sent, its result is not known: the next commit checks with Cmd+C whether
+    /// our picture is before the caret (`.lastInsert`) and replaces it only then, so it never
+    /// goes in twice and never replaces anything else.
+    func pasteNotConfirmed(_ pdf: EquationPDF) {
+        target = .lastInsert
+        lastInsertPDF = pdf.data
+    }
+
+    /// Sends `key` to Pages, only while Pages is the front app. With another app in front the
+    /// key would go there (the user switched apps right after Cmd+W, #191): stop instead.
+    func sendToPages(_ key: KeySender.Key) throws {
+        guard pagesIsFront() else {
+            log?("Pages is no longer in front: stop")
+            if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // checked next time
+            throw PagesBridgeError.pagesLostFront(pasted: pasteSent)
+        }
+        try keys.send(key)
+        if key == .paste { pasteSent = true }
     }
 
     /// Pages quit since the editor opened: use the Pages that runs now, if any. Its document
@@ -265,7 +307,7 @@ public final class PagesHost: EquationHost {
         switch selected {
         case true?:
             log?("a selection the open could not read: insert after it, nothing replaced")
-            try keys.send(.right)
+            try sendToPages(.right)
             selectionUnknown = false
             return true
         case false?:
@@ -285,13 +327,13 @@ public final class PagesHost: EquationHost {
     /// (#109), and a paste over it took the old picture's shift.
     func deleteSelection() async throws {
         guard target == .selection else { return }
-        try keys.send(.right)
+        try sendToPages(.right)
         // Only the picture was selected: its U+200B may follow. Look now, with the caret right
         // after the picture (a stable anchor): after the Backspace, at the end of the document
         // the caret went back before the letter in front of the picture, and the look's Left
         // put the paste there (#179).
         if selectedLength < 2 { try await dropZeroWidthSpaceAhead(pictureBefore: true) }
-        for _ in 0..<max(selectedLength, 1) { try keys.send(.backspace) }
+        for _ in 0..<max(selectedLength, 1) { try sendToPages(.backspace) }
         target = .caret
     }
 
@@ -307,7 +349,7 @@ public final class PagesHost: EquationHost {
     @discardableResult
     func dropZeroWidthSpaceAhead(pictureBefore: Bool) async throws -> Bool {
         let start = ContinuousClock.now
-        try keys.send(.shiftRight)
+        try sendToPages(.shiftRight)
         if try await waitForSelection(true) == false { return false }
         // The first Cmd+C after Pages comes to the front can take over a second (#132).
         var copied = try await copy(timeout: objectCopyTimeout)
@@ -318,8 +360,8 @@ public final class PagesHost: EquationHost {
         let isZW = text == [zw] || (text.count == 2 && text[1] == zw && text[0] != zw)
         log?("U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), \(text.count) characters, U+200B: \(isZW ? "yes" : "no")")
         if isZW {
-            try keys.send(.right)
-            try keys.send(.backspace)
+            try sendToPages(.right)
+            try sendToPages(.backspace)
             log?("the old picture's U+200B removed")
             return true
         }
@@ -327,7 +369,7 @@ public final class PagesHost: EquationHost {
             log?("the selection in Pages is not what was expected: nothing deleted")
             throw PagesBridgeError.selectionChanged
         }
-        try keys.send(.left)
+        try sendToPages(.left)
         return false
     }
 
@@ -427,8 +469,8 @@ public final class PagesHost: EquationHost {
         switch target {
         case .lastInsert:
             // The picture and its U+200B.
-            try keys.send(.shiftLeft)
-            try keys.send(.shiftLeft)
+            try sendToPages(.shiftLeft)
+            try sendToPages(.shiftLeft)
             target = .selection
             selectedLength = 2
             // Nothing selected (the caret is at the start of the text): not our picture.
@@ -442,7 +484,7 @@ public final class PagesHost: EquationHost {
             if !copied { copied = try await settleCopies() } // a late answer decides too (#175)
             guard copied else {
                 log?("Pages did not answer Cmd+C: nothing changed")
-                try keys.send(.right)
+                try sendToPages(.right)
                 target = .lastInsert
                 throw PagesBridgeError.noCopyAnswer
             }
@@ -450,13 +492,13 @@ public final class PagesHost: EquationHost {
                   PagesSelection.equationPDF(on: pasteboard)?.contents.equation == last,
                   !Self.hasMoreThanThePicture(pasteboard) else {
                 log?("the caret moved since the last commit: insert at the caret")
-                try keys.send(.right)
+                try sendToPages(.right)
                 target = .caret
                 return false
             }
         case .object where selectionUnchanged:
             target = .caret
-            try keys.send(.backspace)
+            try sendToPages(.backspace)
             try await dropZeroWidthSpaceAfterCaret()
             return true
         case .object:
@@ -483,7 +525,7 @@ public final class PagesHost: EquationHost {
                 log?("the selection in Pages changed: nothing deleted")
                 throw PagesBridgeError.selectionChanged
             }
-            try keys.send(.backspace)
+            try sendToPages(.backspace)
             try await dropZeroWidthSpaceAfterCaret()
             return true
         case .caret, .selection: break
@@ -497,7 +539,7 @@ public final class PagesHost: EquationHost {
     /// `settleCopies`.
     func copy(timeout: TimeInterval) async throws -> Bool {
         let start = pasteboard.changeCount
-        if try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: timeout) { return true }
+        if try await Self.copySelection(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout) { return true }
         unansweredCopy = start
         return false
     }
@@ -661,4 +703,11 @@ struct StepTimes: CustomStringConvertible {
         let total = Int((ContinuousClock.now - start) / .milliseconds(1))
         return (steps.map { "\($0.0) \($0.1)" } + ["total \(total)"]).joined(separator: ", ")
     }
+}
+
+/// The host's keys, through its front check (for the static Cmd+C helper).
+@MainActor
+struct FrontGuardedKeys: KeySending {
+    let host: PagesHost
+    func send(_ key: KeySender.Key) throws { try host.sendToPages(key) }
 }
