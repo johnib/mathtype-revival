@@ -139,6 +139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         holdKeysForOpen()
         let started = editAgain.start { [weak self] in
             guard let self else { return }
+            // The open is done (the editor shown, or the hold already ended on a failure).
+            defer { self.openKeys.opened() }
             // A Close and Return may still be pasting into Pages: let it finish first.
             await self.editor?.commitTask?.value
             if let editor = self.editor, editor.window?.isVisible == true || editor.isParked {
@@ -182,22 +184,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         h.passesHotKey = false
         return h
     }()
-    private var openHoldCount = 0
+    /// Ends the hold when the open is done, not on a fixed timer (#204).
+    private lazy var openKeys = OpenKeyHold(openHold)
 
     private func holdKeysForOpen() {
-        openHoldCount += 1
-        let n = openHoldCount
-        openHold.hold()
-        // Never hold the keyboard for long, whatever happens to the open.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            guard let self, self.openHoldCount == n else { return }
-            self.releaseOpenHold()
-        }
+        openKeys.begin()
     }
 
     private func releaseOpenHold() {
         let keptCount = openHold.kept.count
-        openHold.release()
+        openKeys.end()
         if keptCount > 0 { note("keys typed during the open: \(keptCount), typed again") }
     }
 

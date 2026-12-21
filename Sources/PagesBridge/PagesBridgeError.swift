@@ -12,7 +12,11 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
     case axElementNotFound(String)
     case axTimeout(String)
     case axCall(String, AXError)
+    /// A field did not take our value. Only for our own values (the Baseline Shift points):
+    /// the description goes to the public log.
     case valueMismatch(expected: String, actual: String)
+    /// Pages' equation dialog did not read back the LaTeX; lengths only, never the text (#206).
+    case equationTextNotTaken(expectedLength: Int, actualLength: Int)
     case selectionNotOnlyEquation
     /// Pages shows a sheet or dialog: nothing was pasted (#180).
     case pagesShowsDialog
@@ -49,6 +53,8 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
         case .axTimeout(let w): "timeout waiting for \(w)"
         case .axCall(let w, let e): "\(w) -> AXError \(e.rawValue)"
         case .valueMismatch(let e, let a): "field reads \(a), expected \(e)"
+        case .equationTextNotTaken(let e, let a):
+            "Pages' equation field did not take the LaTeX (it reads \(a) characters, expected \(e))"
         case .selectionNotOnlyEquation: "the selection has more than the equation in it"
         case .pagesLostFront(let pasted):
             pasted
