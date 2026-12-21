@@ -376,7 +376,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Load from Default Settings…: the factory styles, sizes and spacing for this equation,
     /// after a confirm.
     @objc public func loadFactoryPreferences(_ sender: Any?) {
-        let alert = NSAlert()
+        let alert = AppAlert.make()
         alert.messageText = "Load the default settings?"
         alert.informativeText = "This equation gets the factory styles, sizes and spacing. "
             + "The preferences for new equations do not change."
@@ -441,7 +441,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func showError(_ text: String) {
-        let alert = NSAlert()
+        let alert = AppAlert.make()
         alert.messageText = text
         alert.addButton(withTitle: "OK")
         _ = Presentation.presenter.runModal(alert)
