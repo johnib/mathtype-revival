@@ -24,5 +24,7 @@ let package = Package(
         // Seeded property and fuzz tests over the model, layout and export.
         .testTarget(name: "PropertyTests", dependencies: ["MathCore", "MathLayout", "MathExport"]),
         .testTarget(name: "PagesBridgeTests", dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI"]),
+        // Runs the built mtr binary; the dependency makes `swift test` build it first.
+        .testTarget(name: "MtrTests", dependencies: ["mtr", "MathCore"]),
     ]
 )

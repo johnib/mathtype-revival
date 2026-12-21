@@ -2,17 +2,29 @@ import Foundation
 import MathCore
 import MathExport
 
-let usage = """
-usage: mtr render <eq.json> <out.pdf|out.png>
-       mtr dump <in.pdf>
-       mtr latex <eq.json|eq.pdf>
-       mtr mathml <eq.json|eq.pdf>
+/// Each command: its arguments and what it does. The order is the order of the usage text.
+let commands: KeyValuePairs = [
+    "render": ("<eq.json> <out.pdf|out.png>",
+               "lays out the equation JSON and writes a PDF (with the payload) or a PNG (4x)."),
+    "dump": ("<in.pdf>", "prints the payload JSON, the page size and the descent of an equation PDF."),
+    "latex": ("<eq.json|eq.pdf>", "prints the equation as LaTeX (math mode, no $)."),
+    "mathml": ("<eq.json|eq.pdf>", "prints the equation as presentation MathML."),
+]
 
-render  lays out the equation JSON and writes a PDF (with the payload) or a PNG (4x).
-dump    prints the payload JSON, the page size and the descent of an equation PDF.
-latex   prints the equation as LaTeX (math mode, no $).
-mathml  prints the equation as presentation MathML.
+let usage = """
+usage: \(commands.map { "mtr \($0.key) \($0.value.0)" }.joined(separator: "\n       "))
+       mtr --version
+       mtr help | -h | --help
+
+\(commands.map { $0.key.padding(toLength: 8, withPad: " ", startingAt: 0) + $0.value.1 }.joined(separator: "\n"))
+
+Add -h to a command for its usage.
 """
+
+/// The usage of one command, for `mtr <command> -h`.
+func usage(of command: String) -> String? {
+    commands.first { $0.key == command }.map { "usage: mtr \($0.key) \($0.value.0)\n\n\($0.value.1)" }
+}
 
 /// An equation from a JSON file, or from the payload of one of our PDFs.
 func loadEquation(_ path: String) -> Equation {
@@ -31,8 +43,12 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
 
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
-case "-h", "--help":
+case "help", "-h", "--help":
     print(usage)
+case "--version":
+    print("mtr \(ReleaseVersion.version)")
+case let command? where args.count == 2 && ["-h", "--help"].contains(args[1]) && usage(of: command) != nil:
+    print(usage(of: command)!)
 case "render" where args.count == 3:
     let input = URL(fileURLWithPath: args[1]), output = URL(fileURLWithPath: args[2])
     do {
