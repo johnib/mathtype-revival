@@ -112,6 +112,7 @@ private final class Fake {
         host.pasteboard = pasteboard
         host.isTrusted = { true }
         host.isRunning = { _ in true }
+        host.dialogs = FakeDialogs()
         host.activator = {}
         host.pasteSettle = 0
         host.copyTimeout = 0.2
@@ -1180,4 +1181,105 @@ private final class PendingAwareSelection: SelectionReading {
     #expect(f.keys.sent.isEmpty)
     try await f.host.removeEquation()
     #expect(f.keys.sent.isEmpty)
+}
+
+/// Pages' sheets and dialogs, faked.
+@MainActor
+final class FakeDialogs: DialogReading {
+    var shows = false
+    func showsDialog(pid: pid_t) -> Bool? { shows }
+}
+
+/// #180: Pages shows a sheet (its close sheet after a Cmd+W that reached it). Keys would go
+/// into the sheet: nothing is sent, and the error says nothing was pasted.
+@MainActor
+@Test func noKeysWhilePagesShowsADialog() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let dialogs = FakeDialogs()
+    dialogs.shows = true
+    f.host.dialogs = dialogs
+    await #expect(throws: PagesBridgeError.pagesShowsDialog) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent.isEmpty)
+}
+
+/// #182: Pages crashed and came back while the editor was open. The close used the old,
+/// dead Pages ("Pages is not running"). It now uses the Pages that runs, at its caret, after
+/// any selection (the restored document does not have our old picture).
+@MainActor
+@Test func aCommitAfterAPagesRelaunchGoesToTheNewPages() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    try await f.host.commit(pdf("x"))
+    #expect(f.host.target == .lastInsert)
+    f.keys.sent = []
+    var relaunched = false
+    f.host.isRunning = { _ in relaunched }
+    f.host.findPages = { relaunched = true; return .current }
+    try await f.host.removeEquation() // our picture is not in the new Pages: nothing deleted
+    #expect(f.keys.sent.isEmpty)
+    #expect(f.host.target == .caret)
+    try await f.host.commit(pdf("y"))
+    #expect(f.keys.sent == commitKeys)
+}
+
+/// #180: a sheet comes up in Pages during the paste. The keys after it would go into the sheet
+/// (they cleared its Save As field on screen): stop, and do not say the equation is in.
+@MainActor
+@Test func aDialogDuringThePasteStopsTheCommit() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let dialogs = FakeDialogs()
+    f.host.dialogs = dialogs
+    let seen = f.keys.onSend
+    f.keys.onSend = { key in
+        seen?(key)
+        if key == .paste { dialogs.shows = true }
+    }
+    await #expect(throws: PagesBridgeError.pagesShowedDialogDuringInsert) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent == [.paste])
+    #expect(f.host.target == .caret)
+}
+
+/// #188: edit again in a Pages stall. Pages had not handled Right and Backspace (the old
+/// picture still selected) when the wait gave up, and the commit went on: the paste and the
+/// shift went on the old selection, and it said nothing. Now it stops before the paste and
+/// says so; the equation stays in the editor.
+@MainActor
+@Test func editAgainStopsWhenPagesDoesNotHandleTheDelete() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selection = FixedSelection(selected: true) // the old picture stays selected
+    await #expect(throws: PagesBridgeError.keysNotHandled) { try await f.host.commit(pdf("x")) }
+    #expect(!f.keys.sent.contains(.paste))
+    #expect(f.host.target == .caret)
+}
+
+/// #188: Edit > Copy gives no answer for a while (Pages busy): the commit waits for Pages
+/// instead of going on blind, then goes on when it answers.
+@MainActor
+@Test func theCommitWaitsWhilePagesGivesNoAnswer() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 10
+    var reads = 0
+    f.host.selection = PendingAwareSelection(f.selection) { reads += 1; return reads <= 20 }
+    try await f.host.commit(pdf("x"))
+    #expect(reads > 20)
+    #expect(f.keys.sent.contains(.paste))
+}
+
+/// #188 follow-up (seen on screen): a new equation while the user has text selected in Pages.
+/// No key of ours changes that selection, so there is no caret to wait for: the paste goes
+/// on at once (it replaces the selected text), not after an 8 s wait and an error.
+@MainActor
+@Test func aNewEquationOverTheUsersSelectionDoesNotWaitForACaret() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 3
+    f.selection.selected = true // the user's text is selected
+    let start = ContinuousClock.now
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent == commitKeys)
+    #expect(ContinuousClock.now - start < .seconds(2))
 }

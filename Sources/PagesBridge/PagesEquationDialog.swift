@@ -56,7 +56,8 @@ public struct PagesEquationDialog: NativeEquationDialog {
         } catch {
             throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
         }
-        log?("native equation inserted: \(latex)")
+        // Never the LaTeX itself: the log is for the steps, not the user's content (#189).
+        log?("native equation inserted: \(latex.count) characters of LaTeX")
     }
 
     public static let cancelButtonTitle = "Cancel"

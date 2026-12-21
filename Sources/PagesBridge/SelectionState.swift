@@ -43,3 +43,30 @@ public final class MenuSelectionReader: SelectionReading {
         return enabled
     }
 }
+
+/// Whether Pages shows a sheet or a dialog (#180).
+@MainActor
+public protocol DialogReading {
+    /// true: a sheet or dialog is up; false: none; nil: cannot tell.
+    func showsDialog(pid: pid_t) -> Bool?
+}
+
+/// Reads Pages' windows: a sheet on the focused or main window, or a dialog window in front.
+public struct PagesDialogReader: DialogReading {
+    public init() {}
+
+    public func showsDialog(pid: pid_t) -> Bool? {
+        guard AXIsProcessTrusted() else { return nil }
+        let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
+        let focused = app.element(kAXFocusedWindowAttribute)
+        // Pages' close sheet ("Do you want to keep this new document?") is the focused window
+        // itself, role AXSheet (checked on screen, #180).
+        if let f = focused {
+            if f.role == "AXSheet" { return true }
+            let sub = f.string(kAXSubroleAttribute)
+            if sub == kAXDialogSubrole || sub == kAXSystemDialogSubrole { return true }
+        }
+        guard let win = app.element(kAXMainWindowAttribute) ?? focused else { return nil }
+        return win.children.contains { $0.role == "AXSheet" }
+    }
+}
