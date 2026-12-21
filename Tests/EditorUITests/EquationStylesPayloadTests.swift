@@ -55,3 +55,29 @@ private final class LoadHost: EquationHost {
     guard case .made(let pdf) = c.currentPicture() else { Issue.record("no picture"); return }
     #expect(try #require(PDFReader.read(pdf.data)?.equation).styles == nil)
 }
+
+/// #436: Size > Define and Define Spacing with "Use for new equations" off are the equation's own
+/// too: in the payload, and back when it is opened again.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func equationOnlySizesAndSpacingGoIntoThePayloadAndComeBack() throws {
+    let settings = EditorSettings(defaults: testDefaults("sizes436"))
+    let first = EditorWindowController(host: LoadHost(nil), settings: settings)
+    first.equationView.insertText("ab", replacementRange: NSRange(location: NSNotFound, length: 0))
+    var sizes = settings.sizes
+    sizes.percent[.symbol] = 250
+    sizes.fullPoints = 14
+    settings.setSizes(sizes, forNewEquations: false)
+    var spacing = settings.spacing
+    spacing[.lineSpacing] = 200
+    settings.setSpacing(spacing, forNewEquations: false)
+    guard case .made(let pdf) = first.currentPicture() else { Issue.record("no picture"); return }
+    let saved = try #require(PDFReader.read(pdf.data)?.equation)
+
+    _ = EditorWindowController(host: LoadHost(saved), settings: settings)
+    #expect(settings.sizes.percent[.symbol] == 250 && settings.sizes.fullPoints == 14)
+    #expect(settings.spacing[.lineSpacing] == 200)
+
+    _ = EditorWindowController(host: LoadHost(nil), settings: settings)
+    #expect(settings.sizes == EditorSettings.factorySizes)
+    #expect(settings.spacing[.lineSpacing] == SpacingDimension.lineSpacing.factoryValue)
+}
