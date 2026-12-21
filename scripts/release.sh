@@ -1,5 +1,5 @@
 #!/bin/bash
-# Release package: build/MathTypeRevival.app (scripts/bundle.sh: release build, signed with
+# Release package: build/MathTypeRevival.app with mtr inside (scripts/bundle.sh: release build, signed with
 # "MathType Revival Local Signing" if the keychain has it, else ad-hoc), zipped into
 # build/MathTypeRevival-<version>.zip with LICENSE and NOTICE beside the app. Prints the SHA-256
 # and writes it next to the zip.
@@ -9,14 +9,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PRODUCT=MathTypeRevival
-VERSION=$(sed -n 's/^VERSION=\(.*\)$/\1/p' scripts/bundle.sh)
-[ -n "$VERSION" ] || { echo "release.sh: cannot read VERSION from scripts/bundle.sh" >&2; exit 1; }
+VERSION=$(scripts/version.sh)
 
 scripts/bundle.sh
 
 APP="build/$PRODUCT.app"
 codesign --verify --strict --deep "$APP"
 codesign -dvv "$APP" 2>&1 | grep -E '^(Identifier|Authority|Signature)=' || true
+# The bundled mtr reports the same version as the app.
+MTR_VERSION=$("$APP/Contents/MacOS/mtr" --version)
+[ "$MTR_VERSION" = "mtr $VERSION" ] || { echo "release.sh: mtr says \"$MTR_VERSION\", expected mtr $VERSION" >&2; exit 1; }
 
 ZIP="build/$PRODUCT-$VERSION.zip"
 rm -f "$ZIP" "$ZIP.sha256"

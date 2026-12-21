@@ -67,6 +67,7 @@ swift run mtr render eq.json out.pdf    # or out.png
 swift run mtr dump in.pdf               # the equation data and the descent of an equation PDF
 swift run mtr latex eq.json             # also reads an equation PDF
 swift run mtr mathml eq.json            # also reads an equation PDF
+swift run mtr --version                 # the version; the release app has mtr in Contents/MacOS
 ```
 
 ## Documents for contributors

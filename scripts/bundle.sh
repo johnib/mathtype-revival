@@ -1,5 +1,6 @@
 #!/bin/bash
-# Release build -> build/MathTypeRevival.app (menu bar app).
+# Release build -> build/MathTypeRevival.app (menu bar app), with the mtr CLI in
+# Contents/MacOS/mtr (the cask links it onto the PATH).
 # Signing: the identity "MathType Revival Local Signing" if the keychain has it (see CONTRIBUTING.md),
 # else ad-hoc. Accessibility permission follows a stable signature, so with the local identity
 # the permission stays across rebuilds; an ad-hoc build must be allowed again each time (#26).
@@ -9,7 +10,10 @@ cd "$(dirname "$0")/.."
 
 PRODUCT=MathTypeRevival
 BUNDLE_ID=com.example.mathtyperevival
-VERSION=0.1.0
+VERSION=$(scripts/version.sh)
+# CFBundleVersion: a build number that only goes up (the commit count), unless BUILD_NUMBER is set.
+BUILD_NUMBER=${BUILD_NUMBER:-$(git rev-list --count HEAD)}
+[[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || { echo "bundle.sh: BUILD_NUMBER must be a whole number" >&2; exit 1; }
 # The display name lives in one place: AppInfo.name in Sources/EditorUI/AppInfo.swift.
 APP_NAME=$(sed -n 's/.*static let name = "\(.*\)".*/\1/p' Sources/EditorUI/AppInfo.swift)
 [ -n "$APP_NAME" ] || { echo "bundle.sh: cannot read AppInfo.name" >&2; exit 1; }
@@ -18,12 +22,14 @@ COPYRIGHT=$(sed -n 's/^\(Copyright (c) .*\)$/\1/p' LICENSE | head -1)
 [ -n "$COPYRIGHT" ] || { echo "bundle.sh: cannot read the copyright line from LICENSE" >&2; exit 1; }
 
 swift build -c release --product "$PRODUCT"
-BIN="$(swift build -c release --show-bin-path)/$PRODUCT"
+swift build -c release --product mtr
+BIN_DIR="$(swift build -c release --show-bin-path)"
 
 APP="build/$PRODUCT.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/$PRODUCT"
+cp "$BIN_DIR/$PRODUCT" "$APP/Contents/MacOS/$PRODUCT"
+cp "$BIN_DIR/mtr" "$APP/Contents/MacOS/mtr"
 cp LICENSE NOTICE "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -39,7 +45,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key><string>$APP_NAME</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
@@ -52,12 +58,15 @@ PLIST
 
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 SIGN_IDENTITY="MathType Revival Local Signing"
+# The nested mtr is signed first, then the app around it.
 if security find-identity -p codesigning | grep -qF "\"$SIGN_IDENTITY\""; then
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP/Contents/MacOS/mtr"
     codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
     echo "signed with \"$SIGN_IDENTITY\""
 else
+    codesign --force --sign - --timestamp=none "$APP/Contents/MacOS/mtr"
     codesign --force --sign - --timestamp=none "$APP"
     echo "signed ad-hoc (no \"$SIGN_IDENTITY\" identity; Accessibility must be allowed again after each build)"
 fi
-codesign --verify --strict "$APP"
-echo "built $APP ($APP_NAME $VERSION)"
+codesign --verify --strict --deep "$APP"
+echo "built $APP ($APP_NAME $VERSION, build $BUILD_NUMBER)"
