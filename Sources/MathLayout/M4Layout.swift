@@ -290,7 +290,10 @@ extension LinearLayout {
         }
         var rowY = [0.0]
         for r in 1..<max(rows, 1) {
-            rowY.append(rowY[r - 1] - max(rowSpacing * points / 100, rowD[r - 1] + rowA[r] + minGap))
+            // Format > Line Spacing… on a pile line: its own spacing from the line above (#219).
+            var spacingAbove = rowSpacing
+            if case .pile = t.kind, let s = t.slots[r].lineSpacing, s.isFinite { spacingAbove = min(max(s, 0), 1000) }
+            rowY.append(rowY[r - 1] - max(spacingAbove * points / 100, rowD[r - 1] + rowA[r] + minGap))
         }
         let top = rowA[0], bottom = rowY[rows - 1] - rowD[rows - 1]
         let shift: Double = switch t.verticalAlignment {
@@ -438,6 +441,7 @@ extension LinearLayout {
         if let w = MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
             x += w - p.runs[last].advance
             p.runs[last].advance = w
+            p.runs[last].isExplicitSpace = true
         }
         guard let mf else { p.width = x; p.inkOnBaselineIfNone(); return p }
         // Define Spacing, Prime height: primes move up by the change from the factory value (#157).

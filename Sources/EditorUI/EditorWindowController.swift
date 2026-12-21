@@ -80,6 +80,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView = EquationView(frame: NSRect(x: 0, y: 0, width: b.width, height: b.height - h))
         equationView.layoutEngine = settings.layout
         equationView.zoom = settings.zoom
+        equationView.workspacePreferences = settings.workspacePreferences
+        equationView.keys.setTable(settings.keyTable)
+        equationView.fenceDefaults = settings.fenceDefaults
+        equationView.showAll = settings.workspace.showAll
+        equationView.showNesting = settings.workspace.showNesting
         equationScrollView = EquationScrollView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h),
                                                 equationView: equationView)
         equationScrollView.autoresizingMask = [.width, .height]
@@ -100,16 +105,29 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         super.init(window: window)
 
         equationView.onChange = { [weak self] _ in self?.updateStatus() }
+        equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
-        equationView.onCopy = { [weak self] pdf in
-            guard let pasteboard = self?.host.copyPasteboard else { return }
-            EquationClipboard.write(pdf, to: pasteboard)
+        equationView.onCopy = { [weak self] pdf, equation in
+            guard let self else { return }
+            let pasteboard = self.host.copyPasteboard
+            // Cut and Copy Preferences (#222): a translation as text, else the equation object.
+            if let text = self.settings.copyPreferences.text(for: equation, functions: self.settings.functionNames) {
+                CopyAsText.write(text, to: pasteboard)
+            } else {
+                EquationClipboard.write(pdf, to: pasteboard)
+            }
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() { equationView.load(eq) }
+        // Edit Color Menu > Set as default: a new equation types in that color (#234).
+        if equationView.state.equation.root.items.isEmpty, let c = settings.defaultEquationColor { equationView.applyColor(c) }
         settings.onChange = { [weak self] in
             guard let self else { return }
             self.equationView.layoutEngine = self.settings.layout
+            self.equationView.workspacePreferences = self.settings.workspacePreferences
+            self.ruler?.units = self.settings.workspacePreferences.rulerUnits
+            self.equationView.keys.setTable(self.settings.keyTable)
+            self.updateStatus()
         }
         updateStatus()
         installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
@@ -161,6 +179,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(EquationView.alignAtCenter(_:)), #selector(EquationView.alignAtBottom(_:)),
         #selector(EquationView.addRowAbove(_:)),
         #selector(EquationView.setColorFromMenu(_:)), #selector(EquationView.otherColor(_:)),
+        #selector(EquationView.lineSpacing(_:)), #selector(EquationView.fenceAlignment(_:)),
+        #selector(EquationView.toggleInlineEquation(_:)), #selector(EquationView.resetNudge(_:)),
         #selector(EquationView.addRowBelow(_:)), #selector(EquationView.addColumnLeft(_:)),
         #selector(EquationView.addColumnRight(_:)), #selector(EquationView.deleteRow(_:)),
         #selector(EquationView.deleteColumn(_:)), #selector(EquationView.changeMatrix(_:)),
@@ -172,8 +192,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(defineStyles(_:)), #selector(defineSizes(_:)), #selector(defineSpacing(_:)),
         #selector(setZoomFromMenu(_:)), #selector(otherZoom(_:)),
         #selector(toggleToolbarPart(_:)), #selector(toggleToolbar(_:)), #selector(toggleRuler(_:)),
+        #selector(toggleShowAll(_:)), #selector(toggleShowNesting(_:)),
         #selector(loadFactoryPreferences(_:)), #selector(loadPreferencesForNewEquations(_:)),
         #selector(savePreferencesForNewEquations(_:)),
+        #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)), #selector(loadRecentPreferences(_:)),
+        #selector(cutCopyPreferences(_:)), #selector(functionsRecognized(_:)), #selector(workspacePreferences(_:)),
+        #selector(editColorMenu(_:)), #selector(customizeKeyboard(_:)),
     ])
 
     /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
@@ -232,6 +256,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func alignLeft(_ sender: Any?) { route(#selector(EquationView.alignLeft(_:)), sender) }
     @objc public func alignCenter(_ sender: Any?) { route(#selector(EquationView.alignCenter(_:)), sender) }
     @objc public func alignRight(_ sender: Any?) { route(#selector(EquationView.alignRight(_:)), sender) }
+    @objc public func lineSpacing(_ sender: Any?) { route(#selector(EquationView.lineSpacing(_:)), sender) }
+    @objc public func fenceAlignment(_ sender: Any?) { route(#selector(EquationView.fenceAlignment(_:)), sender) }
+    @objc public func toggleInlineEquation(_ sender: Any?) { route(#selector(EquationView.toggleInlineEquation(_:)), sender) }
+    @objc public func resetNudge(_ sender: Any?) { route(#selector(EquationView.resetNudge(_:)), sender) }
     @objc public func setColorFromMenu(_ sender: NSMenuItem) { route(#selector(EquationView.setColorFromMenu(_:)), sender) }
     @objc public func otherColor(_ sender: Any?) { route(#selector(EquationView.otherColor(_:)), sender) }
     @objc public func alignAtEquals(_ sender: Any?) { route(#selector(EquationView.alignAtEquals(_:)), sender) }
@@ -255,7 +283,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The status bar text for the current state.
     public var statusText: String {
         StatusText.make(state: equationView.state, zoom: equationView.zoom, sizes: settings.sizes,
-                        pendingPrefix: equationView.keys.pendingPrefixDescription)
+                        pendingPrefix: equationView.keys.pendingPrefixDescription, functions: settings.functionNames,
+                        colorNames: settings.menuColors)
     }
 
     /// The status text, with the Color swatch (■) drawn in the color (#164).
@@ -319,9 +348,26 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         setWorkspace(w)
     }
 
-    /// Shows the toolbar parts and the ruler of `workspace` and keeps it for the next window.
+    /// View > Show All (Shift+Cmd+Y): MathType spaces in gray, in the editor only (#220).
+    @objc public func toggleShowAll(_ sender: Any?) {
+        var w = settings.workspace
+        w.showAll.toggle()
+        setWorkspace(w)
+    }
+
+    /// View > Show Nesting (Shift+Cmd+N): gray, recessed slot backgrounds, in the editor only (#220).
+    @objc public func toggleShowNesting(_ sender: Any?) {
+        var w = settings.workspace
+        w.showNesting.toggle()
+        setWorkspace(w)
+    }
+
+    /// Shows the toolbar parts, the ruler and the Show modes of `workspace` and keeps it for the
+    /// next window.
     public func setWorkspace(_ workspace: EditorSettings.Workspace) {
         settings.setWorkspace(workspace)
+        equationView.showAll = workspace.showAll
+        equationView.showNesting = workspace.showNesting
         layoutChrome()
     }
 
@@ -345,6 +391,71 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// Save to Preferences for New Equations.
     @objc public func savePreferencesForNewEquations(_ sender: Any?) { settings.saveForNewEquations() }
+
+    /// Asks where to save a preferences file (nil: cancelled). Tests replace it.
+    public var savePreferencesPrompt: () -> URL? = {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Equation Preferences." + EditorSettings.preferencesFileExtension
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Asks for a preferences file to load (nil: cancelled). Tests replace it.
+    public var openPreferencesPrompt: () -> URL? = {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Equation Preferences > Save to File… (MN7): this equation's styles, sizes and spacing (#222).
+    @objc public func savePreferencesToFile(_ sender: Any?) {
+        guard let url = savePreferencesPrompt() else { return }
+        do {
+            try settings.preferencesFileData().write(to: url, options: .atomic)
+            settings.noteRecentPreferenceFile(url)
+        } catch { showError("The preferences file could not be saved.") }
+    }
+
+    /// Equation Preferences > Load from File… (MN7): the file's styles, sizes and spacing for this
+    /// equation and for new equations (MathType 7: only Shift with a recent file limits it to this
+    /// equation) (#222).
+    @objc public func loadPreferencesFromFile(_ sender: Any?) {
+        guard let url = openPreferencesPrompt() else { return }
+        loadPreferences(from: url, forNewEquations: true)
+    }
+
+    /// Preferences > a recent preference file: loads it; with Shift, for this equation only (MN7).
+    @objc public func loadRecentPreferences(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        let shift = NSApp?.currentEvent?.modifierFlags.contains(.shift) == true
+        loadPreferences(from: URL(fileURLWithPath: path), forNewEquations: !shift)
+    }
+
+    private func loadPreferences(from url: URL, forNewEquations: Bool) {
+        guard let data = try? Data(contentsOf: url),
+              (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
+            showError("This file is not an equation preferences file.")
+            return
+        }
+        settings.noteRecentPreferenceFile(url)
+    }
+
+    private func showError(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.addButton(withTitle: "OK")
+        _ = Presentation.presenter.runModal(alert)
+    }
+
+    /// Preferences > Customize Keyboard… (#234).
+    @objc public func customizeKeyboard(_ sender: Any?) { present(CustomizeKeyboardDialog(settings: settings)) }
+
+    /// Format > Color > Edit Color Menu… (#234).
+    @objc public func editColorMenu(_ sender: Any?) { present(EditColorMenuDialog(settings: settings)) }
+
+    @objc public func functionsRecognized(_ sender: Any?) { present(FunctionsRecognizedDialog(settings: settings)) }
+    @objc public func cutCopyPreferences(_ sender: Any?) { present(CutCopyPreferencesDialog(settings: settings)) }
+    @objc public func workspacePreferences(_ sender: Any?) { present(WorkspacePreferencesDialog(settings: settings)) }
 
     // MARK: Define and Other dialogs
 
@@ -404,6 +515,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             item.state = settings.workspace.toolbar ? .on : .off
         case #selector(toggleRuler(_:)):
             item.state = settings.workspace.ruler ? .on : .off
+        case #selector(toggleShowAll(_:)):
+            item.state = settings.workspace.showAll ? .on : .off
+        case #selector(toggleShowNesting(_:)):
+            item.state = settings.workspace.showNesting ? .on : .off
         default: break
         }
         return openDialog == nil
@@ -451,6 +566,23 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             }
             if let self, self.commitGeneration == generation { self.commitTask = nil }
         }
+    }
+
+    /// Runs `work` as the running commit, after any before it: Cmd+E's edit-again, File >
+    /// Update and a close wait for it (the native Pages insert, #243).
+    public func runAsCommit(_ work: @escaping @MainActor () async throws -> Void) async throws {
+        let previous = commitTask
+        commitGeneration += 1
+        let generation = commitGeneration
+        var failure: Error?
+        let task = Task { @MainActor in
+            await previous?.value
+            do { try await work() } catch { failure = error }
+        }
+        commitTask = task
+        await task.value
+        if commitGeneration == generation { commitTask = nil }
+        if let failure { throw failure }
     }
 
     /// Commits are serialized: one waits for the one before it (#74). A close during File >

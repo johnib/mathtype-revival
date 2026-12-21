@@ -23,31 +23,9 @@ public enum PaletteRouter {
     }
 }
 
-/// The color area of the status bar: "Color:" and a swatch (black, the default).
-@MainActor
-final class StatusColorView: NSView {
-    var color: NSColor = .black { didSet { needsDisplay = true } }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let s = NSAttributedString(string: "Color:", attributes: [
-            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
-        let sz = s.size()
-        s.draw(at: NSPoint(x: 0, y: (bounds.height - sz.height) / 2))
-        let sw = NSRect(x: sz.width + 4, y: (bounds.height - 10) / 2, width: 14, height: 10)
-        color.setFill()
-        sw.fill()
-        NSColor.gray.setStroke()
-        NSBezierPath(rect: sw.insetBy(dx: 0.5, dy: 0.5)).stroke()
-    }
-
-    override func accessibilityLabel() -> String? { "Color" }
-}
-
 public extension EditorWindowController {
-    /// Adds the MathType toolbar and the ruler (#40) above the equation view and
-    /// the Color area to the status bar, and routes palette picks to the equation view.
+    /// Adds the MathType toolbar and the ruler (#40) above the equation view, and routes palette
+    /// picks to the equation view.
     func installPalettes() {
         guard let window, let content = window.contentView,
               !content.subviews.contains(where: { $0 is PaletteToolbarView }) else { return }
@@ -61,6 +39,7 @@ public extension EditorWindowController {
         let ruler = RulerView(frame: NSRect(x: 0, y: 0, width: b.width, height: RulerView.height))
         ruler.autoresizingMask = [.width, .minYMargin]
         ruler.zoom = equationView.zoom
+        ruler.units = settings.workspacePreferences.rulerUnits
         ruler.originX = equationView.margin.x
         content.addSubview(toolbar)
         content.addSubview(ruler)
@@ -78,24 +57,19 @@ public extension EditorWindowController {
             MainActor.assumeIsolated { self?.syncRulerOrigin() }
         }
 
-        let colorView = StatusColorView(frame: NSRect(x: b.width - 70, y: 3, width: 62, height: statusLabel.frame.height))
-        colorView.autoresizingMask = [.minXMargin]
-        content.addSubview(colorView)
-        statusLabel.frame.size.width = colorView.frame.minX - statusLabel.frame.minX - 4
+        // The Color area is part of the status text ("Color: ■ <name>", #224); no second swatch (#237).
 
         toolbar.onPick = { [weak self] item in
             guard let self else { return }
             self.window?.makeFirstResponder(self.equationView)
             PaletteRouter.perform(item.action, on: self.equationView)
         }
-        toolbar.onHover = { [weak self, weak colorView] item in
+        toolbar.onHover = { [weak self] item in
             guard let self else { return }
             if let item {
                 // MathType shows the item name and its shortcut in place of the status areas.
                 self.statusLabel.stringValue = PaletteShortcuts.label(for: item)
-                colorView?.isHidden = true
             } else {
-                colorView?.isHidden = false
                 self.equationView.onChange?(self.equationView)
             }
         }

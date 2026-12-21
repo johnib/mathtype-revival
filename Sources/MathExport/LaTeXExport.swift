@@ -40,7 +40,11 @@ public enum LaTeXWriter {
         .braKet: { "\\left\\langle \($0[0])\\middle|\($0[1])\\right\\rangle" },
     ]
 
-    public static func latex(_ equation: Equation) -> String { latex(equation.root) }
+    /// `functions`: Preferences > Functions Recognized (#222). A recognized name that TeX does
+    /// not know is `\mathrm{...}`.
+    public static func latex(_ equation: Equation, functions: [String] = AutoStyle.functionNames) -> String {
+        AutoStyle.$recognized.withValue(functions) { latex(equation.root) }
+    }
 
     /// `pages`: the variant for Pages' equation dialog (PagesLaTeX, #130): piles as `aligned`,
     /// matrices without column alignment, labeled arrows from \overset and \underset.

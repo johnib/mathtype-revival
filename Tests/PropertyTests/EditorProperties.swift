@@ -43,7 +43,15 @@ enum EditorOp: Equatable, CustomStringConvertible {
         case 15: return .command(.resizeMatrix(rows: rng.int(0...5), columns: rng.int(0...5)))
         case 16:
             switch rng.int(0...2) {
-            case 0: return .command(.verticalAlign(rng.pick(VAlignment.allCases)))
+            case 0:
+                switch rng.int(0...5) {
+                case 0: return .command(.nudge(dx: 0.5, dy: -0.5))
+                case 1: return .command(.resetNudge)
+                case 2: return .command(.setLineSpacing(rng.chance(0.5) ? nil : 200))
+                case 3: return .command(.rotateFenceAlignment)
+                case 4: return .command(.setInline(rng.chance(0.5)))
+                default: return .command(.verticalAlign(rng.pick(VAlignment.allCases)))
+                }
             case 1: return .command(.setRowAlignment(rng.pick(RowAlignment.allCases)))
             default: return .command(.align(rng.pick(HAlignment.allCases)))
             }

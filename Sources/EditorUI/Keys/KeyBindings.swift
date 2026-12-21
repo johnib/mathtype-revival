@@ -276,6 +276,8 @@ public extension KeyBindingTable {
             KeyBinding([.code(KeyCodes.rightArrow, .command)], .nudge(.right)),
             KeyBinding([.code(KeyCodes.upArrow, .command)], .nudge(.up)),
             KeyBinding([.code(KeyCodes.downArrow, .command)], .nudge(.down)),
+            // Fence alignment: Cmd+Shift+A goes to the next one (K7 Ctrl+Shift+A, #219).
+            KeyBinding([.letter("a", [.command, .shift])], .rotateFenceAlignment),
 
             // Spaces
             KeyBinding([thinSpaceStroke], .thinSpace),

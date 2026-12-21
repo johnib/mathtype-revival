@@ -13,7 +13,23 @@ public enum AutoStyle {
         "sin", "cos", "tan", "cot", "sec", "csc",
         "log", "exp", "lim", "max", "min", "sup", "inf", "det", "gcd", "deg", "dim", "ker", "arg",
         "lg", "ln",
-    ].sorted { $0.count > $1.count }
+    ].sorted { $0.count != $1.count ? $0.count > $1.count : $0 < $1 }
+
+    /// The names the Math style recognizes now: Preferences > Functions Recognized (#222), longest
+    /// first. The layout and the writers bind it from their `functionNames` for one call.
+    @TaskLocal public static var recognized: [String] = functionNames
+
+    /// `names` longest first (so "sinh" wins over "sin"), without repeats.
+    public static func sortedFunctions(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        return names.filter { seen.insert($0).inserted }.sorted { $0.count != $1.count ? $0.count > $1.count : $0 < $1 }
+    }
+
+    /// A name the Functions Recognized dialog takes: 1 to 15 letters, accented or not, no
+    /// punctuation, digits or operators (MathType 7 docs, DL7).
+    public static func isValidFunctionName(_ s: String) -> Bool {
+        (1...15).contains(s.count) && s.allSatisfy(\.isLetter)
+    }
 
     /// The minus sign. Typed "-" in the Math style becomes this (#82): "since hyphens are very
     /// uncommon in mathematics, MathType replaces them with minus signs for you (when the Math
@@ -78,8 +94,10 @@ public enum AutoStyle {
         }
     }
 
+    /// Latin letters, accented ones too: a recognized name may have them (#222).
     static func isFunctionLetter(_ s: Unicode.Scalar) -> Bool {
         (0x41...0x5A).contains(s.value) || (0x61...0x7A).contains(s.value)
+            || ((0xC0...0x24F).contains(s.value) && s.properties.isAlphabetic)
     }
 }
 
@@ -123,7 +141,7 @@ extension Slot {
             var k = 0
             while k < run.count {
                 let rest = String(run[k...])
-                if let name = AutoStyle.functionNames.first(where: { rest.hasPrefix($0) }) {
+                if let name = AutoStyle.recognized.first(where: { rest.hasPrefix($0) }) {
                     for j in 0..<name.count { out[i + k + j].style = .function }
                     out[i + k + name.count - 1].endsFunction = true
                     k += name.count

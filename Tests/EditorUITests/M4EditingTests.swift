@@ -269,7 +269,7 @@ private func m4Settings(_ name: String = #function) -> EditorSettings {
     let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
     let titles = format.items.map { $0.isSeparatorItem ? "-" : $0.title }
     let expected = ["Align Left", "Align Center", "Align Right", "Align At =", "Align At .", "-",
-                    "Align At Top", "Align At Center", "Align At Bottom", "-", "Color", "Matrix"]
+                    "Align At Top", "Align At Center", "Align At Bottom", "-", "Color", "Line Spacing…", "Matrix"]
     #expect(Array(titles.prefix(expected.count)) == expected)
 
     let (_, v) = editor()
@@ -305,7 +305,7 @@ private func m4Settings(_ name: String = #function) -> EditorSettings {
     let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
     let color = try #require(format.item(withTitle: "Color")?.submenu)
     #expect(color.items.map { $0.isSeparatorItem ? "-" : $0.title }
-            == ["Black", "Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "-", "Other…"])
+            == ["Black", "Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "-", "Other…", "Edit Color Menu…"])
     // Color comes after Align At Bottom and before Matrix, as in the 6.x menu.
     let titles = format.items.map(\.title)
     #expect(titles.firstIndex(of: "Color")! > titles.firstIndex(of: "Align At Bottom")!)

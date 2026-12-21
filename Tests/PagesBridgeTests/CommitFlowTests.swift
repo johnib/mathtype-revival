@@ -1077,13 +1077,13 @@ private final class BusySelection: SelectionReading {
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
     let reader = BusySelection(busy: 3, then: false)
-    let start = ContinuousClock.now
+    // A long read deadline: a loaded machine may not reach the 4th read in 0.6 s (#254). No
+    // Cmd+C is what kept the open from waiting the copy timeout.
     let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: reader,
-                                                 isTrusted: true, copyTimeout: 1.0)
+                                                 isTrusted: true, copyTimeout: 1.0, selectionTimeout: 60)
     #expect(host == nil)
     #expect(!keys.sent.contains(.copy))
     #expect(reader.reads == 4)
-    #expect(ContinuousClock.now - start < .milliseconds(800))
 }
 
 /// #168: keys typed between Cmd+E and the editor window are held for the editor, shortcuts
@@ -1107,6 +1107,14 @@ private final class BusySelection: SelectionReading {
     #expect(beeps == 0)
 }
 
+/// Waits until `done`, for at most `seconds`: a timer's end on a loaded machine, without a
+/// fixed sleep that it may outlast (#254).
+@MainActor
+private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
+    let end = ContinuousClock.now + .seconds(seconds)
+    while !done(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+}
+
 /// #204: the open hold was released 3 s after Cmd+E, whatever the open did. The edit-again
 /// read (up to 3.6 s) or a running commit that Cmd+E waits for were still going: the keys went
 /// into Pages there (over the selected equation, or between the commit's keys). The hold now
@@ -1116,12 +1124,12 @@ private final class BusySelection: SelectionReading {
     let hold = FakeHold()
     let open = OpenKeyHold(hold)
     open.afterOpen = 0.05
-    open.limit = 5
+    open.limit = 600 // never reached here
     open.begin()
     try await Task.sleep(for: .milliseconds(300)) // the read, or the commit, still runs
     #expect(hold.events == ["hold@-1"])
     open.opened() // the editor is shown; its window never became key
-    try await waitUntil { hold.events.count == 2 }
+    try await waitUntil { !open.isHolding }
     #expect(hold.events == ["hold@-1", "release@-1"])
     // The editor window is key (or the open failed): released at once, and only once.
     hold.events = []
@@ -1136,7 +1144,7 @@ private final class BusySelection: SelectionReading {
 @Test func theOpenHoldEndsAtItsLimit() async throws {
     let hold = FakeHold()
     let open = OpenKeyHold(hold)
-    open.afterOpen = 5
+    open.afterOpen = 600 // never started: the open does not end
     open.limit = 0.1
     open.begin()
     try await waitUntil { !open.isHolding }
@@ -1264,14 +1272,6 @@ private final class BusySelection: SelectionReading {
     #expect(hold.decide(.keyDown, x) == .keep)
 }
 
-/// Waits until `done`, at most 3 s: timers that run on the main thread come late while another
-/// test blocks it (#240).
-@MainActor
-private func waitUntil(_ done: () -> Bool) async throws {
-    let end = ContinuousClock.now + .seconds(3)
-    while !done(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
-}
-
 /// #240: a Cmd+E right after Close and Return. The commit blocked the main thread (AX waits
 /// sleep on it) longer than `unclaimedAfter`; when it was free, the timer ran before the hot
 /// key handler and let the keys go into Pages in the middle of the commit. Only time the main
@@ -1389,15 +1389,16 @@ private final class PendingAwareSelection: SelectionReading {
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
     let reader = BusySelection(busy: 1_000_000, then: false)
-    let start = ContinuousClock.now
     let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: reader,
-                                                 isTrusted: true)
+                                                 isTrusted: true, selectionTimeout: 0.1)
     // A new equation (no original), marked: the selection is not known (#178).
     #expect(host?.original == nil)
     #expect(host?.target == .caret)
     #expect(host?.selectionUnknown == true)
     #expect(keys.sent.isEmpty)
-    #expect(ContinuousClock.now - start < .milliseconds(900))
+    // The reads stop at the deadline: at least 20 ms between two, so at most 6 in 0.1 s. A
+    // count, not the time taken, which a loaded machine stretches (#254).
+    #expect(reader.reads <= 6)
 }
 
 /// #178: the open could not read the selection (Pages busy) and made a new equation. Maybe a
@@ -2160,10 +2161,57 @@ private final class MenuShifter: BaselineShifting {
     defer { f.pasteboard.releaseGlobally() }
     let keys = f.keys
     f.host.pagesIsFront = { keys.sent != [.paste, .shiftLeft, .shiftLeft] }
-    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: true)) { try await f.host.commit(pdf("x")) }
+    var failure: Error?
+    do { try await f.host.commit(pdf("x")) } catch { failure = error }
+    // The selection after the paste was seen: the picture is in (#242).
+    #expect(failure.map { if case PagesBridgeError.insertedButNotFinished = $0 { true } else { false } } == true)
     #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft])
     f.keys.sent.removeAll()
     f.host.pagesIsFront = { true }
     try await f.host.commit(pdf("y"))
     #expect(Array(f.keys.sent.prefix(8)) == [.right, .shiftLeft, .shiftLeft, .copy, .right, .backspace, .backspace, .paste])
+}
+
+/// #242: once the selection after the paste is seen, Pages has handled the paste (it handles
+/// keys in order): the picture is in. Another app in front right after the reset (Use
+/// Default) said it may not be in, and that closing again puts it in at the caret; the next
+/// close replaces it.
+@MainActor
+@Test func aSwitchAfterTheResetSaysTheEquationIsIn() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let shifter = RecordingShifter(f.selection)
+    f.host.shifter = shifter
+    f.host.pagesIsFront = { shifter.calls.isEmpty } // lost right after the reset (Use Default)
+    var failure: Error?
+    do { try await f.host.commit(pdf("x")) } catch { failure = error }
+    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft])
+    #expect(shifter.calls.map(\.points) == [0])
+    #expect(f.host.target == .lastInsert)
+    let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
+    #expect(alert.message == "The equation is in the document, but not finished.")
+}
+
+/// #242: Pages did not handle the Shift+Left after the reset in time. The first selection
+/// after the paste was seen, so the picture is in: not "may not be in".
+@MainActor
+@Test func aSlowSelectAfterTheResetSaysTheEquationIsIn() async throws {
+    final class StuckAfterReset: BaselineShifting {
+        let selection: FakeSelection
+        init(_ selection: FakeSelection) { self.selection = selection }
+        func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) { ("0 pt", "0 pt") }
+        func reset(pid: pid_t) throws -> String {
+            MainActor.assumeIsolated { selection.stuck = .shiftLeft }
+            return "Use Default"
+        }
+    }
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.shifter = StuckAfterReset(f.selection)
+    var failure: Error?
+    do { try await f.host.commit(pdf("x")) } catch { failure = error }
+    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft, .right, .left, .shiftLeft])
+    #expect(f.host.target == .lastInsert)
+    let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
+    #expect(alert.message == "The equation is in the document, but not finished.")
 }

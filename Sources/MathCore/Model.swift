@@ -15,10 +15,12 @@ public struct Char: Equatable, Sendable {
     public var embellishments: [Embellishment]
     /// Format > Color (#164). Nil: the default, black.
     public var color: EquationColor?
+    /// Nudge (Cmd+arrows, #219): moved by this much, without moving anything else. Nil: none.
+    public var nudge: Nudge?
 
     public init(_ scalar: Unicode.Scalar, style: Style? = nil, size: SizeRole? = nil,
                 pointSize: Double? = nil, sizeSteps: Int = 0, font: FontChoice? = nil,
-                embellishments: [Embellishment] = [], color: EquationColor? = nil) {
+                embellishments: [Embellishment] = [], color: EquationColor? = nil, nudge: Nudge? = nil) {
         self.scalar = scalar
         self.style = style
         self.size = size
@@ -27,6 +29,38 @@ public struct Char: Equatable, Sendable {
         self.font = font
         self.embellishments = embellishments
         self.color = color
+        self.nudge = nudge
+    }
+}
+
+/// A nudge (Cmd+arrows): an offset in points, y up (#219). JSON: [dx, dy].
+public struct Nudge: Hashable, Sendable {
+    public var dx: Double
+    public var dy: Double
+
+    public init(dx: Double, dy: Double) {
+        self.dx = dx
+        self.dy = dy
+    }
+
+    /// Nil for no offset, so a nudge back to the start is no nudge.
+    static func normalized(_ n: Nudge) -> Nudge? { n.dx == 0 && n.dy == 0 ? nil : n }
+}
+
+extension Nudge: Codable {
+    public init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        dx = try c.decode(Double.self)
+        dy = try c.decode(Double.self)
+        guard dx.isFinite, dy.isFinite, abs(dx) < 1e4, abs(dy) < 1e4 else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "nudge out of range"))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.unkeyedContainer()
+        try c.encode(dx)
+        try c.encode(dy)
     }
 }
 
@@ -87,7 +121,7 @@ public struct FontChoice: Hashable, Codable, Sendable {
 }
 
 extension Char: Codable {
-    private enum CodingKeys: String, CodingKey { case ch, style, size, pointSize, sizeSteps, font, emb, color }
+    private enum CodingKeys: String, CodingKey { case ch, style, size, pointSize, sizeSteps, font, emb, color, nudge }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -104,6 +138,7 @@ extension Char: Codable {
         font = try c.decodeIfPresent(FontChoice.self, forKey: .font)
         embellishments = try c.decodeIfPresent([Embellishment].self, forKey: .emb) ?? []
         color = try c.decodeIfPresent(EquationColor.self, forKey: .color)
+        nudge = try c.decodeIfPresent(Nudge.self, forKey: .nudge)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -116,6 +151,7 @@ extension Char: Codable {
         try c.encodeIfPresent(font, forKey: .font)
         if !embellishments.isEmpty { try c.encode(embellishments, forKey: .emb) }
         try c.encodeIfPresent(color, forKey: .color)
+        try c.encodeIfPresent(nudge, forKey: .nudge)
     }
 }
 
@@ -163,6 +199,9 @@ extension Item: Codable {
 public struct Slot: Equatable, Codable, Sendable {
     public var items: [Item]
     public var size: SizeRole
+    /// Format > Line Spacing… on a pile line (#219): baseline to baseline from the line above,
+    /// in percent of the Full size. Nil: Define Spacing > Line spacing.
+    public var lineSpacing: Double?
 
     public init(items: [Item] = [], size: SizeRole = .full) {
         self.items = items
@@ -183,11 +222,15 @@ public struct Equation: Equatable, Sendable {
     /// 4: bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator (#69).
     /// 5: Align At = / . (`HAlignment.equals`, `.decimal`), vertical alignment of piles and
     /// matrices, matrix row alignment, equal column widths / row heights, partition lines,
-    /// Format > Color on characters and templates (#164).
+    /// Format > Color on characters and templates (#164); nudges, pile line spacing, fence
+    /// alignment, Inline Equation (#219). Older readers ignore these keys.
     public static let currentFormatVersion = 5
 
     public var formatVersion: Int
     public var root: Slot
+    /// Format > Inline Equation (#219): the equation sits in a line of text (MathML
+    /// display="inline") or is a display equation (display="block"). The picture is the same.
+    public var isInline = true
 
     public init(root: Slot = Slot(), formatVersion: Int = Equation.currentFormatVersion) {
         self.formatVersion = formatVersion
@@ -244,18 +287,20 @@ public struct Equation: Equatable, Sendable {
 }
 
 extension Equation: Codable {
-    private enum CodingKeys: String, CodingKey { case formatVersion, root }
+    private enum CodingKeys: String, CodingKey { case formatVersion, root, inline }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         formatVersion = try c.decode(Int.self, forKey: .formatVersion)
         root = try c.decodeIfPresent(Slot.self, forKey: .root) ?? Slot()
+        isInline = try c.decodeIfPresent(Bool.self, forKey: .inline) ?? true
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(formatVersion, forKey: .formatVersion)
         try c.encode(root, forKey: .root)
+        if !isInline { try c.encode(false, forKey: .inline) }
     }
 }
 

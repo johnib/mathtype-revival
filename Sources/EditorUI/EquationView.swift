@@ -15,13 +15,34 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
     /// 2 = 200%, the MathType default.
     public var zoom: CGFloat = 2 { didSet { fitToContent(); needsDisplay = true } }
+    /// Preferences > Workspace Preferences (#222): insertion point and empty slot thickness,
+    /// selection, background and empty slot colors.
+    public var workspacePreferences = WorkspacePreferences() { didSet { needsDisplay = true } }
+    /// Fence Alignment for the fences this view inserts (#219).
+    public var fenceDefaults = FenceDefaults()
+    /// Called when the Fence Alignment dialog changes the defaults for new fences.
+    public var onFenceDefaultsChange: ((FenceDefaults) -> Void)?
+    /// Format > Line Spacing…: asks for a spacing in percent of Full, from the current one.
+    /// Nil: cancelled. Tests replace it; the default shows `LineSpacingDialog`.
+    public var lineSpacingPrompt: (_ percent: Double, _ fullPoints: Double) -> Double? = {
+        LineSpacingDialog.run(percent: $0, fullPoints: $1)
+    }
+    /// Format > Fence Alignment…: asks for the fence's alignment and the new-fence defaults.
+    /// Nil: cancelled. Tests replace it; the default shows `FenceAlignmentDialog`.
+    public var fenceAlignmentPrompt: (FenceAlignment?, FenceDefaults) -> (FenceAlignment?, FenceDefaults)? = {
+        FenceAlignmentDialog.run(current: $0, defaults: $1)
+    }
+    /// View > Show All: MathType spaces drawn in gray (#220).
+    public var showAll = false { didSet { needsDisplay = true } }
+    /// View > Show Nesting: gray, recessed slot backgrounds (#220).
+    public var showNesting = false { didSet { needsDisplay = true } }
     /// Space from the window edge to the equation, in screen points.
     public var margin = CGPoint(x: 16, y: 16)
     public var layoutEngine = LinearLayout() { didSet { relayout() } }
     /// Called after each edit or caret move.
     public var onChange: ((EquationView) -> Void)?
     /// Called by Edit > Copy and Cut.
-    public var onCopy: ((EquationPDF) -> Void)?
+    public var onCopy: ((EquationPDF, Equation) -> Void)?
     /// Edit > Paste reads here (the editor sets the host's copy pasteboard).
     public var pasteboard: NSPasteboard = .general
     /// What `pasted` last read, and from which pasteboard change.
@@ -73,7 +94,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         let o = baselineOrigin
         let x = o.x + CGFloat(f.caretX[state.cursor.index]) * zoom
         return CGRect(x: x.rounded(.down), y: o.y + CGFloat(f.origin.y - f.descent) * zoom,
-                      width: 1, height: CGFloat(f.ascent + f.descent) * zoom)
+                      width: workspacePreferences.insertionPoint.points, height: CGFloat(f.ascent + f.descent) * zoom)
     }
 
     /// The bottom line of the insertion point: along the bottom of the slot.
@@ -81,7 +102,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         let f = viewRect(currentFrame.rect)
         let bar = caretRect
         let left = min(f.minX, bar.minX).rounded(.down)
-        return CGRect(x: left, y: bar.minY, width: max(f.maxX, bar.maxX).rounded(.up) - left, height: 1)
+        return CGRect(x: left, y: bar.minY, width: max(f.maxX, bar.maxX).rounded(.up) - left,
+                      height: workspacePreferences.insertionPoint.points)
     }
 
     /// Highlight of the selected items in view coordinates, or nil.
@@ -163,18 +185,21 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public override var isOpaque: Bool { true }
 
     public override func draw(_ dirtyRect: NSRect) {
-        NSColor.white.setFill()
+        let w = workspacePreferences
+        WorkspacePreferencesDialog.nsColor(w.backgroundColor).setFill()
         dirtyRect.fill()
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         if let sel = selectionRect {
-            Self.selectionColor.setFill()
+            WorkspacePreferencesDialog.nsColor(w.selectionColor).setFill()
             sel.fill()
         }
         let o = baselineOrigin
         ctx.saveGState()
         ctx.translateBy(x: o.x, y: o.y)
         ctx.scaleBy(x: zoom, y: zoom)
-        Renderer.draw(row, in: ctx, at: .zero, showEmptySlots: true, emptySlotLineWidth: Double(1 / zoom))
+        Renderer.draw(row, in: ctx, at: .zero, showEmptySlots: true,
+                      emptySlotLineWidth: Double(w.emptySlot.points / zoom), emptySlotColor: Renderer.cgColor(w.emptySlotColor),
+                      showSpaces: showAll, showNesting: showNesting, spacesColor: Renderer.cgColor(w.spacesColor))
         ctx.restoreGState()
         if caretVisible && isActiveFirstResponder && state.selection == nil {
             NSColor.black.setFill()
@@ -295,7 +320,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// Runs a shortcut, palette or menu command: templates, Greek characters,
     /// Tab / Shift+Tab, styles, sizes, spaces, embellishments and matrix edits.
-    /// Nudge comes in a later milestone and does nothing yet.
+    /// Nudge (Cmd+arrows) moves the selection one screen pixel: 1 pt at 100%, 1/8 pt at 800% (#219).
     @discardableResult
     public func perform(_ command: EditorCommand) -> Bool {
         if let kind = Self.templateKind(for: command) { return perform(.insertTemplate(kind)) }
@@ -331,6 +356,16 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .matrixEdit(let e): return perform(EditCommand.matrix(e))
         case .align(let a): return perform(EditCommand.align(a))
         case .verticalAlign(let v): return perform(EditCommand.verticalAlign(v))
+        case .rotateFenceAlignment: return perform(EditCommand.rotateFenceAlignment)
+        case .nudge(let d):
+            // One pixel at the current zoom (M5 p.104), y up.
+            let step = Double(1 / zoom)
+            switch d {
+            case .left: return perform(EditCommand.nudge(dx: -step, dy: 0))
+            case .right: return perform(EditCommand.nudge(dx: step, dy: 0))
+            case .up: return perform(EditCommand.nudge(dx: 0, dy: step))
+            case .down: return perform(EditCommand.nudge(dx: 0, dy: -step))
+            }
         case .matrixDialog:
             guard let spec = matrixPrompt(MatrixSpec(rows: 2, columns: 2)) else { return false }
             guard perform(.insertTemplate(.matrix(rows: spec.rows, columns: spec.columns))) else { return false }
@@ -413,6 +448,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     @discardableResult
     public func perform(_ command: EditCommand) -> Bool {
         var s = state
+        s.fenceDefaults = fenceDefaults
         let ok: Bool
         switch command {
         case .moveUp, .moveDown:
@@ -452,12 +488,13 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             NSSound.beep()
             return
         }
-        onCopy?(pdf)
+        onCopy?(pdf, state.equation)
     }
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let ok = validateStyleSize(item) { return ok }
         if let ok = validateColor(item) { return ok }
+        if let ok = validateFormatItems(item) { return ok }
         if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
         if let ok = validateEditMenu(item) { return ok }
         if item.action == #selector(undo(_:)) { return state.canUndo }

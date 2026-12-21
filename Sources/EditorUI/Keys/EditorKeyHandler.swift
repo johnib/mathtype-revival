@@ -49,6 +49,9 @@ public final class EditorKeyHandler {
 
     public var pendingPrefixDescription: String? { matcher.pendingPrefixDescription }
 
+    /// Customize Keyboard (#234): the table with the user's keys.
+    public func setTable(_ table: KeyBindingTable) { matcher = KeySequenceMatcher(table: table) }
+
     public func reset() { matcher.reset() }
 
     public func handle(_ event: NSEvent) -> Handling {
