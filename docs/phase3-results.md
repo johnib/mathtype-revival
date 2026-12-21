@@ -11,10 +11,11 @@ Pages, Cmd+E
    └─ no  ─► empty editor
    ▼
 Cmd+W / Cmd+S
-   │  RTFD+PDF on the pasteboard, Cmd+V,
-   │  Backspace (U+200B), Shift+Left,
-   │  Baseline Shift = -descent, Right,
-   │  Baseline Shift = 0 at the caret
+   │  Baseline Shift = 0 at the caret,
+   │  RTFD+PDF on the pasteboard, Cmd+V
+   │  (picture + U+200B), Left, Shift+Left,
+   │  Baseline Shift = -descent,
+   │  Right, Right (after the U+200B)
    ▼
 picture inline, on the baseline;
 clipboard put back
@@ -39,6 +40,9 @@ clipboard put back
 | Update, then Close and Return (#74) | One picture: the close replaced the Update picture. Clipboard text unchanged. |
 | Update, caret moved 2 left in Pages, then close (#79) | The new picture went in at the new caret; no letter lost. |
 | Selection: letter + picture, Cmd+E (#78) | Beep, no editor; the text stays. Picture alone: edit again works. |
+| Text typed after an equation later (caret back at the paragraph end), and in the next paragraph (#133) | Was too low: the caret took the picture's shift. Fixed: the U+200B stays after the picture with shift 0 (the caret ends after it), and the caret is reset to 0 before the paste. Checked: " XYZ" after Cmd+Up / Cmd+Down, and "Big: done" in a new paragraph, sit on the baseline. |
+| Cmd+Z after an insert (#134) | Was 3 undos (shift, U+200B Backspace, paste). Now 2: undo 1 takes the shift back (the picture moves up), undo 2 removes the picture; Redo twice puts it back on the baseline. The paste and the Baseline Shift are two Pages edits; no way found to group them (Pages ignores a baseline offset in the pasted RTFD: a test picture with NSBaselineOffset -8 sat on the baseline). |
+| Edit again on a clicked picture, Pages just back in front (#132) | Was a floating copy: the Cmd+C check took 1.2-1.3 s and timed out at 1 s. Fixed: up to 3 s, and no paste without an answer. Checked: replaced inline, image count unchanged. The same wait for the check after Update (a second picture went in next to the first before). |
 | Cmd+E in TextEdit | TextEdit keeps it; our editor does not open. |
 | `open` on the running app | A new editor opens (#25). |
 | Editor from the status menu or a reopen | The File menu says "Close and Return"; the close copies the equation (RTFD + PDF). |
