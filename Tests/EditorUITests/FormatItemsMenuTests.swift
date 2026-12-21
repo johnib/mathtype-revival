@@ -109,3 +109,20 @@ private func type(_ v: EquationView, _ s: String) {
     _ = v.validateMenuItem(item)
     #expect(item.state == .off && !v.state.equation.isInline)
 }
+
+/// #238: the default popups were cut off at the alert's edge; they use short names that fit.
+@MainActor
+@Test func fenceAlignmentDefaultPopupsFitTheAlert() {
+    let d = FenceAlignmentDialog(current: .axis, defaults: FenceDefaults())
+    d.pointyPopup.sizeToFit()
+    #expect(d.pointyPopup.frame.width < 200, "\(d.pointyPopup.frame.width)")
+    #expect(d.pointyPopup.itemTitles == ["On the axis", "Fit to contents", "Fit, then center"])
+}
+
+/// #239: both alerts carry the app icon, like the Matrix dialog.
+@MainActor
+@Test func formatAlertsCarryTheAppIcon() {
+    let icon = StatusIcon.appIcon(pointSize: 64).tiffRepresentation
+    #expect(FenceAlignmentDialog(current: nil, defaults: FenceDefaults()).alert.icon?.tiffRepresentation == icon)
+    #expect(LineSpacingDialog(percent: 150, fullPoints: 12).alert.icon?.tiffRepresentation == icon)
+}
