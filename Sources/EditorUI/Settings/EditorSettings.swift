@@ -119,6 +119,7 @@ public final class EditorSettings {
     static let spacingKey = "MTRDefineSpacing"
     static let zoomKey = "MTRZoom"
     static let workspaceKey = "MTRWorkspace"
+    static let selectedTabKey = "MTRSelectedTab"
 
     /// View > Zoom: 200% until the user picks another (the reference pictures show 200%).
     public static let defaultZoom: CGFloat = 2
@@ -151,6 +152,14 @@ public final class EditorSettings {
         public var toolbar = true
         public var ruler = true
         public init() {}
+    }
+
+    /// The tab of the tabbed bars in front (0 = Algebra), kept for the next equation (#172).
+    public private(set) var selectedTab = 0
+
+    public func setSelectedTab(_ index: Int) {
+        selectedTab = max(0, index)
+        defaults.set(selectedTab, forKey: Self.selectedTabKey)
     }
 
     public func setWorkspace(_ new: Workspace) {
@@ -295,6 +304,7 @@ public final class EditorSettings {
         if let z = defaults.object(forKey: Self.zoomKey) as? Double, z.isFinite, Self.zoomRange.contains(CGFloat(z)) {
             zoom = CGFloat(z)
         }
+        if let tab = defaults.object(forKey: Self.selectedTabKey) as? Int, tab >= 0 { selectedTab = tab }
         if let data = defaults.data(forKey: Self.workspaceKey), let w = try? JSONDecoder().decode(Workspace.self, from: data) {
             workspace = w
         }
