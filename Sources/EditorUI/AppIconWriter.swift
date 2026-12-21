@@ -1,8 +1,9 @@
 import AppKit
 
-/// Writes the app icon (`StatusIcon.appIcon`, drawn in code) as an `.iconset` folder, for
-/// `iconutil -c icns` in `scripts/bundle.sh` (#279). The app binary does it with
-/// `--write-iconset <folder>`, so the icon has one source: the code.
+/// Writes the app icon as an `.iconset` folder, for `iconutil -c icns` in `scripts/bundle.sh`.
+/// The app binary does it with `--write-iconset <folder> [--icon-source <file.svg>]`. The source
+/// is the designed master, `design/icon/AppIcon.svg` (#374); without one, or when it cannot be
+/// read, the icon drawn in code (`StatusIcon.appIcon`, #279) is the fallback.
 @MainActor
 public enum AppIconWriter {
     /// The files of a macOS iconset and their size in pixels.
@@ -26,10 +27,18 @@ public enum AppIconWriter {
         return rep.representation(using: .png, properties: [:])
     }
 
-    public static func writeIconset(to dir: URL) throws {
+    /// The master image at `source` (SVG or PDF), or nil when there is none or it cannot be read.
+    public static func master(at source: URL?) -> NSImage? {
+        guard let source, let image = NSImage(contentsOf: source), image.isValid else { return nil }
+        return image
+    }
+
+    /// Writes every size from the master at `source`, else from the code-drawn icon.
+    public static func writeIconset(to dir: URL, source: URL? = nil) throws {
+        let master = master(at: source)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for (name, pixels) in files {
-            guard let data = png(pixels: pixels) else { throw CocoaError(.fileWriteUnknown) }
+            guard let data = png(pixels: pixels, image: master) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: dir.appending(path: name))
         }
     }

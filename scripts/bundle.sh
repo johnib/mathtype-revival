@@ -54,10 +54,17 @@ done
 cp LICENSE NOTICE "$APP/Contents/Resources/"
 # mtr's man page and shell completions (the cask links them; see share/).
 cp share/man/man1/mtr.1 share/completions/_mtr share/completions/mtr.bash "$APP/Contents/Resources/"
-# The app icon, from the icon the code draws (StatusIcon.appIcon): one source (#279).
+# The app icon, from the master design/icon/AppIcon.svg (#374), all sizes from 16 to 1024 px.
+# Without it the app writes the icon its code draws (StatusIcon.appIcon, #279).
+ICON_MASTER=design/icon/AppIcon.svg
 ICONSET="build/AppIcon.iconset"
 rm -rf "$ICONSET"
-"$BIN_DIR/$PRODUCT" --write-iconset "$ICONSET"
+if [ -f "$ICON_MASTER" ]; then
+    "$BIN_DIR/$PRODUCT" --write-iconset "$ICONSET" --icon-source "$ICON_MASTER"
+else
+    echo "bundle.sh: no $ICON_MASTER, using the code-drawn icon" >&2
+    "$BIN_DIR/$PRODUCT" --write-iconset "$ICONSET"
+fi
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 

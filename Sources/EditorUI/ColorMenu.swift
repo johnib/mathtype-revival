@@ -360,13 +360,13 @@ public final class OtherColorDialog: NSObject {
     }
 }
 
-/// An alert with the app icon (#239, #253). The app sets no icon file, so an alert without one
-/// shows the generic icon.
+/// An alert with the app icon (#239, #253): the bundle's icon (#374), or the code-drawn one when
+/// there is no icon file.
 @MainActor
 public enum AppAlert {
     public static func make() -> NSAlert {
         let a = NSAlert()
-        a.icon = StatusIcon.appIcon(pointSize: 64)
+        a.icon = StatusIcon.bundleAppIcon()
         return a
     }
 }
