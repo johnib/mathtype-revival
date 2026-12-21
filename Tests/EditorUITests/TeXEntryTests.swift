@@ -77,7 +77,7 @@ private func type(_ v: EquationView, _ s: String) {
 /// its operand, as inserting the template does; Cmd+E (superscript) then raises the operand's
 /// last character, not the whole operator.
 @MainActor
-@Test func texEntryEndingWithABigOperatorLeavesTheCaretInItsOperand() throws {
+@Test(.ownDefaults) func texEntryEndingWithABigOperatorLeavesTheCaretInItsOperand() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let v = c.equationView
