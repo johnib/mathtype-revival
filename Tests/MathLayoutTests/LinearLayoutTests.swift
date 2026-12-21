@@ -112,7 +112,8 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     // ∈ is a relation: the same automatic space as = on each side.
     for rel in ["\u{2208}", "="] {
         let r = row("k\(rel)n")
-        let glyphs = r.runs.map(\.advance).reduce(0, +)
+        // Plus the italics correction of k before the relation (#171).
+        let glyphs = r.runs.map(\.advance).reduce(0, +) + engine.italicCorrection(Char("k"), style: .variable, in: .full)
         #expect(abs(r.width - glyphs - 2 * Spacing.standard.relation * 12 / 100) < 0.01, "\(rel)")
     }
 }

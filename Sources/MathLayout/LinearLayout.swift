@@ -177,9 +177,10 @@ public struct LinearLayout: Sendable {
                i + 1 < resolved.count, resolved[i + 1].mathClass == .ordinary || resolved[i + 1].mathClass == .open {
                 after += spacing.functionArgument * spacing.scale(.nonOperatorSpacing)
             }
-            // f(x): an italic letter before an opening fence gets its italics correction, so its
-            // top hook stays clear of the fence (#119).
-            if case .char(let ch) = item, i + 1 < slot.items.count, Self.opensFence(slot.items[i + 1], resolved[i + 1]) {
+            // f(x), δ=, x|: an italic letter before a fence, a bar or a relation gets its italics
+            // correction, so its top stays clear of what follows (#119, #171).
+            if case .char(let ch) = item, i + 1 < slot.items.count,
+               Self.isFenceOrBar(slot.items[i + 1], resolved[i + 1]) || resolved[i + 1].mathClass == .relation {
                 after += italicCorrection(ch, style: resolved[i].style, in: slot.size) * 100 / full
             }
             // 1/(2πi)∮: a thin space between an operand and a big operator, as TeX (Ord-Op) (#120).
@@ -194,6 +195,12 @@ public struct LinearLayout: Sendable {
             case .char(let ch):
                 let r = resolved[i]
                 var cp = charPiece(ch, style: r.style, points: sizes.points(for: ch, in: slot.size))
+                // |f: an italic letter whose ink reaches left of its box moves clear of a fence or
+                // bar on its left (#171).
+                if i > 0, !cp.ink.isNull, cp.ink.minX < 0, r.style == .variable || r.style == .lcGreek,
+                   Self.isFenceOrBar(slot.items[i - 1], resolved[i - 1]) {
+                    x -= Double(cp.ink.minX)
+                }
                 cp.translate(dx: x, dy: 0)
                 piece.ink = piece.ink.union(cp.ink)
                 itemInk.append(cp.ink)
@@ -370,11 +377,12 @@ public struct LinearLayout: Sendable {
         return max(0, table, overhang)
     }
 
-    /// True for an opening fence: a "(" "[" "{" character or a fence template with an opening side.
-    static func opensFence(_ item: Item, _ r: ResolvedChar) -> Bool {
+    /// True for a fence or a bar: an open or close character ("(" "]" "⟨" ...), a "|" or "‖", or a
+    /// fence template.
+    static func isFenceOrBar(_ item: Item, _ r: ResolvedChar) -> Bool {
         switch item {
-        case .char: r.mathClass == .open
-        case .template(let t): t.kind.fenceCharacters?.open != nil
+        case .char(let c): r.mathClass == .open || r.mathClass == .close || c.scalar == "|" || c.scalar == "\u{2016}"
+        case .template(let t): t.kind.fenceCharacters != nil
         }
     }
 
@@ -503,9 +511,13 @@ public struct LinearLayout: Sendable {
             return max(advance, Double(placed.maxX) - x)
         }
         let gap = spacing.fenceGap * points / 100
-        let left = open.map { place($0, at: 0) + gap } ?? 0
+        // Italic ink that reaches out of the content box (the tail of f in |f|) stays inside the
+        // fence gap on both sides (#171).
+        let inkLeft = content.ink.isNull ? 0 : max(0, -Double(content.ink.minX))
+        let inkRight = content.ink.isNull ? 0 : max(0, Double(content.ink.maxX) - content.width)
+        let left = open.map { place($0, at: 0) + gap + inkLeft } ?? 0
         content.translate(dx: left, dy: 0)
-        let right = close.map { place($0, at: left + content.width + gap) + gap } ?? 0
+        let right = close.map { place($0, at: left + content.width + inkRight + gap) + gap + inkRight } ?? 0
         p.width = left + content.width + right
         p.merge(content)
         return p
