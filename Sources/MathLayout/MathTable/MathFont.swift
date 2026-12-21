@@ -101,8 +101,6 @@ public final class MathFont: @unchecked Sendable {
         table.topAccentAttachment[glyph].map { Double($0) * scale }
     }
 
-    public func isExtendedShape(_ glyph: CGGlyph) -> Bool { table.extendedShapes.contains(glyph) }
-
     public enum Corner: Sendable { case topRight, topLeft, bottomRight, bottomLeft }
 
     /// Math kern at a corner and height (points above the baseline).
