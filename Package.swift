@@ -16,7 +16,9 @@ let package = Package(
         .target(name: "Diagnostics"),
         .target(name: "EditorUI", dependencies: ["MathCore", "MathLayout", "MathExport", "Diagnostics"]),
         .target(name: "PagesBridge", dependencies: ["MathCore", "MathExport", "EditorUI", "Diagnostics"]),
-        .executableTarget(name: "MathTypeRevival", dependencies: ["EditorUI", "PagesBridge", "Diagnostics"]),
+        // Telemetry for the app only (#314): the send gate, IDs and build identity. mtr does not use it.
+        .target(name: "Telemetry", dependencies: ["Diagnostics"]),
+        .executableTarget(name: "MathTypeRevival", dependencies: ["EditorUI", "PagesBridge", "Diagnostics", "Telemetry"]),
         .executableTarget(name: "mtr", dependencies: ["MathCore", "MathLayout", "MathExport"]),
         .testTarget(name: "MathCoreTests", dependencies: ["MathCore"]),
         .testTarget(name: "MathLayoutTests", dependencies: ["MathLayout"]),
@@ -25,6 +27,7 @@ let package = Package(
         .testTarget(name: "EditorUITests", dependencies: ["EditorUI", "Diagnostics"]),
         // Seeded property and fuzz tests over the model, layout and export.
         .testTarget(name: "PropertyTests", dependencies: ["MathCore", "MathLayout", "MathExport"]),
+        .testTarget(name: "TelemetryTests", dependencies: ["Telemetry", "Diagnostics"]),
         .testTarget(name: "PagesBridgeTests",
                     dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI", "Diagnostics"]),
         // Runs the built mtr binary; the dependency makes `swift test` build it first.
