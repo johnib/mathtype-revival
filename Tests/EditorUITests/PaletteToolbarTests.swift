@@ -33,7 +33,7 @@ import Testing
 @Test func editorWindowHasToolbarAboveTheEquation() throws {
     let c = EditorWindowController()
     let toolbar = try #require(c.paletteToolbar)
-    #expect(toolbar.frame.minY >= c.equationView.frame.maxY)
+    #expect(toolbar.frame.minY >= c.equationScrollView.frame.maxY)
     #expect(c.window!.frame.width >= PaletteToolbarView.minimumWidth)
     c.installPalettes() // a second call does not add a second toolbar
     #expect(c.window!.contentView!.subviews.filter { $0 is PaletteToolbarView }.count == 1)
@@ -121,4 +121,23 @@ import Testing
         #expect(PaletteRouter.perform(item.action, on: view), "\(item.name)")
         #expect(view.state.equation.root.items.first?.template?.kind == byCommand[item.action.command!], "\(item.name)")
     }
+}
+
+/// #160: each tab is an AXRadioButton with its name that AXPress brings to the front.
+@MainActor
+@Test func tabsAreRadioButtonsForAccessibility() throws {
+    let t = PaletteToolbarView()
+    let strip = try #require(t.tabStrip)
+    #expect(strip.accessibilityRole() == .tabGroup)
+    let tabs = try #require(strip.accessibilityChildren() as? [NSAccessibilityElement])
+    try #require(tabs.count == PaletteCatalog.tabs.count)
+    #expect(tabs.map { $0.accessibilityTitle() ?? "" } == PaletteCatalog.tabs.map(\.name))
+    #expect(tabs.allSatisfy { $0.accessibilityRole() == .radioButton })
+    #expect(tabs.allSatisfy { ($0.accessibilityParent() as AnyObject?) === strip })
+    #expect(tabs.map { $0.accessibilityValue() as? Int } == [1, 0, 0, 0, 0, 0, 0, 0, 0])
+    #expect(tabs[3].accessibilityPerformPress())
+    #expect(t.selectedTab == 3)
+    #expect(t.tabCells.map(\.item) == PaletteCatalog.tabs[3].large + PaletteCatalog.tabs[3].small)
+    #expect(tabs[3].accessibilityValue() as? Int == 1 && tabs[0].accessibilityValue() as? Int == 0)
+    #expect(strip.accessibilityValue() as? String == PaletteCatalog.tabs[3].name)
 }

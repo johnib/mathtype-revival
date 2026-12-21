@@ -55,7 +55,7 @@ private func color(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> NSColor {
     let t = PaletteToolbarView()
     let rep = try #require(t.bitmapImageRepForCachingDisplay(in: t.bounds))
     t.cacheDisplay(in: t.bounds, to: rep)
-    let tabBottom = t.tabStrip.frame.maxY // flipped: y down
+    let tabBottom = t.tabStrip!.frame.maxY // flipped: y down
     let scale = CGFloat(rep.pixelsWide) / t.bounds.width
     // Inside the band (1 pt above the tab strip bottom), right of the tabs; colorAt is y down.
     let c = rep.colorAt(x: Int((t.bounds.width - 4) * scale), y: Int((tabBottom - 2) * scale))!.usingColorSpace(.deviceRGB)!

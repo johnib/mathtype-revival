@@ -4,7 +4,8 @@ import AppKit
 @MainActor
 public enum MainMenu {
     /// Top-level titles after the app menu, in order.
-    public static let titles = ["File", "Edit", "View", "Format", "Style", "Size", "Window", "Help"]
+    /// Preferences sits between Size and Window, as in 6.x (reference section 4, #159).
+    public static let titles = ["File", "Edit", "View", "Format", "Style", "Size", "Preferences", "Window", "Help"]
 
     public static let closeAndReturnTitle = "Close and Return"
     public static let updateTitle = "Update"
@@ -21,6 +22,7 @@ public enum MainMenu {
             case "Format": menu = formatMenu()
             case "Style": menu = StyleSizeMenus.styleMenu()
             case "Size": menu = StyleSizeMenus.sizeMenu()
+            case "Preferences": menu = preferencesMenu()
             case "Window": menu = windowMenu()
             case "Help": menu = helpMenu(appName: appName)
             default: menu = NSMenu(title: title)
@@ -73,6 +75,41 @@ public enum MainMenu {
         }
         zoom.addItem(withTitle: otherZoomTitle, action: #selector(EditorWindowController.otherZoom(_:)), keyEquivalent: "")
         m.addItem(submenuItem(zoom, title: zoomTitle))
+        // The toolbar parts, the whole toolbar and the ruler, with Cmd+Option keys (#159).
+        m.addItem(.separator())
+        for (i, part) in ToolbarPart.allCases.enumerated() {
+            let item = m.addItem(withTitle: part.title, action: #selector(EditorWindowController.toggleToolbarPart(_:)),
+                                 keyEquivalent: part.key)
+            item.keyEquivalentModifierMask = [.command, .option]
+            item.tag = i
+        }
+        let toolbar = m.addItem(withTitle: toolbarTitle, action: #selector(EditorWindowController.toggleToolbar(_:)),
+                                keyEquivalent: "b")
+        toolbar.keyEquivalentModifierMask = [.command, .option]
+        let ruler = m.addItem(withTitle: rulerTitle, action: #selector(EditorWindowController.toggleRuler(_:)),
+                              keyEquivalent: "r")
+        ruler.keyEquivalentModifierMask = [.command, .option]
+        return m
+    }
+
+    public static let toolbarTitle = "Toolbar"
+    public static let rulerTitle = "Ruler"
+
+    /// Preferences > Equation Preferences: the items that work on this app's styles, sizes and
+    /// spacing. The other 6.x items (Cut and Copy, Web and GIF, Functions Recognized, Workspace,
+    /// Customize Keyboard, Object Editing, load / save a file) have no dialog here yet (#159).
+    public static let equationPreferencesTitle = "Equation Preferences"
+    public static let equationPreferencesItems: [(String, Selector)] = [
+        ("Load from Default Settings…", #selector(EditorWindowController.loadFactoryPreferences(_:))),
+        ("Load from Preferences for New Equations", #selector(EditorWindowController.loadPreferencesForNewEquations(_:))),
+        ("Save to Preferences for New Equations", #selector(EditorWindowController.savePreferencesForNewEquations(_:))),
+    ]
+
+    private static func preferencesMenu() -> NSMenu {
+        let m = NSMenu()
+        let prefs = NSMenu()
+        for (title, action) in equationPreferencesItems { prefs.addItem(withTitle: title, action: action, keyEquivalent: "") }
+        m.addItem(submenuItem(prefs, title: equationPreferencesTitle))
         return m
     }
 

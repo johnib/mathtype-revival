@@ -54,7 +54,7 @@ private func settings(_ name: String = #function) -> EditorSettings {
 
     // The matrix alert (Control+M, N) answers Cancel.
     let before = p.alerts.count
-    #expect(MatrixDialog.run(rows: 2, columns: 2) == nil)
+    #expect(MatrixDialog.run(MatrixSpec(rows: 2, columns: 2)) == nil)
     #expect(p.alerts.count == before + 1)
 
     window.close()
