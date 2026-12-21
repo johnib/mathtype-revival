@@ -81,3 +81,30 @@ private final class LoadHost: EquationHost {
     #expect(settings.sizes == EditorSettings.factorySizes)
     #expect(settings.spacing[.lineSpacing] == SpacingDimension.lineSpacing.factoryValue)
 }
+
+/// #437: Edit > Copy and Cut in the editor put the same own styles, sizes and spacing into the
+/// copied picture as Close and Return does.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func copiedPictureCarriesTheEquationsOwnDefinitions() throws {
+    let settings = EditorSettings(defaults: testDefaults("copy437"))
+    let host = LoadHost(nil)
+    let c = EditorWindowController(host: host, settings: settings)
+    c.equationView.insertText("ab", replacementRange: NSRange(location: NSNotFound, length: 0))
+    var own = settings.styles
+    own[.text]?.italic = true
+    settings.setStyles(own, forNewEquations: false)
+    var sizes = settings.sizes
+    sizes.percent[.symbol] = 250
+    settings.setSizes(sizes, forNewEquations: false)
+    func copied() throws -> Equation {
+        let data = try #require(host.copyPasteboard.data(forType: .pdf))
+        return try #require(PDFReader.read(data)?.equation)
+    }
+    c.equationView.copy(nil)
+    #expect(try copied().styles?["text"]?.italic == true)
+    #expect(try copied().sizes?.percent["symbol"] == 250)
+    c.equationView.perform(EditCommand.selectLeft)
+    c.equationView.cut(nil)
+    #expect(try copied().styles?["text"]?.italic == true)
+    #expect(try copied().root.linearText == "b")
+}

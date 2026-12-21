@@ -110,6 +110,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView.onUndo = { [weak self] in self?.usage.undo() }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
+        equationView.withDefinitions = { [weak self] in self?.withDefinitions($0) ?? $0 }
         equationView.onCopy = { [weak self] pdf, equation in
             guard let self else { return }
             let pasteboard = self.host.copyPasteboard
@@ -590,13 +591,19 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         case failed
     }
 
-    public func currentPicture() -> Picture {
-        var eq = equationView.state.equation
-        guard !eq.root.items.isEmpty else { return .empty }
-        // The equation's own style, size and spacing definitions go with it (#429, #436).
+    /// The equation with its own style, size and spacing definitions (#429, #436), for the
+    /// picture and for Edit > Copy and Cut (#437).
+    func withDefinitions(_ equation: Equation) -> Equation {
+        var eq = equation
         eq.styles = settings.equationStyles
         eq.sizes = settings.equationSizes
         eq.spacing = settings.equationSpacing
+        return eq
+    }
+
+    public func currentPicture() -> Picture {
+        let eq = withDefinitions(equationView.state.equation)
+        guard !eq.root.items.isEmpty else { return .empty }
         guard let pdf = try? makePDF(eq, equationView.layoutEngine) else { return .failed }
         return .made(pdf)
     }
