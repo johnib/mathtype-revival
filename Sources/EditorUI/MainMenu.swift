@@ -120,6 +120,7 @@ public enum MainMenu {
         ("Cut and Copy Preferences…", #selector(EditorWindowController.cutCopyPreferences(_:))),
         ("Functions Recognized…", #selector(EditorWindowController.functionsRecognized(_:))),
         ("Workspace Preferences…", #selector(EditorWindowController.workspacePreferences(_:))),
+        ("Customize Keyboard…", #selector(EditorWindowController.customizeKeyboard(_:))),
     ]
 
     /// The Preferences menu's delegate (a menu does not keep its delegate).

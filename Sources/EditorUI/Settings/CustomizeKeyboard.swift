@@ -1,0 +1,232 @@
+import AppKit
+import MathCore
+
+extension EditorSettings {
+    static let keyCustomizationKey = "MTRKeyCustomization"
+
+    /// Customize Keyboard's changes (#234), kept in user defaults.
+    public var keyCustomization: KeyCustomization {
+        defaults.data(forKey: Self.keyCustomizationKey).flatMap { try? JSONDecoder().decode(KeyCustomization.self, from: $0) }
+            ?? KeyCustomization()
+    }
+
+    public func setKeyCustomization(_ k: KeyCustomization) {
+        if k.isEmpty { defaults.removeObject(forKey: Self.keyCustomizationKey) } else {
+            defaults.set(try? JSONEncoder().encode(k), forKey: Self.keyCustomizationKey)
+        }
+        onChange?()
+    }
+
+    /// The editor's key table: the standard one with the user's keys.
+    public var keyTable: KeyBindingTable { KeyBindingTable.standard.customized(with: keyCustomization) }
+}
+
+/// Records the keys pressed while it has the focus: up to two strokes (a prefix, then a key).
+/// Delete clears it.
+@MainActor
+public final class ShortcutField: NSView {
+    public private(set) var strokes: [KeyStroke] = [] { didSet { needsDisplay = true; onChange?() } }
+    public var onChange: (() -> Void)?
+
+    public override var acceptsFirstResponder: Bool { true }
+
+    public func set(_ s: [KeyStroke]) { strokes = Array(s.prefix(2)) }
+
+    public override func keyDown(with event: NSEvent) {
+        if event.keyCode == 51 /* Delete */, event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            strokes = []
+            return
+        }
+        let stroke = KeyStroke(KeyStroke.Modifiers(event.modifierFlags), .code(event.keyCode))
+        strokes = strokes.count >= 2 ? [stroke] : strokes + [stroke]
+    }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.firstResponder === self, event.type == .keyDown else { return false }
+        keyDown(with: event)
+        return true
+    }
+
+    public override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        bounds.fill()
+        NSColor.separatorColor.setStroke()
+        NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
+        let text = strokes.isEmpty ? "Press the new keys" : PaletteShortcuts.format(strokes)
+        NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: 12),
+            .foregroundColor: strokes.isEmpty ? NSColor.secondaryLabelColor : NSColor.labelColor,
+        ]).draw(at: NSPoint(x: 6, y: 4))
+    }
+}
+
+/// Preferences > Customize Keyboard… (DL7; DM Mac 5.x picture): the commands by category, a
+/// description, "Enter new shortcut key(s)", "Assigned to:", "Current keys", Assign, Remove,
+/// Reset Selection, Reset All, Close (no Cancel: each change is kept at once). The 6.x command
+/// tree is a category popup over the command list here.
+@MainActor
+public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource, NSTableViewDelegate {
+    public let categoryPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    public let table = NSTableView()
+    public let descriptionLabel = NSTextField(wrappingLabelWithString: "")
+    public let shortcutField = ShortcutField(frame: .zero)
+    public let assignedToLabel = NSTextField(labelWithString: "")
+    public let currentKeysPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    let entries = KeyboardCommands.all
+    private var shown: [KeyboardCommands.Entry] = []
+    public private(set) var selectedCommand: EditorCommand?
+
+    public init(settings: EditorSettings = .shared) {
+        super.init(title: "Customize Keyboard", settings: settings, contentHeight: 300, width: 560)
+        okButton.title = "Close"
+        cancelButton.isHidden = true
+        applyButton.isHidden = true
+        factoryButton.title = "Reset All"
+        let content = panel.contentView!
+        categoryPopup.addItems(withTitles: KeyboardCommands.categories.filter { c in entries.contains { $0.category == c } })
+        categoryPopup.frame = NSRect(x: 20, y: top - 26, width: 240, height: 24)
+        categoryPopup.target = self
+        categoryPopup.action = #selector(categoryChanged(_:))
+        content.addSubview(categoryPopup)
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
+        column.width = 220
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.dataSource = self
+        table.delegate = self
+        let scroll = NSScrollView(frame: NSRect(x: 20, y: top - 296, width: 240, height: 262))
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        content.addSubview(scroll)
+        let x: CGFloat = 276
+        descriptionLabel.frame = NSRect(x: x, y: top - 56, width: 264, height: 50)
+        content.addSubview(descriptionLabel)
+        _ = label("Current keys:", frame: NSRect(x: x, y: top - 82, width: 264, height: 18))
+        currentKeysPopup.frame = NSRect(x: x, y: top - 108, width: 170, height: 24)
+        content.addSubview(currentKeysPopup)
+        let remove = NSButton(title: "Remove", target: self, action: #selector(removePressed(_:)))
+        remove.frame = NSRect(x: x + 176, y: top - 110, width: 88, height: 30)
+        content.addSubview(remove)
+        _ = label("Enter new shortcut key(s):", frame: NSRect(x: x, y: top - 140, width: 264, height: 18))
+        shortcutField.frame = NSRect(x: x, y: top - 166, width: 170, height: 24)
+        shortcutField.onChange = { [weak self] in self?.updateAssignedTo() }
+        content.addSubview(shortcutField)
+        let assign = NSButton(title: "Assign", target: self, action: #selector(assignPressed(_:)))
+        assign.frame = NSRect(x: x + 176, y: top - 168, width: 88, height: 30)
+        content.addSubview(assign)
+        assignedToLabel.frame = NSRect(x: x, y: top - 194, width: 264, height: 18)
+        content.addSubview(assignedToLabel)
+        let reset = NSButton(title: "Reset Selection", target: self, action: #selector(resetPressed(_:)))
+        reset.frame = NSRect(x: x - 4, y: top - 232, width: 150, height: 30)
+        content.addSubview(reset)
+        showCategory()
+    }
+
+    // MARK: Selection
+
+    private func showCategory() {
+        let c = categoryPopup.titleOfSelectedItem ?? ""
+        shown = entries.filter { $0.category == c }
+        table.reloadData()
+    }
+
+    @objc func categoryChanged(_ sender: Any?) { showCategory() }
+
+    /// Selects a command (its category and row).
+    public func select(_ command: EditorCommand) {
+        guard let e = entries.first(where: { $0.command == command }) else { return }
+        categoryPopup.selectItem(withTitle: e.category)
+        showCategory()
+        if let row = shown.firstIndex(of: e) { table.selectRowIndexes([row], byExtendingSelection: false) }
+        selectedCommand = command
+        refresh()
+    }
+
+    public func tableViewSelectionDidChange(_ notification: Notification) {
+        guard shown.indices.contains(table.selectedRow) else { return }
+        selectedCommand = shown[table.selectedRow].command
+        refresh()
+    }
+
+    private func sequences(of command: EditorCommand) -> [[KeyStroke]] {
+        settings.keyTable.bindings.filter { $0.command == command }.map(\.sequence)
+    }
+
+    /// The selected command's keys, as the menus write them.
+    public var currentKeys: [String] {
+        selectedCommand.map { sequences(of: $0).map(PaletteShortcuts.format) } ?? []
+    }
+
+    private func refresh() {
+        let e = entries.first { $0.command == selectedCommand }
+        descriptionLabel.stringValue = e.map { "\($0.category): \($0.name)" } ?? ""
+        currentKeysPopup.removeAllItems()
+        currentKeysPopup.addItems(withTitles: currentKeys)
+        updateAssignedTo()
+    }
+
+    private func updateAssignedTo() {
+        let s = shortcutField.strokes
+        guard !s.isEmpty, let owner = KeyCustomization.owner(of: s, in: settings.keyTable) else {
+            assignedToLabel.stringValue = s.isEmpty ? "" : "Assigned to: (none)"
+            return
+        }
+        let name = entries.first { $0.command == owner }?.name ?? KeyboardCommands.fallbackName(owner)
+        assignedToLabel.stringValue = "Assigned to: \(name)"
+    }
+
+    // MARK: Actions
+
+    /// The keys in "Enter new shortcut key(s)".
+    public func enterShortcut(_ strokes: [KeyStroke]) { shortcutField.set(strokes) }
+
+    public func selectCurrentKey(_ title: String) { currentKeysPopup.selectItem(withTitle: title) }
+
+    /// Assign: the entered keys to the selected command (kept at once).
+    public func assign() {
+        guard let c = selectedCommand, !shortcutField.strokes.isEmpty else { NSSound.beep(); return }
+        var k = settings.keyCustomization
+        k.assign(shortcutField.strokes, to: c)
+        settings.setKeyCustomization(k)
+        shortcutField.set([])
+        refresh()
+    }
+
+    /// Remove: the key selected in Current keys.
+    public func removeKey() {
+        guard let c = selectedCommand, let title = currentKeysPopup.titleOfSelectedItem,
+              let seq = sequences(of: c).first(where: { PaletteShortcuts.format($0) == title }) else { NSSound.beep(); return }
+        var k = settings.keyCustomization
+        k.remove(seq, from: c)
+        settings.setKeyCustomization(k)
+        refresh()
+    }
+
+    /// Reset Selection: the selected command's standard keys.
+    public func resetSelection() {
+        guard let c = selectedCommand else { return }
+        var k = settings.keyCustomization
+        k.reset(c)
+        settings.setKeyCustomization(k)
+        refresh()
+    }
+
+    @objc func assignPressed(_ sender: Any?) { assign() }
+    @objc func removePressed(_ sender: Any?) { removeKey() }
+    @objc func resetPressed(_ sender: Any?) { resetSelection() }
+
+    /// Reset All (the Factory Settings button).
+    override func fillFactory() {
+        settings.setKeyCustomization(KeyCustomization())
+        refresh()
+    }
+
+    public func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
+
+    public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        NSTextField(labelWithString: shown[row].name)
+    }
+}

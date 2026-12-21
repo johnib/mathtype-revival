@@ -1,0 +1,174 @@
+import Foundation
+import MathCore
+
+/// Preferences > Customize Keyboard… (#234): the user's changes to `KeyBindingTable.standard`:
+/// keys assigned to commands and standard keys removed. Kept in user defaults; the editor's
+/// table is the standard one with these applied (`KeyBindingTable.customized(with:)`).
+public struct KeyCustomization: Codable, Equatable, Sendable {
+    /// A binding as JSON: the command by its name (`KeyCustomization.id`) and the strokes.
+    public struct Stored: Codable, Hashable, Sendable {
+        public var command: String
+        public var strokes: [Stroke]
+    }
+
+    /// A stroke as JSON: a key code or a character, and the modifiers.
+    public struct Stroke: Codable, Hashable, Sendable {
+        public var code: UInt16?
+        public var character: String?
+        public var modifiers: UInt8
+
+        init(_ s: KeyStroke) {
+            switch s.key {
+            case .code(let c): code = c; character = nil
+            case .character(let ch): code = nil; character = ch
+            }
+            modifiers = s.modifiers.rawValue
+        }
+
+        var keyStroke: KeyStroke? {
+            let m = KeyStroke.Modifiers(rawValue: modifiers)
+            if let code { return KeyStroke(m, .code(code)) }
+            if let character { return KeyStroke(m, .character(character)) }
+            return nil
+        }
+    }
+
+    public var assigned: [Stored] = []
+    public var removed: [Stored] = []
+    public init() {}
+
+    public var isEmpty: Bool { assigned.isEmpty && removed.isEmpty }
+
+    /// The name a command is kept under: its Swift description (stable within this app).
+    public static func id(_ command: EditorCommand) -> String { String(describing: command) }
+
+    static func stored(_ sequence: [KeyStroke], _ command: EditorCommand) -> Stored {
+        Stored(command: id(command), strokes: sequence.map(Stroke.init))
+    }
+
+    /// Assigns `sequence` to `command`. A key that had another command gives this one only.
+    public mutating func assign(_ sequence: [KeyStroke], to command: EditorCommand) {
+        let s = Self.stored(sequence, command)
+        removed.removeAll { $0 == s }
+        assigned.removeAll { $0.strokes == s.strokes }
+        assigned.append(s)
+    }
+
+    /// Removes `sequence` from `command` (an assigned key, or a standard one).
+    public mutating func remove(_ sequence: [KeyStroke], from command: EditorCommand) {
+        let s = Self.stored(sequence, command)
+        if assigned.contains(s) { assigned.removeAll { $0 == s } } else if !removed.contains(s) { removed.append(s) }
+    }
+
+    /// Reset selection: the command's standard keys again.
+    public mutating func reset(_ command: EditorCommand) {
+        let id = Self.id(command)
+        assigned.removeAll { $0.command == id }
+        removed.removeAll { $0.command == id }
+    }
+
+    /// The command `sequence` gives in `table`, if any.
+    public static func owner(of sequence: [KeyStroke], in table: KeyBindingTable) -> EditorCommand? {
+        table.bindings.first { $0.sequence == sequence }?.command
+    }
+}
+
+extension KeyBindingTable {
+    /// This table with `k` applied: removed keys out, assigned keys in (in place of a binding with
+    /// the same keys). Commands are found by name among this table's commands.
+    public func customized(with k: KeyCustomization) -> KeyBindingTable {
+        guard !k.isEmpty else { return self }
+        var byID: [String: EditorCommand] = [:]
+        for b in bindings { byID[KeyCustomization.id(b.command)] = b.command }
+        func binding(_ s: KeyCustomization.Stored) -> KeyBinding? {
+            let strokes = s.strokes.compactMap(\.keyStroke)
+            guard let command = byID[s.command], strokes.count == s.strokes.count, (1...2).contains(strokes.count) else { return nil }
+            return KeyBinding(strokes, command)
+        }
+        let removed = Set(k.removed.compactMap(binding))
+        let added = k.assigned.compactMap(binding)
+        let taken = Set(added.map(\.sequence))
+        var t = self
+        t.bindings = bindings.filter { !removed.contains($0) && !taken.contains($0.sequence) } + added
+        return t
+    }
+}
+
+/// The commands Customize Keyboard lists: each bound command once, with a category and a name.
+public enum KeyboardCommands {
+    public struct Entry: Hashable, Sendable {
+        public let category: String
+        public let name: String
+        public let command: EditorCommand
+    }
+
+    @MainActor public static var all: [Entry] {
+        var seen = Set<EditorCommand>()
+        let names = paletteNames
+        return KeyBindingTable.standard.bindings.compactMap { b in
+            guard seen.insert(b.command).inserted else { return nil }
+            return Entry(category: category(b.command), name: names[b.command] ?? fallbackName(b.command), command: b.command)
+        }
+    }
+
+    /// The categories in list order.
+    public static let categories = ["Templates", "Symbols", "Embellishments", "Matrices", "Styles", "Sizes",
+                                    "Spaces", "Moving and editing"]
+
+    static func category(_ c: EditorCommand) -> String {
+        switch c {
+        case .symbol: "Symbols"
+        case .embellish, .removeEmbellishments: "Embellishments"
+        case .matrix, .matrixDialog, .vectorDialog, .matrixEdit, .changeMatrix: "Matrices"
+        case .style, .styledCharacter, .greekCharacter: "Styles"
+        case .smaller, .larger: "Sizes"
+        case .thinSpace, .thickSpace, .zeroSpace, .onePointSpace, .emSpace: "Spaces"
+        case .nextSlot, .previousSlot, .nudge, .align, .verticalAlign, .rotateFenceAlignment: "Moving and editing"
+        default: "Templates"
+        }
+    }
+
+    /// Names from the toolbar items that send the same command (or insert the same symbol).
+    @MainActor static var paletteNames: [EditorCommand: String] {
+        var out: [EditorCommand: String] = [:]
+        var symbols: [Unicode.Scalar: String] = [:]
+        for item in PaletteCatalog.allItems {
+            switch item.action {
+            case .command(let c): if out[c] == nil { out[c] = item.name }
+            case .insert(let s, _): if symbols[s] == nil { symbols[s] = item.name }
+            default: break
+            }
+        }
+        for b in KeyBindingTable.standard.bindings {
+            if case .symbol(let s, _) = b.command, out[b.command] == nil {
+                out[b.command] = symbols[s].map { "\($0) \(Character(s))" } ?? "Symbol \(Character(s))"
+            }
+        }
+        return out
+    }
+
+    static func fallbackName(_ c: EditorCommand) -> String {
+        switch c {
+        case .style(let s): return "Style: \(s.rawValue)"
+        case .matrix(let r, let cols): return "Matrix \(r) x \(cols)"
+        case .matrixDialog: return "Matrix…"
+        case .changeMatrix: return "Change Matrix…"
+        case .matrixEdit(let e): return "Matrix: \(e.rawValue)"
+        case .nudge(let d): return "Nudge \(d.rawValue)"
+        case .align(let a): return "Align \(a.rawValue)"
+        case .smaller: return "Smaller"
+        case .larger: return "Larger"
+        case .nextSlot: return "Next slot"
+        case .previousSlot: return "Previous slot"
+        case .thinSpace: return "Thin space"
+        case .thickSpace: return "Thick space"
+        case .zeroSpace: return "Zero space"
+        case .onePointSpace: return "1-point space"
+        case .emSpace: return "Em space"
+        case .rotateFenceAlignment: return "Next fence alignment"
+        default:
+            return String(describing: c).replacingOccurrences(of: "MathCore.", with: "")
+                .replacingOccurrences(of: "EditorUI.", with: "")
+        }
+    }
+}

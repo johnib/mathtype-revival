@@ -81,6 +81,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView.layoutEngine = settings.layout
         equationView.zoom = settings.zoom
         equationView.workspacePreferences = settings.workspacePreferences
+        equationView.keys.setTable(settings.keyTable)
         equationView.fenceDefaults = settings.fenceDefaults
         equationView.showAll = settings.workspace.showAll
         equationView.showNesting = settings.workspace.showNesting
@@ -125,6 +126,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             self.equationView.layoutEngine = self.settings.layout
             self.equationView.workspacePreferences = self.settings.workspacePreferences
             self.ruler?.units = self.settings.workspacePreferences.rulerUnits
+            self.equationView.keys.setTable(self.settings.keyTable)
             self.updateStatus()
         }
         updateStatus()
@@ -195,7 +197,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(savePreferencesForNewEquations(_:)),
         #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)), #selector(loadRecentPreferences(_:)),
         #selector(cutCopyPreferences(_:)), #selector(functionsRecognized(_:)), #selector(workspacePreferences(_:)),
-        #selector(editColorMenu(_:)),
+        #selector(editColorMenu(_:)), #selector(customizeKeyboard(_:)),
     ])
 
     /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
@@ -444,6 +446,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         alert.addButton(withTitle: "OK")
         _ = Presentation.presenter.runModal(alert)
     }
+
+    /// Preferences > Customize Keyboard… (#234).
+    @objc public func customizeKeyboard(_ sender: Any?) { present(CustomizeKeyboardDialog(settings: settings)) }
 
     /// Format > Color > Edit Color Menu… (#234).
     @objc public func editColorMenu(_ sender: Any?) { present(EditColorMenuDialog(settings: settings)) }
