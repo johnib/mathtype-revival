@@ -177,7 +177,7 @@ public enum LaTeXWriter {
         // unicode-math name, which the stix2 package (pdfLaTeX) defines too.
         "\u{1D504}": "\\mathfrak{A}", "\u{1D510}": "\\mathfrak{M}", "\u{1D53D}": "\\mathbb{F}",
         "\u{1D54A}": "\\mathbb{S}", "\u{1D55C}": "\\Bbbk",
-        "\u{220D}": "\\ni", "\u{2219}": "\\bullet", "\u{2259}": "\\stackrel{\\wedge}{=}", "\u{225C}": "\\triangleq",
+        "\u{220D}": "\\smallni", "\u{2219}": "\\vysmblkcircle", "\u{2259}": "\\stackrel{\\wedge}{=}", "\u{225C}": "\\triangleq",
         "\u{22B2}": "\\vartriangleleft", "\u{22B3}": "\\vartriangleright", "\u{22B8}": "\\multimap",
         "\u{25B7}": "\\triangleright", "\u{25C1}": "\\triangleleft",
         "\u{27E6}": "\\llbracket", "\u{27E7}": "\\rrbracket", "\u{03D2}": "\\Upsilon",

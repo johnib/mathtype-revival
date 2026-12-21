@@ -25,6 +25,8 @@ public enum PagesLaTeX {
         ("\\textdagger{}", "\u{2020}"),
         // Spaces: no \, \; \hspace (\quad is fine): the MathType space characters in \text.
         ("\\hspace{1pt}", "\\text{\u{200A}}"), ("\\,", "\\text{\u{2006}}"), ("\\;", "\\text{\u{2004}}"),
+        // A horizontal strike: Pages has \cancel only (so in Pages it looks like the up slash, #158).
+        ("\\hcancel{", "\\cancel{"),
     ] + textSymbols.map { ("\\" + $0.command, "\\text{\(Character($0.scalar))}") }
 
     /// Symbols with a command Pages rejects (and no Unicode-free form): Pages takes the
@@ -34,6 +36,7 @@ public enum PagesLaTeX {
         ("nwsearrow", "\u{2921}"), ("neswarrow", "\u{2922}"), ("carriagereturn", "\u{21B5}"),
         ("rightarrowshortleftarrow", "\u{2942}"), ("shortrightarrowleftarrow", "\u{2944}"),
         ("rightharpoonupdash", "\u{296C}"), ("dashrightharpoondown", "\u{296D}"),
+        ("smallni", "\u{220D}"), ("vysmblkcircle", "\u{2219}"),
     ]
 
     /// Templates Pages needs in another form, or nil for the normal one.
@@ -46,12 +49,23 @@ public enum PagesLaTeX {
             case .right: return "\\begin{aligned}" + s.map { $0 + "&" }.joined(separator: "\\\\") + "\\end{aligned}"
             case .center: return "\\begin{matrix}" + s.joined(separator: "\\\\") + "\\end{matrix}"
             }
+        case .box(let sides):
+            // No \boxed, \fbox or array: lines from \overline, \underline and one-sided fences.
+            var x = s[0]
+            if sides.contains(.top) { x = "\\overline{\(x)}" }
+            if sides.contains(.bottom) { x = "\\underline{\(x)}" }
+            if sides.contains(.left) || sides.contains(.right) {
+                x = "\\left" + (sides.contains(.left) ? "|" : ".") + x + "\\right" + (sides.contains(.right) ? "|" : ".")
+            }
+            return x
         case .labeledArrow(let a, let labels):
-            // No \xleftrightarrow or \xrightleftharpoons: the arrow under / over its labels.
+            // No \xleftrightarrow, \xrightleftharpoons or \substack: the arrow under / over its labels
+            // (the long-over-short arrow forms become the plain pair).
             let arrow: String
             switch a {
             case .both: arrow = "\\longleftrightarrow"
             case .harpoons, .largeOverSmallHarpoon, .smallOverLargeHarpoon: arrow = "\\rightleftharpoons"
+            case .double, .largeOverSmall, .smallOverLarge: arrow = "\\rightleftarrows"
             default: return nil
             }
             switch labels {
@@ -66,7 +80,9 @@ public enum PagesLaTeX {
 
     /// Control words Pages rejects with no rewrite above (measured; \fbox is rejected too).
     public static let unsupportedCommands: Set<String> = Set([
-        "boxed", "overbracket", "underbracket", "xcancel", "bcancel",
+        "overbracket", "underbracket", "xcancel", "bcancel",
+        // Rewritten above; listed so a missed rewrite is refused, not typed.
+        "boxed", "hcancel", "substack", "hline",
         // Rewritten above; listed so a missed rewrite is refused, not typed.
         "xleftrightarrow", "xrightleftharpoons", "llbracket", "rrbracket", "stackrel", "mathchar", "mkern",
         "textdagger", "hspace",
@@ -76,7 +92,9 @@ public enum PagesLaTeX {
     public static func make(_ equation: Equation, unsupported: Set<String> = unsupportedCommands) -> Result {
         var latex = LaTeXWriter.latex(equation.root, pages: true)
         for s in substitutions { latex = latex.replacingOccurrences(of: s.from, with: s.to) }
-        let bad = Set(LaTeXWriter.controlWords(in: latex)).intersection(unsupported)
+        var bad = Set(LaTeXWriter.controlWords(in: latex)).intersection(unsupported)
+        // An environment name is not a control word: Pages rejects array (#130).
+        if latex.contains("\\begin{array}") { bad.insert("begin{array}") }
         return Result(latex: latex, unsupported: bad.sorted())
     }
 }
