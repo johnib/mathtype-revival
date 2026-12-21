@@ -9,7 +9,7 @@ import Testing
 
 private func inputs() -> DiagnosticsReport.Inputs {
     DiagnosticsReport.Inputs(
-        appVersion: "0.1.0", build: "401", commit: "abc1234", bundleID: "com.example.mathtyperevival",
+        appVersion: "0.1.0", build: "401", commit: "abc1234", bundleID: "dev.barazany.mathtyperevival",
         signature: "developer-id", buildKind: "release", macOS: "27.3.0", arch: "arm64",
         pagesVersion: "16.0", pagesLanguage: "en", pagesRunning: true, accessibility: true,
         hotKey: "registered", lastErrorReference: "MTR-401", fastInsert: false)

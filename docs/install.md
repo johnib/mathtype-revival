@@ -62,9 +62,9 @@ brew uninstall --cask --zap mathtype-revival    # also removes its preferences, 
 brew untap johnib/tap
 ```
 
-`--zap` removes `~/Library/Preferences/com.example.mathtyperevival.plist`, the app's caches and its local diagnostics log (`~/Library/Logs/MathType Revival`, which never leaves your Mac).
+`--zap` removes `~/Library/Preferences/dev.barazany.mathtyperevival.plist`, the app's caches and its local diagnostics log (`~/Library/Logs/MathType Revival`, which never leaves your Mac).
 The Accessibility entry stays in System Settings; remove it there (the minus button) or with
-`tccutil reset Accessibility com.example.mathtyperevival`.
+`tccutil reset Accessibility dev.barazany.mathtyperevival`.
 
 ## Troubleshooting
 

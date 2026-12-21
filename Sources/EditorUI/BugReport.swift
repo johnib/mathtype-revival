@@ -142,7 +142,7 @@ public actor ReportOutbox {
     /// ~/Library/Application Support/<bundle id>/Reports.
     public static var defaultDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appending(path: Bundle.main.bundleIdentifier ?? "com.example.mathtyperevival")
+        return base.appending(path: Bundle.main.bundleIdentifier ?? "dev.barazany.mathtyperevival")
             .appending(path: "Reports")
     }
 

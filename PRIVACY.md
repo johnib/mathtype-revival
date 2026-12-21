@@ -27,7 +27,7 @@ Help > Report a Bug opens a form. Nothing is sent until you press Send. A report
 The app sends the report over HTTPS to a small relay service run by the developers, which files it
 in the project's public bug list (without the email and install ID). The relay keeps no copy of the report (only the email, as above) and
 writes no request logs. If the relay cannot be reached, the report waits in
-`~/Library/Application Support/com.example.mathtyperevival/Reports/` (at most 20 reports) and is sent
+`~/Library/Application Support/dev.barazany.mathtyperevival/Reports/` (at most 20 reports) and is sent
 at the next launch or within 30 minutes; delete that folder to cancel them. The relay code is in
 [relay/](relay/).
 
@@ -62,12 +62,12 @@ back afterwards.
 |---|---|
 | Settings: styles, sizes, spacing, key shortcuts, the Color menu, toolbar and view options, and the paths of the last 4 preference files you saved or loaded | The app's preferences file in `~/Library/Preferences` (macOS user defaults) |
 | Preference files you save with Preferences > Save to File | Where you choose |
-| Bug reports that wait for a connection, and the random install ID | `~/Library/Application Support/com.example.mathtyperevival/Reports/`; the ID in the preferences file |
+| Bug reports that wait for a connection, and the random install ID | `~/Library/Application Support/dev.barazany.mathtyperevival/Reports/`; the ID in the preferences file |
 | A diagnostics record of the app's recent runs: status lines, flow steps, times, outcomes and error codes (the same closed text as the log; 1 MB, at most two files) | `~/Library/Logs/MathType Revival/diagnostics.jsonl` |
-| Crash and hang reports that macOS (MetricKit) gives the app, the last 20 | `~/Library/Application Support/com.example.mathtyperevival/Diagnostics/metrickit/` |
+| Crash and hang reports that macOS (MetricKit) gives the app, the last 20 | `~/Library/Application Support/dev.barazany.mathtyperevival/Diagnostics/metrickit/` |
 | The date of the first launch (for the install age range below) | The preferences file |
 | Your answer to the telemetry question: yes or no, its date, and the version of the question | The preferences file |
-| Telemetry waiting to be sent, only after you say yes (1 MB at most; deleted after 7 days, or at once when you say no) | `~/Library/Application Support/com.example.mathtyperevival/telemetry/` |
+| Telemetry waiting to be sent, only after you say yes (1 MB at most; deleted after 7 days, or at once when you say no) | `~/Library/Application Support/dev.barazany.mathtyperevival/telemetry/` |
 | The last version launched, the last day the app was used (UTC), and which error codes were reported on which day (at most 100) | The preferences file |
 
 None of these leave your Mac by themselves. Help > Copy Diagnostics shows the diagnostics text
@@ -166,7 +166,7 @@ field.
 Any one of these keeps telemetry off:
 
 - Not giving consent (the default), or turning it off in Preferences > Privacy….
-- `defaults write com.example.mathtyperevival MTRTelemetryDisabled -bool YES` (also from an MDM
+- `defaults write dev.barazany.mathtyperevival MTRTelemetryDisabled -bool YES` (also from an MDM
   profile).
 - The environment variable `OTEL_SDK_DISABLED=true`.
 - The environment variable `DO_NOT_TRACK=1`.
@@ -183,7 +183,7 @@ profile: set them with `launchctl setenv NAME value` and open the app again.
 ## Remove the app and its data
 
 Delete the app, its preferences file, `~/Library/Logs/MathType Revival/` and
-`~/Library/Application Support/com.example.mathtyperevival/`. With Homebrew,
+`~/Library/Application Support/dev.barazany.mathtyperevival/`. With Homebrew,
 `brew uninstall --cask --zap mathtype-revival` removes all of them. Then remove the app from System Settings >
 Privacy & Security > Accessibility.
 

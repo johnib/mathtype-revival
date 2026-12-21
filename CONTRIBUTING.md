@@ -37,7 +37,7 @@ equation too.
 
 The Debug menu (Insert Test Equation) shows only in debug builds (#283). In the release build that
 `scripts/bundle.sh` makes, turn it on with
-`defaults write com.example.mathtyperevival MTRShowDebugMenu -bool YES` and open the app again.
+`defaults write dev.barazany.mathtyperevival MTRShowDebugMenu -bool YES` and open the app again.
 
 ### A stable signature for the Accessibility permission
 

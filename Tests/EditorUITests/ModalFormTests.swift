@@ -37,7 +37,7 @@ private final class ModalEnv: SupportEnvironment {
 /// Facts for the diagnostics text (any values).
 private func someInputs() -> DiagnosticsReport.Inputs {
     DiagnosticsReport.Inputs(
-        appVersion: "0.2.0", build: "1", commit: "abc1234", bundleID: "com.example.mathtyperevival",
+        appVersion: "0.2.0", build: "1", commit: "abc1234", bundleID: "dev.barazany.mathtyperevival",
         signature: "adhoc", buildKind: "debug", macOS: "27.3.0", arch: "arm64",
         pagesVersion: nil, pagesLanguage: nil, pagesRunning: false, accessibility: true,
         hotKey: "registered", lastErrorReference: nil, fastInsert: false)

@@ -9,7 +9,7 @@ import Diagnostics
 
 private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs {
     DiagnosticsReport.Inputs(
-        appVersion: "0.1.0", build: "396", commit: "abc1234", bundleID: "com.example.mathtyperevival",
+        appVersion: "0.1.0", build: "396", commit: "abc1234", bundleID: "dev.barazany.mathtyperevival",
         signature: "developer-id", buildKind: "release",
         macOS: "27.3.0", arch: "arm64",
         pagesVersion: "16.0", pagesLanguage: "en", pagesRunning: true,
@@ -19,7 +19,7 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
 
 @Test(.noVisibleWindows) func theReportHasTheVersionsAndStatesAndSaysWhatIsNotThereYet() {
     let text = DiagnosticsReport.make(inputs(), logLines: ["[app] started"])
-    for needle in ["0.1.0", "396", "abc1234", "com.example.mathtyperevival", "27.3.0", "arm64", "16.0",
+    for needle in ["0.1.0", "396", "abc1234", "dev.barazany.mathtyperevival", "27.3.0", "arm64", "16.0",
                    "Accessibility: allowed", "Cmd+E: registered", "MTR-401", "Fast insert: off", "[app] started"] {
         #expect(text.contains(needle), "\(needle)")
     }
