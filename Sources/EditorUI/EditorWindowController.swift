@@ -546,7 +546,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             self.window?.makeFirstResponder(self.equationView)
             self.updateStatus()
         }
-        dialog.show(on: window)
+        // The editor's top above the equation area: the title bar and the toolbar (#451).
+        let toolbar = window.map { w in w.frame.height - (equationScrollView.frame.maxY) } ?? 0
+        dialog.show(on: window, toolbarHeight: max(toolbar, 0))
     }
 
     @objc public func defineStyles(_ sender: Any?) { present(DefineStylesDialog(settings: settings)) }

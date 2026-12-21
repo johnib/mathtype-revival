@@ -188,8 +188,8 @@ private func defineDialogsOpenBeside() throws {
 }
 
 /// #448: on a screen too small for the editor and the dialog side by side (the CI runner's,
-/// 1024 x 768), the dialog is still a panel, not a sheet, and stays on the screen. It covers
-/// part of the editor then: there is no room anywhere else without moving the editor.
+/// 1024 x 768), the dialog is still a panel, not a sheet, and stays on the screen. #451: it
+/// covers part of the editor then, but not its title bar and toolbar.
 @MainActor
 @Test func defineDialogsOnASmallScreenStayPanelsOnTheScreen() throws {
     let small: @MainActor (NSWindow) -> NSRect = { w in NSRect(x: w.frame.midX - 512, y: w.frame.midY - 384, width: 1024, height: 743) }
@@ -198,13 +198,26 @@ private func defineDialogsOpenBeside() throws {
         let c = EditorWindowController(settings: prefs(#function))
         let window = try #require(c.window)
         let screen = small(window)
+        var avoided = 0
         for open in [c.defineSizes, c.defineSpacing, c.defineStyles] {
             open(nil)
             let d = try #require(c.openDialog)
             #expect(!d.presentsAsSheet && !p.sheets.contains { $0 === d.panel })
             #expect(screen.contains(d.panel.frame), "\(d.panel.title) \(d.panel.frame) off the screen \(screen)")
+            let f = window.frame
+            let toolbar = NSRect(x: f.minX, y: f.minY + c.equationScrollView.frame.maxY,
+                                 width: f.width, height: f.height - c.equationScrollView.frame.maxY)
+            // Room for it below, above or beside the toolbar band: it must not cover the toolbar.
+            let p = d.panel.frame.size
+            let avoidable = p.height <= toolbar.minY - screen.minY || p.height <= screen.maxY - toolbar.maxY
+                || p.width <= toolbar.minX - screen.minX || p.width <= screen.maxX - toolbar.maxX
+            if avoidable {
+                #expect(!d.panel.frame.intersects(toolbar), "\(d.panel.title) \(d.panel.frame) covers the toolbar \(toolbar)")
+            }
+            avoided += avoidable ? 1 : 0
             d.pressOK()
         }
+        #expect(avoided >= 1, "Define Sizes fits below the toolbar on this screen")
     }
 }
 
@@ -247,6 +260,18 @@ private func defineDialogBesideTheFastInsertPanel() throws {
     let below = DefineDialog.origin(for: size, beside: wide, in: screen)
     #expect(!NSRect(origin: below, size: size).intersects(wide))
     #expect(screen.contains(NSRect(origin: below, size: size)))
+    // #451: no free room (the runner's 1024 x 743): a corner of the screen that keeps the
+    // editor's top 150 pt clear and covers the least of the rest.
+    let small = NSRect(x: 0, y: 0, width: 1024, height: 743)
+    let editor = NSRect(x: 254, y: 140, width: 516, height: 490)
+    let panel = NSSize(width: 440, height: 314)
+    let corner = NSRect(origin: DefineDialog.origin(for: panel, beside: editor, in: small, toolbarHeight: 150), size: panel)
+    #expect(small.contains(corner))
+    #expect(!corner.intersects(NSRect(x: editor.minX, y: editor.maxY - 150, width: editor.width, height: 150)))
+    let covered = corner.intersection(editor)
+    #expect(covered.width * covered.height < 0.5 * panel.width * panel.height, "\(corner)")
+    // Without a toolbar to keep clear, still on the screen and the least covered.
+    #expect(small.contains(NSRect(origin: DefineDialog.origin(for: panel, beside: editor, in: small), size: panel)))
 }
 
 @MainActor
