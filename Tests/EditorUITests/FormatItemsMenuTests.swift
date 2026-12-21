@@ -120,7 +120,7 @@ private func type(_ v: EquationView, _ s: String) {
 /// #239: both alerts carry the app icon, like the Matrix dialog.
 @MainActor
 @Test(.noVisibleWindows, .ownDefaults) func formatAlertsCarryTheAppIcon() {
-    let icon = StatusIcon.appIcon(pointSize: 64).tiffRepresentation
+    let icon = StatusIcon.bundleAppIcon().tiffRepresentation
     #expect(FenceAlignmentDialog(current: nil, defaults: FenceDefaults()).alert.icon?.tiffRepresentation == icon)
     #expect(LineSpacingDialog(percent: 150, fullPoints: 12).alert.icon?.tiffRepresentation == icon)
 }

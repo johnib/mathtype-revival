@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var openStart: ContinuousClock.Instant?
     /// The open's trace (#311), from Cmd+E or New Equation until the editor window is key.
     private var openFlow: Span?
-    private lazy var appIcon = StatusIcon.appIcon()
+    private lazy var appIcon = StatusIcon.bundleAppIcon()
     /// Cmd+E, registered only while Pages is the front app.
     private var hotKey: AppGatedHotKey?
     /// The reference of the last failure the user saw (MTR-###), for Copy Diagnostics (#328).
@@ -71,8 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// The launch after the font check (#389): menus, the status item, Cmd+E.
     private func finishLaunching() {
-        // Font lookups go to the font server; do them once now, not on the first keystroke (#108).
-        FontTable.warmUp()
+        // Font lookups go to the font server; do them once now, not on the first keystroke (#108),
+        // off the main thread, so a font server stall cannot freeze the app (#386).
+        FontTable.warmUpAtLaunch()
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.
