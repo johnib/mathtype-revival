@@ -22,8 +22,8 @@ sends the kept reports.
 - Help: the user guide inside the app, Help > Report a Bug and Help > Copy Diagnostics.
 - A welcome window on the first open, and Launch at Login in the menu bar menu.
 - Messages when Pages is missing and when Cmd+E cannot be registered.
-- Opt-in telemetry with a consent question and Preferences > Privacy (off by default; this
-  release has no telemetry key, so it sends nothing).
+- Anonymous usage and error reports, on by default. They never hold equations, documents, clipboard
+  data or keys. Turn them off in the notice after the setup, or in Preferences > Privacy.
 - A designed app icon.
 - The editor opens where the last one was.
 - Keyboard route to the toolbar (Cmd+F5 to Cmd+F9, Cmd+F10 then a number).

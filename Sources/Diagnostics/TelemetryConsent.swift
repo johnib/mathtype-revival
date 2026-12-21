@@ -1,10 +1,11 @@
 import Foundation
 
-/// The user's answer to "Share anonymous usage and error reports" (#316), kept on this Mac
-/// only: `MTRTelemetryConsent = {version, allowed, date}`. No answer means no.
+/// The user's choice for "Share anonymous usage and error reports" (#316), kept on this Mac
+/// only: `MTRTelemetryConsent = {version, allowed, date}`. Telemetry is on by default (owner
+/// decision, 2026-12-22): no choice means yes, and a no stays a no in every later version.
 public struct TelemetryConsent: Equatable, Sendable {
     public static let key = "MTRTelemetryConsent"
-    /// Raised when a new kind of data is added: the question is asked again.
+    /// Raised when a new kind of data is added: the notice shows again to those who share.
     public static let currentVersion = 1
 
     public var version: Int
@@ -25,14 +26,14 @@ public struct TelemetryConsent: Equatable, Sendable {
         defaults.set(["version": version, "allowed": allowed, "date": date] as [String: Any], forKey: Self.key)
     }
 
-    /// Yes, for the data of this version.
+    /// On, unless the user turned it off.
     public static func isGiven(_ defaults: UserDefaults) -> Bool {
-        guard let c = load(defaults) else { return false }
-        return c.allowed && c.version == currentVersion
+        load(defaults)?.allowed ?? true
     }
 
-    /// Never answered, or answered before a new kind of data was added.
-    public static func needsAsking(_ defaults: UserDefaults) -> Bool {
-        (load(defaults)?.version ?? 0) < currentVersion
+    /// The notice was not shown yet, or a new kind of data was added since. Never after a no.
+    public static func needsNotice(_ defaults: UserDefaults) -> Bool {
+        guard let c = load(defaults) else { return true }
+        return c.allowed && c.version < currentVersion
     }
 }

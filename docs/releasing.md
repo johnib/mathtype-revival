@@ -89,9 +89,10 @@ pre-release suffix, the workflow stops before the build when no level a or b sec
   its key ID, its issuer ID, and the `.p8` file as base64.
 - At level a, the workflow runs `RELEASE_PUBLIC=1 DEVELOPER_ID=... NOTARY_PROFILE=mtr-notary
   scripts/release.sh`. The notary profile is in the temporary keychain (`NOTARY_KEYCHAIN`).
-- Optional: the secret `MTR_HONEYCOMB_INGEST_KEY` (telemetry, #326) and the variable
-  `MTR_REPORT_ENDPOINT` (Help > Report a Bug, docs/report-relay.md). Without them, the app sends
-  no telemetry and keeps bug reports in its queue.
+- `MTR_HONEYCOMB_INGEST_KEY` is the telemetry key (#326). It can only send, and only to the dataset
+  `mathtype-revival` of the Honeycomb environment `mathtype-revival`. Without it, the workflow stops.
+- Optional: the variable `MTR_REPORT_ENDPOINT` (Help > Report a Bug, docs/report-relay.md). Without
+  it, the app keeps bug reports in its queue.
 - `TAP_DEPLOY_KEY` is an SSH private key. Its public key is a deploy key with write access on
   `johnib/homebrew-tap`.
 

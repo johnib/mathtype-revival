@@ -1,6 +1,6 @@
 # Telemetry: engineering guide
 
-How the app records and (with consent) sends telemetry, and how to add an event. What users are
+How the app records and (until the user turns it off) sends telemetry, and how to add an event. What users are
 told: [PRIVACY.md](../PRIVACY.md#telemetry). Every name and value:
 [telemetry/semantic-layer.md](telemetry/semantic-layer.md). The plan: issue #332.
 
@@ -15,7 +15,7 @@ told: [PRIVACY.md](../PRIVACY.md#telemetry). Every name and value:
    | TelemetrySink (NoopSink unless the gate is open)
    v
  Telemetry (the app only)
-   SendGate: destination? consent? off switches?
+   SendGate: destination? turned off by the user? off switches?
    CrashReporter (MetricKit) -> mtr.crash / mtr.hang / mtr.daily_metrics
    StallWatchdog (Diagnostics) -> mtr.stall
    OTLPExporter -> queue (memory, disk) -> POST /v1/traces, /v1/logs
@@ -57,7 +57,7 @@ told: [PRIVACY.md](../PRIVACY.md#telemetry). Every name and value:
 | `OTEL_SDK_DISABLED=true` | environment | Off (only the value `true`, any case). |
 | `DO_NOT_TRACK=1` | environment | Off. |
 | `MTRTelemetryDisabled` | user defaults (or an MDM profile) | Off. |
-| `MTRTelemetryConsent` | user defaults: `{version, allowed, date}`, from the consent question or Preferences > Privacy… (#316) | Off until the user says yes. The question shows once, at a calm moment, only when no other switch is off; it is asked again only when `TelemetryConsent.currentVersion` goes up (a new kind of data). Turning it off clears the queue at once and makes a new install ID on the next yes. |
+| `MTRTelemetryConsent` | user defaults: `{version, allowed, date}`, from the notice or Preferences > Privacy… (#316) | On until the user turns it off. The notice shows once, at a calm moment, only when no other switch is off. It shows again to those who share when `TelemetryConsent.currentVersion` goes up (a new kind of data). A no stays a no in every version. Turning it off clears the queue at once and makes a new install ID on the next yes. |
 
 The gate (`SendGate.offReasons`) is open only when nothing says off; it is decided once at
 launch, and the reasons are logged as a count and the first reason. Tests always run with the

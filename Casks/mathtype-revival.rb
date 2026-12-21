@@ -50,7 +50,8 @@ cask "mathtype-revival" do
     The mtr command line tool is linked into the PATH. If macOS stops its first run
     ("killed"), allow it under Privacy & Security too.
 
-    The app sends no usage data or crash reports unless you turn telemetry on.
+    The app sends anonymous usage, error and crash reports. To turn this off, open
+    Privacy... in the menu of its menu bar icon.
     Details: #{homepage}/blob/main/PRIVACY.md
   EOS
 end

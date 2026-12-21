@@ -1,9 +1,9 @@
 import AppKit
 import Diagnostics
 
-// Telemetry consent and Privacy settings (#316). The question is asked once, with two buttons of
-// equal weight, and "no" is the default (closing the window is a no). The Privacy dialog changes
-// the answer as easily. None of these windows is modal: they never hold up main-actor work
+// The telemetry notice and Privacy settings (#316). Telemetry is on by default: the notice says so
+// once, and Turn Off is one click, as large as the other button. The Privacy dialog changes the
+// choice as easily. None of these windows is modal: they never hold up main-actor work
 // (the commit, the Cmd+E open, #416).
 
 /// What the Privacy windows need from the app (the Telemetry target, which EditorUI does not link).
@@ -52,19 +52,19 @@ private func wrappingLabel(_ text: String, frame: NSRect, bold: Bool = false) ->
     return l
 }
 
-/// The first-run question (#316).
+/// The notice after the first run (#316): telemetry is on, and here is how to turn it off.
 @MainActor
 public final class ConsentWindow: NSObject, NSWindowDelegate {
-    public static let question = "Share anonymous usage and error reports?"
-    public static let shareTitle = "Share"
-    public static let declineTitle = "Do Not Share"
+    public static let heading = "Anonymous usage and error reports are on"
+    public static let shareTitle = "Keep On"
+    public static let declineTitle = "Turn Off"
 
     public let window: NSPanel
     public private(set) var shareButton: NSButton!
     public private(set) var declineButton: NSButton!
     public private(set) var whatLink: NSButton!
     public private(set) var privacyLink: NSButton!
-    /// The answer: true for Share. Called once.
+    /// The answer: false for Turn Off. Called once.
     public var onAnswer: ((Bool) -> Void)?
     public var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private var answered = false
@@ -78,11 +78,11 @@ public final class ConsentWindow: NSObject, NSWindowDelegate {
         window.hidesOnDeactivate = false
         window.delegate = self
         let c = window.contentView!
-        let title = wrappingLabel(Self.question, frame: NSRect(x: 20, y: 172, width: 420, height: 22), bold: true)
+        let title = wrappingLabel(Self.heading, frame: NSRect(x: 20, y: 172, width: 420, height: 22), bold: true)
         let body = wrappingLabel("""
-            Help improve \(appName): it can send how its features are used, how long its steps take, and \
-            error codes. Never your equations, documents, clipboard, keys or names. You can change this \
-            any time in Preferences > Privacy.
+            To improve \(appName), the app sends how its features are used, how long its steps take, and \
+            error codes. Never your equations, documents, clipboard, keys or names. You can turn this off \
+            here, or any time in Preferences > Privacy.
             """, frame: NSRect(x: 20, y: 92, width: 420, height: 74))
         whatLink = linkButton("Show what is sent", target: self, action: #selector(openWhatIsSent(_:)))
         whatLink.frame = NSRect(x: 16, y: 66, width: 130, height: 20)
@@ -96,8 +96,7 @@ public final class ConsentWindow: NSObject, NSWindowDelegate {
             b.frame = NSRect(x: 20 + CGFloat(i) * 214, y: 18, width: 206, height: 32)
             b.setAccessibilityLabel(b.title)
         }
-        declineButton.keyEquivalent = "\u{1b}" // Escape: no
-        title.setAccessibilityLabel(Self.question)
+        title.setAccessibilityLabel(Self.heading)
         [title, body, whatLink!, privacyLink!, declineButton!, shareButton!].forEach { c.addSubview($0) }
         window.initialFirstResponder = declineButton
     }
@@ -119,8 +118,8 @@ public final class ConsentWindow: NSObject, NSWindowDelegate {
         window.close()
     }
 
-    /// Closing the window without an answer is a no.
-    public func windowWillClose(_ notification: Notification) { answer(false) }
+    /// Closing the window changes nothing: telemetry stays on.
+    public func windowWillClose(_ notification: Notification) { answer(true) }
 }
 
 /// Preferences > Privacy… (and the status menu's).
@@ -273,12 +272,12 @@ public final class DataSentViewer: NSObject {
     }
 }
 
-/// When the consent question may come up (#316): only at a calm moment. Not before the
+/// When the telemetry notice may come up (#316): only at a calm moment. Not before the
 /// Accessibility step is done, not over another alert or dialog, not while an editor is open
 /// or a commit runs, and only once.
 public enum ConsentPrompt {
-    public static func isCalm(shouldAsk: Bool, accessibilityGranted: Bool, editorOpen: Bool, commitRunning: Bool,
+    public static func isCalm(shouldNotify: Bool, accessibilityGranted: Bool, editorOpen: Bool, commitRunning: Bool,
                               modalOpen: Bool, alreadyShown: Bool) -> Bool {
-        shouldAsk && accessibilityGranted && !editorOpen && !commitRunning && !modalOpen && !alreadyShown
+        shouldNotify && accessibilityGranted && !editorOpen && !commitRunning && !modalOpen && !alreadyShown
     }
 }

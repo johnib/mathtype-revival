@@ -31,7 +31,7 @@ Privacy classes: `closed-token` one value of a closed list in the code; `number`
 | `mtr.stall` | sent | `mtr.stall.ms`, `mtr.stall.phase` | The main thread did not answer for more than 1 s. |
 | `mtr.daily_metrics` | sent | `mtr.daily.launch_ms`, `mtr.daily.hang_count`, `mtr.daily.app_version` | One day's MetricKit metrics. |
 | `mtr.telemetry.dropped` | sent | `mtr.count` | Events the exporter dropped because its memory was full. |
-| `mtr.telemetry.enabled` | sent |  | The user said yes to telemetry (sent once, then; a no sends nothing). |
+| `mtr.telemetry.enabled` | sent |  | The user turned telemetry on again in Privacy settings (sent once, then; a no sends nothing). |
 
 ## Spans (OTLP traces)
 
