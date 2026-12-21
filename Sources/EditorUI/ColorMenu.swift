@@ -286,7 +286,7 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
 
     /// New… / Edit…: a name field and a color well in an alert.
     static func runPrompt(_ start: MenuColor) -> MenuColor? {
-        let alert = AppAlert.make()
+        let alert = AppAlert.editorDialog()
         alert.messageText = "Color"
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
@@ -317,7 +317,7 @@ public final class OtherColorDialog: NSObject {
     static var current: OtherColorDialog?
 
     public init(start: EquationColor?) {
-        alert = AppAlert.make()
+        alert = AppAlert.editorDialog()
         alert.messageText = "Color"
         alert.informativeText = "Choose the color for the selection or the next characters: pick it, or type it as #RRGGBB."
         alert.addButton(withTitle: "OK")
@@ -361,16 +361,24 @@ public final class OtherColorDialog: NSObject {
 }
 
 /// An alert with the app icon (#239, #253): the bundle's icon (#374), or the code-drawn one when
-/// there is no icon file. Light in Dark Mode (#444).
+/// there is no icon file. App-level alerts (welcome, Report a Bug, launch and error alerts)
+/// follow the system look; the editor's dialogs use `editorDialog()`, which stays light (#444).
 @MainActor
 public enum AppAlert {
     public static func make() -> NSAlert {
         let a = NSAlert()
         a.icon = StatusIcon.bundleAppIcon()
-        // Light in Dark Mode, like the editor window and the Define dialogs (#444).
-        a.window.appearance = NSAppearance(named: .aqua)
         // One Cmd+Z undoes one edit in the alert's fields (#382).
         ModalUndo.install()
+        return a
+    }
+
+    /// An alert for a dialog opened from the editor (Fence Alignment, Matrix, Color, the Load
+    /// from Default Settings confirm...): light in Dark Mode, like the editor window and the
+    /// Define dialogs (#444).
+    public static func editorDialog() -> NSAlert {
+        let a = make()
+        a.window.appearance = NSAppearance(named: .aqua)
         return a
     }
 }
