@@ -173,6 +173,34 @@ public final class MathFont: @unchecked Sendable {
         construction(table.horizontalConstructions[glyph], glyph: glyph, min: minWidth, orientation: .horizontal)
     }
 
+    /// An accent over a base `baseWidth` wide (#422). A fixed-size accent (hat, tilde, arc) is the
+    /// size variant whose width is closest to the base's (a tie goes to the smaller one), so a
+    /// template accent looks as wide as its slot, not the next size, about twice as wide (and
+    /// the largest variant over a base wider than all of them). An accent with an assembly (the
+    /// arrows, braces, brackets) is stretched to the base's width, as TeX's `\overrightarrow` and
+    /// MathType's arrow templates are, when the base is wider than its smallest variant and the
+    /// assembly can be that short; otherwise it is the variant closest to the base's width too.
+    public func horizontalAccentVariant(for glyph: CGGlyph, baseWidth: Double) -> GlyphConstruction {
+        guard let c = table.horizontalConstructions[glyph], let smallest = c.variants.first else {
+            return horizontalVariant(for: glyph, minWidth: baseWidth)
+        }
+        let targetUnits = baseWidth / scale
+        if let a = c.assembly, targetUnits > Double(smallest.advance),
+           let r = AssemblyLayout.layout(a, minConnectorOverlap: table.minConnectorOverlap, target: targetUnits),
+           r.size <= targetUnits + 0.5 {
+            return GlyphConstruction(
+                orientation: .horizontal,
+                glyphs: zip(r.parts, r.offsets).map { .init(glyph: $0.glyph, offset: $1 * scale) },
+                size: r.size * scale, isAssembly: true, italicsCorrection: Double(a.italicsCorrection) * scale,
+                overlaps: r.overlaps.map { $0 * scale }, extenderRepeats: r.repeats)
+        }
+        // The variant closest to the base's width; a tie goes to the smaller one.
+        let v = c.variants.min { abs(Double($0.advance) - targetUnits) < abs(Double($1.advance) - targetUnits) } ?? smallest
+        return GlyphConstruction(orientation: .horizontal, glyphs: [.init(glyph: v.glyph, offset: 0)],
+                                 size: Double(v.advance) * scale, isAssembly: false, italicsCorrection: 0,
+                                 overlaps: [], extenderRepeats: 0)
+    }
+
     private func construction(_ c: MathGlyphConstruction?, glyph: CGGlyph, min target: Double,
                               orientation: GlyphOrientation) -> GlyphConstruction {
         func single(_ g: CGGlyph, _ advance: Double) -> GlyphConstruction {
