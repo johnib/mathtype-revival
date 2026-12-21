@@ -71,6 +71,16 @@ The app sends nothing anywhere, except a bug report you write and send yourself 
 to put the equation in, and it does not log what you type or the text of your documents.
 Details: [PRIVACY.md](PRIVACY.md).
 
+## Telemetry
+
+This version sends no telemetry. When the consent question is in the app, telemetry will be
+opt-in: nothing is sent unless you say yes. It would send only closed names and values (versions,
+counts, times, error codes, the app's own step names), never equation content, document names,
+clipboard data, keys, other apps, paths, or host or user names. `MTRTelemetryDisabled`,
+`OTEL_SDK_DISABLED=true` and `DO_NOT_TRACK=1` turn it off. The `mtr` tool sends nothing. The full
+list: [PRIVACY.md](PRIVACY.md#telemetry) and
+[docs/telemetry/semantic-layer.md](docs/telemetry/semantic-layer.md).
+
 ## Help and contributing
 
 - Questions and bugs: open an issue.

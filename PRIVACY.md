@@ -63,6 +63,12 @@ back afterwards.
 | Settings: styles, sizes, spacing, key shortcuts, the Color menu, toolbar and view options, and the paths of the last 4 preference files you saved or loaded | The app's preferences file in `~/Library/Preferences` (macOS user defaults) |
 | Preference files you save with Preferences > Save to File | Where you choose |
 | Bug reports that wait for a connection, and the random install ID | `~/Library/Application Support/com.example.mathtyperevival/Reports/`; the ID in the preferences file |
+| A diagnostics record of the app's recent runs: status lines, flow steps, times, outcomes and error codes (the same closed text as the log; 1 MB, at most two files) | `~/Library/Logs/MathType Revival/diagnostics.jsonl` |
+| Crash and hang reports that macOS (MetricKit) gives the app, the last 20 | `~/Library/Application Support/com.example.mathtyperevival/Diagnostics/metrickit/` |
+| The date of the first launch (for the install age range below) | The preferences file |
+
+None of these leave your Mac by themselves. Help > Copy Diagnostics shows the diagnostics text
+before you copy it anywhere.
 
 The app does not keep a copy of your equations. Each equation is stored only in your Pages
 document, inside the equation picture (see below).
@@ -79,10 +85,92 @@ The app writes short status messages to the macOS unified log: the steps of an i
 and counts. A test (`Tests/PagesBridgeTests/LogPrivacyTests.swift`) checks that no log message
 contains clipboard text, typed keys, document text or names, or the equation.
 
+## Telemetry
+
+**This version sends no telemetry.** The code for it is in the app, but it cannot send: no
+release build has a destination key yet, and the question that asks for your consent is not in
+the app yet. Until both exist, every event is dropped as it is recorded.
+
+When it is complete, telemetry will be **opt-in**: the app will ask once, "Share anonymous usage
+and error reports", with two buttons of equal weight. If you decline, nothing is sent, not even the
+decline.
+
+### What it would send
+
+Only names and values from a closed list in the code. Each value is a number, a yes/no, an app
+or Pages version, one of the app's own fixed words (for example `commit` or `no_copy_answer`), or
+stack frames of the app's own binary (an image ID and an offset, no names or paths). The full
+list, with every allowed value, is in
+[docs/telemetry/semantic-layer.md](docs/telemetry/semantic-layer.md); tests keep it equal to the
+code.
+
+| Event | What it is | Recorded by this version (not sent) |
+|---|---|---|
+| `mtr.app.install` | First launch of an install. | not yet |
+| `mtr.app.update` | First launch after an update. | not yet |
+| `mtr.app.launch` | A launch. | not yet |
+| `mtr.app.active_day` | The first launch on a calendar day. | not yet |
+| `mtr.permission` | Accessibility permission changed. | not yet |
+| `mtr.hotkey` | Cmd+E registration result. | not yet |
+| `mtr.feature.use` | An editor feature was used. | not yet |
+| `mtr.error` | A failed flow, rate-limited. | not yet |
+| `mtr.crash` | A crash from MetricKit. | yes |
+| `mtr.hang` | A hang from MetricKit. | yes |
+| `mtr.stall` | The main thread did not answer for more than 1 s. | yes |
+| `mtr.daily_metrics` | One day's MetricKit metrics. | yes |
+| `mtr.telemetry.dropped` | Events the exporter dropped because its memory was full. | yes |
+
+The flows (open, Close and Return, Update, remove, Insert as Pages Equation) are also sent as
+traces: their step names, times, outcomes and error codes.
+
+Each event and trace also carries: the app version, build number, git commit and channel, the
+macOS version, the
+processor type, the language and region codes of your locale, a random ID new at each launch,
+a random install ID, and how long ago the app was first launched as a range (for example
+"1-7 days"), never the date.
+
+### What it never collects
+
+Equation content, document names or text, clipboard data, keystrokes, other apps (it records
+only whether the front app was Pages, this app, or another app), file paths, host names, user
+names, and hardware IDs. Error messages are never sent: an error is sent as its code.
+
+### The install ID
+
+A random ID, made on this Mac, not derived from the hardware. The Privacy settings that come
+with the consent question will have a "Reset ID" button; turning consent off and on also makes a
+new one. (Bug reports use a separate random ID, described above.)
+
+### Where it goes
+
+To Honeycomb (honeycomb.io), in the United States, which keeps events for 60 days. Honeycomb
+receives the IP address of the connection, as any server does; the app does not send it as a
+field.
+
+### Turning it off
+
+Any one of these keeps telemetry off:
+
+- Not giving consent (the default).
+- `defaults write com.example.mathtyperevival MTRTelemetryDisabled -bool YES` (also from an MDM
+  profile).
+- The environment variable `OTEL_SDK_DISABLED=true`.
+- The environment variable `DO_NOT_TRACK=1`.
+
+`OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`, sends the data to your own
+OpenTelemetry collector instead (consent is still needed); the app's own key goes only to its
+default endpoint. An app opened from the Finder or the Dock does not get variables from your shell
+profile: set them with `launchctl setenv NAME value` and open the app again.
+
+### The command-line tool
+
+`mtr` sends nothing. It does not contain the telemetry code (a test checks this).
+
 ## Remove the app and its data
 
-Delete the app and its preferences file. With Homebrew,
-`brew uninstall --cask --zap mathtype-revival` does both. Then remove the app from System Settings >
+Delete the app, its preferences file, `~/Library/Logs/MathType Revival/` and
+`~/Library/Application Support/com.example.mathtyperevival/`. With Homebrew,
+`brew uninstall --cask --zap mathtype-revival` removes all of them. Then remove the app from System Settings >
 Privacy & Security > Accessibility.
 
 ## Questions
