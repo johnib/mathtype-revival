@@ -64,7 +64,7 @@ signs ad-hoc, and you must allow the app again after every build. To make the lo
 
 CLI: `swift run mtr render eq.json out.pdf` (or `.png`), `swift run mtr dump in.pdf` (payload JSON and descent),
 `swift run mtr latex eq.json` and `swift run mtr mathml eq.json` (also read an equation PDF);
-`mtr --version`, `mtr help`. The release app has `mtr` in `Contents/MacOS/`, and the cask links it onto the PATH.
+`mtr --version`, `mtr help`. The release app has `mtr` in `Contents/MacOS/`, and the cask links it onto the PATH. Reference and exit codes: [docs/mtr.md](docs/mtr.md).
 
 Release package: `scripts/release.sh` builds and signs the app (as `scripts/bundle.sh` does), zips it into
 `build/MathTypeRevival-<version>.zip` and prints the SHA-256. It installs nothing.

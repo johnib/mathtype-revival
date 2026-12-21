@@ -6,7 +6,7 @@ import MathCore
 private final class TestBundleMarker {}
 
 /// Runs the built `mtr` (next to the test bundle) and returns its exit code and output.
-private func mtr(_ arguments: String...) throws -> (status: Int32, out: String, err: String) {
+func mtr(_ arguments: String...) throws -> (status: Int32, out: String, err: String) {
     let bundle = Bundle(for: TestBundleMarker.self)
     let process = Process()
     process.executableURL = bundle.bundleURL.deletingLastPathComponent().appendingPathComponent("mtr")
