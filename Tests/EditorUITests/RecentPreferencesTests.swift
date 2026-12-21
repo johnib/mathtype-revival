@@ -8,13 +8,11 @@ import MathCore
 
 @MainActor
 private func fresh(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 @MainActor
-@Test func recentPreferenceFilesAreKeptNewestFirstUpToFour() throws {
+@Test(.ownDefaults) func recentPreferenceFilesAreKeptNewestFirstUpToFour() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("recent-\(UUID().uuidString)")

@@ -2,6 +2,7 @@ import AppKit
 import EditorUI
 import MathCore
 import MathExport
+import Diagnostics
 
 public enum Pages {
     /// From /Applications/Pages Creator Studio.app/Contents/Info.plist.
@@ -113,8 +114,6 @@ public final class PagesHost: EquationHost {
     /// order, and the steps after the paste wait for the selection state (#137, checked on
     /// screen: 6 commits in a row, all on the baseline).
     public var pasteSettle: TimeInterval = 0
-    /// Step log (the app writes it to its log).
-    public var log: (@MainActor (String) -> Void)?
 
     public init(app: NSRunningApplication, editing original: Equation? = nil, target: Target? = nil,
                 selectedLength: Int = 1) {
@@ -150,7 +149,7 @@ public final class PagesHost: EquationHost {
         try usePagesThatRuns()
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         var t = StepTimes()
-        defer { log?("commit times (ms): \(t)") }
+        defer { Diag.log(.commit, .notice, "commit times (ms): \(t)") }
         pasteSent = false
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
@@ -199,7 +198,7 @@ public final class PagesHost: EquationHost {
         // A sheet that came up during the paste took the keys: the paste may not be in, and
         // the next keys would go into the sheet too (#180).
         if dialogs.showsDialog(pid: app.processIdentifier) == true {
-            log?("Pages showed a dialog during the paste")
+            Diag.log(.commit, .error, "Pages showed a dialog during the paste")
             target = .caret
             throw PagesBridgeError.pagesShowedDialogDuringInsert
         }
@@ -217,7 +216,7 @@ public final class PagesHost: EquationHost {
             try await waitForTheSelectionAfterThePaste(pdf)
             pictureIn = true
             let reset = try shifter.reset(pid: app.processIdentifier)
-            log?("baseline of the picture and its U+200B: \(reset)")
+            Diag.log(.baseline, .info, "baseline of the picture and its U+200B: \(reset)")
             t.mark("default")
             try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
             try sendAfterThePicture(.left, leaves: [.shiftLeft])
@@ -226,7 +225,7 @@ public final class PagesHost: EquationHost {
             t.mark("selectPicture")
             let r = try shifter.applyFromDefault(points: -pdf.descent, pid: app.processIdentifier)
             t.mark("shift")
-            log?("baseline shift on the picture: \(r.before) -> \(r.after)")
+            Diag.log(.baseline, .info, "baseline shift on the picture: \(r.before) -> \(r.after)")
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
         } catch let e as PagesBridgeError where e == .insertNotConfirmed || e.isLostFront {
             // No more keys: Pages is busy, or another app is in front. The next close checks
@@ -274,7 +273,7 @@ public final class PagesHost: EquationHost {
                     throw PagesBridgeError.axTimeout("Pages to select the U+200B (Shift+Right)")
                 }
                 let r = try shifter.apply(points: 0, pid: app.processIdentifier)
-                log?("baseline shift on the U+200B: \(r.before) -> \(r.after)")
+                Diag.log(.baseline, .info, "baseline shift on the U+200B: \(r.before) -> \(r.after)")
             } catch let e as PagesBridgeError where e.isLostFront {
                 throw e
             } catch {
@@ -317,7 +316,7 @@ public final class PagesHost: EquationHost {
     /// key would go there (the user switched apps right after Cmd+W, #191): stop instead.
     func sendToPages(_ key: KeySender.Key) throws {
         guard pagesIsFront() else {
-            log?("Pages is no longer in front: stop")
+            Diag.log(.commit, .error, "Pages is no longer in front: stop")
             if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // checked next time
             throw PagesBridgeError.pagesLostFront(pasted: pasteSent)
         }
@@ -332,7 +331,7 @@ public final class PagesHost: EquationHost {
     func usePagesThatRuns() throws {
         guard !isRunning(app) else { return }
         guard let now = findPages(), isRunning(now) else { throw PagesBridgeError.pagesNotRunning }
-        log?("Pages was relaunched (pid \(app.processIdentifier) -> \(now.processIdentifier)): insert at its caret")
+        Diag.log(.commit, .notice, "Pages was relaunched (pid \(app.processIdentifier) -> \(now.processIdentifier)): insert at its caret")
         app = now
         target = .caret
         lastInsertPDF = nil
@@ -343,7 +342,7 @@ public final class PagesHost: EquationHost {
     /// nothing is sent and the equation stays in the editor.
     func refuseIfPagesShowsADialog() throws {
         guard dialogs.showsDialog(pid: app.processIdentifier) == true else { return }
-        log?("Pages shows a dialog: nothing pasted")
+        Diag.log(.commit, .error, "Pages shows a dialog: nothing pasted")
         throw PagesBridgeError.pagesShowsDialog
     }
 
@@ -363,7 +362,7 @@ public final class PagesHost: EquationHost {
         }
         switch selected {
         case true?:
-            log?("a selection not known: leave it, nothing replaced")
+            Diag.log(.commit, .info, "a selection not known: leave it, nothing replaced")
             try sendToPages(unknownSelectionExit)
             selectionUnknown = false
             unknownSelectionExit = .right
@@ -372,7 +371,7 @@ public final class PagesHost: EquationHost {
             break
         case nil:
             guard !selection.canRead else {
-                log?("Pages did not answer: nothing pasted")
+                Diag.log(.commit, .error, "Pages did not answer: nothing pasted")
                 throw PagesBridgeError.noCopyAnswer
             }
         }
@@ -448,15 +447,15 @@ public final class PagesHost: EquationHost {
         let text = copied ? Array(Self.copiedText(pasteboard).unicodeScalars) : []
         let zw = EquationClipboard.zeroWidthSpace.unicodeScalars.first!
         let isZW = text == [zw] || (text.count == 2 && text[1] == zw && text[0] != zw)
-        log?("U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), \(text.count) characters, U+200B: \(isZW ? "yes" : "no")")
+        Diag.log(.commit, .info, "U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), \(text.count) characters, U+200B: \(isZW ? "yes" : "no")")
         if isZW {
             try sendToPages(.right)
             try sendToPages(.backspace)
-            log?("the old picture's U+200B removed")
+            Diag.log(.commit, .info, "the old picture's U+200B removed")
             return true
         }
         if pictureBefore, text.contains("\u{FFFC}") {
-            log?("the selection in Pages is not what was expected: nothing deleted")
+            Diag.log(.commit, .error, "the selection in Pages is not what was expected: nothing deleted")
             throw PagesBridgeError.selectionChanged
         }
         try sendToPages(.left)
@@ -498,7 +497,7 @@ public final class PagesHost: EquationHost {
             if now == nil, !selection.canRead { return nil }
             if now == want { return true }
             guard ContinuousClock.now < end else {
-                log?("Pages did not handle the keys in time (selection: \(now.map { "\($0)" } ?? "no answer"), expected \(want))")
+                Diag.log(.commit, .error, "Pages did not handle the keys in time (selection: \(now.map { "\($0)" } ?? "no answer"), expected \(want))")
                 return false
             }
             try await Task.sleep(for: .milliseconds(10))
@@ -532,7 +531,7 @@ public final class PagesHost: EquationHost {
         holdKeys()
         defer { keyboardHold.release() }
         guard target != .caret else {
-            log?("empty equation: nothing of ours to remove")
+            Diag.log(.commit, .notice, "empty equation: nothing of ours to remove")
             return
         }
         try usePagesThatRuns()
@@ -546,11 +545,11 @@ public final class PagesHost: EquationHost {
         if target == .selection {
             try await deleteSelection()
         } else if !deleted {
-            log?("empty equation: our picture is not at the caret, nothing removed")
+            Diag.log(.commit, .notice, "empty equation: our picture is not at the caret, nothing removed")
             return
         }
         lastInsertPDF = nil
-        log?("empty equation: picture removed")
+        Diag.log(.commit, .notice, "empty equation: picture removed")
     }
 
     /// Selects (`.lastInsert`) or deletes (`.object`) the old picture, then sets `target` to
@@ -580,7 +579,7 @@ public final class PagesHost: EquationHost {
             selectedLength = select.suffix(2) == Self.selectFromAfter[...] ? 2 : 1
             // Nothing selected (the caret is at the start of the text): not our picture.
             if try await waitForSelection(true) == false {
-                log?("the caret moved since the last commit: insert at the caret")
+                Diag.log(.commit, .info, "the caret moved since the last commit: insert at the caret")
                 target = .caret
                 return false
             }
@@ -588,7 +587,7 @@ public final class PagesHost: EquationHost {
             var copied = try await copy(timeout: objectCopyTimeout)
             if !copied { copied = try await settleCopies() } // a late answer decides too (#175)
             guard copied else {
-                log?("Pages did not answer Cmd+C: nothing changed")
+                Diag.log(.commit, .error, "Pages did not answer Cmd+C: nothing changed")
                 try sendToPages(.right)
                 target = .lastInsert
                 // Right leaves the caret at the selection's end: after the U+200B, or right
@@ -599,7 +598,7 @@ public final class PagesHost: EquationHost {
             guard let last = lastInsertPDF.flatMap(PDFReader.read)?.equation,
                   PagesSelection.equationPDF(on: pasteboard)?.contents.equation == last,
                   !Self.hasMoreThanThePicture(pasteboard) else {
-                log?("the caret moved since the last commit: insert at the caret")
+                Diag.log(.commit, .info, "the caret moved since the last commit: insert at the caret")
                 try sendToPages(.right)
                 target = .caret
                 return false
@@ -612,7 +611,7 @@ public final class PagesHost: EquationHost {
         case .object:
             // A caret (Edit > Copy off): the user clicked into the text; insert there.
             if try await waitForSelection(true) == false {
-                log?("the picture is no longer selected (a caret): insert at the caret")
+                Diag.log(.commit, .info, "the picture is no longer selected (a caret): insert at the caret")
                 target = .caret
                 return false
             }
@@ -622,15 +621,15 @@ public final class PagesHost: EquationHost {
             let copyStart = ContinuousClock.now
             var copied = try await copy(timeout: objectCopyTimeout)
             if !copied { copied = try await settleCopies() } // a late answer decides too (#175)
-            log?("clicked picture check: Cmd+C answered in \(Self.ms(since: copyStart)) ms")
+            Diag.log(.commit, .info, "clicked picture check: Cmd+C answered in \(Self.ms(since: copyStart)) ms")
             guard copied else {
-                log?("Pages did not answer Cmd+C: nothing changed")
+                Diag.log(.commit, .error, "Pages did not answer Cmd+C: nothing changed")
                 throw PagesBridgeError.noCopyAnswer
             }
             target = .caret
             guard let found = PagesSelection.equationPDF(on: pasteboard), found.isObjectSelection,
                   found.contents.equation == original else {
-                log?("the selection in Pages changed: nothing deleted")
+                Diag.log(.commit, .error, "the selection in Pages changed: nothing deleted")
                 throw PagesBridgeError.selectionChanged
             }
             try sendBackspaceOnTheClickedPicture()
@@ -677,7 +676,7 @@ public final class PagesHost: EquationHost {
             if pasteboard.changeCount != start {
                 unansweredCopy = nil
                 try await Task.sleep(for: .milliseconds(50)) // Pages may write the types in steps
-                log?("a late Cmd+C answer came in")
+                Diag.log(.commit, .info, "a late Cmd+C answer came in")
                 return true
             }
             if selection.hasSelection(pid: pid) != nil || !selection.canRead {
@@ -692,7 +691,7 @@ public final class PagesHost: EquationHost {
             }
             try await Task.sleep(for: .milliseconds(20))
         }
-        log?("Pages did not answer a Cmd+C: nothing pasted")
+        Diag.log(.commit, .error, "Pages did not answer a Cmd+C: nothing pasted")
         throw PagesBridgeError.noCopyAnswer
     }
 
