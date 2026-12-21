@@ -64,3 +64,39 @@ private var everyInsertedChar: [Char] {
     #expect(everyInsertedChar.count > 100)
     #expect(bad.isEmpty, "\(bad.count) fallback fonts:\n\(Set(bad).sorted().joined(separator: "\n"))")
 }
+
+private func scalars(_ p: Palette) -> [(Unicode.Scalar, Style?)] {
+    p.items.compactMap { if case .insert(let s, let style) = $0.action { (s, style) } else { nil } }
+}
+
+/// #166: ⊆ ⊇ were set tight. Every relation of the palettes gets the relation space each side,
+/// every operator the binary space, and the brackets are fences.
+@Test func paletteRelationsAndOperatorsGetTheirSpacing() {
+    let engine = LinearLayout()
+    let rel = Spacing.standard.relation * 12 / 100, bin = Spacing.standard.binary * 12 / 100
+    let brackets: Set<Unicode.Scalar> = ["⟨", "⟩", "⟦", "⟧"]
+    let ordinary: Set<Unicode.Scalar> = ["∪", "∩", "∅", "∃", "∀", "¬", "∧", "∨"]
+    var relations = scalars(PaletteCatalog.relational) + scalars(PaletteCatalog.arrows)
+    relations += scalars(PaletteCatalog.setTheory).filter { !ordinary.contains($0.0) }
+    relations += scalars(PaletteCatalog.logical).filter { ["∴", "∵", "∍"].contains($0.0) }
+    var binaries = scalars(PaletteCatalog.operators).filter { !brackets.contains($0.0) }
+    binaries += scalars(PaletteCatalog.setTheory).filter { ["∪", "∩"].contains($0.0) }
+    binaries += scalars(PaletteCatalog.logical).filter { ["∧", "∨"].contains($0.0) }
+    func gaps(_ s: Unicode.Scalar, _ style: Style?) -> (Double, Double) {
+        let r = engine.layout(Slot(items: [.char(Char("a")), .char(Char(s, style: style)), .char(Char("b"))]))
+        return (r.runs[1].x - r.runs[0].advance, r.runs[2].x - r.runs[1].x - r.runs[1].advance)
+    }
+    for (s, style) in relations {
+        let (l, r) = gaps(s, style)
+        #expect(abs(l - rel) < 1e-9 && abs(r - rel) < 1e-9, "\(Character(s)) U+\(String(s.value, radix: 16)): \(l), \(r)")
+    }
+    for (s, style) in binaries {
+        let (l, r) = gaps(s, style)
+        #expect(abs(l - bin) < 1e-9 && abs(r - bin) < 1e-9, "\(Character(s)) U+\(String(s.value, radix: 16)): \(l), \(r)")
+    }
+    #expect(relations.count > 50 && binaries.count >= 16)
+    for s in brackets {
+        let cls = Slot(items: [.char(Char(s))]).resolved()[0].mathClass
+        #expect(cls == ("⟨⟦".unicodeScalars.contains(s) ? .open : .close), "\(Character(s))")
+    }
+}

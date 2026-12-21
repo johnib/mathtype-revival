@@ -31,11 +31,23 @@ public enum AutoStyle {
         "\u{2217}", "\u{2295}", "\u{2297}", "*",
         // ∪ ∩ (#153): binary like TeX \cup \cap, and Symbol style: Times has no ∪ (a small fallback glyph).
         "\u{222A}", "\u{2229}",
+        // The rest of the Operator and Logical palettes, binary in TeX too (#166): ∓ ⊙ ∙ ∘ ∧ ∨.
+        "\u{2299}", "\u{2219}", "\u{2218}", "\u{2227}", "\u{2228}",
     ]
     static let relations: Set<Unicode.Scalar> = [
         "=", "<", ">", "\u{2264}", "\u{2265}", "\u{2260}", "\u{2248}", "\u{2261}", "\u{223C}",
         "\u{221D}", "\u{2192}", "\u{21D2}", "\u{21D4}", "\u{2208}", "\u{2209}", "\u{2282}", "\u{2283}",
+        // The rest of the Relational, Set theory and Logical palettes, relations in TeX too (#166):
+        // ≪ ≫ ≺ ≻ ⊲ ⊳ ≃ ≅ ≜ ≙ ≐, ⊆ ⊇ ⊄ ∋ ∍, ∴ ∵, ⊥ ∥.
+        "\u{226A}", "\u{226B}", "\u{227A}", "\u{227B}", "\u{22B2}", "\u{22B3}", "\u{2243}", "\u{2245}",
+        "\u{225C}", "\u{2259}", "\u{2250}", "\u{2286}", "\u{2287}", "\u{2284}", "\u{220B}", "\u{220D}",
+        "\u{2234}", "\u{2235}", "\u{22A5}", "\u{2225}",
     ]
+
+    /// Arrows (U+2190-U+21FF, U+2900-U+297F) are relations, as in TeX (#166).
+    static func isArrow(_ s: Unicode.Scalar) -> Bool {
+        (0x2190...0x21FF).contains(s.value) || (0x2900...0x297F).contains(s.value)
+    }
 
     /// Style for one character in the Math style (without the function-name rule).
     public static func style(for s: Unicode.Scalar) -> Style {
@@ -57,10 +69,10 @@ public enum AutoStyle {
 
     public static func mathClass(for s: Unicode.Scalar) -> MathClass {
         if binaryOperators.contains(s) { return .binary }
-        if relations.contains(s) { return .relation }
+        if relations.contains(s) || isArrow(s) { return .relation }
         switch s {
-        case "(", "[", "{": return .open
-        case ")", "]", "}", "!": return .close
+        case "(", "[", "{", "\u{27E8}", "\u{27E6}": return .open
+        case ")", "]", "}", "!", "\u{27E9}", "\u{27E7}": return .close
         case ",", ";": return .punctuation
         default: return .ordinary
         }
