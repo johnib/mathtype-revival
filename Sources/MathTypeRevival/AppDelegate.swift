@@ -141,6 +141,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         item.menu = menu
         statusItem = item
 
+        // Crash and hang reports from MetricKit (#323): kept locally; sent only through the gate.
+        CrashReporter.shared.start()
+        // MTRDebugCrash (dev builds only, once): crash on purpose to test the report.
+        if CrashReports.takeDebugCrash(channel: BuildInfo.current.channel, defaults: .standard) {
+            Diag.log(.app, .notice, "debug crash in 2 s (MTRDebugCrash)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { fatalError("MTRDebugCrash") }
+        }
+
         let key = HotKey(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey)) { [weak self] in
             self?.hotKeyPressed()
         }
