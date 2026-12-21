@@ -26,15 +26,31 @@ COPYRIGHT=$(sed -n 's/^\(Copyright (c) .*\)$/\1/p' LICENSE | head -1)
 # Before the build, so a missing Developer ID stops at once.
 SIGN_IDENTITY=$(scripts/signing-identity.sh)
 
-swift build -c release --product "$PRODUCT"
-swift build -c release --product mtr
-BIN_DIR="$(swift build -c release --show-bin-path)"
+# -g: debug info for the dSYMs (#325), so crash frames of this build can be symbolicated.
+swift build -c release -Xswiftc -g --product "$PRODUCT"
+swift build -c release -Xswiftc -g --product mtr
+BIN_DIR="$(swift build -c release -Xswiftc -g --show-bin-path)"
 
 APP="build/$PRODUCT.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$PRODUCT" "$APP/Contents/MacOS/$PRODUCT"
 cp "$BIN_DIR/mtr" "$APP/Contents/MacOS/mtr"
+# The dSYMs of exactly these binaries (build/dSYM, zipped by release.sh). The shipped copies
+# lose their debug map (build paths), which keeps the UUID the dSYM matches.
+DSYM_DIR=build/dSYM
+rm -rf "$DSYM_DIR"
+mkdir -p "$DSYM_DIR"
+for bin in "$APP/Contents/MacOS/$PRODUCT" "$APP/Contents/MacOS/mtr"; do
+    name=$(basename "$bin")
+    dsymutil "$BIN_DIR/$name" -o "$DSYM_DIR/$name.dSYM"
+    strip -S "$bin"
+    shipped=$(dwarfdump --uuid "$bin" | awk '{print $2}')
+    kept=$(dwarfdump --uuid "$DSYM_DIR/$name.dSYM" | awk '{print $2}')
+    [ -n "$shipped" ] && [ "$shipped" = "$kept" ] \
+        || { echo "bundle.sh: $name UUID $shipped, its dSYM has $kept" >&2; exit 1; }
+    echo "$name $shipped" >> "$DSYM_DIR/UUIDS"
+done
 cp LICENSE NOTICE "$APP/Contents/Resources/"
 # mtr's man page and shell completions (the cask links them; see share/).
 cp share/man/man1/mtr.1 share/completions/_mtr share/completions/mtr.bash "$APP/Contents/Resources/"
