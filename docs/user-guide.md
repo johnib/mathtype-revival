@@ -83,7 +83,9 @@ app keeps these for the next equation. View > Show All (Shift+Cmd+Y) marks the M
 background, darker for deeper slots. Neither shows in the picture put in Pages.
 
 Style > Define, Size > Define and Format > Define Spacing open beside the editor, so Apply shows
-its effect on the equation. With "Use for new equations" off, the change is for this equation only.
+its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
+font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
+per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
 or saves the current ones as the preferences for new equations.
 
