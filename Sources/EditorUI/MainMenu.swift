@@ -143,8 +143,13 @@ public enum MainMenu {
     private static func editMenu() -> NSMenu {
         let m = NSMenu()
         m.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = m.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
-        redo.keyEquivalentModifierMask = [.command, .shift]
+        // Redo is Cmd+Y, as in MathType 6 (docs/reference/mathtype6-mac-ui.md, Edit menu, #423);
+        // Shift+Cmd+Z, the Mac's usual Redo key, stays as a hidden second item.
+        m.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "y")
+        let redoMac = m.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redoMac.keyEquivalentModifierMask = [.command, .shift]
+        redoMac.isHidden = true
+        redoMac.allowsKeyEquivalentWhenHidden = true
         m.addItem(.separator())
         m.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         m.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
