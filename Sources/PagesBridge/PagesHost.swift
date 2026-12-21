@@ -14,16 +14,16 @@ public enum Pages {
 
 /// The editor's host for Pages. Needs Accessibility permission (key events and AX).
 ///
-/// Commit: Baseline Shift = 0 at the caret, RTFD + PDF on the pasteboard, Cmd+V (the picture
-/// and a U+200B after it), Left, Shift+Left (selects the picture as text), Baseline Shift =
-/// -descent through AX (#1), Right, Right (caret after the U+200B). The user's clipboard is
-/// put back afterwards.
+/// Commit: RTFD + PDF on the pasteboard, Cmd+V (the picture and a U+200B after it), Left,
+/// Shift+Left (selects the picture as text), Baseline Shift = -descent through AX (#1), Right,
+/// Right (caret after the U+200B). The user's clipboard is put back afterwards.
 ///
 /// The U+200B stays after the picture with Baseline Shift 0: Pages gives text typed at a caret
 /// the attributes of the character before it, so text typed after the equation, then or later,
-/// takes the U+200B's 0 and not the picture's shift (#31, #133). The reset before the paste
-/// keeps a shift at the caret (text after another equation) off both. Two edits in Pages: one
-/// Cmd+Z takes the shift back, the next the picture (#134).
+/// takes the U+200B's 0 and not the picture's shift (#31, #133). The paste takes the attributes
+/// of the character before the caret (not the caret's); when that brought a shift (the picture's
+/// value before ours is not 0), the U+200B is selected and set to 0 too (#149). Two edits in
+/// Pages: one Cmd+Z takes the shift back, the next the picture (#134).
 ///
 /// Where the paste goes (`Target`):
 /// - `.caret`: a new equation at the caret.
@@ -116,11 +116,9 @@ public final class PagesHost: EquationHost {
         try await deleteSelection()
         // A caret: the old picture is gone, or there was none.
         _ = try await waitForSelection(false)
-        // The paste takes the caret's attributes: a shift there (text after another equation)
-        // would go on the picture and on the U+200B, and from it on the text typed next (#133).
-        let r0 = try shifter.reset(pid: app.processIdentifier)
-        log?("baseline shift at the caret: \(r0)")
-        t.mark("caretShift")
+        // No reset at the caret: the paste takes the attributes of the character before the
+        // caret, not the caret's (checked on screen, #149). A shift it brings is cleared from the
+        // U+200B below.
         EquationClipboard.write(pdf, to: pb)
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
@@ -129,6 +127,7 @@ public final class PagesHost: EquationHost {
         t.mark("paste")
         try keys.send(.left)
         try keys.send(.shiftLeft)
+        var inherited = false
         do {
             // The shift must go on the picture, not on the caret before Shift+Left is handled.
             switch try await waitForSelection(true) {
@@ -140,6 +139,7 @@ public final class PagesHost: EquationHost {
             let r = try shifter.apply(points: -pdf.descent, pid: app.processIdentifier)
             t.mark("shift")
             log?("baseline shift on the picture: \(r.before) -> \(r.after)")
+            inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
         } catch {
             // The picture is in; do not leave it selected (the next key would replace it).
             try? keys.send(.right)
@@ -150,9 +150,26 @@ public final class PagesHost: EquationHost {
         }
         // Right: the caret after the picture; Right: after the U+200B (its shift is 0).
         try keys.send(.right)
-        try keys.send(.right)
         target = .lastInsert
         lastInsertPDF = pdf.data
+        if inherited {
+            // The paste took a shift from the text before (the picture's "before" was not 0): the
+            // U+200B has it too, and the text typed after it would take it, then the next
+            // equation (#149). Select the U+200B and set 0.
+            try keys.send(.shiftRight)
+            do {
+                guard try await waitForSelection(true) != false else {
+                    throw PagesBridgeError.axTimeout("Pages to select the U+200B (Shift+Right)")
+                }
+                let r = try shifter.apply(points: 0, pid: app.processIdentifier)
+                log?("baseline shift on the U+200B: \(r.before) -> \(r.after)")
+            } catch {
+                try? keys.send(.right)
+                throw PagesBridgeError.insertedButNotFinished(
+                    "the shift after it could not be reset; text typed next may sit too low (\(error))")
+            }
+        }
+        try keys.send(.right)
     }
 
     /// `.selection`: Right, then Backspace for each selected character, from the caret.

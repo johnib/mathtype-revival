@@ -144,3 +144,9 @@ the editor draws it as a minus and the exports write it as one.
   Shift as two edits, and the app cannot group them.
 - An invisible zero-width space follows each equation. It keeps text typed after the equation
   on the line's baseline. Moving past the equation with the arrow keys takes one extra press.
+- Text typed directly after an equation, in the gap before its invisible marker, takes the
+  equation's baseline shift and sits too low. The gap is one Left from after the equation, or
+  where the caret lands after Redo and Right. Move one more step right before you type. Or
+  select the text and choose Format > Font > Baseline > Use Default; if it still sits low, set
+  Baseline Shift to 0 pt in Format > Text > More Text Options. Pages gives typed text the
+  attributes of the character before the caret, and the app cannot change that (#147).

@@ -491,7 +491,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
         try await f.host.commit(p)
     }
     #expect(f.keys.sent == [.paste, .left, .shiftLeft, .right, .right])
-    #expect(shifter.calls == [0, -p.descent])
+    #expect(shifter.calls == [-p.descent])
     #expect(f.host.target == .lastInsert)
     f.keys.sent = []
     f.host.shifter = FakeShifter()
@@ -536,14 +536,7 @@ private struct FailingShifter: BaselineShifting {
 /// popover). The error must say the equation is in, not that it could not be put in.
 @MainActor
 @Test func failureAfterThePasteSaysTheEquationIsIn() async throws {
-    // Step 1, the reset before the paste, fails before anything went in: a plain error.
-    let f1 = Fake()
-    defer { f1.pasteboard.releaseGlobally() }
-    f1.host.shifter = FailingShifter(failOn: 1, calls: .init())
-    await #expect(throws: PagesBridgeError.axTimeout("More Text Options popover")) { try await f1.host.commit(pdf("x")) }
-    #expect(f1.keys.sent.isEmpty)
-    #expect(f1.host.target == .caret)
-    for step in [2] {
+    for step in [1] {
         let f = Fake()
         defer { f.pasteboard.releaseGlobally() }
         f.host.shifter = FailingShifter(failOn: step, calls: .init())
@@ -648,8 +641,8 @@ private struct FailingShifter: BaselineShifting {
     f.host.shifter = shifter
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(shifter.calls.map(\.points) == [0, -p.descent])
-    #expect(shifter.calls.map(\.selected) == [false, true])
+    #expect(shifter.calls.map(\.points) == [-p.descent])
+    #expect(shifter.calls.map(\.selected) == [true])
 }
 
 /// #114: Pages never handles Shift+Left (no selection). The picture's shift is not sent: it
@@ -668,16 +661,15 @@ private struct FailingShifter: BaselineShifting {
         guard case PagesBridgeError.insertedButNotFinished(let why) = error else { return false }
         return why.contains("baseline could not be set")
     }
-    #expect(shifter.calls.map(\.points) == [0])
+    #expect(shifter.calls.isEmpty)
     #expect(f.host.target == .lastInsert)
 }
 
-/// #133: the reset to 0 goes on the caret before the paste, so the picture and its U+200B do
-/// not take a shift from the text before (after another equation, a new paragraph after
-/// one). Text typed after the equation, then or later, gets the U+200B's 0. The commit ends
-/// with the caret after the U+200B, not right after the picture.
+/// #133: the paste is the picture and a U+200B; the shift goes on the picture only, and the
+/// commit ends with the caret after the U+200B (its shift 0), not right after the picture.
+/// No reset before the paste (#149: the paste does not take the caret's attributes).
 @MainActor
-@Test func theResetGoesOnTheCaretBeforeThePaste() async throws {
+@Test func thePasteIsThePictureAndItsZeroWidthSpace() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     var order: [String] = []
@@ -696,7 +688,7 @@ private struct FailingShifter: BaselineShifting {
         seen?(key)
     }
     try await f.host.commit(pdf("x"))
-    #expect(order == ["shift 0", "paste", "left", "shiftLeft", "shift picture", "right", "right"])
+    #expect(order == ["paste", "left", "shiftLeft", "shift picture", "right", "right"])
     // The pasted text is the picture and a U+200B after it.
     let rtfd = try #require(f.lastPastedRTFD)
     #expect(NSAttributedString(rtfd: rtfd, documentAttributes: nil)?.string == "\u{FFFC}\u{200B}")
@@ -937,7 +929,7 @@ private struct FixedSelection: SelectionReading {
     f.host.shifter = r
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(r.calls == ["reset", "apply \(-p.descent)"])
+    #expect(r.calls == ["apply \(-p.descent)"]) // no reset before the paste (#149)
     #expect(PagesHost(app: .current).pasteSettle == 0)
 }
 
@@ -974,4 +966,45 @@ private final class RecordingDialog: NativeEquationDialog {
     #expect(dialog.latex.isEmpty)
     #expect(f.keys.sent.isEmpty)
     #expect(PagesBridgeError.unsupportedInPagesEquation(["frac"]).description.contains("\\frac"))
+}
+
+/// #149: the paste takes the attributes of the character before the caret (seen on screen:
+/// text at -7 pt before it, the picture came in at -7 after Use Default and after 0 in the
+/// field). The U+200B came in at -7 too, and the text typed after it, and the next equation.
+/// The picture's shift step reads what the paste brought ("before"); if it is not 0, the U+200B
+/// is selected (Right, Shift+Right) and set to 0.
+@MainActor
+@Test func aShiftThePasteTookIsClearedFromTheZeroWidthSpace() async throws {
+    final class Inherited: BaselineShifting {
+        var calls: [(Double, Bool)] = []
+        let selection: FakeSelection
+        init(_ s: FakeSelection) { selection = s }
+        func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+            calls.append((points, selection.selected))
+            return (points == 0 ? "" : "-7 pt", "\(points) pt")
+        }
+    }
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let s = Inherited(f.selection)
+    f.host.shifter = s
+    let p = try pdf("x")
+    try await f.host.commit(p)
+    #expect(s.calls.map(\.0) == [-p.descent, 0])
+    #expect(s.calls.map(\.1) == [true, true]) // the picture, then the U+200B, each selected
+    #expect(f.keys.sent == [.paste, .left, .shiftLeft, .right, .shiftRight, .right])
+}
+
+/// The common case: the paste brought no shift; nothing more is sent, and no reset before the
+/// paste either (it did nothing: the paste does not take the caret's typing attributes).
+@MainActor
+@Test func noShiftThePasteTookCostsNothingMore() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let shifter = RecordingShifter(f.selection)
+    f.host.shifter = shifter
+    let p = try pdf("x")
+    try await f.host.commit(p)
+    #expect(shifter.calls.map(\.points) == [-p.descent])
+    #expect(f.keys.sent == commitKeys)
 }
