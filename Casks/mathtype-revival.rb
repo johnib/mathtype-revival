@@ -33,7 +33,8 @@ cask "mathtype-revival" do
   caveats <<~EOS
     MathType Revival is signed with a local certificate, not notarized by Apple.
     On first open macOS blocks it: open System Settings > Privacy & Security and
-    click "Open Anyway" next to MathType Revival (once per version).
+    click "Open Anyway" next to MathType Revival (once; brew upgrade keeps the
+    approval while new versions are signed with the same certificate).
 
     Then allow it once in System Settings > Privacy & Security > Accessibility,
     so Cmd+E works in Pages. Details: #{homepage}/blob/main/docs/install.md
