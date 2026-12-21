@@ -60,6 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let menu = NSMenu()
         menu.addItem(withTitle: "New Equation", action: #selector(newEquation(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        menu.addItem(withTitle: Self.fastInsertTitle, action: #selector(toggleFastInsert(_:)), keyEquivalent: "")
+            .target = self
+        menu.addItem(.separator())
         let debug = NSMenu(title: "Debug")
         debug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = debug
@@ -85,6 +88,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                                queue: .main) { [weak self] note in
             let window = note.object as? NSWindow
             MainActor.assumeIsolated { self?.windowDidBecomeKey(window) }
+        }
+        // Fast insert: Cmd+E in the editor panel is the editor's, not the hot key's (#144).
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil,
+                                               queue: .main) { [weak self] note in
+            let window = note.object as? NSWindow
+            MainActor.assumeIsolated {
+                if let self, window === self.editor?.window { self.hotKey?.suspended = false }
+            }
         }
 
         // Test hook: `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at once,
@@ -167,22 +178,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let editor, editor.host === host {
             controller = editor
         } else {
-            controller = EditorWindowController(host: host)
-            controller.onClose = { [weak self] _ in self?.editorWillClose() }
+            let pagesInFront = front?.bundleIdentifier == Pages.bundleID
+            controller = EditorWindowController(host: host, keepsHostInFront: Self.fastInsert && pagesInFront)
+            controller.onClose = { [weak self] c in self?.editorWillClose(c) }
             controller.onUpdated = { c in
                 // File > Update gave the focus to Pages; take it back to keep editing.
-                Activation.activateSelf()
+                if !c.keepsHostInFront { Activation.activateSelf() }
                 c.window?.makeKeyAndOrderFront(nil)
             }
             controller.onCommitError = { [weak self] c, error in self?.commitFailed(error, editor: c) }
             editor = controller
         }
-        // Regular policy while the editor is open, so the main menu shows.
-        NSApp.setActivationPolicy(.regular)
-        // The bundle has no icon file, so the Dock shows a blank icon unless we set one
-        // after each switch to .regular; a value set at launch is not used (#10).
-        NSApp.applicationIconImage = appIcon
-        Activation.activateSelf()
+        if controller.keepsHostInFront {
+            // Fast insert: the panel takes the keyboard, Pages stays the active app, so the
+            // close causes no activation change and no Pages stall (#144). The menu bar
+            // stays Pages'.
+            hotKey?.suspended = true
+        } else {
+            // Regular policy while the editor is open, so the main menu shows.
+            NSApp.setActivationPolicy(.regular)
+            // The bundle has no icon file, so the Dock shows a blank icon unless we set one
+            // after each switch to .regular; a value set at launch is not used (#10).
+            NSApp.applicationIconImage = appIcon
+            Activation.activateSelf()
+        }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         // "Equation in <document>" when opened from Pages (#41). Read in the background:
@@ -224,7 +243,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    static let fastInsertTitle = "Fast Insert (Keep Pages in Front)"
+    static let fastInsertKey = "MTRFastInsert"
+    /// Fast insert (#144), off by default: the editor opens as a panel over Pages, Pages
+    /// stays the active app (its menu bar shows), and Close and Return is about 2.5 s faster.
+    static var fastInsert: Bool { UserDefaults.standard.bool(forKey: fastInsertKey) }
+
+    @objc func toggleFastInsert(_ sender: Any?) {
+        UserDefaults.standard.set(!Self.fastInsert, forKey: Self.fastInsertKey)
+        note("fast insert \(Self.fastInsert ? "on" : "off") (from the next open)")
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleFastInsert(_:)) {
+            item.state = Self.fastInsert ? .on : .off
+            return true
+        }
         if item.action == #selector(insertAsPagesEquation(_:)) {
             guard let editor, editor.window?.isVisible == true, editor.commitTask == nil else { return false }
             return editor.host is PagesHost && !editor.equationView.state.equation.root.items.isEmpty
@@ -329,13 +363,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func windowDidBecomeKey(_ window: NSWindow?) {
+        if let editor, window === editor.window, editor.keepsHostInFront { hotKey?.suspended = true }
         guard let start = openStart, window === editor?.window else { return }
         openStart = nil
         let ms = (ContinuousClock.now - start) / .milliseconds(1)
         note(String(format: "editor key after %.1f ms (app active: %@)", ms, NSApp.isActive ? "yes" : "no"))
     }
 
-    private func editorWillClose() {
+    private func editorWillClose(_ c: EditorWindowController) {
+        hotKey?.suspended = false
+        if c.keepsHostInFront, returnApp.map({ NSWorkspace.shared.frontmostApplication == $0 }) == true {
+            // Fast insert: Pages never left the front; nothing to hand back.
+            note("return to \(returnApp?.bundleIdentifier ?? "?") (kept in front)")
+            returnApp = nil
+            return
+        }
         // Back to menu-bar-only.
         NSApp.setActivationPolicy(.accessory)
         // Close and Return: give the caret back to the app we came from.
