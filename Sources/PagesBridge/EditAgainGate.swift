@@ -1,3 +1,4 @@
+import Diagnostics
 import Foundation
 
 /// Cmd+E in Pages reads the selection (Cmd+C, maybe Shift+Left) before the editor opens.
@@ -10,12 +11,13 @@ public final class EditAgainGate {
 
     public init() {}
 
-    /// Starts `read` unless one is running. Returns false when the press is ignored.
+    /// Starts `read` unless one is running, in `flow` (the open's trace, #311: the task
+    /// starts later, so the flow is passed in). Returns false when the press is ignored.
     @discardableResult
-    public func start(_ read: @escaping @MainActor () async -> Void) -> Bool {
+    public func start(in flow: Span? = nil, _ read: @escaping @MainActor () async -> Void) -> Bool {
         guard task == nil else { return false }
         task = Task { @MainActor [weak self] in
-            await read()
+            await Flow.$current.withValue(flow) { await read() }
             self?.task = nil
         }
         return true
