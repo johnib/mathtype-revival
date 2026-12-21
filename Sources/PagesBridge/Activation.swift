@@ -1,4 +1,5 @@
 import AppKit
+import Diagnostics
 import Foundation
 
 /// App activation under macOS 14+ cooperative activation.
@@ -17,11 +18,15 @@ public enum Activation {
     /// app it just returned to.
     public static func activateSelf(stillWanted: @escaping @MainActor () -> Bool = { true }) {
         NSApp.activate()
+        // The flow this runs in (the open), for the AXFrontmost result (#320).
+        let span = Flow.current
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             MainActor.assumeIsolated {
                 guard !NSApp.isActive, stillWanted(), AXIsProcessTrusted() else { return }
                 let me = AXUIElementCreateApplication(getpid())
-                AXUIElementSetAttributeValue(me, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+                let r = AXUIElementSetAttributeValue(me, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+                span?.set(.activationAXFrontmostOK, .bool(r == .success))
+                if r != .success { Diag.log(.app, .error, "AXFrontmost failed: AXError \(r.rawValue)") }
             }
         }
     }

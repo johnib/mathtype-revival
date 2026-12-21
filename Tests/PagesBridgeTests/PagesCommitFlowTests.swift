@@ -2313,3 +2313,102 @@ private func selectionState(selection: any SelectionReading, rich: String? = "\u
     #expect(await selectionState(selection: FixedSelection(selected: true), rich: "see \u{FFFC} here", plain: "see   here")
             == .token(SelectionState.mixed))
 }
+
+// MARK: #320: the commit's trace
+
+/// A successful commit: one root and its 7 steps, all in one trace, each step ok; the root
+/// says what was replaced, that the paste went out, and how the shift was set.
+@MainActor
+@Test func aCommitTracesItsSevenSteps() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    try await Flow.$sinkOverride.withValue(sink) { try await f.host.commit(try pdf("x")) }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    let steps = sink.all.filter { $0.parentID == root.spanID }
+    #expect(steps.map(\.name) == FlowStep.allCases.map(\.rawValue))
+    #expect(Set(sink.all.map(\.traceID)) == [root.traceID])
+    #expect(steps.allSatisfy { $0.outcome == .ok })
+    #expect(root.outcome == .ok)
+    #expect(root.attributes[.commitTarget] == .token(CommitTarget.caret))
+    #expect(root.attributes[.commitPasted] == .bool(true))
+    #expect(root.attributes[.baselinePath] == .token(BaselinePath.popover))
+    #expect(root.attributes[.axGranted] == .bool(true))
+    #expect(root.attributes[.pagesRelaunched] == .bool(false))
+    #expect(root.attributes[.selectionUnknown] == .bool(false))
+}
+
+/// A step that fails carries its own outcome and code; the root has them too, and no paste.
+@MainActor
+@Test func theFailedStepCarriesItsOutcome() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    (f.host.dialogs as? FakeDialogs)?.shows = true // Pages shows a sheet: refused at "front"
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) { _ = try? await f.host.commit(try pdf("x")) }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    let front = try #require(sink.all.first { $0.name == FlowStep.front.rawValue })
+    #expect(front.outcome == .refused && front.error == .pagesShowsDialog)
+    #expect(root.outcome == .refused && root.error == .pagesShowsDialog)
+    #expect(root.attributes[.commitPasted] == .bool(false))
+    #expect(root.attributes[.baselinePath] == .token(BaselinePath.none))
+}
+
+/// The issue's case: a Close and Return whose host throws keysNotHandled gives a root with
+/// the code keys_not_handled and the outcome nothing_inserted, and says it was a close.
+@MainActor
+@Test(.noVisibleWindows) func aCloseThatThrowsKeysNotHandledIsTraced() async throws {
+    final class Host: EquationHost {
+        var returnTitle: String { "Close and Return to Test" }
+        func load() -> Equation? { nil }
+        func commit(_ pdf: EquationPDF) async throws { throw PagesBridgeError.keysNotHandled }
+    }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let c = EditorWindowController(host: Host())
+        c.showWindow(nil)
+        c.equationView.insertText("x+1", replacementRange: NSRange(location: NSNotFound, length: 0))
+        c.window?.performClose(nil)
+        await c.commitTask?.value
+        c.closeWithoutCommit()
+    }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    #expect(root.error == .keysNotHandled)
+    #expect(root.outcome == .nothingInserted)
+    #expect(root.attributes[.commitKind] == .token(CommitKind.close))
+    #expect(root.attributes[.equationSize] == .token(SizeClass.xs))
+    #expect(root.attributes[.fastInsert] == .bool(false))
+}
+
+/// An English menu title that is not there (a Pages in another language) is recorded on the
+/// span with the menu's token; a menu bar that did not answer is not a lookup failure.
+@MainActor
+@Test func aMissingEnglishMenuIsRecorded() throws {
+    #expect(MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Bearbeiten"], editFound: false, copyFound: false))
+    #expect(MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Edit"], editFound: true, copyFound: false))
+    #expect(!MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Edit"], editFound: true, copyFound: true))
+    #expect(!MenuSelectionReader.lookupFailed(barTitles: [nil, nil], editFound: false, copyFound: false))
+    let sink = SpanLog()
+    Flow.$sinkOverride.withValue(sink) {
+        let root = Flow.begin(.commit)
+        Flow.$current.withValue(root) { Flow.menuLookupFailed(.editCopy) }
+        root.end()
+    }
+    #expect(sink.all.first?.attributes[.menuLookupFailed] == .token(MenuLookup.editCopy))
+}
+
+/// The Pages UI language: English or another, from its localizations and the preferred
+/// languages.
+@Test func pagesUILanguage() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "Pages-\(UUID().uuidString).app")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for l in ["en", "de"] {
+        try FileManager.default.createDirectory(at: dir.appending(path: "Contents/Resources/\(l).lproj"),
+                                                withIntermediateDirectories: true)
+    }
+    try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.apple.Pages"], format: .xml, options: 0)
+        .write(to: dir.appending(path: "Contents/Info.plist"))
+    #expect(Pages.uiLanguage(at: dir, preferred: ["en-US"]) == .english)
+    #expect(Pages.uiLanguage(at: dir, preferred: ["de-DE"]) == .other)
+    #expect(Pages.uiLanguage(at: nil) == nil)
+}

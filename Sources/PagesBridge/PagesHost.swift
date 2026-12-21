@@ -20,6 +20,15 @@ public enum Pages {
         return AppVersion(s)
     }
 
+    /// The language Pages shows its menus in, from its localizations and the user's
+    /// preferred languages: English or another (#320). The app finds Pages' menus by their
+    /// English titles.
+    public static func uiLanguage(at bundleURL: URL?, preferred: [String]? = nil) -> PagesUILanguage? {
+        guard let url = bundleURL, let bundle = Bundle(url: url), !bundle.localizations.isEmpty else { return nil }
+        let first = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: preferred).first
+        return first.map { $0 == "en" || $0.hasPrefix("en-") || $0 == "English" ? .english : .other }
+    }
+
     /// The App Store Pages, or the Creator Studio one ("Pages Creator Studio.app").
     public static func variant(at bundleURL: URL?) -> PagesVariant {
         bundleURL?.lastPathComponent.localizedCaseInsensitiveContains("Creator Studio") == true ? .creatorStudio : .pages
@@ -161,6 +170,7 @@ public final class PagesHost: EquationHost {
     /// with none, the commit is its own.
     public func commit(_ pdf: EquationPDF) async throws {
         if let flow = Flow.current { return try await commitSteps(pdf, flow: flow) }
+        // Its own trace: a test insert or a caller with no flow.
         let flow = Flow.begin(.commit)
         do {
             try await Flow.$current.withValue(flow) { try await commitSteps(pdf, flow: flow) }
@@ -176,15 +186,47 @@ public final class PagesHost: EquationHost {
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
         // Also on the early errors: willCommit may have started the hold (#181).
         holdKeys()
-        defer { keyboardHold.release() }
-        try usePagesThatRuns()
-        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        flow.step(.front)
+        defer {
+            keyboardHold.release()
+            if let c = keyboardHold.lastCounts {
+                flow.set(.keyholdKept, .int(Telemetry.count(c.kept)))
+                flow.set(.keyholdDroppedShortcuts, .int(Telemetry.count(c.droppedShortcuts)))
+            }
+        }
         defer {
             flow.step(nil)
             Diag.log(.commit, .notice, "commit times (ms): \(flow.stepTimes)")
         }
+        // What the commit starts from (#320): closed tokens and flags only.
+        flow.set(.commitTarget, .token(CommitTarget(target)))
+        flow.set(.selectionUnknown, .bool(selectionUnknown))
+        flow.set(.baselinePath, .token(BaselinePath.none))
         pasteSent = false
+        do {
+            try await commitBody(pdf, flow: flow)
+            flow.set(.commitPasted, .bool(pasteSent))
+        } catch {
+            // The step that failed carries the error, and the root its AX step (#320).
+            flow.set(.commitPasted, .bool(pasteSent))
+            flow.failStep(error)
+            if let e = error as? PagesBridgeError {
+                if let s = e.axStep { flow.set(.axStep, .token(s)) }
+                if let a = e.axErrorCode { flow.set(.axError, .int(a)) }
+            }
+            throw error
+        }
+    }
+
+    private func commitBody(_ pdf: EquationPDF, flow: Span) async throws {
+        let relaunched = !isRunning(app)
+        try usePagesThatRuns()
+        flow.set(.pagesRelaunched, .bool(relaunched))
+        flow.setPages(version: Pages.version(at: app.bundleURL), variant: Pages.variant(at: app.bundleURL))
+        if let language = Pages.uiLanguage(at: app.bundleURL) { flow.set(.pagesUILanguage, .token(language)) }
+        let trusted = isTrusted()
+        flow.set(.axGranted, .bool(trusted))
+        guard trusted else { throw PagesBridgeError.noAccessibilityPermission }
+        flow.step(.front)
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
@@ -258,6 +300,7 @@ public final class PagesHost: EquationHost {
             try await waitForTheSelectionAfterThePaste(pdf)
             flow.step(.baseline)
             let r = try shifter.applyFromDefault(points: -pdf.descent, pid: app.processIdentifier)
+            flow.set(.baselinePath, .token(r.after.hasSuffix("(menu)") ? BaselinePath.menu : .popover))
             flow.step(nil)
             Diag.log(.baseline, .info, "baseline shift on the picture: \(r.before) -> \(r.after)")
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
@@ -562,6 +605,8 @@ public final class PagesHost: EquationHost {
     public func removeEquation() async throws {
         holdKeys()
         defer { keyboardHold.release() }
+        Flow.current?.set(.commitTarget, .token(CommitTarget(target)))
+        Flow.current?.set(.axGranted, .bool(isTrusted()))
         guard target != .caret else {
             Diag.log(.commit, .notice, "empty equation: nothing of ours to remove")
             return
@@ -885,4 +930,16 @@ struct StepTimes: CustomStringConvertible {
 struct FrontGuardedKeys: KeySending {
     let host: PagesHost
     func send(_ key: KeySender.Key) throws { try host.sendToPages(key) }
+}
+
+extension CommitTarget {
+    /// The token of a host target (#320).
+    init(_ t: PagesHost.Target) {
+        switch t {
+        case .caret: self = .caret
+        case .selection: self = .selection
+        case .object: self = .object
+        case .lastInsert: self = .lastInsert
+        }
+    }
 }
