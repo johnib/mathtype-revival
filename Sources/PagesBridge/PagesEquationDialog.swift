@@ -105,7 +105,9 @@ public struct PagesEquationDialog: NativeEquationDialog {
         try send(.paste, to: pid)
         try await Task.sleep(for: .milliseconds(250))
         guard text.string(kAXValueAttribute) == latex else {
-            throw PagesBridgeError.valueMismatch(expected: latex, actual: text.string(kAXValueAttribute))
+            // Lengths only: the error goes to the public log (#206).
+            throw PagesBridgeError.equationTextNotTaken(expectedLength: latex.count,
+                                                        actualLength: text.string(kAXValueAttribute).count)
         }
     }
 
@@ -167,16 +169,23 @@ extension PagesHost {
         // Refuse what Pages cannot take before anything is sent to Pages (#130).
         let pages = PagesLaTeX.make(equation, unsupported: unsupported)
         guard pages.unsupported.isEmpty else { throw PagesBridgeError.unsupportedInPagesEquation(pages.unsupported) }
-        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
+        // The same guards as `commit`: the Pages that runs (#182), no keys into a sheet (#180, #212).
+        try usePagesThatRuns()
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // The user's keys would go into the dialog's LaTeX (#96).
         keyboardHold.hold()
         defer { keyboardHold.release() }
         try await bringPagesToFront()
+        try refuseIfPagesShowsADialog()
         let saved = PasteboardSnapshot(pasteboard)
         defer { saved.restore(to: pasteboard) }
         try await selectTarget()
         try await deleteSelection()
+        // A selection the open could not read is kept, as in `commit` (#178, #205): the
+        // dialog's Insert would replace it. Its Right not handled yet: stop, nothing sent.
+        if try await keepAnUnknownSelection(), try await waitForSelection(false) == false {
+            throw PagesBridgeError.keysNotHandled
+        }
         do {
             try await dialog.insert(latex: pages.latex, pid: app.processIdentifier)
         } catch {
