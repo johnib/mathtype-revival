@@ -30,7 +30,7 @@ private func type(_ v: EquationView, _ s: String) {
 @Test(.noVisibleWindows, .ownDefaults) func preferencesMenuHasTheDialogsAndTheFileItems() throws {
     let prefs = try #require(MainMenu.make().item(withTitle: "Preferences")?.submenu)
     #expect(prefs.items.map(\.title) == ["Cut and Copy Preferences…", "Functions Recognized…", "Workspace Preferences…",
-                                         "Customize Keyboard…", "Equation Preferences"])
+                                         "Customize Keyboard…", "Equation Preferences", "", "Privacy…"]) // #316
     let eq = try #require(prefs.item(withTitle: "Equation Preferences")?.submenu)
     #expect(eq.items.map(\.title) == ["Load from Default Settings…", "Load from Preferences for New Equations",
                                       "Load from File…", "Save to Preferences for New Equations", "Save to File…"])

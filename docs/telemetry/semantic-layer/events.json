@@ -207,5 +207,13 @@
     "status": "emitted",
     "source": "Sources/Telemetry/Export/OTLPExporter.swift",
     "note": ""
+  },
+  {
+    "name": "mtr.telemetry.enabled",
+    "description": "The user said yes to telemetry (sent once, then; a no sends nothing).",
+    "attributes": [],
+    "status": "emitted",
+    "source": "Sources/Telemetry/TelemetryController.swift",
+    "note": ""
   }
 ]

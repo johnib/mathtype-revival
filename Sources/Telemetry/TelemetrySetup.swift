@@ -107,9 +107,9 @@ public enum SendGate {
     }
 }
 
-/// Consent (#316 stores it). Until then: not given.
+/// Consent (#316): the user's answer, kept on this Mac (`TelemetryConsent`). No answer: no.
 public enum Consent {
-    public static func isGiven(_ defaults: UserDefaults = .standard) -> Bool { false }
+    public static func isGiven(_ defaults: UserDefaults = .standard) -> Bool { TelemetryConsent.isGiven(defaults) }
 }
 
 /// How long ago this Mac first ran the app, as a range. The date itself stays on the Mac.
@@ -194,32 +194,18 @@ public enum TelemetryResource {
 }
 
 extension Telemetry {
-    /// Decides once at launch whether telemetry can send (#314). Until there is an exporter
-    /// (#315) and consent (#316), the sink stays `NoopSink`: nothing is kept or sent.
+    /// Decides at launch whether telemetry can send (#314), and again on each consent change
+    /// (#316). Without a key, consent or with any off switch, the sink is `NoopSink`.
+    @MainActor
     @discardableResult
     public static func install(info: [String: Any] = Bundle.main.infoDictionary ?? [:],
                                env: [String: String] = ProcessInfo.processInfo.environment,
                                defaults: UserDefaults = .standard) -> [TelemetryOff] {
-        _ = TelemetryIDs.firstRun(defaults) // local only: for the install age bucket
-        let config = TelemetryConfig(info: info, env: env)
-        let off = SendGate.offReasons(config: config, env: env, disabledDefault: defaults.bool(forKey: SendGate.disabledKey),
-                                      underTest: SendGate.isUnderTest, consent: Consent.isGiven(defaults))
-        if off.isEmpty {
-            let build = BuildInfo(info: info)
-            let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appending(path: "\(Bundle.main.bundleIdentifier ?? "dev.local.mathtyperevival")/telemetry")
-            let resource = TelemetryResource.attributes(build: build, defaults: defaults)
-            // UserDefaults is thread-safe; the exporter only reads and writes one key.
-            nonisolated(unsafe) let store = defaults
-            sink = ExporterSink(exporter: OTLPExporter(config: config, resource: resource, version: build.version,
-                                                       folder: folder, defaults: store))
-            Diag.log(.telemetry, .notice, "telemetry on")
-        } else {
-            sink = NoopSink()
-            Diag.log(.telemetry, .notice, "telemetry off",
-                     fields: ["reasons": .int(off.count), "first": .token(off.first ?? .noConsent)])
-        }
-        return off
+        let c = TelemetryController(info: info, env: env, defaults: defaults)
+        c.onSinkChange = { sink = $0 }
+        sink = c.sink
+        TelemetryController.shared = c
+        return c.offReasons
     }
 
     /// After the Mac wakes: send what waited (#315).

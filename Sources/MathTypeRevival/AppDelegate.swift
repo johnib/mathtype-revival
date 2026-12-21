@@ -7,7 +7,7 @@ import PagesBridge
 import Telemetry
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, PrivacyMenuTarget {
     private var statusItem: NSStatusItem?
     private var editor: EditorWindowController?
     /// Start of the last open request, for the open-time log.
@@ -133,6 +133,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Launch at Login (#293).
         menu.addItem(withTitle: FirstRun.launchAtLoginTitle, action: #selector(toggleLaunchAtLogin(_:)), keyEquivalent: "")
             .target = self
+        // Telemetry consent (#316): here too, as the main menu shows only with the editor open.
+        menu.addItem(withTitle: PrivacyLinks.privacyTitle, action: #selector(showPrivacySettings(_:)), keyEquivalent: "")
+            .target = self
         menu.addItem(.separator())
         let debug = NSMenu(title: "Debug")
         if showDebug {
@@ -199,6 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                                queue: .main) { _ in
             Lifecycle.shared.axChecked(granted: AccessibilityPermission.isGranted)
             Lifecycle.shared.activeDay()
+            // Back after granting Accessibility: a calm moment for the consent question (#316).
+            MainActor.assumeIsolated { self.askConsentIfCalm() }
         }
         // The first run: a welcome once, then a word if Pages is not installed (#293).
         DispatchQueue.main.async { [weak self] in self?.showFirstRunMessages() }
@@ -479,7 +484,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func diagnosticsInputs() -> DiagnosticsReport.Inputs {
         var i = diagnosticsBaseInputs()
         i.eventTap = KeyboardHold.tapState.rawValue
-        i.telemetry = telemetryOff.isEmpty ? "on" : "off (" + telemetryOff.map(\.rawValue).joined(separator: ", ") + ")"
+        let off = TelemetryController.shared?.offReasons ?? telemetryOff
+        i.telemetry = off.isEmpty ? "on" : "off (" + off.map(\.rawValue).joined(separator: ", ") + ")"
         i.sessionID = TelemetryIDs.instanceID.uuidString
         // Only an ID that exists: Copy Diagnostics never makes one.
         i.installID = UserDefaults.standard.string(forKey: TelemetryIDs.installKey)
@@ -562,6 +568,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if alert.suppressionButton?.state == .on { FirstRun.suppressPagesMissing() }
             }
         }
+        // After the welcome (never on top of it, or of the Accessibility alert): the consent
+        // question, once (#316).
+        askConsentIfCalm()
+    }
+
+    // MARK: Privacy (#316)
+
+    private var consentWindow: ConsentWindow?
+    private var consentShown = false
+    private var privacyDialog: PrivacyDialog?
+    private lazy var privacyBackend: PrivacySettings? = TelemetryController.shared.map { PrivacySettings($0) }
+
+    /// The consent question, at a calm moment only. No answer is a no: nothing is sent.
+    private func askConsentIfCalm() {
+        guard let controller = TelemetryController.shared else { return }
+        guard ConsentPrompt.isCalm(shouldAsk: controller.shouldAsk, accessibilityGranted: AccessibilityPermission.isGranted,
+                                   editorOpen: editor?.window?.isVisible == true || editor?.isParked == true,
+                                   commitRunning: editor?.commitTask != nil, modalOpen: NSApp.modalWindow != nil,
+                                   alreadyShown: consentShown) else { return }
+        consentShown = true
+        let w = ConsentWindow(appName: AppInfo.name)
+        w.onAnswer = { [weak self] allowed in
+            Diag.log(.telemetry, .notice, "consent answered", fields: ["allowed": .bool(allowed)])
+            Task { @MainActor in await controller.setConsent(allowed) }
+            self?.consentWindow = nil
+        }
+        consentWindow = w
+        NSApp.activate()
+        w.show()
+    }
+
+    /// Preferences > Privacy… and the status menu's Privacy….
+    @objc func showPrivacySettings(_ sender: Any?) {
+        guard let backend = privacyBackend else { return }
+        let d = privacyDialog ?? PrivacyDialog(backend: backend)
+        privacyDialog = d
+        NSApp.activate()
+        d.show()
     }
 
     private func showHotKeyFailure(reference: String) {
@@ -805,4 +849,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         returnApp = nil
     }
+}
+
+/// The Privacy windows' link to the Telemetry target (#316).
+@MainActor
+final class PrivacySettings: PrivacyBackend {
+    let controller: TelemetryController
+    init(_ controller: TelemetryController) { self.controller = controller }
+    var consentGiven: Bool { controller.consentGiven }
+    var hardOffText: String? { controller.hardOff?.userText }
+    func setConsent(_ allowed: Bool) async { await controller.setConsent(allowed) }
+    func resetInstallID() async { await controller.resetInstallID() }
+    func dataSent() async -> (sent: [Data], queued: [Data]) { await controller.dataSent() }
 }

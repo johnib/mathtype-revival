@@ -66,6 +66,8 @@ back afterwards.
 | A diagnostics record of the app's recent runs: status lines, flow steps, times, outcomes and error codes (the same closed text as the log; 1 MB, at most two files) | `~/Library/Logs/MathType Revival/diagnostics.jsonl` |
 | Crash and hang reports that macOS (MetricKit) gives the app, the last 20 | `~/Library/Application Support/com.example.mathtyperevival/Diagnostics/metrickit/` |
 | The date of the first launch (for the install age range below) | The preferences file |
+| Your answer to the telemetry question: yes or no, its date, and the version of the question | The preferences file |
+| Telemetry waiting to be sent, only after you say yes (1 MB at most; deleted after 7 days, or at once when you say no) | `~/Library/Application Support/com.example.mathtyperevival/telemetry/` |
 | The last version launched, the last day the app was used (UTC), and which error codes were reported on which day (at most 100) | The preferences file |
 
 None of these leave your Mac by themselves. Help > Copy Diagnostics shows the diagnostics text
@@ -88,13 +90,20 @@ contains clipboard text, typed keys, document text or names, or the equation.
 
 ## Telemetry
 
-**This version sends no telemetry.** The code for it is in the app, but it cannot send: no
-release build has a destination key yet, and the question that asks for your consent is not in
-the app yet. Until both exist, every event is dropped as it is recorded.
+**This version sends no telemetry.** The code for it is in the app, but no release build has a
+destination key yet, so it cannot send, and the app does not ask. Until a build has a key, every
+event is dropped as it is recorded.
 
-When it is complete, telemetry will be **opt-in**: the app will ask once, "Share anonymous usage
-and error reports", with two buttons of equal weight. If you decline, nothing is sent, not even the
-decline.
+Telemetry is **opt-in**. In a build that can send, the app asks once, "Share anonymous usage and
+error reports?", with two buttons of equal weight: Share and Do Not Share. It asks at a quiet
+moment: after the Accessibility setup, not while an equation is open or being put into Pages, and
+never on top of another message. Closing the window is a no. If you decline, nothing is sent, not
+even the decline. The app asks again only if a later version adds a new kind of data.
+
+Preferences > Privacy… (also in the menu of the app's menu bar icon) changes your answer at any
+time, resets the install ID, and shows the data sent: the last 100 requests exactly as they went,
+and what waits to be sent. Turning it off deletes what waits at once. When something else keeps
+telemetry off (see below), the dialog says what.
 
 ### What it would send
 
@@ -124,6 +133,7 @@ code.
 | `mtr.stall` | The main thread did not answer for more than 1 s. | yes |
 | `mtr.daily_metrics` | One day's MetricKit metrics. | yes |
 | `mtr.telemetry.dropped` | Events the exporter dropped because its memory was full. | yes |
+| `mtr.telemetry.enabled` | You said yes to telemetry (sent once, then; a no sends nothing). | yes |
 
 The flows (open, Close and Return, Update, remove, Insert as Pages Equation) are also sent as
 traces: their step names, times, outcomes and error codes.
@@ -142,9 +152,8 @@ names, and hardware IDs. Error messages are never sent: an error is sent as its 
 
 ### The install ID
 
-A random ID, made on this Mac, not derived from the hardware. The Privacy settings that come
-with the consent question will have a "Reset ID" button; turning consent off and on also makes a
-new one. (Bug reports use a separate random ID, described above.)
+A random ID, made on this Mac, not derived from the hardware. Preferences > Privacy… has a
+"Reset ID" button; turning consent off and on also makes a new one. (Bug reports use a separate random ID, described above.)
 
 ### Where it goes
 
@@ -156,7 +165,7 @@ field.
 
 Any one of these keeps telemetry off:
 
-- Not giving consent (the default).
+- Not giving consent (the default), or turning it off in Preferences > Privacy….
 - `defaults write com.example.mathtyperevival MTRTelemetryDisabled -bool YES` (also from an MDM
   profile).
 - The environment variable `OTEL_SDK_DISABLED=true`.

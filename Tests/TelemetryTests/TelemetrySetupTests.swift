@@ -45,6 +45,7 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
 }
 
 /// With no key in the plist and no custom endpoint, nothing can send: the sink is NoopSink.
+@MainActor
 @Test func withNoKeyTheSinkIsTheNoopSink() {
     let (d, dir) = freshDefaults()
     defer { cleanUp(d, dir) }
@@ -56,6 +57,7 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
 }
 
 /// Until consent exists (#316), even a build with a key stays off.
+@MainActor
 @Test func aKeyAloneDoesNotOpenTheGate() {
     let (d, dir) = freshDefaults()
     defer { cleanUp(d, dir) }
@@ -169,6 +171,7 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
     #expect(BuildInfo(info: info).channel == .dev)
 }
 
+@MainActor
 @Test func swiftTestSeesNoKeyAndGetsTheNoopSink() {
     let (d, dir) = freshDefaults()
     defer { cleanUp(d, dir) }
