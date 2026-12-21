@@ -74,3 +74,12 @@ Release package: `scripts/release.sh` builds and signs the app (as `scripts/bund
 - [Phase 3 results](docs/phase3-results.md)
 
 This project is not related to WIRIS or Design Science. MathType is a trademark of its owner. This project uses no code, fonts or artwork from MathType.
+
+## License
+
+[MITNC-1.0](https://github.com/the-shop/mitnc) (MIT + NO CLAUDE License) with one added term. See [LICENSE](LICENSE).
+
+- Everyone may use, copy, change and share the code on MIT terms, except Anthropic, PBC and its affiliates.
+- Nobody may use the code to train or improve AI models, or put it in a training dataset.
+
+This is a source-available license. It is not OSI open source, and GitHub does not show it as MIT.
