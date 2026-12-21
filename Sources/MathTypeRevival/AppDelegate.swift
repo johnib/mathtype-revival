@@ -149,7 +149,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 if let found = try await PagesHost.editSelection(in: front) {
                     host = found
-                    note("edit again: equation found in the selection")
+                    note(found.original == nil
+                         ? "the selection could not be read (Pages busy): new equation, inserted after any selection"
+                         : "edit again: equation found in the selection")
                 } else {
                     note("no equation selected: new equation")
                 }

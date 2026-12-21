@@ -1144,7 +1144,40 @@ private final class PendingAwareSelection: SelectionReading {
     let start = ContinuousClock.now
     let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: reader,
                                                  isTrusted: true)
-    #expect(host == nil)
+    // A new equation (no original), marked: the selection is not known (#178).
+    #expect(host?.original == nil)
+    #expect(host?.target == .caret)
+    #expect(host?.selectionUnknown == true)
     #expect(keys.sent.isEmpty)
     #expect(ContinuousClock.now - start < .milliseconds(900))
+}
+
+/// #178: the open could not read the selection (Pages busy) and made a new equation. Maybe a
+/// picture of the user's was selected: the close must not paste over it. Read again at the
+/// close: a selection stays, Right puts the caret after it, the equation goes in there.
+@MainActor
+@Test func aSelectionTheOpenCouldNotReadIsNotReplaced() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnknown = true
+    f.selection.selected = true // the user's picture is selected
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent == [.right] + commitKeys)
+    #expect(!f.keys.sent.contains(.backspace))
+    #expect(!f.host.selectionUnknown)
+}
+
+/// #178: Pages still gives no answer at the close: nothing is pasted (the equation stays in
+/// the editor), and an empty close deletes nothing.
+@MainActor
+@Test func aSelectionThatCannotBeReadAtTheCloseGetsNoPaste() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnknown = true
+    f.host.lateCopyTimeout = 0.2
+    f.host.selection = BusySelection(busy: 1_000_000, then: false)
+    await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent.isEmpty)
+    try await f.host.removeEquation()
+    #expect(f.keys.sent.isEmpty)
 }
