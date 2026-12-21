@@ -326,7 +326,9 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     c.equationView.load(.init())
     c.window?.performClose(nil)
     await c.commitTask?.value
-    #expect(f.keys.sent == commitKeys + reselect + [.backspace])
+    // #109: Right, then Backspace from the caret: Backspace on a selected picture made Pages'
+    // smart delete take the space before it too.
+    #expect(f.keys.sent == commitKeys + reselect + [.right, .backspace])
     #expect(f.host.target == .caret)
     #expect(f.pasteboard.string(forType: .string) == "user text")
 }
@@ -354,7 +356,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
         f.onCopy = { pagesObjectCopy(original, to: f.pasteboard) }
         try await f.host.removeEquation()
         // A clicked picture is checked first (#97).
-        #expect(f.keys.sent == (target == .object ? [.copy, .backspace] : [.backspace]), "\(target)")
+        #expect(f.keys.sent == (target == .object ? [.copy, .backspace] : [.right, .backspace]), "\(target)")
         #expect(f.host.target == .caret)
     }
     let f = Fake()
@@ -431,7 +433,7 @@ private struct FailingShifter: BaselineShifting {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.removeEquation()
-    #expect(f.hold.events == ["hold@0", "release@1"])
+    #expect(f.hold.events == ["hold@0", "release@2"])
     f.hold.events = []
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())

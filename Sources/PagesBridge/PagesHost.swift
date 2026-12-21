@@ -135,6 +135,9 @@ public final class PagesHost: EquationHost {
         try await bringPagesToFront()
         let deleted = try await selectTarget() // .object: deleted here
         if target == .selection {
+            // Right, then Backspace from the caret after the picture: Backspace on the
+            // selection made Pages' smart delete take the space before it too (#109).
+            try keys.send(.right)
             try keys.send(.backspace)
             target = .caret
         } else if !deleted {
