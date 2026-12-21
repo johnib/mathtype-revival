@@ -161,7 +161,9 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 @MainActor
 @Test func specCoversEveryCommandInTheTable() {
     let specCommands = Set(specShortcuts.map(\.2))
+    // Symbols have their own hand-written tables (SymbolShortcutTests).
     for binding in KeyBindingTable.standard.bindings {
+        if case .symbol = binding.command { continue }
         #expect(specCommands.contains(binding.command), "\(binding.command) has no spec test")
     }
 }

@@ -55,7 +55,7 @@ public enum LaTeXWriter {
                     let prev = i == 0 ? nil : slot.items[i - 1].template
                     if i == 0 || prev?.kind.isScript == true { out.append("{}") }
                 }
-                out.append(templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined())
+                out.append(alignedArray(t, slots) ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined())
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
@@ -90,6 +90,23 @@ public enum LaTeXWriter {
             }
         }
         return out.value
+    }
+
+    /// A pile, or a matrix with a column that is not centered, as an `array` with one
+    /// l / c / r per column, so Format > Align survives (#121). Nil: use the table.
+    static func alignedArray(_ t: Template, _ slots: [String]) -> String? {
+        let columns: Int, align: [HAlignment]
+        switch t.kind {
+        case .pile: columns = 1; align = [t.alignment()]
+        case .matrix(_, let c):
+            columns = c
+            align = (0..<c).map { t.alignment(column: $0) }
+            guard align.contains(where: { $0 != .center }) else { return nil }
+        default: return nil
+        }
+        let spec = String(align.map { $0 == .left ? "l" : $0 == .right ? "r" : "c" })
+        let rows = stride(from: 0, to: slots.count, by: columns).map { slots[$0..<min($0 + columns, slots.count)].joined(separator: "&") }
+        return "\\begin{array}{\(spec)}" + rows.joined(separator: "\\\\") + "\\end{array}"
     }
 
     /// LaTeX for one math-mode character.
@@ -137,6 +154,20 @@ public enum LaTeXWriter {
         "\u{2026}": "\\ldots", "\u{22EF}": "\\cdots", "\u{2032}": "'", "\u{00B0}": "^{\\circ}",
         "{": "\\{", "}": "\\}", "#": "\\#", "$": "\\$", "%": "\\%", "&": "\\&", "_": "\\_",
         "\\": "\\backslash", "~": "\\sim", "^": "\\hat{}", " ": "\\ ",
+        // The symbol palettes (#118): ASCII LaTeX (amssymb) in place of raw Unicode.
+        "\u{211D}": "\\mathbb{R}", "\u{2124}": "\\mathbb{Z}", "\u{2102}": "\\mathbb{C}",
+        "\u{211A}": "\\mathbb{Q}", "\u{2115}": "\\mathbb{N}",
+        "\u{2118}": "\\wp", "\u{2111}": "\\Im", "\u{211C}": "\\Re", "\u{2135}": "\\aleph",
+        "\u{2020}": "\\dagger", "\u{2206}": "\\Delta", "\u{2127}": "\\mho", "\u{25CA}": "\\lozenge",
+        "\u{2210}": "\\coprod", "\u{2221}": "\\measuredangle", "\u{2222}": "\\sphericalangle",
+        "\u{25B3}": "\\triangle", "\u{25A1}": "\\square", "\u{25CB}": "\\bigcirc",
+        "\u{2234}": "\\therefore", "\u{2235}": "\\because", "\u{2284}": "\\not\\subset",
+        "\u{227A}": "\\prec", "\u{227B}": "\\succ", "\u{2243}": "\\simeq", "\u{2250}": "\\doteq",
+        "\u{2195}": "\\updownarrow", "\u{21D5}": "\\Updownarrow", "\u{21D1}": "\\Uparrow",
+        "\u{21D3}": "\\Downarrow", "\u{21A6}": "\\mapsto", "\u{2197}": "\\nearrow", "\u{2199}": "\\swarrow",
+        "\u{2198}": "\\searrow", "\u{2196}": "\\nwarrow", "\u{21C4}": "\\rightleftarrows",
+        "\u{21CC}": "\\rightleftharpoons", "\u{2299}": "\\odot", "\u{27E8}": "\\langle", "\u{27E9}": "\\rangle",
+        "\u{22EE}": "\\vdots", "\u{22F1}": "\\ddots",
     ]
 
     static let greek: [Unicode.Scalar: String] = {
@@ -196,7 +227,7 @@ struct TokenString {
     private(set) var value = ""
 
     mutating func append(_ token: String) {
-        if let first = token.unicodeScalars.first, Self.isLetter(first), endsWithControlWord { value += " " }
+        if let first = token.unicodeScalars.first, Self.joinsControlWord(first), endsWithControlWord { value += " " }
         value += token
     }
 
@@ -216,5 +247,11 @@ struct TokenString {
 
     static func isLetter(_ s: Unicode.Scalar) -> Bool {
         (0x41...0x5A).contains(s.value) || (0x61...0x7A).contains(s.value)
+    }
+
+    /// Letters that would join a control word: ASCII, and Unicode letters (XeLaTeX and
+    /// LuaLaTeX read them as letters, so `\in𝔸` is one undefined command, #118).
+    static func joinsControlWord(_ s: Unicode.Scalar) -> Bool {
+        isLetter(s) || (!s.isASCII && s.properties.isAlphabetic)
     }
 }

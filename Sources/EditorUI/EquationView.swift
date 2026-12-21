@@ -256,6 +256,18 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             // One Greek character in Greek style (L.C. or U.C. Greek); the typing style stays.
             guard let scalar = c.unicodeScalars.first else { return false }
             return perform(.insertChar(Char(scalar, style: GreekLetters.style(for: scalar))))
+        case .symbol(let s, let style): return perform(.insertChar(Char(s, style: style)))
+        case .styledCharacter(let c, let style):
+            // One character in the one-shot style, then typing goes on in the style it had:
+            // Vector-Matrix and User styles carry on from the character on the left (#117).
+            var s = state
+            let before = s.typingAttributes
+            var changed = false
+            for scalar in c.unicodeScalars where s.apply(.insertChar(Char(scalar, style: style))) { changed = true }
+            guard changed else { return false }
+            s.applyStyle(before.style)
+            state = s
+            return true
         case .style(let name): return applyStyle(StyleSizeMenus.choice(for: name))
         case .smaller: return stepSize(by: -1)
         case .larger: return stepSize(by: 1)

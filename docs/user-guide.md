@@ -69,7 +69,9 @@ from the editor at the insertion point; plain text goes in as characters (spaces
 ## Copy as LaTeX or MathML
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
-`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML.
+`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. ℝ ℤ ℂ ℚ ℕ are written as
+`\mathbb{R}` ... (needs the amssymb package). A matrix with a column that is not centered, and a
+pile, are written as `\begin{array}{lc}...` so Format > Align is kept.
 
 On the command line: `mtr latex eq.json` and `mtr mathml eq.json`. Both also read an equation PDF
 made by the app.
@@ -103,6 +105,10 @@ Cmd+E.
 | Cmd+9, Cmd+[, Cmd+{ | Parentheses, brackets, braces |
 | Cmd+T, then \| | Absolute value |
 | Cmd+G, then a letter | Greek letter (Cmd+G, A gives α) |
+| Cmd+B, Cmd+U, Option+Cmd+U, then a key | One character in Vector-Matrix (bold), User 1 or User 2 style |
+| Cmd+K, then a key | Symbols: I ∞, , ≤, . ≥, + ≠, ~ ≈, = ≡, E ∈, Shift+E ∉, C ⊂, S ⊃, U ∪, X ∩, O ∅, D ∂, T ×, arrows → ← ↑ ↓ (Shift: ⇒ ⇐ ⇑ ⇓, Option: ↔ ↕), Tab ↦; 0-4 spaces |
+| Shift+Cmd+K, then a key | = ±, + ∓, / ÷, . ⋅, 8 •, < ⟨, > ⟩, A ∀, E ∃, N ¬, T ∴, B ∵, 7 ∧, \ ∨, P ⊥, \| ∥, D °, Shift+A ∠ |
+| Cmd+D, then a capital | Blackboard bold: Shift+R ℝ, Shift+Z ℤ, Shift+C ℂ, Shift+Q ℚ, Shift+N ℕ |
 | Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. In the top slot: into the next (previous) template, and from the end around to the first slot (Shift+Tab: the last). |
 | Arrow keys | Move the caret. Left and Right go through a template's slots in screen order (a root's index before its radicand, a sum's limits before the summand) and leave the template after the last one. |
 | Shift+Cmd+E | Text style |

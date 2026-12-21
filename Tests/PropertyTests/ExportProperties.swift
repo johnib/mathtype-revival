@@ -112,6 +112,10 @@ func latexProblems(_ s: String, expectedAmpersands: Int) -> String? {
             if isLetter(a[i + 1]) {
                 let (w, end) = word(at: i + 1)
                 if !known.contains(w) { return "unknown control word \\\(w)" }
+                // A Unicode letter right after a control word joins it in XeLaTeX (\inℝ, #118).
+                if end < a.count, !a[end].isASCII, a[end].properties.isAlphabetic {
+                    return "control word \\\(w) joined to '\(a[end])'"
+                }
                 i = end
                 switch w {
                 case "left", "right", "middle":
@@ -166,6 +170,10 @@ func latexProblems(_ s: String, expectedAmpersands: Int) -> String? {
     return nil
 }
 
+extension HAlignment {
+    var latexColumn: Character { self == .left ? "l" : self == .right ? "r" : "c" }
+}
+
 /// Checks that a string is well-formed XML.
 final class XMLCheck: NSObject, XMLParserDelegate {
     var error: String?
@@ -188,7 +196,22 @@ func latexIsBalancedAndEscaped(chunk: Int) {
             if case .matrix(let r, let c) = t.kind { return n + r * (c - 1) }
             return n
         }
-        return latexProblems(out, expectedAmpersands: cells).map { "\($0) in: \(out)" }
+        if let p = latexProblems(out, expectedAmpersands: cells) { return "\(p) in: \(out)" }
+        // Column alignments survive (#121): a matrix with a non-centered column and every
+        // pile are an array with one l / c / r per column.
+        for t in eq.allTemplates {
+            let spec: String
+            switch t.kind {
+            case .matrix(_, let c):
+                let a = (0..<c).map { t.alignment(column: $0) }
+                guard a.contains(where: { $0 != .center }) else { continue }
+                spec = String(a.map { $0.latexColumn })
+            case .pile: spec = String(t.alignment().latexColumn)
+            default: continue
+            }
+            if !out.contains("\\begin{array}{\(spec)}") { return "no \\begin{array}{\(spec)} for \(t.kind) in: \(out)" }
+        }
+        return nil
     }
 }
 

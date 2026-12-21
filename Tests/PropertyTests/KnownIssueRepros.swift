@@ -105,6 +105,8 @@ func spaceOnlySlotsHaveFiniteLayout(space: Char) throws {
     #expect(latexProblems("a&b", expectedAmpersands: 0) != nil)
     #expect(latexProblems("\\alphax", expectedAmpersands: 0) != nil)
     #expect(latexProblems("\\left{x\\right}", expectedAmpersands: 0) != nil)
+    #expect(latexProblems("\\in\u{211D}", expectedAmpersands: 0) != nil)
+    #expect(latexProblems("\\in\\mathbb{R}", expectedAmpersands: 0) == nil)
 }
 
 @Test func xmlCheckerCatchesBadOutput() {
