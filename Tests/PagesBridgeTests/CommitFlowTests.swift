@@ -199,7 +199,7 @@ private let lookAfter: [KeySender.Key] = [.shiftRight, .copy, .left]
 /// and Cmd+C on the next character, while the picture is still there; its U+200B: Backspace
 /// deletes it, then Backspace the picture. (Looking after the deletion went wrong at the end
 /// of the document: the caret was back before the letter in front of the picture.)
-private let lookFirstThenDeleteBoth: [KeySender.Key] = [.right, .shiftRight, .copy, .backspace, .backspace]
+private let lookFirstThenDeleteBoth: [KeySender.Key] = [.right, .shiftRight, .copy, .right, .backspace, .backspace]
 /// Deletes the selected picture and its U+200B from the caret after them (#109).
 private let deleteBoth: [KeySender.Key] = [.right, .backspace, .backspace]
 
@@ -582,6 +582,7 @@ private struct FailingShifter: BaselineShifting {
 @Test func removalAndNativeInsertHoldTheUsersKeys() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "x", plain: "x", pdf: nil, to: f.pasteboard) } // a letter after it
     try await f.host.removeEquation()
     #expect(f.hold.events == ["hold@0", "release@\(2 + lookAfter.count)"])
     f.hold.events = []
@@ -1136,7 +1137,7 @@ private final class PendingAwareSelection: SelectionReading {
     try await Task.sleep(for: .milliseconds(600))
     #expect(pasted == .some(p.data))
     // The late U+200B was read as the old picture's and deleted (looked at first, #179).
-    #expect(f.keys.sent.prefix(5).elementsEqual(lookFirstThenDeleteBoth))
+    #expect(f.keys.sent.prefix(6).elementsEqual(lookFirstThenDeleteBoth))
 }
 
 /// #169: Edit > Copy gives no answer at all (Pages in a long stall): a new equation at once,
@@ -1214,8 +1215,8 @@ private final class PendingAwareSelection: SelectionReading {
     defer { f.pasteboard.releaseGlobally() }
     f.onCopy = { pagesCopy(rich: "\u{200B}", plain: "", pdf: nil, to: f.pasteboard) }
     try await f.host.commit(pdf("b"))
-    #expect(Array(f.keys.sent.prefix(5)) == lookFirstThenDeleteBoth)
-    #expect(Array(f.keys.sent.dropFirst(5)) == commitKeys)
+    #expect(Array(f.keys.sent.prefix(6)) == lookFirstThenDeleteBoth)
+    #expect(Array(f.keys.sent.dropFirst(6)) == commitKeys)
 }
 
 /// #179: nothing after the picture (no U+200B, end of the text): Shift+Right selects nothing;
@@ -1395,4 +1396,77 @@ final class FakeDialogs: DialogReading {
     let hold = host.keyboardHold as? KeyboardHold
     #expect(hold?.allowedFront?(NSRunningApplication.current.processIdentifier) == true)
     #expect(hold?.allowedFront?(1) == false)
+}
+
+/// #188: edit again in a Pages stall. Pages had not handled Right and Backspace (the old
+/// picture still selected) when the wait gave up, and the commit went on: the paste and the
+/// shift went on the old selection, and it said nothing. Now it stops before the paste and
+/// says so; the equation stays in the editor.
+@MainActor
+@Test func editAgainStopsWhenPagesDoesNotHandleTheDelete() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "x", plain: "x", pdf: nil, to: f.pasteboard) } // a letter after it
+    f.host.selection = FixedSelection(selected: true) // the old picture stays selected
+    await #expect(throws: PagesBridgeError.keysNotHandled) { try await f.host.commit(pdf("x")) }
+    #expect(!f.keys.sent.contains(.paste))
+    #expect(f.host.target == .caret)
+}
+
+/// #188: Edit > Copy gives no answer for a while (Pages busy): the commit waits for Pages
+/// instead of going on blind, then goes on when it answers.
+@MainActor
+@Test func theCommitWaitsWhilePagesGivesNoAnswer() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 10
+    var reads = 0
+    f.host.selection = PendingAwareSelection(f.selection) { reads += 1; return reads <= 20 }
+    try await f.host.commit(pdf("x"))
+    #expect(reads > 20)
+    #expect(f.keys.sent.contains(.paste))
+}
+
+/// #187 (seen on screen): when the U+200B is the last character of the document, Shift+Right
+/// over it also takes the character before it: the look copied picture + U+200B, and its Left
+/// went before the picture; the Backspace then deleted the letter in front of it. A copy of
+/// one character + U+200B is that U+200B: Right, Backspace deletes it, and the caret is back
+/// where it was.
+@MainActor
+@Test func atTheEndTheLookTakesThePictureTooAndOnlyTheZeroWidthSpaceGoes() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: nil, to: f.pasteboard) }
+    try await f.host.commit(pdf("b"))
+    #expect(Array(f.keys.sent.prefix(6)) == [.right, .shiftRight, .copy, .right, .backspace, .backspace])
+    #expect(Array(f.keys.sent.dropFirst(6)) == commitKeys)
+}
+
+/// #187, clicked picture at the end: after its Backspace the look copied the letter before +
+/// the U+200B; Left put the paste before the letter. Same rule: Right, Backspace.
+@MainActor
+@Test func atTheEndAfterAClickedPictureOnlyTheZeroWidthSpaceGoes() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    let original = try pdf("a").data
+    var copies = 0
+    f.onCopy = {
+        copies += 1
+        if copies == 1 { pagesObjectCopy(original, to: f.pasteboard) }
+        else { pagesCopy(rich: "Q\u{200B}", plain: "Q", pdf: nil, to: f.pasteboard) }
+    }
+    try await f.host.commit(pdf("b"))
+    #expect(Array(f.keys.sent.prefix(6)) == [.copy, .backspace, .shiftRight, .copy, .right, .backspace])
+    #expect(Array(f.keys.sent.dropFirst(6)) == commitKeys)
+}
+
+/// Anything else with the picture in the copy (not ours to guess): nothing is deleted, the
+/// editor comes back (selectionChanged).
+@MainActor
+@Test func aLookWithMoreThanThatChangesNothing() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "\u{FFFC}ab", plain: " ab", pdf: nil, to: f.pasteboard) }
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("b")) }
+    #expect(!f.keys.sent.contains(.backspace))
 }

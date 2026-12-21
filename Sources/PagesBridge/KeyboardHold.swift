@@ -195,7 +195,8 @@ public final class KeyboardHold: @unchecked Sendable {
     public func hold(keepAppKeys: Bool) {
         guard tap == nil, !lock.withLock({ holding }) else { return }
         beginHolding(keepAppKeys: keepAppKeys)
-        Self.trace?("key hold: on (app keys: \(keepAppKeys))")
+        let fromClose = keepAppKeys
+        Self.trace?("key hold: on (for a close: \(fromClose))")
         // A key typed with Cmd+W can already be on its way to our app when the tap starts: it
         // would be lost there (#181). Keep it like the others.
         lock.withLock { forwarding = false }

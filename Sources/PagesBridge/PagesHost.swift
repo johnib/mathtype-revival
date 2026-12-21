@@ -56,7 +56,7 @@ public final class PagesHost: EquationHost {
     /// Tells when Pages has handled the keys before a Baseline Shift step (#114).
     public var selection: any SelectionReading = MenuSelectionReader()
     /// How long to wait for Pages to handle those keys.
-    public var keysTimeout: TimeInterval = 2.0
+    public var keysTimeout: TimeInterval = 8.0 // a long Pages stall took 5.5 s (#188)
     /// Holds the user's keys while we type into Pages; they go in after (#96).
     public var keyboardHold: any KeyboardHolding = KeyboardHold()
     /// The pasteboard used for the paste (the user's clipboard is put back on it).
@@ -141,8 +141,13 @@ public final class PagesHost: EquationHost {
         t.mark("select")
         try await deleteSelection()
         try await keepAnUnknownSelection()
-        // A caret: the old picture is gone, or there was none.
-        _ = try await waitForSelection(false)
+        // A caret: the old picture is gone, or there was none. Pages still busy with those
+        // keys: stop, nothing pasted. Going on put the paste and the shift on the old
+        // selection, and the edit was lost without a word (#188).
+        guard try await waitForSelection(false) != false else {
+            target = .caret
+            throw PagesBridgeError.keysNotHandled
+        }
         // No reset at the caret: the paste takes the attributes of the character before the
         // caret, not the caret's (checked on screen, #149). A shift it brings is cleared from the
         // U+200B below.
@@ -154,8 +159,12 @@ public final class PagesHost: EquationHost {
         EquationClipboard.write(pdf, to: pb)
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
-        // The caret is after the U+200B: Left, then Shift+Left selects the picture.
-        _ = try await waitForSelection(false)
+        // The caret is after the U+200B: Left, then Shift+Left selects the picture. The paste
+        // not handled in time: its result is not known, say so (#188).
+        guard try await waitForSelection(false) != false else {
+            target = .caret
+            throw PagesBridgeError.insertNotConfirmed
+        }
         t.mark("paste")
         // A sheet that came up during the paste took the keys: the paste may not be in, and
         // the next keys would go into the sheet too (#180).
@@ -269,27 +278,42 @@ public final class PagesHost: EquationHost {
         // after the picture (a stable anchor): after the Backspace, at the end of the document
         // the caret went back before the letter in front of the picture, and the look's Left
         // put the paste there (#179).
-        if selectedLength < 2, try await zeroWidthSpaceIsNext() {
-            try keys.send(.backspace) // the selected U+200B
-        }
+        if selectedLength < 2 { try await dropZeroWidthSpaceAhead(pictureBefore: true) }
         for _ in 0..<max(selectedLength, 1) { try keys.send(.backspace) }
         target = .caret
     }
 
-    /// Shift+Right and Cmd+C on the character after the caret. A lone U+200B stays selected
-    /// (true). Anything else: Left takes the caret back to where it was (the left edge of the
-    /// selection). Nothing selected (end of the text): no key, false.
-    func zeroWidthSpaceIsNext() async throws -> Bool {
+    /// Shift+Right and Cmd+C on the character after the caret; its U+200B is deleted.
+    /// - one U+200B: Right, Backspace.
+    /// - one character + U+200B: at the end of the document, Shift+Right over a last U+200B
+    ///   takes the character before it too (#187). It is still that U+200B: Right, Backspace,
+    ///   and the caret is where it was.
+    /// - anything else: Left takes the caret back (the left edge of the selection); with our
+    ///   picture in it (`pictureBefore`), nothing is deleted: `selectionChanged`.
+    /// - nothing selected (end of the text): no key.
+    /// Returns true when the U+200B was deleted. The log has counts only (#189).
+    @discardableResult
+    func dropZeroWidthSpaceAhead(pictureBefore: Bool) async throws -> Bool {
         let start = ContinuousClock.now
         try keys.send(.shiftRight)
         if try await waitForSelection(true) == false { return false }
         // The first Cmd+C after Pages comes to the front can take over a second (#132).
         var copied = try await copy(timeout: objectCopyTimeout)
+        // No answer yet: wait for it, so it decides here and cannot land on our paste (#175).
         if !copied { copied = try await settleCopies() }
-        log?("U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), text: \(Self.copiedText(pasteboard).unicodeScalars.map { String($0.value, radix: 16) })")
-        if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
+        let text = copied ? Array(Self.copiedText(pasteboard).unicodeScalars) : []
+        let zw = EquationClipboard.zeroWidthSpace.unicodeScalars.first!
+        let isZW = text == [zw] || (text.count == 2 && text[1] == zw && text[0] != zw)
+        log?("U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), \(text.count) characters, U+200B: \(isZW ? "yes" : "no")")
+        if isZW {
+            try keys.send(.right)
+            try keys.send(.backspace)
             log?("the old picture's U+200B removed")
             return true
+        }
+        if pictureBefore, text.contains("\u{FFFC}") {
+            log?("the selection in Pages is not what was expected: nothing deleted")
+            throw PagesBridgeError.selectionChanged
         }
         try keys.send(.left)
         return false
@@ -300,21 +324,7 @@ public final class PagesHost: EquationHost {
     /// alone is deleted (Right, Backspace); any other character stays (Left puts the caret
     /// back). Nothing selected (end of the text) or no answer: nothing to do.
     func dropZeroWidthSpaceAfterCaret() async throws {
-        let start = ContinuousClock.now
-        try keys.send(.shiftRight)
-        if try await waitForSelection(true) == false { return }
-        // The first Cmd+C after Pages comes to the front can take over a second (#132).
-        var copied = try await copy(timeout: objectCopyTimeout)
-        // No answer yet: wait for it, so it decides here and cannot land on our paste (#175).
-        if !copied { copied = try await settleCopies() }
-        log?("U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), text: \(Self.copiedText(pasteboard).unicodeScalars.map { String($0.value, radix: 16) })")
-        if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
-            try keys.send(.right)
-            try keys.send(.backspace)
-            log?("the old picture's U+200B removed")
-        } else {
-            try keys.send(.left)
-        }
+        try await dropZeroWidthSpaceAhead(pictureBefore: false)
     }
 
     /// The copied text (rich text when there, else plain), for the log.
@@ -338,10 +348,13 @@ public final class PagesHost: EquationHost {
         let pid = app.processIdentifier
         let end = ContinuousClock.now + .seconds(keysTimeout)
         while true {
-            guard let now = selection.hasSelection(pid: pid) else { return nil }
+            let now = selection.hasSelection(pid: pid)
+            // No answer at all (no Accessibility): go on as before. No answer now (Pages busy,
+            // #188): keep asking; Pages has not handled the keys yet.
+            if now == nil, !selection.canRead { return nil }
             if now == want { return true }
             guard ContinuousClock.now < end else {
-                log?("Pages did not handle the keys in time (selection: \(now), expected \(want))")
+                log?("Pages did not handle the keys in time (selection: \(now.map { "\($0)" } ?? "no answer"), expected \(want))")
                 return false
             }
             try await Task.sleep(for: .milliseconds(10))

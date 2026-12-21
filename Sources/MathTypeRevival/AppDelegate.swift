@@ -196,9 +196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func releaseOpenHold() {
-        let kept = openHold.kept.count
+        let keptCount = openHold.kept.count
         openHold.release()
-        if kept > 0 { note("keys typed during the open: \(kept), typed again") }
+        if keptCount > 0 { note("keys typed during the open: \(keptCount), typed again") }
     }
 
     @objc func newEquation(_ sender: Any?) {
