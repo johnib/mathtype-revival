@@ -1152,6 +1152,92 @@ private final class BusySelection: SelectionReading {
     #expect(open.decide(.keyDown, cmdE) == .keep)
 }
 
+/// #207, #213: keys typed in the same instant as Cmd+E (Cmd+W, or the equation in Fast Insert)
+/// went to Pages: the hold's tap came up only once the hot key reached our main thread. While
+/// Cmd+E is ours the open hold's tap is up (armed), and the Cmd+E press itself starts the
+/// hold, so every key after it is kept for the editor.
+@MainActor
+@Test func theArmedOpenHoldStartsAtTheCmdEPressItself() throws {
+    let hold = KeyboardHold.forOpen()
+    var replayed: [HeldKey] = []
+    hold.replay = { replayed += $0 }
+    hold.frontmost = { getpid() }
+    hold.beginArmed() // as arm() does, without the tap
+    defer { hold.disarm() }
+    let a = try keyDown(kVK_ANSI_A, "a")
+    #expect(hold.handle(.keyDown, a) != nil) // before Cmd+E: typed into Pages
+    #expect(hold.handle(.keyDown, try keyDown(kVK_ANSI_E, "e", .maskCommand)) != nil) // to the hot key
+    #expect(hold.handle(.keyDown, try keyDown(kVK_ANSI_W, "w", .maskCommand)) == nil) // the same instant
+    #expect(hold.handle(.keyDown, try keyDown(kVK_ANSI_Y, "y")) == nil)
+    hold.hold() // the hot key handler, later: takes the hold over with its keys
+    hold.release()
+    #expect(replayed.map(\.keyCode) == [CGKeyCode(kVK_ANSI_W), CGKeyCode(kVK_ANSI_Y)])
+    #expect(hold.handle(.keyDown, a) != nil) // armed again, not held
+}
+
+/// #207: a Cmd+E press the hot key handler never takes (the hot key was just turned off) does
+/// not keep the keyboard: the keys go on to the front app.
+@MainActor
+@Test func anUnclaimedCmdEHoldLetsTheKeysGo() async throws {
+    let hold = KeyboardHold.forOpen()
+    hold.unclaimedAfter = 0.05
+    var replayed: [HeldKey] = []
+    hold.replay = { replayed += $0 }
+    hold.frontmost = { getpid() }
+    hold.beginArmed()
+    defer { hold.disarm() }
+    let x = try keyDown(kVK_ANSI_X, "x")
+    _ = hold.handle(.keyDown, try keyDown(kVK_ANSI_E, "e", .maskCommand))
+    #expect(hold.handle(.keyDown, x) == nil)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(replayed.map(\.text) == ["x"])
+    #expect(hold.handle(.keyDown, x) != nil)
+}
+
+/// #207: a Cmd+E that opens nothing new ends the hold its tap started at once; an open in
+/// progress keeps its hold.
+@MainActor
+@Test func aCmdEThatOpensNothingEndsTheTapsHold() {
+    let hold = FakeHold()
+    let open = OpenKeyHold(hold)
+    open.cancel()
+    #expect(hold.events == ["release@-1"])
+    hold.events = []
+    open.begin()
+    open.cancel()
+    #expect(hold.events == ["hold@-1"])
+    open.end()
+}
+
+/// #207: the open hold's tap is armed only while Cmd+E is ours (the hot key registered).
+@MainActor
+@Test func theHotKeyGateSaysWhenCmdEIsOurs() {
+    let gate = AppGatedHotKey(hotKey: HotKey(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey)) {},
+                              bundleIDs: ["com.example.none"])
+    var seen: [Bool] = []
+    gate.onUpdate = { seen.append($0) }
+    gate.update(frontmost: "com.apple.TextEdit")
+    #expect(seen == [false])
+}
+
+/// #216: the open hold kept the keys of every app. Keys typed in another app during the open
+/// are that app's: they pass, as for the commit's hold (#191).
+@MainActor
+@Test func theOpenHoldKeepsOnlyKeysForPagesAndUs() throws {
+    let pages: pid_t = 42
+    let hold = KeyboardHold.forOpen(isPages: { $0 == pages })
+    #expect(hold.keepsShortcuts)
+    #expect(!hold.passesHotKey)
+    #expect(hold.allowedFront?(pages) == true)
+    #expect(hold.allowedFront?(getpid()) == true)
+    #expect(hold.allowedFront?(7) == false)
+    let x = try keyDown(kVK_ANSI_X, "x")
+    hold.noteFront(7) // TextEdit in front
+    #expect(hold.decide(.keyDown, x) == .pass)
+    hold.noteFront(pages)
+    #expect(hold.decide(.keyDown, x) == .keep)
+}
+
 /// #170: the editor kept the keyboard from open to close, so Pages got no click: the clicked
 /// picture is still selected. No Cmd+C check (about 1.1 s for a picture) before Backspace.
 @MainActor

@@ -81,6 +81,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self?.hotKeyPressed()
         }
         let gate = AppGatedHotKey(hotKey: key, bundleIDs: [Pages.bundleID])
+        // While Cmd+E is ours, the open hold starts at the Cmd+E press itself (#207, #213).
+        gate.onUpdate = { [weak self] ours in
+            guard let self else { return }
+            if ours { self.openHold.arm() } else { self.openHold.disarm() }
+        }
         gate.start()
         hotKey = gate
         if let error = gate.lastError { note("hot key: \(error)") }
@@ -124,13 +129,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         note("hot key Cmd+E (front: \(front?.bundleIdentifier ?? "none"))")
         if let editor, editor.window?.isVisible == true || editor.isParked {
             note(editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
+            openKeys.cancel()
             openEditor(returnTo: front, host: editor.host)
             return
         }
-        guard let front, front.bundleIdentifier == Pages.bundleID else { return }
+        guard let front, front.bundleIdentifier == Pages.bundleID else { openKeys.cancel(); return }
         // While Pages is in front it answers at once (#135).
         readDocumentName(of: front)
         guard AccessibilityPermission.isGranted else {
+            openKeys.cancel()
             Activation.activateSelf()
             showAccessibilityAlert()
             return
@@ -178,12 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The editor had the keyboard from its open to its close (no resign key).
     private var editorKeptKeyboard = false
 
-    private let openHold: KeyboardHold = {
-        let h = KeyboardHold()
-        h.keepsShortcuts = true
-        h.passesHotKey = false
-        return h
-    }()
+    private let openHold = KeyboardHold.forOpen()
     /// Ends the hold when the open is done, not on a fixed timer (#204).
     private lazy var openKeys = OpenKeyHold(openHold)
 
