@@ -20,6 +20,8 @@ public enum TelemetryEvent: String, CaseIterable, Sendable {
     case crash = "mtr.crash"
     case hang = "mtr.hang"
     case stall = "mtr.stall"
+    /// Events the exporter dropped (its memory was full), with `mtr.count`.
+    case telemetryDropped = "mtr.telemetry.dropped"
 }
 
 /// The attribute keys: ours under `mtr.`, and standard OpenTelemetry ones.
@@ -121,6 +123,10 @@ public struct TelemetryRecord: Sendable, Equatable {
     public let event: TelemetryEvent
     public let attributes: [TelemetryAttribute: TelemetryValue]
     public let time: Date
+
+    public init(event: TelemetryEvent, attributes: [TelemetryAttribute: TelemetryValue], time: Date) {
+        (self.event, self.attributes, self.time) = (event, attributes, time)
+    }
 }
 
 /// Where events and ended spans go: the exporter (#315), or nothing. A class: it has state.

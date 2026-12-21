@@ -35,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // The send gate (#314): with no key, no consent or any off switch, nothing is sent.
         Telemetry.install()
+        // What waited while the Mac slept goes out after the wake (#315).
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                                          queue: nil) { _ in Telemetry.flushAfterWake() }
         // Without STIX Two Math no template can be laid out: say so and stop, do not crash (#294).
         if let problem = MathFont.problem() {
             Diag.log(.app, .error, "math font missing")
@@ -146,6 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Diag.log(.app, .info, "reopen")
         newEquation(nil)
         return false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Telemetry.flushBeforeQuit() // 2 s at most; nothing when telemetry is off
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

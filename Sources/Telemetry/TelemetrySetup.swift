@@ -204,9 +204,30 @@ extension Telemetry {
         let config = TelemetryConfig(info: info, env: env)
         let off = SendGate.offReasons(config: config, env: env, disabledDefault: defaults.bool(forKey: SendGate.disabledKey),
                                       underTest: SendGate.isUnderTest, consent: Consent.isGiven(defaults))
-        sink = NoopSink()
-        Diag.log(.telemetry, .notice, off.isEmpty ? "telemetry gate open, no exporter yet" : "telemetry off",
-                 fields: ["reasons": .int(off.count), "first": .token(off.first ?? .noConsent)])
+        if off.isEmpty {
+            let build = BuildInfo(info: info)
+            let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appending(path: "\(Bundle.main.bundleIdentifier ?? "dev.local.mathtyperevival")/telemetry")
+            let resource = TelemetryResource.attributes(build: build, defaults: defaults)
+            // UserDefaults is thread-safe; the exporter only reads and writes one key.
+            nonisolated(unsafe) let store = defaults
+            sink = ExporterSink(exporter: OTLPExporter(config: config, resource: resource, version: build.version,
+                                                       folder: folder, defaults: store))
+            Diag.log(.telemetry, .notice, "telemetry on")
+        } else {
+            sink = NoopSink()
+            Diag.log(.telemetry, .notice, "telemetry off",
+                     fields: ["reasons": .int(off.count), "first": .token(off.first ?? .noConsent)])
+        }
         return off
+    }
+
+    /// After the Mac wakes: send what waited (#315).
+    public static func flushAfterWake() { (sink as? ExporterSink)?.flushSoon() }
+
+    /// At quit: a last send, 2 s at most.
+    public static func flushBeforeQuit() {
+        flush()
+        (sink as? ExporterSink)?.flush(within: 2)
     }
 }
