@@ -87,6 +87,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# The report relay's address (#371, docs/report-relay.md). Without it, Report a Bug keeps the
+# reports in its queue.
+if [ -n "${MTR_REPORT_ENDPOINT:-}" ]; then
+    plutil -insert MTRReportEndpoint -string "$MTR_REPORT_ENDPOINT" "$APP/Contents/Info.plist"
+fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 # The nested mtr is signed first, then the app around it.
 sign() { codesign --force "$@" "$APP/Contents/MacOS/mtr" && codesign --force "$@" "$APP"; }
