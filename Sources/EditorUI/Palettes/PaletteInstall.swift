@@ -65,6 +65,27 @@ public extension EditorWindowController {
             self.window?.makeFirstResponder(self.equationView)
             PaletteRouter.perform(item.action, on: self.equationView)
         }
+        // The keyboard route to the toolbar (#354): Cmd+F5..F9 and Cmd+F10, n.
+        equationView.onToolbarCommand = { [weak toolbar] command in
+            guard let toolbar else { return false }
+            switch command {
+            case .focusToolbar(let part):
+                return toolbar.beginKeyboardFocus(part)
+            case .bringTabToFront(let i):
+                guard toolbar.tabs.indices.contains(i) else { return false }
+                toolbar.selectTab(i)
+                return true
+            default:
+                return false
+            }
+        }
+        toolbar.onKeyFromToolbar = { [weak self] event, keyEquivalent in
+            self?.equationView.handleKeyFromToolbar(event, keyEquivalent: keyEquivalent) ?? false
+        }
+        toolbar.onEndKeyboardFocus = { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.equationView)
+        }
         toolbar.onHover = { [weak self] item in
             guard let self else { return }
             if let item {
