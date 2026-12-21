@@ -100,7 +100,7 @@ result.
 
 | Pages rejects | Fallback writes instead |
 |---|---|
-| unicode-math names: `\hrectangle` `\parallelogram` `\adots` `\nwsearrow` `\neswarrow` `\carriagereturn` and the arrow-over-short-arrow forms | the character in `\text{}` (`\text{▭}` measured). The bare Unicode character is rejected. |
+| unicode-math names: `\hrectangle` `\parallelogram` `\adots` `\nwsearrow` `\neswarrow` `\carriagereturn` and the arrow-over-short-arrow forms | the character in `\text{}` (each one measured). The bare Unicode character is rejected. |
 | ƛ (`\mathchar`) | `\text{ƛ}` |
 | `\llbracket` `\rrbracket` | `[\![` `]\!]`, `\left[\!\left[ … \right]\!\right]` |
 | `\stackrel` (≙) | `\overset{\wedge}{=}` |
@@ -113,3 +113,7 @@ result.
 Taken as is: `\mathbb` `\mathfrak` `\Bbbk` `\oiint` `\ointclockwise` `\cancel` `\xrightarrow`
 `\xleftarrow` `\overset` `\underset` `\mathop` `\begin{matrix}` `\begin{aligned}` `\begin{cases}`
 and the other amssymb symbols.
+
+Then one equation per palette through the real fallback (`MTR_LIVE_PAGES=1 swift test --filter
+livePagesFallback`): 16 of 19 went in as native equations. Fences, Underbars and overbars, and
+Boxes were refused up front with the message (they hold `\overbracket`, `\xcancel`, `\boxed`).
