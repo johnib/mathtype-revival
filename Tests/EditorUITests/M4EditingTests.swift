@@ -59,15 +59,15 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 @Test func matrixDialogInsertsTheChosenSizeAndCancelDoesNothing() {
     let (_, v) = editor()
     var asked: [(Int, Int)] = []
-    v.matrixSizePrompt = { asked.append(($0, $1)); return (3, 4) }
+    v.matrixPrompt = { asked.append(($0.rows, $0.columns)); return MatrixSpec(rows: 3, columns: 4) }
     press(v, ctrlM, Keys.letter("n"))
     #expect(v.state.equation.root.items.first?.template?.kind == .matrix(rows: 3, columns: 4))
     // Change Matrix starts from the current size.
-    v.matrixSizePrompt = { asked.append(($0, $1)); return (1, 2) }
+    v.matrixPrompt = { asked.append(($0.rows, $0.columns)); return MatrixSpec(rows: 1, columns: 2) }
     press(v, ctrlM, Keys.letter("c"))
     #expect(v.state.equation.root.items.first?.template?.kind == .matrix(rows: 1, columns: 2))
     #expect(asked.map { [$0.0, $0.1] } == [[2, 2], [3, 4]])
-    v.matrixSizePrompt = { _, _ in nil }
+    v.matrixPrompt = { _ in nil }
     let before = v.state
     press(v, ctrlM, Keys.letter("n"))
     #expect(v.state == before)
@@ -133,7 +133,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     for item in PaletteCatalog.templatePalettes.flatMap(\.items) {
         guard let command = item.action.command else { continue }
         let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
-        view.matrixSizePrompt = { _, _ in (2, 3) }
+        view.matrixPrompt = { _ in MatrixSpec(rows: 2, columns: 3) }
         view.vectorLengthPrompt = { _, _ in 3 }
         #expect(PaletteRouter.perform(item.action, on: view), "\(item.name)")
         let kind = view.state.equation.root.items.first?.template?.kind

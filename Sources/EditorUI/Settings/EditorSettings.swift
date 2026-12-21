@@ -118,6 +118,8 @@ public final class EditorSettings {
     static let sizesKey = "MTRDefineSizes"
     static let spacingKey = "MTRDefineSpacing"
     static let zoomKey = "MTRZoom"
+    static let workspaceKey = "MTRWorkspace"
+    static let selectedTabKey = "MTRSelectedTab"
 
     /// View > Zoom: 200% until the user picks another (the reference pictures show 200%).
     public static let defaultZoom: CGFloat = 2
@@ -130,6 +132,8 @@ public final class EditorSettings {
     public private(set) var spacing: [SpacingDimension: Double]
     /// The equation zoom (1 = 100%), kept in user defaults.
     public private(set) var zoom: CGFloat
+    /// The toolbar parts and the ruler that View shows, kept in user defaults (#159).
+    public private(set) var workspace = Workspace()
     /// Called after a dialog changes a table.
     public var onChange: (() -> Void)?
 
@@ -142,6 +146,51 @@ public final class EditorSettings {
         load()
     }
 
+    /// What View shows: each toolbar part, the whole toolbar, the ruler.
+    public struct Workspace: Codable, Equatable, Sendable {
+        public var parts: Set<ToolbarPart> = Set(ToolbarPart.allCases)
+        public var toolbar = true
+        public var ruler = true
+        public init() {}
+    }
+
+    /// The tab of the tabbed bars in front (0 = Algebra), kept for the next equation (#172).
+    public private(set) var selectedTab = 0
+
+    public func setSelectedTab(_ index: Int) {
+        selectedTab = max(0, index)
+        defaults.set(selectedTab, forKey: Self.selectedTabKey)
+    }
+
+    public func setWorkspace(_ new: Workspace) {
+        workspace = new
+        defaults.set(try? JSONEncoder().encode(new), forKey: Self.workspaceKey)
+    }
+
+    /// The styles, sizes and spacing kept for new equations (Preferences > Equation Preferences >
+    /// Load from Preferences for New Equations). A new editor window starts from them, so a
+    /// Define dialog change with "Use for new equations" off stays with its equation only.
+    public func reloadSaved() {
+        styles = Self.factoryStyles
+        sizes = Self.factorySizes
+        spacing = Self.factorySpacing
+        load()
+        onChange?()
+    }
+
+    /// Factory styles, sizes and spacing for the current equation, not saved
+    /// (Preferences > Equation Preferences > Load from Default Settings).
+    public func loadFactory() {
+        styles = Self.factoryStyles
+        sizes = Self.factorySizes
+        spacing = Self.factorySpacing
+        onChange?()
+    }
+
+    /// Keeps the current styles, sizes and spacing for new equations
+    /// (Preferences > Equation Preferences > Save to Preferences for New Equations).
+    public func saveForNewEquations() { save([.styles, .sizes, .spacing]) }
+
     /// Sets the zoom (clamped to `zoomRange`) and keeps it in user defaults.
     public func setZoom(_ new: CGFloat) {
         zoom = min(max(new, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
@@ -150,19 +199,27 @@ public final class EditorSettings {
 
     // MARK: Tables
 
-    public func setStyles(_ new: [Style: StyleFont]) {
+    /// `forNewEquations` false: the change is for the current equation only, not saved
+    /// (the Define dialogs' "Use for new equations" box).
+    public func setStyles(_ new: [Style: StyleFont], forNewEquations: Bool = true) {
         styles = Self.factoryStyles.merging(new) { $1 }
-        save()
+        commit(forNewEquations ? [.styles] : [])
     }
 
-    public func setSizes(_ new: SizeTable) {
+    public func setSizes(_ new: SizeTable, forNewEquations: Bool = true) {
         sizes = new
-        save()
+        commit(forNewEquations ? [.sizes] : [])
     }
 
-    public func setSpacing(_ new: [SpacingDimension: Double]) {
+    public func setSpacing(_ new: [SpacingDimension: Double], forNewEquations: Bool = true) {
         spacing = Self.factorySpacing.merging(new) { $1 }
-        save()
+        commit(forNewEquations ? [.spacing] : [])
+    }
+
+    enum Table { case styles, sizes, spacing }
+
+    private func commit(_ tables: Set<Table>) {
+        if tables.isEmpty { onChange?() } else { save(tables) }
     }
 
     /// The layout engine for these tables.
@@ -272,19 +329,29 @@ public final class EditorSettings {
         if let z = defaults.object(forKey: Self.zoomKey) as? Double, z.isFinite, Self.zoomRange.contains(CGFloat(z)) {
             zoom = CGFloat(z)
         }
+        if let tab = defaults.object(forKey: Self.selectedTabKey) as? Int, tab >= 0 { selectedTab = tab }
+        if let data = defaults.data(forKey: Self.workspaceKey), let w = try? JSONDecoder().decode(Workspace.self, from: data) {
+            workspace = w
+        }
     }
 
-    private func save() {
+    private func save(_ tables: Set<Table>) {
         let enc = JSONEncoder()
         enc.outputFormatting = .sortedKeys
-        let st = Dictionary(uniqueKeysWithValues: styles.map { ($0.key.rawValue, $0.value) })
-        defaults.set(try? enc.encode(st), forKey: Self.stylesKey)
-        let sz = Stored(full: sizes.fullPoints,
-                        percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
-                        increment: sizes.increment)
-        defaults.set(try? enc.encode(sz), forKey: Self.sizesKey)
-        let sp = Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) })
-        defaults.set(try? enc.encode(sp), forKey: Self.spacingKey)
+        if tables.contains(.styles) {
+            let st = Dictionary(uniqueKeysWithValues: styles.map { ($0.key.rawValue, $0.value) })
+            defaults.set(try? enc.encode(st), forKey: Self.stylesKey)
+        }
+        if tables.contains(.sizes) {
+            let sz = Stored(full: sizes.fullPoints,
+                            percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
+                            increment: sizes.increment)
+            defaults.set(try? enc.encode(sz), forKey: Self.sizesKey)
+        }
+        if tables.contains(.spacing) {
+            let sp = Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) })
+            defaults.set(try? enc.encode(sp), forKey: Self.spacingKey)
+        }
         onChange?()
     }
 }

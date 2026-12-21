@@ -6,7 +6,7 @@ import Testing
 @Test func mainMenuHasSpecMenusInOrder() {
     let menu = MainMenu.make(appName: "Test App")
     let titles = menu.items.map(\.title)
-    #expect(titles == ["Test App", "File", "Edit", "View", "Format", "Style", "Size", "Window", "Help"])
+    #expect(titles == ["Test App", "File", "Edit", "View", "Format", "Style", "Size", "Preferences", "Window", "Help"])
 }
 
 @MainActor

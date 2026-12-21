@@ -14,7 +14,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         didSet { relayout() }
     }
     /// 2 = 200%, the MathType default.
-    public var zoom: CGFloat = 2 { didSet { needsDisplay = true } }
+    public var zoom: CGFloat = 2 { didSet { fitToContent(); needsDisplay = true } }
     /// Space from the window edge to the equation, in screen points.
     public var margin = CGPoint(x: 16, y: 16)
     public var layoutEngine = LinearLayout() { didSet { relayout() } }
@@ -36,6 +36,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public override init(frame: NSRect) {
         row = LinearLayout().layout(Slot())
         super.init(frame: frame)
+        // Draw inside the equation area only: since macOS 14 a view does not clip to its
+        // bounds by default, so the caret ran over the status bar (#156).
+        clipsToBounds = true
         setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
         setAccessibilityLabel("Equation")
@@ -107,9 +110,52 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     private func relayout() {
         row = layoutEngine.layout(state.equation)
+        fitToContent()
         restartBlink()
         needsDisplay = true
         onChange?(self)
+    }
+
+    // MARK: Scrolling (#155)
+
+    /// The size the equation needs at the zoom, with the margins on each side.
+    public var contentSize: CGSize {
+        let ink = row.inkBounds
+        let width = max(CGFloat(row.width), ink.isNull ? 0 : ink.maxX) * zoom
+        let ascent = max(CGFloat(row.ascent), ink.isNull ? 0 : ink.maxY)
+        let descent = max(CGFloat(row.descent), ink.isNull ? 0 : -ink.minY)
+        return CGSize(width: (width + 2 * margin.x).rounded(.up),
+                      height: ((ascent + descent) * zoom + 2 * margin.y).rounded(.up))
+    }
+
+    /// In a scroll view: as big as the equation, and at least as big as the visible area, then
+    /// scrolls so the insertion point shows. Outside a scroll view the frame is left alone.
+    public func fitToContent() {
+        guard let clip = superview as? NSClipView else { return }
+        let need = contentSize
+        let size = NSSize(width: max(need.width, clip.bounds.width), height: max(need.height, clip.bounds.height))
+        if frame.size != size {
+            // The view is not flipped and the equation hangs from its top: keep the distance
+            // from the top of the view to the top of the visible area.
+            let fromTop = frame.height - clip.bounds.maxY
+            setFrameSize(size)
+            let y = size.height - fromTop - clip.bounds.height
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(0, y), size.height - clip.bounds.height)))
+            enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+        scrollCaretToVisible()
+    }
+
+    /// The insertion point's vertical bar and some room around it, in view coordinates (the
+    /// bottom line runs along the whole slot, which can be wider than the window).
+    var caretVisibleRect: CGRect {
+        caretRect.insetBy(dx: -margin.x, dy: -margin.y / 2)
+    }
+
+    /// Scrolls the enclosing scroll view so the insertion point is in view.
+    public func scrollCaretToVisible() {
+        guard superview is NSClipView else { return }
+        scrollToVisible(caretVisibleRect.intersection(bounds))
     }
 
     // MARK: Drawing
@@ -221,11 +267,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         .parentheses: .parentheses, .brackets: .brackets, .braces: .braces, .absoluteValue: .absoluteValue,
     ]
 
-    /// Asks for a matrix size (Control+M, N and Change Matrix…), starting from the given size.
-    /// Nil: cancelled. Tests replace it; the default shows `MatrixDialog`.
-    public var matrixSizePrompt: (_ rows: Int, _ columns: Int) -> (rows: Int, columns: Int)? = {
-        MatrixDialog.run(rows: $0, columns: $1)
-    }
+    /// Asks for a matrix size and column alignment (Control+M, N and Change Matrix…), starting
+    /// from the given values. Nil: cancelled. Tests replace it; the default shows `MatrixDialog`.
+    public var matrixPrompt: (MatrixSpec) -> MatrixSpec? = { MatrixDialog.run($0) }
 
     /// Asks for the length of a variable-size row or column (true: row), starting from `length`.
     /// Nil: cancelled. Tests replace it; the default shows `MatrixDialog.runVector`.
@@ -283,18 +327,64 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .matrixEdit(let e): return perform(EditCommand.matrix(e))
         case .align(let a): return perform(EditCommand.align(a))
         case .matrixDialog:
-            guard let size = matrixSizePrompt(2, 2) else { return false }
-            return perform(.insertTemplate(.matrix(rows: size.rows, columns: size.columns)))
+            guard let spec = matrixPrompt(MatrixSpec(rows: 2, columns: 2)) else { return false }
+            guard perform(.insertTemplate(.matrix(rows: spec.rows, columns: spec.columns))) else { return false }
+            if spec.columnAlignment != Template.defaultColumnAlignment { setMatrixColumnAlignment(spec.columnAlignment) }
+            return true
         case .vectorDialog(let row):
             guard let n = vectorLengthPrompt(row, 3) else { return false }
             return perform(.insertTemplate(row ? .matrix(rows: 1, columns: n) : .matrix(rows: n, columns: 1)))
         case .changeMatrix:
             guard let current = state.currentMatrixSize else { NSSound.beep(); return false }
-            guard let size = matrixSizePrompt(current.rows, current.columns) else { return false }
-            return perform(EditCommand.resizeMatrix(rows: size.rows, columns: size.columns))
+            let start = MatrixSpec(rows: current.rows, columns: current.columns,
+                                   columnAlignment: currentMatrix?.alignment(column: 0) ?? Template.defaultColumnAlignment)
+            guard let spec = matrixPrompt(start) else { return false }
+            var changed = false
+            if (spec.rows, spec.columns) != (current.rows, current.columns) {
+                changed = perform(EditCommand.resizeMatrix(rows: spec.rows, columns: spec.columns))
+            }
+            if spec.columnAlignment != start.columnAlignment || hasMixedColumnAlignment {
+                if setMatrixColumnAlignment(spec.columnAlignment) { changed = true }
+            }
+            return changed
         default:
             return false
         }
+    }
+
+    /// The innermost matrix around the insertion point and where it is.
+    private func matrixLocation(in eq: Equation, cursor: Cursor) -> (path: SlotPath, item: Int, template: Template)? {
+        var path = cursor.path
+        while let p = path.parent {
+            if let t = eq.slot(at: p.path)?.items[p.item].template, case .matrix = t.kind { return (p.path, p.item, t) }
+            path = p.path
+        }
+        return nil
+    }
+
+    /// The innermost matrix around the insertion point.
+    var currentMatrix: Template? { matrixLocation(in: state.equation, cursor: state.cursor)?.template }
+
+    private var hasMixedColumnAlignment: Bool {
+        guard let t = currentMatrix, case .matrix(_, let cols) = t.kind else { return false }
+        return Set((0..<cols).map { t.alignment(column: $0) }).count > 1
+    }
+
+    /// Sets every column of the innermost matrix to `a` (Matrix dialog), as one undo step.
+    @discardableResult
+    func setMatrixColumnAlignment(_ a: HAlignment) -> Bool {
+        var s = state
+        let ok = s.edit { eq, cursor, _ in
+            guard let m = matrixLocation(in: eq, cursor: cursor), case .matrix(_, let cols) = m.template.kind else { return false }
+            var t = m.template
+            let all = Array(repeating: a, count: cols)
+            guard (0..<cols).map({ t.alignment(column: $0) }) != all else { return false }
+            t.alignments = a == Template.defaultColumnAlignment ? [] : all
+            return eq.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
+        }
+        guard ok else { return false }
+        state = s
+        return true
     }
 
     // MARK: Format menu
@@ -423,5 +513,37 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     public override func accessibilityValue() -> Any? {
         state.equation.linearText
+    }
+}
+
+/// The equation area: scrolls the equation view when the equation is wider or taller than the
+/// window, as MathType's document view does (#155). Its clip view keeps the drawing inside the
+/// area (#156).
+@MainActor
+public final class EquationScrollView: NSScrollView {
+    public let equationView: EquationView
+
+    public init(frame: NSRect, equationView: EquationView) {
+        self.equationView = equationView
+        super.init(frame: frame)
+        hasVerticalScroller = true
+        hasHorizontalScroller = true
+        autohidesScrollers = true
+        borderType = .noBorder
+        drawsBackground = true
+        backgroundColor = .white
+        contentView.postsBoundsChangedNotifications = true
+        equationView.frame = NSRect(origin: .zero, size: contentSize)
+        documentView = equationView
+        equationView.fitToContent()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// A resize: the equation view fills the new area (or more, for a big equation).
+    public override func tile() {
+        super.tile()
+        equationView.fitToContent()
     }
 }

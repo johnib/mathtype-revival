@@ -51,29 +51,32 @@ public extension EditorWindowController {
     func installPalettes() {
         guard let window, let content = window.contentView,
               !content.subviews.contains(where: { $0 is PaletteToolbarView }) else { return }
-        let toolbarHeight = PaletteToolbarView.height
-        let h = toolbarHeight + RulerView.height
-        let minWidth = PaletteToolbarView.minimumWidth
-        var frame = window.frame
-        frame.size.width = max(frame.width, minWidth)
-        frame.size.height += h
-        frame.origin.y -= h
-        window.setFrame(frame, display: false)
-        window.minSize = NSSize(width: minWidth, height: window.minSize.height + h)
-
         let b = content.bounds
         let toolbar = PaletteToolbarView(width: b.width)
-        toolbar.frame = NSRect(x: 0, y: b.height - toolbarHeight, width: b.width, height: toolbarHeight)
+        toolbar.parts = settings.workspace.parts
+        // The tab in front last time (#172).
+        toolbar.selectTab(settings.selectedTab)
+        toolbar.onSelectTab = { [weak self] in self?.settings.setSelectedTab($0) }
         toolbar.autoresizingMask = [.width, .minYMargin]
-        let ruler = RulerView(frame: NSRect(x: 0, y: b.height - h, width: b.width, height: RulerView.height))
+        let ruler = RulerView(frame: NSRect(x: 0, y: 0, width: b.width, height: RulerView.height))
         ruler.autoresizingMask = [.width, .minYMargin]
         ruler.zoom = equationView.zoom
         ruler.originX = equationView.margin.x
-        var eq = equationView.frame
-        eq.size.height = b.height - h - eq.minY
-        equationView.frame = eq
         content.addSubview(toolbar)
         content.addSubview(ruler)
+        // The window grows by the toolbar and the ruler; the equation area keeps its height.
+        var frame = window.frame
+        let h = chromeHeight
+        frame.size.width = max(frame.width, PaletteToolbarView.minimumWidth)
+        frame.size.height += h
+        frame.origin.y -= h
+        window.setFrame(frame, display: false)
+        layoutChrome()
+        // The ruler's 0 follows the equation when it scrolls sideways.
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
+                                               object: equationScrollView.contentView, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncRulerOrigin() }
+        }
 
         let colorView = StatusColorView(frame: NSRect(x: b.width - 70, y: 3, width: 62, height: statusLabel.frame.height))
         colorView.autoresizingMask = [.minXMargin]
@@ -96,6 +99,53 @@ public extension EditorWindowController {
                 self.equationView.onChange?(self.equationView)
             }
         }
+    }
+
+    /// Height of the toolbar and the ruler that show.
+    var chromeHeight: CGFloat {
+        let w = settings.workspace
+        let toolbar = w.toolbar ? PaletteToolbarView.height(for: w.parts) : 0
+        return toolbar + (w.ruler && ruler != nil ? RulerView.height : 0)
+    }
+
+    /// Lays out, top down, the toolbar and the ruler that View shows and the equation area
+    /// above the status bar. The window keeps its size (it grows if it is below the new minimum).
+    func layoutChrome() {
+        guard let window, let content = window.contentView else { return }
+        let w = settings.workspace
+        let toolbarShown = w.toolbar && !w.parts.isEmpty
+        let minWidth = toolbarShown ? PaletteToolbarView.minimumWidth : 320
+        let minHeight = 160 + chromeHeight
+        window.minSize = NSSize(width: minWidth, height: minHeight)
+        var frame = window.frame
+        if frame.height < minHeight || frame.width < minWidth {
+            let dh = max(0, minHeight - frame.height)
+            frame.size.height += dh
+            frame.origin.y -= dh
+            frame.size.width = max(frame.width, minWidth)
+            window.setFrame(frame, display: false)
+        }
+        let b = content.bounds
+        var top = b.height
+        if let toolbar = paletteToolbar {
+            toolbar.parts = w.parts
+            toolbar.isHidden = !toolbarShown
+            let th = toolbar.preferredHeight
+            toolbar.frame = NSRect(x: 0, y: top - (toolbarShown ? th : 0), width: b.width, height: th)
+            if toolbarShown { top -= th }
+        }
+        if let ruler {
+            ruler.isHidden = !w.ruler
+            ruler.frame = NSRect(x: 0, y: top - (w.ruler ? RulerView.height : 0), width: b.width, height: RulerView.height)
+            if w.ruler { top -= RulerView.height }
+        }
+        let h = Self.statusHeight
+        equationScrollView.frame = NSRect(x: 0, y: h, width: b.width, height: max(0, top - h))
+    }
+
+    /// The ruler's 0 at the equation's left margin, as scrolled.
+    func syncRulerOrigin() {
+        ruler?.originX = equationView.margin.x - equationScrollView.contentView.bounds.minX
     }
 
     /// The ruler, once installed.
