@@ -40,11 +40,14 @@ public struct TypingAttributes: Equatable, Sendable {
     public var size: SizeChoice?
     /// Smaller / Larger steps.
     public var sizeSteps: Int
+    /// Format > Color (#164). Nil: black.
+    public var color: EquationColor?
 
-    public init(style: StyleChoice = .math, size: SizeChoice? = nil, sizeSteps: Int = 0) {
+    public init(style: StyleChoice = .math, size: SizeChoice? = nil, sizeSteps: Int = 0, color: EquationColor? = nil) {
         self.style = style
         self.size = size
         self.sizeSteps = sizeSteps
+        self.color = color
     }
 }
 
@@ -163,7 +166,7 @@ extension EditorState {
         let items = currentSlot.items[..<cursor.index]
         guard let item = items.last(where: { !($0.char.map { MathSpace.isSpace($0.scalar) } ?? false) }),
               let left = item.char else { return TypingAttributes() }
-        var a = TypingAttributes(size: left.sizeChoice, sizeSteps: left.sizeSteps)
+        var a = TypingAttributes(size: left.sizeChoice, sizeSteps: left.sizeSteps, color: left.color)
         if left.font != nil {
             a.style = left.styleChoice
         } else if let s = left.style, inheritedStyles.contains(s) {
@@ -184,7 +187,49 @@ extension EditorState {
         case nil: break
         }
         c.sizeSteps = a.sizeSteps
+        c.color = a.color
         return c
+    }
+
+    // MARK: Format > Color
+
+    /// Format > Color (#164): colors the selection (every character, and every template's own
+    /// parts, nested ones too), or the next typed characters. Black is stored as no color.
+    @discardableResult
+    public mutating func applyColor(_ color: EquationColor?) -> Bool {
+        let c = color == .black ? nil : color
+        guard let r = selection else {
+            var a = typingAttributes
+            a.color = c
+            typingOverride = a
+            return true
+        }
+        return edit { eq, cursor, _ in
+            eq.modifySlot(at: cursor.path) { slot in
+                let part = Slot(items: Array(slot.items[r]), size: slot.size).colored(c)
+                slot.items.replaceSubrange(r, with: part.items)
+            }
+            return true
+        }
+    }
+
+    /// The colors at the insertion point (nil: black): every color in the selection (characters
+    /// and templates), else the color of the next typed character. One element: one color.
+    public var currentColors: Set<EquationColor?> {
+        guard let r = selection else { return [typingAttributes.color] }
+        var colors = Set<EquationColor?>()
+        func walk(_ items: ArraySlice<Item>) {
+            for item in items {
+                switch item {
+                case .char(let ch): colors.insert(ch.color)
+                case .template(let t):
+                    colors.insert(t.color)
+                    for s in t.slots { walk(s.items[...]) }
+                }
+            }
+        }
+        walk(currentSlot.items[r])
+        return colors
     }
 
     // MARK: Style and Size menus
@@ -302,6 +347,21 @@ extension EditorState {
 }
 
 extension Slot {
+    /// This slot with every character and every template (nested ones too) in `color`.
+    public func colored(_ color: EquationColor?) -> Slot {
+        var s = self
+        s.items = items.map { item in
+            switch item {
+            case .char(var c): c.color = color; return .char(c)
+            case .template(var t):
+                t.color = color
+                t.slots = t.slots.map { $0.colored(color) }
+                return .template(t)
+            }
+        }
+        return s
+    }
+
     /// This slot with `change` applied to every character, also inside templates.
     public func mapChars(_ change: (Char) -> Char) -> Slot {
         var s = self

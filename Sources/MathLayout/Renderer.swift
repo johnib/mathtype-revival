@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreText
+import MathCore
 
 /// Draws a layout. The same code draws the screen, the PDF and PNGs.
 public enum Renderer {
@@ -16,21 +17,25 @@ public enum Renderer {
                             emptySlotLineWidth: Double = 0.5) {
         ctx.saveGState()
         ctx.textMatrix = .identity
-        ctx.setFillColor(color)
+        // Format > Color (#164): each part in its own color, else `color`.
+        func fill(_ c: EquationColor?) -> CGColor { c.map(cgColor) ?? color }
         for run in layout.runs {
+            ctx.setFillColor(fill(run.color))
             ctx.textPosition = CGPoint(x: origin.x + run.x, y: origin.y + run.y)
             CTLineDraw(run.line, ctx)
         }
         for rule in layout.rules {
+            ctx.setFillColor(fill(rule.color))
             ctx.fill(rule.rect.offsetBy(dx: origin.x, dy: origin.y))
         }
         for g in layout.glyphs {
+            ctx.setFillColor(fill(g.color))
             g.font.draw(g.construction, at: CGPoint(x: origin.x + g.origin.x, y: origin.y + g.origin.y), in: ctx)
         }
         if !layout.strokes.isEmpty {
-            ctx.setStrokeColor(color)
             ctx.setLineCap(.butt)
             for s in layout.strokes {
+                ctx.setStrokeColor(fill(s.color))
                 ctx.setLineWidth(s.width)
                 ctx.move(to: CGPoint(x: origin.x + s.from.x, y: origin.y + s.from.y))
                 ctx.addLine(to: CGPoint(x: origin.x + s.to.x, y: origin.y + s.to.y))
@@ -47,5 +52,10 @@ public enum Renderer {
             }
         }
         ctx.restoreGState()
+    }
+
+    /// A Format > Color color in sRGB.
+    public static func cgColor(_ c: EquationColor) -> CGColor {
+        CGColor(srgbRed: CGFloat(c.red) / 255, green: CGFloat(c.green) / 255, blue: CGFloat(c.blue) / 255, alpha: 1)
     }
 }

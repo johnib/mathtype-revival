@@ -1,5 +1,6 @@
 import AppKit
 import MathCore
+import MathLayout
 import MathExport
 
 /// The editor window: the equation view and the status bar.
@@ -159,6 +160,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(EquationView.alignAtDecimal(_:)), #selector(EquationView.alignAtTop(_:)),
         #selector(EquationView.alignAtCenter(_:)), #selector(EquationView.alignAtBottom(_:)),
         #selector(EquationView.addRowAbove(_:)),
+        #selector(EquationView.setColorFromMenu(_:)), #selector(EquationView.otherColor(_:)),
         #selector(EquationView.addRowBelow(_:)), #selector(EquationView.addColumnLeft(_:)),
         #selector(EquationView.addColumnRight(_:)), #selector(EquationView.deleteRow(_:)),
         #selector(EquationView.deleteColumn(_:)), #selector(EquationView.changeMatrix(_:)),
@@ -230,6 +232,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func alignLeft(_ sender: Any?) { route(#selector(EquationView.alignLeft(_:)), sender) }
     @objc public func alignCenter(_ sender: Any?) { route(#selector(EquationView.alignCenter(_:)), sender) }
     @objc public func alignRight(_ sender: Any?) { route(#selector(EquationView.alignRight(_:)), sender) }
+    @objc public func setColorFromMenu(_ sender: NSMenuItem) { route(#selector(EquationView.setColorFromMenu(_:)), sender) }
+    @objc public func otherColor(_ sender: Any?) { route(#selector(EquationView.otherColor(_:)), sender) }
     @objc public func alignAtEquals(_ sender: Any?) { route(#selector(EquationView.alignAtEquals(_:)), sender) }
     @objc public func alignAtDecimal(_ sender: Any?) { route(#selector(EquationView.alignAtDecimal(_:)), sender) }
     @objc public func alignAtTop(_ sender: Any?) { route(#selector(EquationView.alignAtTop(_:)), sender) }
@@ -254,7 +258,21 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
                         pendingPrefix: equationView.keys.pendingPrefixDescription)
     }
 
-    func updateStatus() { statusLabel.stringValue = statusText }
+    /// The status text, with the Color swatch (■) drawn in the color (#164).
+    func updateStatus() {
+        let text = statusText
+        let s = NSMutableAttributedString(string: text, attributes: [
+            .font: statusLabel.font ?? .systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+        if let r = text.range(of: StatusText.swatch, options: .backwards) {
+            let colors = equationView.state.currentColors
+            let c = colors.count == 1 ? colors.first! ?? .black : .black
+            s.addAttribute(.foregroundColor, value: NSColor(cgColor: Renderer.cgColor(c)) ?? .black,
+                           range: NSRange(r, in: text))
+        }
+        statusLabel.attributedStringValue = s
+    }
 
     // MARK: View > Zoom
 

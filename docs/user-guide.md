@@ -95,6 +95,13 @@ line without one ends at the alignment point. Format > Align At Top / Center / B
 first line, the middle, or the last line of the pile or matrix on the baseline; the menu marks the
 current one.
 
+Format > Color colors the selection (characters, and the lines and signs of its templates), or the
+characters you type next and the templates you insert next. Black, Red, Green, Blue, Cyan, Magenta
+and Yellow are in the menu; Other… picks any color. The status bar shows the color at the insertion
+point (a swatch and its name). The color is kept in the PDF picture, in Copy as LaTeX
+(`{\color[RGB]{255,0,0}x}`, needs the xcolor package) and in Copy as MathML (`mathcolor`); the
+Pages equation dialog gets no color.
+
 ## Cut, Paste and Select All
 
 Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on

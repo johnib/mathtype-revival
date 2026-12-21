@@ -187,7 +187,7 @@ extension StyleSizeMenuTests {
     let v = view("x")
     let t = SizeTable()
     func status() -> String { StatusText.make(state: v.state, zoom: 2, sizes: t) }
-    #expect(status() == "Style: Variable    Size: Full = 12    Zoom: 200%")
+    #expect(status() == "Style: Variable    Size: Full = 12    Zoom: 200%    Color: ■ Black")
     v.perform(.style(.text))
     #expect(status().hasPrefix("Style: Text    Size: Full = 12 "))
     v.applySize(.role(.sub))

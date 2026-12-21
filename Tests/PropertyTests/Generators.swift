@@ -84,8 +84,12 @@ struct EquationGenerator {
         if rng.chance(0.2) {
             c.embellishments = (0..<rng.int(1...3)).map { _ in rng.pick(Embellishment.allCases) }
         }
+        if rng.chance(0.1) { c.color = rng.pick(Self.colors) }
         return c
     }
+
+    /// Format > Color samples (#164).
+    static let colors = [EquationColor(red: 255, green: 0, blue: 0), EquationColor(red: 0, green: 128, blue: 255)]
 
     func kind(_ rng: inout SeededRNG) -> TemplateKind {
         switch rng.int(0...11) {
@@ -124,6 +128,7 @@ struct EquationGenerator {
         }
         if case .matrix(let r, _) = k, rng.chance(0.3) { rows = (0..<r).map { _ in rng.pick(RowAlignment.allCases) } }
         var t = Template(kind: k, slots: slots, alignments: alignments, verticalAlignment: vertical, rowAlignments: rows)
+        if rng.chance(0.1) { t.color = rng.pick(Self.colors) }
         // Matrix dialog: equal sizes and partition lines.
         if case .matrix(let r, let c) = k, rng.chance(0.3) {
             t.equalColumnWidths = rng.chance(0.5)
@@ -194,8 +199,8 @@ enum Shrink {
                     var t = s; t.items[i] = .template(tp2); out.append(t)
                 }
                 if tp.verticalAlignment != .center || !tp.rowAlignments.isEmpty || !tp.columnLines.isEmpty
-                    || !tp.rowLines.isEmpty || tp.equalColumnWidths || tp.equalRowHeights {
-                    var tp2 = tp; tp2.verticalAlignment = .center; tp2.rowAlignments = []
+                    || !tp.rowLines.isEmpty || tp.equalColumnWidths || tp.equalRowHeights || tp.color != nil {
+                    var tp2 = tp; tp2.verticalAlignment = .center; tp2.rowAlignments = []; tp2.color = nil
                     tp2.columnLines = []; tp2.rowLines = []; tp2.equalColumnWidths = false; tp2.equalRowHeights = false
                     var t = s; t.items[i] = .template(tp2); out.append(t)
                 }
