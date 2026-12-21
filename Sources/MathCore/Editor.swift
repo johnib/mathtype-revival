@@ -34,6 +34,19 @@ public enum EditCommand: Equatable, Sendable {
     case verticalAlign(VAlignment)
     /// Matrix dialog, Row alignment: every row of the innermost matrix (#164).
     case setRowAlignment(RowAlignment)
+    /// Cmd+arrows: moves the selected items by (dx, dy) points, y up (#219).
+    case nudge(dx: Double, dy: Double)
+    /// Format > Reset Nudge: removes the nudges in the selection (#219).
+    case resetNudge
+    /// Format > Line Spacing…: the pile line around the insertion point, in percent of Full
+    /// (nil: Define Spacing's line spacing) (#219).
+    case setLineSpacing(Double?)
+    /// Format > Fence Alignment…: the fence around the insertion point or selected (#219).
+    case setFenceAlignment(FenceAlignment)
+    /// Cmd+Shift+A: the next fence alignment (#219).
+    case rotateFenceAlignment
+    /// Format > Inline Equation (#219).
+    case setInline(Bool)
 }
 
 /// Format > Matrix commands (docs/reference/mathtype6-mac-ui.md section 4).
@@ -52,6 +65,8 @@ public struct EditorState: Equatable, Sendable {
     /// (no selection). Nil: they come from the character left of the insertion
     /// point (StyleEditing.swift). A move of the insertion point clears it.
     public internal(set) var typingOverride: TypingAttributes?
+    /// Fence Alignment for new fence templates (Fence Alignment dialog, #219).
+    public var fenceDefaults = FenceDefaults()
 
     private struct Snapshot: Equatable, Sendable {
         var equation: Equation
@@ -230,6 +245,41 @@ public struct EditorState: Equatable, Sendable {
             return align(a)
         case .verticalAlign(let v):
             return verticalAlign(v)
+        case .nudge(let dx, let dy):
+            guard let r = selection else { return false }
+            equation.modifySlot(at: cursor.path) { slot in
+                for i in r {
+                    switch slot.items[i] {
+                    case .char(var c):
+                        c.nudge = Nudge.normalized(Nudge(dx: (c.nudge?.dx ?? 0) + dx, dy: (c.nudge?.dy ?? 0) + dy))
+                        slot.items[i] = .char(c)
+                    case .template(var t):
+                        t.nudge = Nudge.normalized(Nudge(dx: (t.nudge?.dx ?? 0) + dx, dy: (t.nudge?.dy ?? 0) + dy))
+                        slot.items[i] = .template(t)
+                    }
+                }
+            }
+        case .resetNudge:
+            guard let r = selection else { return false }
+            let before = equation
+            equation.modifySlot(at: cursor.path) { slot in
+                slot.items.replaceSubrange(r, with: Slot(items: Array(slot.items[r])).withoutNudges().items)
+            }
+            return equation != before
+        case .setLineSpacing(let v):
+            // The innermost pile line holding the insertion point, also from inside a template in it.
+            var path = cursor.path
+            while let p = path.parent, equation.template(holding: path)?.kind != .pile { path = p.path }
+            guard equation.template(holding: path)?.kind == .pile else { return false }
+            guard equation.slot(at: path)?.lineSpacing != v else { return false }
+            equation.modifySlot(at: path) { $0.lineSpacing = v }
+        case .setFenceAlignment(let a):
+            return setFenceAlignment { _ in a }
+        case .rotateFenceAlignment:
+            return setFenceAlignment { ($0 ?? .axis).next }
+        case .setInline(let inline):
+            guard equation.isInline != inline else { return false }
+            equation.isInline = inline
         case .setRowAlignment(let r):
             guard let m = cursorMatrixCell, case .matrix(let rows, _) = m.template.kind else { return false }
             var t = m.template
@@ -354,6 +404,8 @@ public struct EditorState: Equatable, Sendable {
         // Typing in a color (Format > Color): the template and what is typed in it take it (#164).
         let color = selection == nil ? typingAttributes.color : nil
         t.color = color
+        // A new fence gets the Fence Alignment default for its kind (#219).
+        if let a = fenceDefaults.alignment(for: kind), a != .axis { t.fenceAlignment = a }
         let at: Int
         if let r = selection {
             var first = Slot(items: Array(currentSlot.items[r]))
@@ -591,6 +643,32 @@ public struct EditorState: Equatable, Sendable {
             path = p.path
         }
         return false
+    }
+
+    /// The fence template that is selected (the selection is exactly one fence), else the
+    /// innermost fence around the cursor: its slot path and item.
+    private var currentFence: (path: SlotPath, item: Int)? {
+        if let r = selection, r.count == 1, let t = currentSlot.items[r.lowerBound].template,
+           t.kind.isFence { return (cursor.path, r.lowerBound) }
+        var path = cursor.path
+        while let p = path.parent {
+            if let t = equation.slot(at: p.path)?.items[p.item].template, t.kind.isFence {
+                return (p.path, p.item)
+            }
+            path = p.path
+        }
+        return nil
+    }
+
+    /// Sets the alignment of the current fence (`.axis` is stored as none).
+    private mutating func setFenceAlignment(_ change: (FenceAlignment?) -> FenceAlignment) -> Bool {
+        guard let f = currentFence, case .template(var t)? = equation.slot(at: f.path)?.items[f.item] else { return false }
+        let a = change(t.fenceAlignment)
+        let stored: FenceAlignment? = a == .axis ? nil : a
+        guard t.fenceAlignment != stored else { return false }
+        t.fenceAlignment = stored
+        equation.modifySlot(at: f.path) { $0.items[f.item] = .template(t) }
+        return true
     }
 
     /// Sets the vertical alignment of the innermost pile or matrix around the cursor.

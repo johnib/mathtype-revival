@@ -15,6 +15,20 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
     /// 2 = 200%, the MathType default.
     public var zoom: CGFloat = 2 { didSet { fitToContent(); needsDisplay = true } }
+    /// Fence Alignment for the fences this view inserts (#219).
+    public var fenceDefaults = FenceDefaults()
+    /// Called when the Fence Alignment dialog changes the defaults for new fences.
+    public var onFenceDefaultsChange: ((FenceDefaults) -> Void)?
+    /// Format > Line Spacing…: asks for a spacing in percent of Full, from the current one.
+    /// Nil: cancelled. Tests replace it; the default shows `LineSpacingDialog`.
+    public var lineSpacingPrompt: (_ percent: Double, _ fullPoints: Double) -> Double? = {
+        LineSpacingDialog.run(percent: $0, fullPoints: $1)
+    }
+    /// Format > Fence Alignment…: asks for the fence's alignment and the new-fence defaults.
+    /// Nil: cancelled. Tests replace it; the default shows `FenceAlignmentDialog`.
+    public var fenceAlignmentPrompt: (FenceAlignment?, FenceDefaults) -> (FenceAlignment?, FenceDefaults)? = {
+        FenceAlignmentDialog.run(current: $0, defaults: $1)
+    }
     /// View > Show All: MathType spaces drawn in gray (#220).
     public var showAll = false { didSet { needsDisplay = true } }
     /// View > Show Nesting: gray, recessed slot backgrounds (#220).
@@ -300,7 +314,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// Runs a shortcut, palette or menu command: templates, Greek characters,
     /// Tab / Shift+Tab, styles, sizes, spaces, embellishments and matrix edits.
-    /// Nudge comes in a later milestone and does nothing yet.
+    /// Nudge (Cmd+arrows) moves the selection one screen pixel: 1 pt at 100%, 1/8 pt at 800% (#219).
     @discardableResult
     public func perform(_ command: EditorCommand) -> Bool {
         if let kind = Self.templateKind(for: command) { return perform(.insertTemplate(kind)) }
@@ -336,6 +350,16 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .matrixEdit(let e): return perform(EditCommand.matrix(e))
         case .align(let a): return perform(EditCommand.align(a))
         case .verticalAlign(let v): return perform(EditCommand.verticalAlign(v))
+        case .rotateFenceAlignment: return perform(EditCommand.rotateFenceAlignment)
+        case .nudge(let d):
+            // One pixel at the current zoom (M5 p.104), y up.
+            let step = Double(1 / zoom)
+            switch d {
+            case .left: return perform(EditCommand.nudge(dx: -step, dy: 0))
+            case .right: return perform(EditCommand.nudge(dx: step, dy: 0))
+            case .up: return perform(EditCommand.nudge(dx: 0, dy: step))
+            case .down: return perform(EditCommand.nudge(dx: 0, dy: -step))
+            }
         case .matrixDialog:
             guard let spec = matrixPrompt(MatrixSpec(rows: 2, columns: 2)) else { return false }
             guard perform(.insertTemplate(.matrix(rows: spec.rows, columns: spec.columns))) else { return false }
@@ -418,6 +442,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     @discardableResult
     public func perform(_ command: EditCommand) -> Bool {
         var s = state
+        s.fenceDefaults = fenceDefaults
         let ok: Bool
         switch command {
         case .moveUp, .moveDown:
@@ -463,6 +488,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let ok = validateStyleSize(item) { return ok }
         if let ok = validateColor(item) { return ok }
+        if let ok = validateFormatItems(item) { return ok }
         if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
         if let ok = validateEditMenu(item) { return ok }
         if item.action == #selector(undo(_:)) { return state.canUndo }

@@ -118,6 +118,7 @@ public final class EditorSettings {
     static let sizesKey = "MTRDefineSizes"
     static let spacingKey = "MTRDefineSpacing"
     static let zoomKey = "MTRZoom"
+    static let fenceDefaultsKey = "MTRFenceDefaults"
     static let workspaceKey = "MTRWorkspace"
     static let selectedTabKey = "MTRSelectedTab"
 
@@ -205,6 +206,14 @@ public final class EditorSettings {
     /// Keeps the current styles, sizes and spacing for new equations
     /// (Preferences > Equation Preferences > Save to Preferences for New Equations).
     public func saveForNewEquations() { save([.styles, .sizes, .spacing]) }
+
+    /// Fence Alignment for new fence templates (Format > Fence Alignment…, #219).
+    public private(set) var fenceDefaults = FenceDefaults()
+
+    public func setFenceDefaults(_ new: FenceDefaults) {
+        fenceDefaults = new
+        defaults.set(try? JSONEncoder().encode(new), forKey: Self.fenceDefaultsKey)
+    }
 
     /// Sets the zoom (clamped to `zoomRange`) and keeps it in user defaults.
     public func setZoom(_ new: CGFloat) {
@@ -345,6 +354,9 @@ public final class EditorSettings {
             zoom = CGFloat(z)
         }
         if let tab = defaults.object(forKey: Self.selectedTabKey) as? Int, tab >= 0 { selectedTab = tab }
+        if let data = defaults.data(forKey: Self.fenceDefaultsKey), let f = try? JSONDecoder().decode(FenceDefaults.self, from: data) {
+            fenceDefaults = f
+        }
         if let data = defaults.data(forKey: Self.workspaceKey), let w = try? JSONDecoder().decode(Workspace.self, from: data) {
             workspace = w
         }

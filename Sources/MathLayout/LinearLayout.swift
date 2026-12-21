@@ -212,7 +212,8 @@ public struct LinearLayout: Sendable {
                    Self.isFenceOrBar(slot.items[i - 1], resolved[i - 1]) {
                     x -= Double(cp.ink.minX)
                 }
-                cp.translate(dx: x, dy: 0)
+                // A nudge moves the character only: the pen and the insertion points stay (#219).
+                cp.translate(dx: x + (ch.nudge?.dx ?? 0), dy: ch.nudge?.dy ?? 0)
                 piece.ink = piece.ink.union(cp.ink)
                 itemInk.append(cp.ink)
                 piece.ascent = max(piece.ascent, cp.ascent)
@@ -233,7 +234,7 @@ public struct LinearLayout: Sendable {
                 var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base, nextInk: next,
                                         baseItalic: italic)
                 tp.colorize(t.color, runs: false)
-                tp.translate(dx: x, dy: 0)
+                tp.translate(dx: x + (t.nudge?.dx ?? 0), dy: t.nudge?.dy ?? 0)
                 itemInk.append(tp.ink)
                 piece.ink = piece.ink.union(tp.ink)
                 piece.ascent = max(piece.ascent, tp.ascent)
@@ -306,7 +307,8 @@ public struct LinearLayout: Sendable {
             return radical(slots[0], index: slots[1], slotSize: slotSize, font: mf)
         case .parentheses, .brackets, .braces, .absoluteValue, .fence:
             let f = t.kind.fenceCharacters!
-            return fence(open: f.open, close: f.close, slots[0], font: mf, points: points)
+            return fence(open: f.open, close: f.close, slots[0], font: mf, points: points,
+                         alignment: t.fenceAlignment ?? .axis)
         default:
             preconditionFailure("laid out by layoutM4")
         }
@@ -519,14 +521,28 @@ public struct LinearLayout: Sendable {
         return p
     }
 
+    /// `alignment` (Format > Fence Alignment…, #219): `.axis`: the fence is symmetric about the
+    /// math axis; `.content`: it covers just the contents' ink, centered on it; `.centered`: as
+    /// `.content`, then the contents move so all of it is centered on the axis.
     private func fence(open: Unicode.Scalar?, close: Unicode.Scalar?, _ content: Piece, font mf: MathFont,
-                       points: Double) -> Piece {
+                       points: Double, alignment: FenceAlignment = .axis) -> Piece {
         var content = content
         let c = mf.constants
         let axis = c.axisHeight
         let over = spacing.fenceOverhang * points / 100
-        // Symmetric about the axis, covering the content ink plus the overhang.
-        let half = max(Double(content.ink.maxY) - axis, axis - Double(content.ink.minY)) + over
+        let inkBox = content.ink.isNull ? CGRect(x: 0, y: axis, width: 0, height: 0) : content.ink
+        var center = axis, half: Double
+        switch alignment {
+        case .axis:
+            // Symmetric about the axis, covering the content ink plus the overhang.
+            half = max(Double(inkBox.maxY) - axis, axis - Double(inkBox.minY)) + over
+        case .content:
+            half = Double(inkBox.height) / 2 + over
+            center = Double(inkBox.midY)
+        case .centered:
+            half = Double(inkBox.height) / 2 + over
+            content.translate(dx: 0, dy: axis - Double(inkBox.midY))
+        }
         let need = 2 * half
 
         var p = Piece()
@@ -536,8 +552,8 @@ public struct LinearLayout: Sendable {
             let b = mf.bounds(of: cons)
             var first = cons.glyphs.first?.glyph ?? g
             let advance = Double(CTFontGetAdvancesForGlyphs(mf.ctFont, .horizontal, &first, nil, 1))
-            // Center the ink on the math axis.
-            let origin = CGPoint(x: x, y: axis - Double(b.midY))
+            // Center the ink on the math axis (or on the contents, `.content`).
+            let origin = CGPoint(x: x, y: center - Double(b.midY))
             let placed = b.offsetBy(dx: origin.x, dy: origin.y)
             p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin, bounds: placed))
             p.ascent = max(p.ascent, Double(placed.maxY))
