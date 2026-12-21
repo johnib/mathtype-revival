@@ -29,6 +29,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - `CFBundleVersion` is a build number that only goes up (the commit count), not the version.
 - `scripts/release.sh` stops when the tag does not agree with the version, writes `SHA256SUMS`,
   and signs, notarizes and staples when a Developer ID is set.
+- The cask downloads the zip from the public GitHub release: an install needs no GitHub login
+  or token. `brew livecheck` finds new versions.
+- A `v*` tag starts the release workflow, which publishes the release and updates the tap.
 
 ### Fixed
 

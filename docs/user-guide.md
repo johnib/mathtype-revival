@@ -5,11 +5,9 @@ Pages, build the equation, close the window. The equation goes into the text.
 
 ## Install
 
-With Homebrew (the tap is private for now: it needs the GitHub CLI login and access to it):
+With Homebrew:
 
 ```sh
-gh auth login
-brew tap johnib/tap git@github.com:johnib/homebrew-tap.git
 brew install --cask johnib/tap/mathtype-revival
 ```
 
