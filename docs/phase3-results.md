@@ -34,6 +34,9 @@ clipboard put back
 | Caret after normal text, Cmd+E | An empty editor; Right puts the caret back. |
 | An equation from our own Edit > Copy on the clipboard | Was taken as the selection (#35). Fixed: only Pages' own types count. |
 | Clipboard | The text on the clipboard is the same after insert and after edit again. |
+| Update, then Close and Return (#74) | One picture: the close replaced the Update picture. Clipboard text unchanged. |
+| Update, caret moved 2 left in Pages, then close (#79) | The new picture went in at the new caret; no letter lost. |
+| Selection: letter + picture, Cmd+E (#78) | Beep, no editor; the text stays. Picture alone: edit again works. |
 | Cmd+E in TextEdit | TextEdit keeps it; our editor does not open. |
 | `open` on the running app | A new editor opens (#25). |
 | Editor from the status menu or a reopen | The File menu says "Close and Return"; the close copies the equation (RTFD + PDF). |
@@ -61,8 +64,15 @@ by default) and did not scale it to the body text. We do the same, so the pictur
 - Edit again works both with the picture clicked and with the caret right after it.
 - If the selection is not one of our equations, the editor opens empty and the insert replaces the
   selection, like any paste.
-- After File > Update, the next commit replaces the picture just put in (Shift+Left from the
-  caret). This assumes the caret did not move in Pages in between.
+- After File > Update, the next commit replaces the picture just put in: Shift+Left, then Cmd+C
+  must give that picture back. If the caret moved in Pages in between, Right puts it back and
+  the commit goes in at the caret (#79). Pages' AX gives no text caret (the focused element is
+  an AXScrollArea with no text attributes), so the check uses the copy.
+- One commit at a time: a close during File > Update waits for it, then replaces its picture
+  (#74). A failed Close and Return brings the editor back with the equation (#75).
+- Edit again on a text selection with more than our picture is refused with a beep (#78). The
+  check reads the flat RTFD (U+FFFC for each picture); Pages' plain text writes a picture as
+  a space and drops it at the ends of a selection.
 - Only Cmd+E from Pages opens a Pages host. New Equation in the status menu and a reopen open a
   standalone editor (copy on close).
 - When the editor is already open, Cmd+E brings it to the front.

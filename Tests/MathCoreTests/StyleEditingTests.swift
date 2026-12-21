@@ -189,3 +189,30 @@ private func chars(_ s: EditorState) -> [Char] { s.currentSlot.items.compactMap(
     let old = Data(#"{"formatVersion":2,"root":{"items":[{"char":{"ch":"x"}}],"size":"full"}}"#.utf8)
     #expect(try EquationCodec.decode(old).root.items[0].char == Char("x"))
 }
+
+// MARK: Minus (#82)
+
+@Test func typedHyphenIsAMinusInTheMathStyleOnly() {
+    var s = typed("b-4")
+    #expect(chars(s).map(\.scalar) == ["b", "\u{2212}", "4"])
+    let r = s.currentSlot.resolved()
+    #expect(r[1].style == .symbol)
+    #expect(r[1].mathClass == .binary)
+    // =-c: a unary minus after a relation.
+    s = typed("=-c")
+    #expect(chars(s)[1].scalar == "\u{2212}")
+    #expect(s.currentSlot.resolved()[1].mathClass == .ordinary)
+    // Text style keeps the hyphen.
+    s = EditorState()
+    s.applyStyle(.style(.text))
+    s.insert(text: "a-b")
+    #expect(chars(s).map(\.scalar) == ["a", "-", "b"])
+}
+
+@Test func savedMathStyleHyphenActsAsAMinus() {
+    // Equations saved before #82 keep their "-"; it resolves like a minus and is drawn as one.
+    let slot = Slot(text: "b-4")
+    #expect(slot.resolved()[1] == ResolvedChar(style: .symbol, mathClass: .binary))
+    #expect(AutoStyle.displayScalar(Char("-")) == "\u{2212}")
+    #expect(AutoStyle.displayScalar(Char("-", style: .text)) == "-")
+}

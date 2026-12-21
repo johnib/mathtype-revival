@@ -209,3 +209,23 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     let tight = ["n", "+", "1"].map { engine.layout(Slot(text: $0, size: .sub)).width }.reduce(0, +)
     #expect(close(sup.width, tight))
 }
+
+// MARK: Function space after a limit (#92)
+
+@Test func limitTemplateGetsTheFunctionSpaceBeforeItsArgument() throws {
+    // lim under x→∞, then 1/x: a thin space after the template, as after sin (M5 p.97, p.103).
+    let lim = Item.template(Template(kind: .limit(.under), slots: [Slot(text: "lim"), Slot(text: "x", size: .sub)]))
+    let frac = Item.template(Template(kind: .fraction, slots: [Slot(text: "1"), Slot(text: "x")]))
+    let with = LinearLayout().layout(Equation(root: Slot(items: [lim, frac])))
+    // A base that is not a function name ("ab") gets no space.
+    let plain = Item.template(Template(kind: .limit(.under), slots: [Slot(text: "ab"), Slot(text: "x", size: .sub)]))
+    let without = LinearLayout().layout(Equation(root: Slot(items: [plain, frac])))
+    let thin = Spacing.standard.functionArgument * 12 / 100
+    let gapWith = with.caretX[1] - (with.frame(for: SlotPath([.init(item: 0, slot: 0)]))!.rect.maxX)
+    let gapWithout = without.caretX[1] - (without.frame(for: SlotPath([.init(item: 0, slot: 0)]))!.rect.maxX)
+    #expect(abs((gapWith - gapWithout) - thin) < 0.01)
+    // Nothing after the template: no space.
+    let alone = LinearLayout().layout(Equation(root: Slot(items: [lim])))
+    let aloneGap = alone.caretX[1] - alone.frame(for: SlotPath([.init(item: 0, slot: 0)]))!.rect.maxX
+    #expect(abs(aloneGap - gapWithout) < 0.01)
+}

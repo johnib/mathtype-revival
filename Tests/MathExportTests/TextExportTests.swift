@@ -205,3 +205,36 @@ func mathMLIsWellFormed(name: String) throws {
     let ml = MathMLWriter.mathML(e)
     #expect(mathMLProblems(ml) == nil, "\(ml)")
 }
+
+// MARK: Minus (#82)
+
+@Test func typedMinusExportsAsMinus() {
+    var s = EditorState()
+    s.insert(text: "b-4")
+    #expect(LaTeXWriter.latex(s.equation) == "b-4")
+    #expect(MathMLWriter.mathML(s.equation).contains("<mo>\u{2212}</mo>"))
+    // A saved Math-style hyphen too; a Text-style hyphen stays a hyphen.
+    let legacy = eq(chars("b-4"))
+    #expect(LaTeXWriter.latex(legacy) == "b-4")
+    #expect(MathMLWriter.mathML(legacy).contains("<mo>\u{2212}</mo>"))
+    let text = eq(styled("a-b", .text))
+    #expect(LaTeXWriter.latex(text) == "\\text{a-b}")
+    #expect(MathMLWriter.mathML(text).contains("<mtext>a-b</mtext>"))
+}
+
+/// #90: MathType spaces (Text style) export as math spaces, not as text characters.
+@Test func mathTypeSpacesExportAsSpaces() {
+    let spaces = MathSpace.all.map { Item.char(Char($0, style: .text)) }
+    var items: [Item] = []
+    for s in spaces { items += chars("a") + [s] }
+    let e = eq(items, chars("b"))
+    let latex = LaTeXWriter.latex(e)
+    #expect(latex == "aa\\hspace{1pt}a\\,a\\;a\\quad b", "\(latex)")
+    #expect(checkLaTeX(latex) == [])
+    let ml = MathMLWriter.mathML(e)
+    for w in ["0em", "1pt", "0.1667em", "0.3333em", "1em"] { #expect(ml.contains("<mspace width=\"\(w)\"/>"), "\(w)") }
+    #expect(!ml.contains("<mtext>"))
+    // Inside a Text run the space splits the run.
+    let t = eq(styled("ab", .text), [Item.char(Char(MathSpace.thin, style: .text))], styled("cd", .text))
+    #expect(LaTeXWriter.latex(t) == "\\text{ab}\\,\\text{cd}")
+}

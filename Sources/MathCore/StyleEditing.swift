@@ -75,13 +75,37 @@ public enum GreekLetters {
     }
 }
 
-/// Spaces (Control+Space, Control+Shift+Space): fixed-width Unicode spaces in
-/// Text style, so the Math style does not drop them.
+/// MathType's explicit spaces (Spaces palette; M5 p.103): Unicode space characters
+/// in Text style, so the Math style does not drop them. The layout draws each one
+/// with its MathType width, not the font's width.
 public enum MathSpace {
-    /// Thin space, 1/6 em (U+2006 SIX-PER-EM SPACE).
+    /// Zero space, no width (U+200B ZERO WIDTH SPACE). Shift+Space.
+    public static let zero: Unicode.Scalar = "\u{200B}"
+    /// 1-point space, 1 pt at any size (U+200A HAIR SPACE). Control+Option+Space.
+    public static let onePoint: Unicode.Scalar = "\u{200A}"
+    /// Thin space, 1/6 em (U+2006 SIX-PER-EM SPACE). Control+Space.
     public static let thin: Unicode.Scalar = "\u{2006}"
-    /// Thick space, 1/3 em (U+2004 THREE-PER-EM SPACE).
+    /// Thick space, 1/3 em (U+2004 THREE-PER-EM SPACE). Control+Shift+Space.
     public static let thick: Unicode.Scalar = "\u{2004}"
+    /// Em space, 1 em (U+2003 EM SPACE). Cmd+K, 4.
+    public static let em: Unicode.Scalar = "\u{2003}"
+
+    public static let all: [Unicode.Scalar] = [zero, onePoint, thin, thick, em]
+
+    /// The width of a MathType space at a type size, in points; nil for other characters.
+    /// An em is the type size.
+    public static func width(of s: Unicode.Scalar, points: Double) -> Double? {
+        switch s {
+        case zero: 0
+        case onePoint: 1
+        case thin: points / 6
+        case thick: points / 3
+        case em: points
+        default: nil
+        }
+    }
+
+    public static func isSpace(_ s: Unicode.Scalar) -> Bool { all.contains(s) }
 }
 
 extension Char {
@@ -149,6 +173,8 @@ extension EditorState {
     func typed(_ s: Unicode.Scalar) -> Char {
         let a = typingAttributes
         var c = Char(s).restyled(a.style)
+        // Math style: a typed hyphen is a minus sign (#82). Text and other styles keep "-".
+        if c.style == nil, c.scalar == "-" { c.scalar = AutoStyle.minus }
         switch a.size {
         case .role(let r)?: c.size = r
         case .other(let p)?: c.pointSize = p

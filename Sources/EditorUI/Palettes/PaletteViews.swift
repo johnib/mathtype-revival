@@ -227,6 +227,8 @@ final class PalettePopup: NSPanel {
     private(set) var cells: [PaletteCellView] = []
     private var monitors: [Any] = []
     var onClose: (() -> Void)?
+    /// Between `show` and `dismiss`.
+    private(set) var isOpen = false
 
     init(palette: Palette, onPick: @escaping (PaletteItem) -> Void, onHover: @escaping (PaletteItem?) -> Void) {
         self.palette = palette
@@ -273,8 +275,8 @@ final class PalettePopup: NSPanel {
             p.y = max(p.y, screen.minY + frame.height)
         }
         setFrameTopLeftPoint(p)
-        parent.addChildWindow(self, ordered: .above)
-        orderFront(nil)
+        isOpen = true
+        Presentation.presenter.showChild(self, of: parent)
         // Close on a click elsewhere, on Esc, or when the app loses focus.
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
             let isKey = e.type == .keyDown
@@ -294,7 +296,8 @@ final class PalettePopup: NSPanel {
     }
 
     func dismiss() {
-        guard isVisible else { return }
+        guard isOpen else { return }
+        isOpen = false
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         parent?.removeChildWindow(self)

@@ -274,7 +274,7 @@ public enum TemplateKind: Hashable, Sendable {
         case .largeOperator(let l): 1 + l.limitCount
         case .labeledArrow(_, let l): l == .both ? 2 : 1
         case .limit(let p): p == .overUnder ? 3 : 2
-        case .matrix(let r, let c): r * c
+        case .matrix(let r, let c): Self.matrixSlots(r, c) ?? 0
         case .pile: 2
         default: 1
         }
@@ -283,8 +283,15 @@ public enum TemplateKind: Hashable, Sendable {
     /// True if a template of this kind may have `n` slots.
     public func accepts(slotCount n: Int) -> Bool {
         if case .pile = self { return n >= 1 }
-        if case .matrix(let r, let c) = self { return r >= 1 && c >= 1 && n == r * c }
+        if case .matrix(let r, let c) = self { return n == Self.matrixSlots(r, c) }
         return n == slotCount
+    }
+
+    /// rows x columns, or nil when either is below 1 or the product overflows (#73).
+    static func matrixSlots(_ rows: Int, _ columns: Int) -> Int? {
+        guard rows >= 1, columns >= 1 else { return nil }
+        let (n, overflow) = rows.multipliedReportingOverflow(by: columns)
+        return overflow ? nil : n
     }
 
     public var isScript: Bool { self == .superscript || self == .subscript || self == .subSuperscript }
@@ -328,6 +335,20 @@ public enum TemplateKind: Hashable, Sendable {
     public func slotSizes(in parent: SizeRole, count n: Int) -> [SizeRole] {
         let s = slotSizes(in: parent)
         return s.count == n ? s : Array(repeating: s.first ?? parent, count: n)
+    }
+
+    /// The order Left / Right walk the slots: left to right on screen, then top to bottom
+    /// (#101). It differs from the slot (Tab) order where a slot is drawn left of slot 0:
+    /// the index of a root, and the limits of a big operator (drawn at the operator, left of
+    /// the operand). "If there are no more characters in a template slot to move over, the
+    /// insertion point will move out of the template" (MathType 5 Mac manual p.17): Right
+    /// at the end of the last slot here leaves the template.
+    public func arrowOrder(count: Int) -> [Int] {
+        switch self {
+        case .nthRoot: return [1, 0]
+        case .bigOperator(_, let l) where l.limitCount > 0: return Array(1...l.limitCount) + [0]
+        default: return Array(0..<count)
+        }
     }
 
     /// The slot that Up (true) or Down (false) goes to from `slot`, if any.
@@ -518,7 +539,13 @@ extension Template: Codable {
             kind = .labeledArrow(try c.decode(ArrowKind.self, forKey: .arrow),
                                  try c.decode(ArrowLabels.self, forKey: .labels))
         case "matrix":
-            kind = .matrix(rows: try c.decode(Int.self, forKey: .rows), columns: try c.decode(Int.self, forKey: .columns))
+            let rows = try c.decode(Int.self, forKey: .rows), columns = try c.decode(Int.self, forKey: .columns)
+            let sides = 1...EquationCodec.Limits.maxMatrixSide
+            guard sides.contains(rows), sides.contains(columns) else {
+                throw DecodingError.dataCorruptedError(forKey: .rows, in: c,
+                                                       debugDescription: "matrix \(rows) x \(columns) out of range")
+            }
+            kind = .matrix(rows: rows, columns: columns)
         case "pile": kind = .pile
         case "box": kind = .box(BoxSides(rawValue: try c.decode(Int.self, forKey: .sides)))
         case "limit": kind = .limit(try c.decode(ScriptPlacement.self, forKey: .scripts))

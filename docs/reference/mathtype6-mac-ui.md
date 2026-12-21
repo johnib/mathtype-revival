@@ -8,6 +8,7 @@ No pictures, PDFs or text copies are stored in this repo. Only our own descripti
 |---|---|
 | Verified | Seen in a Mac 6.x picture or document. |
 | Inferred | Seen in Mac 5.x (the 6.x UI is the same where both can be seen), or in 7.x / Windows docs. The "From" column says which. |
+| Best guess | No direct source; our choice from the nearest evidence. Marked "best guess, not verified on 6.7h". Listed in "Best-guess values" at the end. |
 | Unknown | No source found. |
 
 "Mac 5+6" means a Mac 5.x document, and a Mac 6.x picture that shows the same thing.
@@ -124,13 +125,20 @@ Grid shapes of template popups: Unknown (no picture of an open template palette 
 | 2 Derivs | dy/dx, Δy/Δx, δy/δx, ∂²Ω/∂u² (more cells may be off-picture) | dx, dy, ∂x, ∂y, ℝ, ẍ, x⃛ (3 dots) | Inferred (Mac 5.x, DM functions picture) |
 | 3 Statistics | Σᵢ₌₁ⁿ xᵢ, Σ xᵢ², Σ xᵢyᵢ, Σ (xᵢ−x̄)², X₁,…,Xₙ, (x−μ)/σ | μ_X, σ_X, σ²_X, X̄, Ȳ, x̄ | Inferred (DS, a trainer's toolbar; M5 says the Statistics tab has room for one more item, which fits 7) |
 | 4 Matrices | 2x2 (a₁₁ a₁₂ / a₂₁ a₂₂) in parens, 3x3 aᵢⱼ in parens, m x n with ⋯ ⋮ ⋱ in parens, identity 2x2 (1 0 / 0 1), 5th cell cut off | … ⋯ ⋮ ⋰ ⋱ | Inferred (Mac 5.x, DM matrix picture) |
-| 5 Sets | Unknown | Unknown | Unknown |
-| 6 Trig | Unknown | Unknown | Unknown |
-| 7 Geometry | Unknown | Unknown | Unknown |
+| 5 Sets | {x \| x ∈ A}, A ∪ B, A ∩ B, Aᶜ, ⋃ᵢ₌₁ⁿ Aᵢ, ⋂ᵢ₌₁ⁿ Aᵢ | ∅ ∈ ∉ ⊂ ⊃ ⊆ ⊇ ∪ ∩ ℕ ℤ ℚ ℝ ℂ | Best guess (best guess, not verified on 6.7h) |
+| 6 Trig | sin²θ+cos²θ=1, tan θ = sin θ/cos θ, sin(α+β), sin⁻¹x, c² = a²+b²−2ab cos C, sin 2θ = 2 sin θ cos θ | sin cos tan cot sec csc, θ φ α β ° | Best guess (best guess, not verified on 6.7h) |
+| 7 Geometry | AB̄ (segment), AB⃗ (ray), AB⃡ (line), arc AB, △ABC, ∠ABC | ∠ ∡ △ ⊥ ∥ ≅ ∼ ° ○ □ ▱ | Best guess (best guess, not verified on 6.7h) |
 | 8 Tab 8 | empty | empty | Inferred (name Verified IZ) |
 | 9 Tab 9 | empty | empty | Inferred (name Verified IZ) |
 
 Keyboard: Cmd+F10 then 1..9 brings tab n to the front (Mac 5.x M5 p.35 and K7).
+
+Sets, Trig, Geometry (best guess, not verified on 6.7h): no public source shows these tabs. Searched: M5 and the Mac 6.0/6.x pictures
+(IZ, DP, DM, DS: Algebra, Derivs, Statistics, Matrices only), the Windows 6.x product page pictures (custom
+trainer tabs such as Calculus, Stats, Fractions; the Trig/Geometry tab names are visible but closed), K7/TB7
+(tab names only), the MathFlow toolbar docs (same 7 tab names, no contents), BM and the university handouts.
+Our choice follows the Verified Algebra tab pattern: 6 expressions in the large bar, the subject's symbols in
+the small bar, each symbol in the style its symbol palette gives it. Every cell inserts its expression.
 
 ## 4. Menus (Mac)
 
@@ -154,6 +162,12 @@ Shortcuts below: K7/MN7 Mac column unless noted. `^` = Control.
 | Window | Minimize ⌘M; Zoom; Bring All to Front; open windows | Inferred (7.x) |
 | Help | MathType Help ⌘?; MathType Tutorials; MathType on the Web ▸; Unlock/Register MathType | Inferred (7.x) |
 
+Close with an empty equation (#85): M5 p.70 says only that closing the MathType window updates
+the document with the window's equation; it does not cover an empty window. We apply that rule:
+the document gets what the window holds, so an empty window deletes the equation (the picture
+put in by File > Update, or the one opened for editing), with no alert. A new equation that was
+never put in leaves nothing. Confidence: Inferred (M5 p.70); the exact 6.x behavior is a gap.
+
 ## 5. Keyboard shortcuts (Mac)
 
 Rule: Mac uses Cmd where Windows uses Ctrl, with these exceptions.
@@ -175,14 +189,39 @@ Rule: Mac uses Cmd where Windows uses Ctrl, with these exceptions.
 | Over-bar etc. | Cmd+^ (Cmd+Shift+6) then: - over-bar, ~ tilde, 6 hat, Right arrow… | K7 | Inferred |
 | Embellish char | Cmd+Option+' prime; Cmd+" double prime; Cmd+Option+. dot; Cmd+_ bar; Cmd+6 then a key for the rest | K7 | Inferred |
 | Symbols | Cmd+K then key (for example Cmd+K, I = ∞; Cmd+K, , = ≤); Cmd+Shift+K then key (± ×…); Cmd+D, Shift+R = ℝ | K7 | Inferred |
-| Greek | Cmd+G then letter (m = μ, P = Π, f = φ, j = ϕ, q = θ, Shift+J = ϑ) | M5, K7 | Inferred (strong) |
+| Greek | Cmd+G then letter (m = μ, P = Π, q = θ, Shift+J = ϑ). Phi: f = ϕ U+03D5 (stroked shape), j = φ U+03C6 (loopy shape). See "Phi (#22)" below. | M5, K7 | Inferred (strong); phi code points best guess, not verified on 6.7h |
 | Styles | Cmd+Shift+= Math; Cmd+Shift+E Text; Cmd+Shift+F Function; Cmd+Shift+V Variable; Cmd+Shift+G Greek; Cmd+Shift+B Vector | K7, BM | Inferred |
 | One-shots | Cmd+G Greek; Cmd+B Vector-Matrix; Cmd+U User 1; Cmd+Option+U User 2; Esc cancels | M5 p.98 | Inferred (strong) |
 | Replace template | Control+Q (one-shot: next template replaces the selected one) | DM Customize Keyboard picture shows "^Q … Replace Selected Template One-Shot" | Inferred (Mac 5.x picture) |
-| Navigation | Tab / Shift+Tab next/previous slot; arrows; Cmd+Shift+←/→ skip over templates; Home/End slot start/end; Shift+arrows select; Cmd+Shift+S select slot; double-click selects slot; Option+click selects an embellishment or template part | M5 p.16-18, K7 | Inferred (strong) |
+| Navigation | Tab / Shift+Tab next/previous slot; arrows (Left/Right: into a template's first slot, out after its last; slots in screen order, so a root's index comes before its radicand and a big operator's limits before its operand, #101); Cmd+Shift+←/→ skip over templates; Home/End slot start/end; Shift+arrows select; Cmd+Shift+S select slot; double-click selects slot; Option+click selects an embellishment or template part | M5 p.16-18, K7 | Inferred (strong) |
 | Toolbar focus | Cmd+F5 symbol palettes, Cmd+F6 template palettes, Cmd+F7 small bar, Cmd+F8 large tabbed bar, Cmd+F9 small tabbed bar; Cmd+F10, n tab n; arrows move; Return inserts; Esc returns | M5 p.35, TB7 | Inferred (strong) |
+| Tab rule | Tab goes to the end of the next slot of the template holding the insertion point; from the last slot it leaves the template and the insertion point lands just after it in the enclosing slot. Shift+Tab mirrors it (end of the previous slot; from the first slot, just before the template). In the top slot (no template to leave) Tab goes to the end of the first slot of the next template; after the last one it wraps to the end of the first slot of the equation, because repeated Tab "cycles through every slot" (M5 p.16). Shift+Tab mirrors it, wrapping to the end of the last slot (#83). | M5 p.16, p.23-27 (Tutorials 1-2: "press TAB to move the insertion point out of the superscript slot", "press the TAB key again to move the insertion point out of the denominator slot"; summand, then lower limit, then upper limit, then out), p.37 (`Cmd+L n TAB ( a )`) | Verified (text) |
 | Fence alignment | Cmd+Shift+A rotates fence alignment | K7 | Inferred |
+| Spaces (more) | Shift+Space zero space; Control+Option+Space 1-pt space; Cmd+K, 0/1/2/3/4 (zero, 1-pt, thin, thick, em; Cmd+K, 4 is the only key for the em space). Widths: 0, 1 pt at any size, 1/6, 1/3 and 1 em of the slot size. Exported as LaTeX `\hspace{1pt}` `\,` `\;` `\quad` and MathML `mspace`. | M5 p.103 | Inferred (strong) |
+| Cmd+T, rest | Cmd+T, ? reduced diagonal fraction; Shift+L over-script, L over+under-script; Shift+P / Shift+C / Shift+I / Shift+U = ∏ ∐ ⋂ ⋃ no limits; C / I / U = with both limits; Control+I = ⋂ lower limit; labeled arrows Shift+→ upper, Control+→ lower, → both (same with ← and ↑ for ↔). | K7 | Control for Windows Alt: best guess, not verified on 6.7h where K7 has no Mac column (Alt+I, arrows) |
+| Integrals | Cmd+Shift+I, then ! (∫ none), S (both limits), Control+S (lower), Control+1 (subscript); @ / 2 / Control+2 for ∬; # / 3 / Control+3 for ∭; Shift+C / C / Control+C for ∮; Shift+A / A / Control+A for ∯; Shift+V / V / Control+V for ∰; Shift+← / ← / Control+← and Shift+→ / → / Control+→ for the loop integrals (none / under / subscript). | K7 | Cmd for Ctrl Inferred; Control for Alt best guess, not verified on 6.7h |
+| Over/underbars | Cmd+^ (Cmd+Shift+6), then ~ tilde, 6 hat, 9 arc, J joint status, - over-bar, D double over-bar, _ under-bar, Shift+D double under-bar, → ← ↑ over arrows, Control+→ over harpoon, Shift+→ Shift+← Shift+↑ under arrows, Control+Shift+→ under harpoon, Control+- mid strike, X cross, / and \\ diagonal strikes. | K7 | Cmd for Ctrl Inferred; Control for Alt best guess, not verified on 6.7h |
 | Return / Delete | Return = new line (pile). Delete at line start joins lines. Space does nothing unless style is Text. Hyphen becomes minus in Math. | M5 p.14-18 | Inferred (strong) |
+
+Control vs Command rule we use (best guess, not verified on 6.7h where marked):
+| Windows key | Mac key | Evidence |
+|---|---|---|
+| Ctrl (first key) | Cmd | K7 general note; M5 |
+| Ctrl+M matrix prefix | Control+M | Verified (DM menu picture) |
+| Ctrl+Space / Ctrl+Shift+Space | Control+Space / Control+Shift+Space | M5 p.103 ("changed to use CONTROL, consistent with Windows") |
+| Alt as the second key of Cmd+T | Control | K7 Mac column for 7 rows |
+| Alt as the second key of Cmd+Shift+I and Cmd+^ | Control | best guess, not verified on 6.7h: K7 gives no Mac column; we follow the Cmd+T rows. K7's general note says "Alt = Option", so the 6.7h key may be Option |
+| Ctrl+Alt (first key, View menu, User 2) | Cmd+Option | K7 Mac column |
+
+macOS conflicts: Control+Space (input source), Control+←/→ (Mission Control "Move a space"), Control+1/2/3 (Desktop n, off by default) are taken by the system when on.
+
+Phi (#22), best guess, not verified on 6.7h: the Mac 5.x manual (M5 p.42, Tutorial 4) types "COMMAND G, f" and its screen picture shows the
+stroked phi (circle with a vertical stroke), in Symbol and in Euclid Symbol. In the Symbol font the letter f is
+glyph "phi" and j is "phi1" (loopy). Unicode 3.0 swapped the reference glyphs of U+03C6 and U+03D5: today
+U+03D5 is drawn stroked and U+03C6 loopy (STIX Two Math, the app's math font, follows this). K7 names
+F = "Greek phi symbol" (U+03D5) and J = "Greek small letter phi" (U+03C6), which keeps the shapes. So the code
+maps F to U+03D5 ϕ and J to U+03C6 φ: Cmd+G, F shows the same stroked shape as 6.x. (Old text extractors map
+Symbol f to U+03C6 by glyph name, which is why the M5 text layer says φ.)
 
 Shortcut display format in Mac menus and status bar: `⇧⌘L` style in menus, `^M,D` for two-key sequences (comma between keys). Verified (DM picture).
 
@@ -224,7 +263,19 @@ Shortcut display format in Mac menus and status bar: `⇧⌘L` style in menus, `
 | 29 | Radical stroke thickness (RadStrokeThick) | 5% |
 | 30 | Horizontal fence gap (HorizFenceGap) | 10% |
 
-Confidence: values Inferred (6.x factory file, Windows; spacing is font-independent, so Mac should match). Rows 1-7 labels Inferred (7.x picture); labels 8-30 are our readable form of the EQP key, the exact text is Unknown. % = percent of Full size unless marked "of normal".
+Confidence: values Inferred (6.x factory file, Windows, 2010; the same 30 values in a second public EQP; spacing is
+font-independent, so Mac should match; Mac default = these values, best guess, not verified on 6.7h). Rows 1-7 labels Inferred (7.x picture DL7).
+Labels 8-30 are our readable form of the EQP key (best guess, not verified on 6.7h). % = percent of Full size unless marked "of normal".
+The code (SpacingDimension.factoryValue, Spacing in FontTable.swift) uses exactly these 30 values.
+
+Automatic spacing between items (not a Define Spacing row; "Operator spacing 100% of normal" scales it):
+| Item | Code value | Evidence |
+|---|---|---|
+| Around + − ± (binary), full-size slots | 17% (about 1/6 em) | M5 p.103 says "thick spaces" (1/3 em) around relations and arithmetic operators. Our measure of the M5 p.42 screen picture (12 pt, 100%) gives about 0.2-0.3 em including glyph side bearings: between thin and thick. Kept: best guess, not verified on 6.7h |
+| Around = ≤ ∈ (relation), full-size slots | 22% | same; best guess, not verified on 6.7h. ∈ gets the same space as = (#87); it looks a little tighter only because its Symbol glyph has smaller side bearings (26 vs 42 units/1000, 0.2 pt at 12 pt) |
+| None in Subscript / Sub-subscript slots | 0 | M5 p.103 (Inferred, strong) |
+| Function name and argument (sin x) | 17% (thin space, 1/6 em) | M5 p.97, p.103 (Inferred, strong) |
+| After , and ; | 17% | best guess, not verified on 6.7h |
 
 ### Define Styles (Style > Define)
 Mac 5.x picture (M5 p.42-43): Simple / Advanced radio buttons. Buttons: OK, Cancel, Help, Apply, Reset; check box "Use for new equations" (on).
@@ -299,10 +350,45 @@ Rows (2), Columns (2); [ ] Equal column widths; Column alignment: Left / Center 
 
 ## Gaps
 - No picture of an open template palette, and no grid shape for 8 of the 10 symbol palettes (only Operators 4x4 and Miscellaneous 5x7).
-- Default contents of the Sets, Trig and Geometry tabs; the full Derivs and Matrices large bars (pictures are cut off).
+- Default contents of the Sets, Trig and Geometry tabs (best guess in the code); the full Derivs and Matrices large bars (pictures are cut off).
 - Exact Mac 6.x text of the Edit, File, Window and Help menus (we use 7.x).
 - Mac 6.x pictures of Define Spacing, Define Sizes, Matrix, Workspace Preferences (we have Windows 7.x pictures and a Mac 5.x Define Styles).
-- Labels of Define Spacing rows 8-30.
+- Labels of Define Spacing rows 8-30 (best guess).
 - Default window size and default zoom.
+- What 6.x does when an equation window from a document closes empty (we delete the equation, #85).
 - Whether 6.7h changed any default shortcut versus 7.x (for example Delete Column ^M,^D in the Mac picture vs ^M,Shift+D in 7.x docs).
 - The 2013 MacBook (issue #5) can close all of these in one session.
+
+## Best-guess values (not verified on 6.7h)
+
+Every item below is a best guess, not verified on 6.7h. The code uses these values until the reference machine (issue #5) confirms or corrects them.
+
+| # | Item | Our value (in code) | Source of the guess |
+|---|---|---|---|
+| 1 | Sets tab | Section 3 row 5 (Bars.swift `sets`) | Algebra tab pattern; Set theory palette symbols (K7). No source shows the tab |
+| 2 | Trig tab | Section 3 row 6 (Bars.swift `trig`) | Algebra tab pattern; standard identities; functions from Functions Recognized (DM) |
+| 3 | Geometry tab | Section 3 row 7 (Bars.swift `geometry`) | Algebra tab pattern; Miscellaneous palette geometry symbols (M5, K7) |
+| 4 | Cmd+G, F / Cmd+G, J | U+03D5 ϕ / U+03C6 φ (GreekLetters.map) | M5 p.42 picture (stroked shape for f), K7 names, Unicode 3.0 glyph swap |
+| 5 | Control for Windows Alt after Cmd+Shift+I, Cmd+^, and Cmd+T rows without a Mac column | Control (KeyBindings.swift) | K7 Mac column of the other Cmd+T rows. Option is the other candidate |
+| 6 | Over/underbar prefix | Cmd+^ (Cmd+Shift+6) | K7 Ctrl+^ with Cmd for Ctrl |
+| 7 | Integral prefix | Cmd+Shift+I | K7 Ctrl+Shift+I with Cmd for Ctrl |
+| 8 | Delete Column | Control+M, Control+D | DM Mac picture (Verified for 5.x/6.x picture); 7.x says Control+M, Shift+D |
+| 9 | Define Spacing defaults on Mac | The 30 EQP values (section 6) | Windows 6.x factory file (2010) |
+| 10 | Define Spacing labels 8-30 | Our readable EQP key names | EQP keys |
+| 11 | Binary / relation / punctuation spacing | 17% / 22% / 17% of Full | M5 p.103 text vs M5 p.42 picture measure |
+| 12 | Default window size, zoom | 516 pt wide (EditorWindowController.defaultWidth), 200% zoom | IZ picture (about 520 x 370 pt); most status bars in pictures show 200% |
+| 13 | Symbol palette grids (8 of 10), template palette grids | Column counts in PaletteCatalog / TemplatePalettes | K7 order, our column counts |
+| 14 | File / Edit / Window / Help menu items | 7.x items (section 4) | MN7 |
+| 15 | Define Sizes, Matrix, Workspace Preferences dialogs | 7.x Windows pictures (section 6) | DL7 |
+
+### Screenshots to take on the 6.7h machine
+- [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.
+- [ ] A new equation with Cmd+G, F then Cmd+G, J, at 400% zoom. Item 4.
+- [ ] Preferences > Customize Keyboard: the Integral templates, Underbar and overbar templates, Labeled arrow and Products groups, with the shortcut list visible. Items 5-7.
+- [ ] Format > Matrix submenu (Delete Column shortcut). Item 8.
+- [ ] Format > Define Spacing: scroll the list to show all 30 rows. Items 9-10.
+- [ ] An equation `a+b=c` and `sin x` at 800% zoom, to measure the automatic spaces. Item 11.
+- [ ] File > New: the window at its first size, the status bar zoom. Item 12.
+- [ ] Every symbol and template palette opened. Item 13.
+- [ ] File, Edit, Window, Help menus opened. Item 14.
+- [ ] Size > Define, Format > Matrix > Change Matrix, Preferences > Workspace Preferences. Item 15.

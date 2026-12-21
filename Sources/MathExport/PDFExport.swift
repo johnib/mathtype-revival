@@ -116,8 +116,11 @@ public struct EquationPDFContents: Equatable, Sendable {
 
 /// Reads our payload back: Info dict first (Keywords, then Subject), then XMP.
 public enum PDFReader {
+    /// Larger PDFs are not read: ours stay under 1 MB even for a 64 x 64 matrix (#73).
+    public static let maxBytes = 8 << 20
+
     public static func read(_ data: Data) -> EquationPDFContents? {
-        guard let provider = CGDataProvider(data: data as CFData),
+        guard data.count <= maxBytes, let provider = CGDataProvider(data: data as CFData),
               let doc = CGPDFDocument(provider), let page = doc.page(at: 1) else { return nil }
         let size = page.getBoxRect(.mediaBox).size
         let xml = xmpString(doc)

@@ -37,6 +37,9 @@ again.
 The equation goes in at the caret, on the text baseline. The caret is after it, so you can go on
 typing. An empty equation puts nothing in. Your clipboard is kept.
 
+To delete an equation from the editor, empty it (Cmd+A, Delete) and close: the equation that
+File > Update put in, or the one you opened to edit, is taken out of Pages.
+
 ## Edit an equation again
 
 1. Click the equation in Pages once, or put the caret right after it.
@@ -47,6 +50,12 @@ typing. An empty equation puts nothing in. Your clipboard is kept.
 
 File > Update (Cmd+S) puts the equation into Pages and keeps the editor open. The next Update or
 Cmd+W replaces that equation. Do not move the caret in Pages between the two.
+
+## Zoom
+
+View > Zoom sets how big the equation shows in the editor: 100% (Cmd+1), 200% (Cmd+2),
+400% (Cmd+4), 800% (Cmd+8), or Other… (25% to 800%). The status bar shows it. The app keeps
+the zoom for the next equation. Zoom does not change the size of the equation in Pages.
 
 ## Cut, Paste and Select All
 
@@ -76,6 +85,7 @@ Cmd+E.
 | Cmd+E (in Pages) | Open the editor, or edit the selected equation |
 | Cmd+W | Close and Return to Pages |
 | Cmd+S | Update: put the equation in, keep editing |
+| Cmd+1, Cmd+2, Cmd+4, Cmd+8 | Zoom 100%, 200%, 400%, 800% |
 | Cmd+Z, Shift+Cmd+Z | Undo, Redo |
 | Cmd+C | Copy the equation as a picture |
 | Cmd+F | Fraction |
@@ -90,11 +100,15 @@ Cmd+E.
 | Cmd+9, Cmd+[, Cmd+{ | Parentheses, brackets, braces |
 | Cmd+T, then \| | Absolute value |
 | Cmd+G, then a letter | Greek letter (Cmd+G, A gives α) |
-| Tab, Shift+Tab | Next or previous slot |
-| Arrow keys | Move the caret |
+| Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. In the top slot: into the next (previous) template, and from the end around to the first slot (Shift+Tab: the last). |
+| Arrow keys | Move the caret. Left and Right go through a template's slots in screen order (a root's index before its radicand, a sum's limits before the summand) and leave the template after the last one. |
 | Shift+Cmd+E | Text style |
 | Shift+Cmd+F | Function style |
 | Shift+Cmd+= | Math style (automatic) |
+
+In the Math style the - key types a minus sign (−), with space around it as for +. In the Text
+style it types a hyphen. Equations saved before this change keep their hyphen in the file, but
+the editor draws it as a minus and the exports write it as one.
 
 ## Known limits
 

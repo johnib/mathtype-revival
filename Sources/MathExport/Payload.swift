@@ -12,7 +12,8 @@ public enum Payload {
 
     /// Returns nil when the string is not one of our payloads.
     public static func decode(_ string: String) -> Equation? {
-        guard string.hasPrefix(prefix) else { return nil }
+        // utf8.count is cheap; it keeps a huge string from being copied before the codec rejects it (#73).
+        guard string.hasPrefix(prefix), string.utf8.count <= prefix.utf8.count + EquationCodec.Limits.maxPayloadBytes else { return nil }
         return try? EquationCodec.decode(Data(string.dropFirst(prefix.count).utf8))
     }
 }

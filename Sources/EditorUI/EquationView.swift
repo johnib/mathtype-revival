@@ -24,6 +24,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var onCopy: ((EquationPDF) -> Void)?
     /// Edit > Paste reads here (the editor sets the host's copy pasteboard).
     public var pasteboard: NSPasteboard = .general
+    /// What `pasted` last read, and from which pasteboard change.
+    var pasteCache: PasteCache?
 
     /// The layout of the whole equation.
     public private(set) var row: RowLayout
@@ -259,6 +261,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .larger: return stepSize(by: 1)
         case .thinSpace: return perform(.insertChar(Char(MathSpace.thin, style: .text)))
         case .thickSpace: return perform(.insertChar(Char(MathSpace.thick, style: .text)))
+        case .zeroSpace: return perform(.insertChar(Char(MathSpace.zero, style: .text)))
+        case .onePointSpace: return perform(.insertChar(Char(MathSpace.onePoint, style: .text)))
+        case .emSpace: return perform(.insertChar(Char(MathSpace.em, style: .text)))
         case .nextSlot: return perform(EditCommand.nextSlot)
         case .previousSlot: return perform(EditCommand.previousSlot)
         case .embellish(let e): return perform(EditCommand.embellish(e))
