@@ -118,9 +118,8 @@ private func darkest(in rect: NSRect, of view: NSView) throws -> CGFloat {
     type(c, "b")
     w.setFrame(NSRect(origin: w.frame.origin, size: w.minSize), display: false)
     let content = try #require(w.contentView)
-    // The status bar with its label and color swatch hidden: only black ink can come from the equation.
+    // The status bar with its label hidden: only black ink can come from the equation.
     c.statusLabel.isHidden = true
-    content.subviews.filter { $0 is StatusColorView }.forEach { $0.isHidden = true }
     let status = NSRect(x: 0, y: 0, width: content.bounds.width, height: EditorWindowController.statusHeight - 2)
     #expect(try darkest(in: status, of: content) > 0.5, "equation ink in the status bar")
     // The equation itself is drawn (the test sees ink where there is some).
