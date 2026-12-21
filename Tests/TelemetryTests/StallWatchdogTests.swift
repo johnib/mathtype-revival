@@ -40,13 +40,18 @@ extension MainThreadStallTests {
 @Test(.timeLimit(.minutes(1)))
 func blockingTheMainThreadInAKnownPhaseRecordsOneStall() async {
     let stalls = Stalls()
-    let watchdog = StallWatchdog(interval: 0.25, threshold: 1.0) { stalls.add($0) }
+    // Its own phase list (#452): flows that other tests run in this process cannot change it.
+    let phases = FlowPhases()
+    let watchdog = StallWatchdog(interval: 0.25, threshold: 1.0, phases: phases) { stalls.add($0) }
     watchdog.start()
     defer { watchdog.stop() }
     await runMain(0.6) // pings answered in time
-    let flow = Flow.begin(.commit)
+    let flow = Flow.$phasesOverride.withValue(phases) { Flow.begin(.commit) }
     flow.step(.baseline)
+    // Another test's flow, begun in the meantime, as in a full run (#452).
+    let other = Flow.begin(.open)
     blockMain(1.5) // an AX wait on the main thread
+    other.end()
     flow.end()
     await runMain(0.8) // the late ping is answered; the watchdog reports it
     #expect(stalls.all.count == 1)
@@ -60,11 +65,13 @@ func blockingTheMainThreadInAKnownPhaseRecordsOneStall() async {
 @Test(.timeLimit(.minutes(1)))
 func aStallOutsideAFlowIsIdle() async {
     let stalls = Stalls()
-    let watchdog = StallWatchdog(interval: 0.25, threshold: 1.0) { stalls.add($0) }
+    let watchdog = StallWatchdog(interval: 0.25, threshold: 1.0, phases: FlowPhases()) { stalls.add($0) }
     watchdog.start()
     defer { watchdog.stop() }
     await runMain(0.4)
+    let other = Flow.begin(.commit) // another test's flow: not in this watchdog's list (#452)
     blockMain(1.3)
+    other.end()
     await runMain(0.8)
     #expect(stalls.all.map(\.phase.rawValue) == ["idle"])
 }
