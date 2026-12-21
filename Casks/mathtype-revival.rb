@@ -20,6 +20,10 @@ cask "mathtype-revival" do
   depends_on macos: :sequoia
 
   app "MathTypeRevival.app"
+  binary "#{appdir}/MathTypeRevival.app/Contents/MacOS/mtr"
+  manpage "#{appdir}/MathTypeRevival.app/Contents/Resources/mtr.1"
+  bash_completion "#{appdir}/MathTypeRevival.app/Contents/Resources/mtr.bash"
+  zsh_completion "#{appdir}/MathTypeRevival.app/Contents/Resources/_mtr"
 
   uninstall quit: "com.example.mathtyperevival"
 
@@ -38,5 +42,8 @@ cask "mathtype-revival" do
 
     Then allow it once in System Settings > Privacy & Security > Accessibility,
     so Cmd+E works in Pages. Details: #{homepage}/blob/main/docs/install.md
+
+    The mtr command line tool is linked into the PATH. While the build is not notarized,
+    macOS can stop its first run ("killed"): allow it under Privacy & Security too.
   EOS
 end

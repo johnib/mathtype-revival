@@ -1,0 +1,75 @@
+.Dd December 21, 2026
+.Dt MTR 1
+.Os
+.Sh NAME
+.Nm mtr
+.Nd render, inspect and convert MathType Revival equations
+.Sh SYNOPSIS
+.Nm
+.Cm render
+.Ar eq.json
+.Ar out.pdf | out.png
+.Nm
+.Cm dump
+.Ar in.pdf
+.Nm
+.Cm latex
+.Ar eq.json | eq.pdf
+.Nm
+.Cm mathml
+.Ar eq.json | eq.pdf
+.Nm
+.Fl -version
+.Nm
+.Cm help | Fl h | Fl -help
+.Nm
+.Ar command
+.Fl h
+.Sh DESCRIPTION
+.Nm
+is the command line tool of MathType Revival.
+It reads an equation as the app's JSON,
+or from the payload of an equation PDF that the app or
+.Nm
+wrote.
+.Bl -tag -width "mathml"
+.It Cm render
+Lays out the equation JSON and writes a PDF (with the payload) or a PNG (4x).
+The output extension selects the format.
+Prints the path, the size in points and the descent of a PDF.
+.It Cm dump
+Prints the payload JSON, the source, the page size and the descent
+of an equation PDF.
+.It Cm latex
+Prints the equation as LaTeX (math mode, no $).
+.It Cm mathml
+Prints the equation as presentation MathML.
+.El
+.Pp
+.Fl -version
+prints the version, the same as the app's.
+.Cm help ,
+.Fl h
+and
+.Fl -help
+print the usage;
+.Ar command
+.Fl h
+prints the usage of one command.
+.Sh EXIT STATUS
+.Bl -tag -width "64"
+.It 0
+Done.
+.It 1
+An input could not be read or decoded,
+a PDF has no equation payload,
+or the output could not be written.
+.It 64
+Usage error: an unknown command, a wrong number of arguments,
+or an output that does not end in .pdf or .png.
+.El
+.Sh EXAMPLES
+.Dl mtr render eq.json eq.pdf
+.Dl mtr latex eq.pdf
+.Sh SEE ALSO
+https://github.com/johnib/mathtype-revival/blob/main/docs/mtr.md

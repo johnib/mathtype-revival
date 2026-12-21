@@ -1,34 +1,72 @@
 #!/bin/bash
-# Release package: build/MathTypeRevival.app (scripts/bundle.sh: release build, signed with
-# "MathType Revival Local Signing" if the keychain has it, else ad-hoc), zipped into
-# build/MathTypeRevival-<version>.zip with LICENSE and NOTICE beside the app. Prints the SHA-256
-# and writes it next to the zip.
-# Installs nothing: everything stays in build/.
+# Release package: build/MathTypeRevival.app with mtr inside (scripts/bundle.sh), zipped into
+# build/MathTypeRevival-<version>.zip with LICENSE and NOTICE beside the app, and
+# build/SHA256SUMS. Installs and uploads nothing.
+#
+# Usage: scripts/release.sh [tag]
+#   tag             v<version>; the script stops when it does not agree with
+#                   Sources/MathCore/Version.swift. Default: $GITHUB_REF_NAME when set.
+# Environment:
+#   DEVELOPER_ID    "Developer ID Application: <name> (<team>)": sign with the hardened runtime,
+#                   then notarize and staple. Unset: a local build (local identity or ad-hoc),
+#                   not for the public.
+#   NOTARY_PROFILE  notarytool keychain profile (xcrun notarytool store-credentials).
+#   RELEASE_PUBLIC  1: a public release. Stops unless DEVELOPER_ID and NOTARY_PROFILE are set.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 PRODUCT=MathTypeRevival
-VERSION=$(sed -n 's/^VERSION=\(.*\)$/\1/p' scripts/bundle.sh)
-[ -n "$VERSION" ] || { echo "release.sh: cannot read VERSION from scripts/bundle.sh" >&2; exit 1; }
+VERSION=$(scripts/version.sh)
+TAG=${1:-${GITHUB_REF_NAME:-}}
+stop() { echo "release.sh: $1" >&2; exit 1; }
+
+if [ -n "$TAG" ] && [ "$TAG" != "v$VERSION" ]; then
+    stop "tag $TAG does not agree with version $VERSION in Sources/MathCore/Version.swift"
+fi
+if [ "${RELEASE_PUBLIC:-0}" = 1 ]; then
+    # A public release needs a Developer ID signature and notarization (#272).
+    [ -n "${DEVELOPER_ID:-}" ] || stop "RELEASE_PUBLIC=1 needs DEVELOPER_ID (a Developer ID Application identity, #272)"
+    [ -n "${NOTARY_PROFILE:-}" ] || stop "RELEASE_PUBLIC=1 needs NOTARY_PROFILE (xcrun notarytool store-credentials, #272)"
+fi
+if [ -n "${DEVELOPER_ID:-}" ] && [ -z "${NOTARY_PROFILE:-}" ]; then
+    stop "DEVELOPER_ID is set but NOTARY_PROFILE is not: a Developer ID build must be notarized"
+fi
 
 scripts/bundle.sh
 
 APP="build/$PRODUCT.app"
 codesign --verify --strict --deep "$APP"
 codesign -dvv "$APP" 2>&1 | grep -E '^(Identifier|Authority|Signature)=' || true
+# The bundled mtr reports the same version as the app.
+MTR_VERSION=$("$APP/Contents/MacOS/mtr" --version)
+[ "$MTR_VERSION" = "mtr $VERSION" ] || stop "mtr says \"$MTR_VERSION\", expected mtr $VERSION"
 
 ZIP="build/$PRODUCT-$VERSION.zip"
-rm -f "$ZIP" "$ZIP.sha256"
 # The zip's top level: the app (the cask's `app` stanza needs it there), LICENSE and NOTICE.
-STAGE="build/zip-stage"
-rm -rf "$STAGE"
-mkdir -p "$STAGE"
 # ditto keeps the bundle's symlinks, extended attributes and signature intact.
-ditto "$APP" "$STAGE/$PRODUCT.app"
-cp LICENSE NOTICE "$STAGE/"
-ditto -c -k --sequesterRsrc "$STAGE" "$ZIP"
-rm -rf "$STAGE"
-(cd build && shasum -a 256 "$(basename "$ZIP")" > "$(basename "$ZIP").sha256")
+zip_app() {
+    local stage="build/zip-stage"
+    rm -rf "$stage" "$ZIP"
+    mkdir -p "$stage"
+    ditto "$APP" "$stage/$PRODUCT.app"
+    cp LICENSE NOTICE "$stage/"
+    ditto -c -k --sequesterRsrc "$stage" "$ZIP"
+    rm -rf "$stage"
+}
+zip_app
+
+if [ -n "${DEVELOPER_ID:-}" ]; then
+    # Notarize the zip, staple the ticket to the app, and zip the stapled app again.
+    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$APP"
+    xcrun stapler validate "$APP"
+    spctl --assess --type execute -vv "$APP"
+    zip_app
+else
+    echo "release.sh: not notarized (no DEVELOPER_ID): a local build, not for a public release" >&2
+fi
+
+(cd build && shasum -a 256 "$(basename "$ZIP")" > SHA256SUMS)
 echo "zip: $ZIP"
-echo "sha256: $(cut -d' ' -f1 "$ZIP.sha256")"
+echo "SHA256SUMS: $(cat build/SHA256SUMS)"
