@@ -33,10 +33,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let mainMenu = MainMenu.make()
         // Debug menu in the editor menu bar too: the status item can be hidden when the
         // menu bar is full, and then scripts cannot reach it.
-        let editorDebug = NSMenu(title: "Debug")
-        editorDebug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)),
-                            keyEquivalent: "").target = self
-        mainMenu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = editorDebug
+        // Only in debug builds, or with the hidden MTRShowDebugMenu key (#283).
+        let showDebug = DebugMenu.isShown()
+        if showDebug {
+            let editorDebug = NSMenu(title: "Debug")
+            editorDebug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)),
+                                keyEquivalent: "").target = self
+            mainMenu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = editorDebug
+        }
         // The fallback (docs/spec.md): a native Pages equation from the LaTeX.
         if let file = mainMenu.item(withTitle: "File")?.submenu {
             let at = (file.items.firstIndex { $0.title == MainMenu.updateTitle } ?? file.items.count - 1) + 1
@@ -56,9 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             .target = self
         menu.addItem(.separator())
         let debug = NSMenu(title: "Debug")
-        debug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = debug
-        menu.addItem(.separator())
+        if showDebug {
+            debug.addItem(withTitle: "Insert Test Equation", action: #selector(insertTestEquation(_:)), keyEquivalent: "")
+            menu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = debug
+            menu.addItem(.separator())
+        }
         menu.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "")
         for i in menu.items + debug.items
