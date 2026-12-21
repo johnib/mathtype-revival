@@ -117,3 +117,11 @@ import MathExport
     #expect(d.contains(", select "))
     #expect(d.contains(", total "))
 }
+
+/// #144: while the fast-insert panel has the keyboard, Cmd+E is the editor's: the hot key is
+/// not registered, even with Pages in front.
+@Test func gateDoesNotRegisterWhileSuspended() {
+    let ids: Set = [Pages.bundleID]
+    #expect(AppGatedHotKey.shouldRegister(frontmost: Pages.bundleID, bundleIDs: ids))
+    #expect(!AppGatedHotKey.shouldRegister(frontmost: Pages.bundleID, bundleIDs: ids, suspended: true))
+}

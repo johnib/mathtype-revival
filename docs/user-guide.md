@@ -40,6 +40,14 @@ typing. An empty equation puts nothing in. Your clipboard is kept.
 To delete an equation from the editor, empty it (Cmd+A, Delete) and close: the equation that
 File > Update put in, or the one you opened to edit, is taken out of Pages.
 
+## Fast insert
+
+Pages needs about 2.5 s to answer after another app takes the front, and Close and Return
+waits for it. With Fast Insert on (status menu > Fast Insert (Keep Pages in Front)), the
+editor opens as a panel over Pages and Pages stays the active app, so Close and Return takes
+about 1.4 s instead of about 4.4 s. While the panel is open the menu bar shows Pages' menus;
+the editor's shortcuts still work. Off by default; the change applies from the next open.
+
 ## Edit an equation again
 
 1. Click the equation in Pages once (or select only it with Shift+arrow).

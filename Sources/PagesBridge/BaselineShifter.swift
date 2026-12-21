@@ -57,8 +57,11 @@ public struct BaselineShifter: Sendable {
             win.find { $0.role == kAXButtonRole && $0.string(kAXHelpAttribute) == Self.moreTextOptionsHelp }
         }
 
+        // The gear is there only on Format > Text > Style: then steps 1-3 have nothing to do
+        // (one tree walk instead of four, #144).
+        let shown = moreButton()
         // 1. Format inspector visible.
-        if win.find({ seg($0, "Text") }) == nil {
+        if shown == nil, win.find({ seg($0, "Text") }) == nil {
             if let fmt = win.find({ seg($0, "Format") }) {
                 if fmt.string(kAXValueAttribute) != "1" { try fmt.perform(kAXPressAction, "toolbar Format") }
             } else {
@@ -72,16 +75,18 @@ public struct BaselineShifter: Sendable {
             }
         }
         t.mark("format")
-        // 2. Text tab (present only when the selection is text, not an object; see #7).
-        let textTab = try AXElement.wait("Format > Text tab", timeout: timeout) { win.find { seg($0, "Text") } }
-        if textTab.string(kAXValueAttribute) != "1" { try textTab.perform(kAXPressAction, "Text tab") }
-        // 3. Style sub-tab.
-        if moreButton() == nil, let style = win.find({ seg($0, "Style") }) {
-            try style.perform(kAXPressAction, "Style sub-tab")
+        if shown == nil {
+            // 2. Text tab (present only when the selection is text, not an object; see #7).
+            let textTab = try AXElement.wait("Format > Text tab", timeout: timeout) { win.find { seg($0, "Text") } }
+            if textTab.string(kAXValueAttribute) != "1" { try textTab.perform(kAXPressAction, "Text tab") }
+            // 3. Style sub-tab.
+            if moreButton() == nil, let style = win.find({ seg($0, "Style") }) {
+                try style.perform(kAXPressAction, "Style sub-tab")
+            }
         }
         t.mark("tabs")
         // 4. Gear button -> popover.
-        let gear = try AXElement.wait("More Text Options button", timeout: timeout) { moreButton() }
+        let gear = try shown ?? AXElement.wait("More Text Options button", timeout: timeout) { moreButton() }
         t.mark("gear")
         func popover() -> AXElement? {
             win.find { p in
@@ -93,7 +98,8 @@ public struct BaselineShifter: Sendable {
         defer {
             // Close the popover: AXCancel, else press the gear again.
             if (try? pop.perform(kAXCancelAction, "popover")) == nil { try? gear.perform(kAXPressAction, "gear (close)") }
-            _ = try? AXElement.wait("popover to close", timeout: 1.0) { popover() == nil ? true : nil }
+            // Gone when its element no longer answers: one AX call per poll, not a tree walk.
+            _ = try? AXElement.wait("popover to close", timeout: 1.0, interval: 0.01) { pop.role.isEmpty ? true : nil }
             t.mark("close")
         }
         // 5. The text field after the "Baseline Shift" label.
@@ -112,7 +118,7 @@ public struct BaselineShifter: Sendable {
         var last = before
         let after: String
         do {
-            after = try AXElement.wait("Baseline Shift value", timeout: timeout) { () -> String? in
+            after = try AXElement.wait("Baseline Shift value", timeout: timeout, interval: 0.01) { () -> String? in
                 last = field.string(kAXValueAttribute)
                 return Self.parse(last) == Self.parse(text) ? last : nil
             }

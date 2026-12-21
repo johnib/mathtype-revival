@@ -41,17 +41,27 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         return "\(windowTitle) in \(d)"
     }
 
-    public init(host: EquationHost = StandaloneHost(), settings: EditorSettings = .shared) {
+    /// Fast insert (#144): the editor is a panel that takes the keyboard without making our
+    /// app active, so the host app (Pages) stays in front and answers at once after the close.
+    public let keepsHostInFront: Bool
+
+    public init(host: EquationHost = StandaloneHost(), settings: EditorSettings = .shared,
+                keepsHostInFront: Bool = false) {
         self.host = host
         self.settings = settings
         // A new equation starts from the preferences for new equations (a Define dialog change
         // with "Use for new equations" off was for the last equation only, #159).
         settings.reloadSaved()
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: Self.defaultWidth, height: 260),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false)
+        self.keepsHostInFront = keepsHostInFront
+        let rect = NSRect(x: 0, y: 0, width: Self.defaultWidth, height: 260)
+        let window: NSWindow
+        if keepsHostInFront {
+            window = EditorPanel(contentRect: rect, styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+        } else {
+            window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: false)
+        }
         window.title = Self.title(document: host.documentName)
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 320, height: 160)
@@ -456,4 +466,21 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         // An empty equation inserts nothing and removes the host's picture (#85).
         if let pdf { startCommit(pdf, reopenOnError: true) { _ in } } else { startRemove() }
     }
+}
+
+/// The editor window for fast insert: a non-activating panel that floats over the host app
+/// and takes the keyboard (checked on screen with Pages: typing goes in, Pages stays in front
+/// and answers AX in under 30 ms after the close, #144).
+public final class EditorPanel: NSPanel {
+    override public init(contentRect: NSRect, styleMask: NSWindow.StyleMask,
+                         backing: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)
+        becomesKeyOnlyIfNeeded = false
+        hidesOnDeactivate = false
+        isFloatingPanel = true
+        level = .floating
+    }
+
+    override public var canBecomeKey: Bool { true }
+    override public var canBecomeMain: Bool { true }
 }
