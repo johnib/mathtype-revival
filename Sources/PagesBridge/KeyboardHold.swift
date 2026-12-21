@@ -126,7 +126,12 @@ public final class KeyboardHold: @unchecked Sendable {
     private var tap: CFMachPort?
     /// Between hold and release (also when the tap could not be made).
     private var holding = false
+    /// Key log (the app writes it to its log). Set once at launch.
+    nonisolated(unsafe) public static var trace: (@Sendable (String) -> Void)?
     private var keepAppKeys = false
+    /// After a close's hold: keys our app still gets with no window of ours key go on to Pages
+    /// at once (they were typed for it; our app handled them late, #181).
+    private var forwarding = false
     /// Catches the keys our own app gets while held (#181).
     private var localMonitor: Any?
     private var runLoop: CFRunLoop?
@@ -157,8 +162,11 @@ public final class KeyboardHold: @unchecked Sendable {
     public func hold(keepAppKeys: Bool) {
         guard tap == nil, !lock.withLock({ holding }) else { return }
         beginHolding(keepAppKeys: keepAppKeys)
+        Self.trace?("key hold: on (app keys: \(keepAppKeys))")
         // A key typed with Cmd+W can already be on its way to our app when the tap starts: it
         // would be lost there (#181). Keep it like the others.
+        lock.withLock { forwarding = false }
+        if let m = localMonitor { NSEvent.removeMonitor(m) }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let ourWindowIsKey = MainActor.assumeIsolated { NSApp.keyWindow?.isVisible == true }
             return self?.keepLocal(e, ourWindowIsKey: ourWindowIsKey) ?? e
@@ -284,8 +292,18 @@ public final class KeyboardHold: @unchecked Sendable {
     /// A key our app got while held: kept (nil) when no window of ours is key (the editor
     /// closed), else passed on (File > Update: the editor keeps its keys). Our own events pass.
     func keepLocal(_ e: NSEvent, ourWindowIsKey: Bool) -> NSEvent? {
-        guard lock.withLock({ holding && (keepAppKeys || !ourWindowIsKey) }) else { return e }
         if let cg = e.cgEvent, OwnEvents.isOurs(cg) { return e }
+        let (held, forward) = lock.withLock { (holding && (keepAppKeys || !ourWindowIsKey), forwarding && !ourWindowIsKey) }
+        if !held && forward {
+            guard e.modifierFlags.intersection([.command, .control]).isEmpty else { return e }
+            let chars = e.characters ?? ""
+            Self.trace?("key hold: a late key typed into Pages")
+            let key = HeldKey(text: HeldKey.isPrintable(chars) ? chars : nil, keyCode: e.keyCode,
+                              flags: UInt64(e.modifierFlags.rawValue))
+            MainActor.assumeIsolated { replay([key]) }
+            return nil
+        }
+        guard held else { return e }
         // AppKit already made the characters (exact, composed): keep them as they are.
         let flags = CGEventFlags(rawValue: UInt64(e.modifierFlags.rawValue))
         lock.withLock {
@@ -302,8 +320,24 @@ public final class KeyboardHold: @unchecked Sendable {
 
     @MainActor
     public func release() {
-        if let m = localMonitor { NSEvent.removeMonitor(m) }
-        localMonitor = nil
+        // A close's hold: keep the monitor a little longer for keys our app gets late (#181).
+        if let m = localMonitor {
+            if lock.withLock({ keepAppKeys }) {
+                lock.withLock { forwarding = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if self.lock.withLock({ self.holding }) { return } // a new hold uses it
+                        self.lock.withLock { self.forwarding = false }
+                        NSEvent.removeMonitor(m)
+                        if self.localMonitor as AnyObject? === m as AnyObject { self.localMonitor = nil }
+                    }
+                }
+            } else {
+                NSEvent.removeMonitor(m)
+                localMonitor = nil
+            }
+        }
         let (t, rl, keys, dropped) = lock.withLock { () -> (CFMachPort?, CFRunLoop?, [HeldKey], Int) in
             holding = false
             keepAppKeys = false
@@ -320,6 +354,8 @@ public final class KeyboardHold: @unchecked Sendable {
             CFMachPortInvalidate(t)
         }
         if let rl { CFRunLoopStop(rl) }
+        // Counts only: the keys themselves are the user's text.
+        Self.trace?("key hold: off, \(keys.count) keys typed again, \(dropped) shortcuts dropped")
         if !keys.isEmpty { replay(keys) }
         if dropped > 0 { beep() }
     }

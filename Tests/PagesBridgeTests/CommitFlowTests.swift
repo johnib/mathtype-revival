@@ -1326,3 +1326,30 @@ final class FakeDialogs: DialogReading {
     hold.release()
     #expect(replayed.map(\.text) == ["t"])
 }
+
+/// #181 on screen: a key typed with Cmd+W reached our app ~0.75 s late, after the commit had
+/// released the hold, and was lost. After a close's hold, keys our app still gets (no window of
+/// ours key) are typed into Pages at once; shortcuts stay with our app.
+@MainActor
+@Test func aLateKeyAfterACloseGoesToPages() throws {
+    let hold = KeyboardHold()
+    var typed: [HeldKey] = []
+    hold.replay = { typed += $0 }
+    hold.hold(keepAppKeys: true)
+    hold.release()
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) == nil)
+    #expect(typed.map(\.text) == ["t"])
+    let cmdT = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                             windowNumber: 0, context: nil, characters: "t",
+                                             charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    #expect(hold.keepLocal(cmdT, ourWindowIsKey: false) === cmdT)
+    // An Update's hold does not forward: the open editor keeps its keys.
+    let h2 = KeyboardHold()
+    h2.replay = { _ in Issue.record("forwarded") }
+    h2.hold(keepAppKeys: false)
+    h2.release()
+    #expect(h2.keepLocal(t, ourWindowIsKey: false) === t)
+}
