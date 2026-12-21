@@ -1,0 +1,954 @@
+[
+  {
+    "name": "error.type",
+    "type": "token",
+    "description": "OpenTelemetry error type: the error code of a failed flow (same values as mtr.error.code).",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Not emitted yet (#318).",
+    "privacy": "closed-token",
+    "status": "planned",
+    "values": [
+      "no_accessibility_permission",
+      "hot_key_registration",
+      "event_tap_unavailable",
+      "event_creation",
+      "pages_not_running",
+      "pages_not_frontmost",
+      "no_pages_window",
+      "pages_shows_dialog",
+      "pasteboard_write",
+      "keys_not_handled",
+      "no_copy_answer",
+      "selection_changed",
+      "selection_not_only_equation",
+      "pages_lost_front",
+      "pages_lost_front_pasted",
+      "insert_not_confirmed",
+      "pages_showed_dialog_during_insert",
+      "inserted_but_not_finished",
+      "ax_call",
+      "ax_timeout",
+      "ax_element_not_found",
+      "value_mismatch",
+      "unsupported_in_pages_equation",
+      "equation_text_not_taken",
+      "pdf_build_failed",
+      "payload_decode_failed",
+      "font_check_timeout",
+      "unknown"
+    ],
+    "token_type": "DiagCode"
+  },
+  {
+    "name": "mtr.crash.exception_type",
+    "type": "int",
+    "description": "Mach exception type of a crash (MetricKit).",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.crash"
+    ],
+    "absent": "The payload has no exception type.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.crash.exception_code",
+    "type": "int",
+    "description": "Mach exception code of a crash (MetricKit).",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.crash"
+    ],
+    "absent": "The payload has no exception code.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.crash.signal",
+    "type": "int",
+    "description": "Signal number of a crash (MetricKit).",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.crash"
+    ],
+    "absent": "The payload has no signal.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.crash.app_version",
+    "type": "version",
+    "description": "App version the crash or hang happened in (from the payload).",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.crash",
+      "mtr.hang"
+    ],
+    "absent": "The payload's version is not x.y.z.",
+    "privacy": "version",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.hang.ms",
+    "type": "int",
+    "description": "Length of a hang (MetricKit).",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.hang"
+    ],
+    "absent": "The payload has no hang duration.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.stack.hash",
+    "type": "hash",
+    "description": "First 16 hex characters of the SHA-256 of our frames, to group the same stack.",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.crash",
+      "mtr.hang"
+    ],
+    "absent": "Never absent on mtr.crash and mtr.hang.",
+    "privacy": "code-location",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.stack.top_frames",
+    "type": "frames",
+    "description": "Up to 12 frames of our binary, top first, as <image UUID>+0x<offset> (scripts/symbolicate.sh reads them).",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.crash",
+      "mtr.hang"
+    ],
+    "absent": "Empty array when no frame is in our binary.",
+    "privacy": "code-location",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.daily.launch_ms",
+    "type": "int",
+    "description": "A day's launch time: the count-weighted middle of the time-to-first-draw buckets.",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.daily_metrics"
+    ],
+    "absent": "No launch that day.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.daily.hang_count",
+    "type": "int",
+    "description": "Number of hangs in a day.",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.daily_metrics"
+    ],
+    "absent": "Never absent on mtr.daily_metrics.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.daily.app_version",
+    "type": "version",
+    "description": "Latest app version of the daily payload.",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "on": [
+      "mtr.daily_metrics"
+    ],
+    "absent": "The payload's version is not x.y.z.",
+    "privacy": "version",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.error.code",
+    "type": "token",
+    "description": "Stable error code of a failed flow (DiagCode, snake_case).",
+    "source": "Sources/Telemetry/Export/OTLP.swift",
+    "on": [
+      "spans",
+      "mtr.error"
+    ],
+    "absent": "The span ended without an error.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "no_accessibility_permission",
+      "hot_key_registration",
+      "event_tap_unavailable",
+      "event_creation",
+      "pages_not_running",
+      "pages_not_frontmost",
+      "no_pages_window",
+      "pages_shows_dialog",
+      "pasteboard_write",
+      "keys_not_handled",
+      "no_copy_answer",
+      "selection_changed",
+      "selection_not_only_equation",
+      "pages_lost_front",
+      "pages_lost_front_pasted",
+      "insert_not_confirmed",
+      "pages_showed_dialog_during_insert",
+      "inserted_but_not_finished",
+      "ax_call",
+      "ax_timeout",
+      "ax_element_not_found",
+      "value_mismatch",
+      "unsupported_in_pages_equation",
+      "equation_text_not_taken",
+      "pdf_build_failed",
+      "payload_decode_failed",
+      "font_check_timeout",
+      "unknown"
+    ],
+    "token_type": "DiagCode"
+  },
+  {
+    "name": "mtr.error.number",
+    "type": "int",
+    "description": "The error code's MTR number (MTR-###), the one users see.",
+    "source": "Sources/Telemetry/Export/OTLP.swift",
+    "on": [
+      "spans",
+      "mtr.error"
+    ],
+    "absent": "The span ended without an error.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.error.user_fixable",
+    "type": "bool",
+    "description": "The user can fix the error (permission, Pages state).",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Not emitted yet (#318).",
+    "privacy": "flag",
+    "status": "planned"
+  },
+  {
+    "name": "mtr.outcome",
+    "type": "token",
+    "description": "How a flow ended.",
+    "source": "Sources/Telemetry/Export/OTLP.swift",
+    "on": [
+      "spans"
+    ],
+    "absent": "Never absent on spans.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "ok",
+      "refused",
+      "nothing_inserted",
+      "result_unknown",
+      "inserted_not_finished",
+      "cancelled"
+    ],
+    "token_type": "FlowOutcome"
+  },
+  {
+    "name": "mtr.flow",
+    "type": "token",
+    "description": "The flow an event belongs to.",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Not emitted yet (#318).",
+    "privacy": "closed-token",
+    "status": "planned",
+    "values": [
+      "mtr.open",
+      "mtr.edit_again.read",
+      "mtr.document_name",
+      "mtr.commit",
+      "mtr.remove",
+      "mtr.native_insert",
+      "mtr.test_insert",
+      "mtr.baseline_shift",
+      "mtr.native.open_dialog",
+      "mtr.native.fill_text",
+      "mtr.native.press_insert",
+      "mtr.alert"
+    ],
+    "token_type": "SpanName"
+  },
+  {
+    "name": "mtr.step",
+    "type": "token",
+    "description": "The commit step an event belongs to.",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Not emitted yet (#318).",
+    "privacy": "closed-token",
+    "status": "planned",
+    "values": [
+      "front",
+      "select",
+      "caret",
+      "paste",
+      "default",
+      "select_picture",
+      "baseline"
+    ],
+    "token_type": "FlowStep"
+  },
+  {
+    "name": "mtr.ax.step",
+    "type": "token",
+    "description": "The Accessibility step that failed.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit",
+      "mtr.native_insert",
+      "mtr.test_insert"
+    ],
+    "absent": "The flow did not fail in an Accessibility step.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "pages_window",
+      "format_inspector",
+      "format_toolbar_button",
+      "format_inspector_menu",
+      "format_text_tab",
+      "text_tab",
+      "style_sub_tab",
+      "more_text_options_button",
+      "more_text_options_popover",
+      "popover",
+      "late_popover",
+      "popover_close",
+      "gear_close",
+      "baseline_shift_field",
+      "baseline_shift",
+      "baseline_shift_focus",
+      "baseline_shift_value",
+      "inspector_scroll",
+      "baseline_menu",
+      "baseline_use_default",
+      "baseline_raise",
+      "baseline_lower",
+      "zero_width_space_select",
+      "equation_dialog",
+      "equation_dialog_close",
+      "insert_equation_dialog",
+      "closed_equation_dialog",
+      "insert_equation_menu",
+      "insert_button",
+      "insert_button_enabled",
+      "cancel_button",
+      "equation_text",
+      "equation_text_focus"
+    ],
+    "token_type": "AXStep"
+  },
+  {
+    "name": "mtr.ax.error",
+    "type": "int",
+    "description": "The AXError code of the failed Accessibility call.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit",
+      "mtr.native_insert",
+      "mtr.test_insert"
+    ],
+    "absent": "The flow did not fail in an Accessibility call.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.duration.bucket",
+    "type": "token",
+    "description": "A duration as a range of milliseconds.",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Not emitted yet (#318).",
+    "privacy": "closed-token",
+    "status": "planned",
+    "values": [
+      "lt_50",
+      "50_100",
+      "100_250",
+      "250_500",
+      "500_1000",
+      "1000_2500",
+      "2500_5000",
+      "5000_10000",
+      "ge_10000"
+    ],
+    "token_type": "DurationBucket"
+  },
+  {
+    "name": "mtr.duration.ms",
+    "type": "int",
+    "description": "A duration in milliseconds.",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Not emitted yet (#318).",
+    "privacy": "number",
+    "status": "planned",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.count",
+    "type": "int",
+    "description": "A count, capped at 50 where it counts user actions; for mtr.telemetry.dropped, the events dropped.",
+    "source": "Sources/Telemetry/Export/OTLPExporter.swift",
+    "on": [
+      "mtr.telemetry.dropped"
+    ],
+    "absent": "Never absent on mtr.telemetry.dropped.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.size.class",
+    "type": "token",
+    "description": "A size as a class (xs, s, m, l).",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.feature.use"
+    ],
+    "absent": "Not emitted yet (#322).",
+    "privacy": "closed-token",
+    "status": "planned",
+    "values": [
+      "xs",
+      "s",
+      "m",
+      "l"
+    ],
+    "token_type": "SizeClass"
+  },
+  {
+    "name": "mtr.open.source",
+    "type": "token",
+    "description": "How the editor was opened.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not reach the editor.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "hot_key",
+      "status_menu",
+      "reopen",
+      "launch_hook"
+    ],
+    "token_type": "OpenSource"
+  },
+  {
+    "name": "mtr.open.mode",
+    "type": "token",
+    "description": "What the open did: a new equation, edit again, ...",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open was refused first.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "new",
+      "edit_again",
+      "selection_unreadable",
+      "resume_parked",
+      "already_open"
+    ],
+    "token_type": "OpenMode"
+  },
+  {
+    "name": "mtr.open.refused_reason",
+    "type": "token",
+    "description": "Why an open was refused.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open was not refused.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "no_ax",
+      "not_pages",
+      "selection_has_text",
+      "busy"
+    ],
+    "token_type": "OpenRefusedReason"
+  },
+  {
+    "name": "mtr.open.keys_replayed",
+    "type": "int",
+    "description": "Keys typed during the open and replayed into the editor (count, capped at 50).",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "No key hold ran.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.app.active",
+    "type": "bool",
+    "description": "The app was active when the open began.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not reach the editor.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.pages.version",
+    "type": "version",
+    "description": "Pages version.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open",
+      "mtr.commit"
+    ],
+    "absent": "Pages' version is not x.y.z or Pages is not running.",
+    "privacy": "version",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.pages.variant",
+    "type": "token",
+    "description": "Which Pages app (Pages or Creator Studio).",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open",
+      "mtr.commit"
+    ],
+    "absent": "Pages is not running.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "pages",
+      "creator_studio"
+    ],
+    "token_type": "PagesVariant"
+  },
+  {
+    "name": "mtr.selection.state",
+    "type": "token",
+    "description": "What the edit-again read found selected in Pages.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.edit_again.read"
+    ],
+    "absent": "The read did not run.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "none",
+      "object",
+      "text",
+      "unknown_busy",
+      "mixed",
+      "error"
+    ],
+    "token_type": "SelectionState"
+  },
+  {
+    "name": "mtr.commit.kind",
+    "type": "token",
+    "description": "Close and Return, or Update.",
+    "source": "Sources/EditorUI/EditorWindowController.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "Never absent on mtr.commit.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "close",
+      "update"
+    ],
+    "token_type": "CommitKind"
+  },
+  {
+    "name": "mtr.commit.target",
+    "type": "token",
+    "description": "What the commit replaces or inserts at.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit",
+      "mtr.remove"
+    ],
+    "absent": "Never absent on mtr.commit.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "caret",
+      "selection",
+      "object",
+      "last_insert"
+    ],
+    "token_type": "CommitTarget"
+  },
+  {
+    "name": "mtr.commit.pasted",
+    "type": "bool",
+    "description": "The commit's paste went out.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "The commit stopped before the paste step.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.baseline.path",
+    "type": "token",
+    "description": "How the baseline shift was set (menu, popover) or none.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "Never absent on mtr.commit.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "menu",
+      "popover",
+      "none"
+    ],
+    "token_type": "BaselinePath"
+  },
+  {
+    "name": "mtr.pages.relaunched",
+    "type": "bool",
+    "description": "Pages was relaunched since the editor opened.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "Never absent on mtr.commit.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.selection.unknown",
+    "type": "bool",
+    "description": "The open could not read the selection.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "Never absent on mtr.commit.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.fast_insert",
+    "type": "bool",
+    "description": "Fast insert was on.",
+    "source": "Sources/EditorUI/EditorWindowController.swift",
+    "on": [
+      "mtr.commit",
+      "mtr.remove"
+    ],
+    "absent": "Never absent on mtr.commit and mtr.remove.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.ax.granted",
+    "type": "bool",
+    "description": "Accessibility permission was granted.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit",
+      "mtr.remove"
+    ],
+    "absent": "Never absent on mtr.commit.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.pages.ui_language",
+    "type": "token",
+    "description": "Pages' UI language class: en or other.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "Pages' language could not be read.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "en",
+      "other"
+    ],
+    "token_type": "PagesUILanguage"
+  },
+  {
+    "name": "mtr.equation.size",
+    "type": "token",
+    "description": "The equation's size class (items).",
+    "source": "Sources/EditorUI/EditorWindowController.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "Never absent on mtr.commit.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "xs",
+      "s",
+      "m",
+      "l"
+    ],
+    "token_type": "SizeClass"
+  },
+  {
+    "name": "mtr.keyhold.kept",
+    "type": "int",
+    "description": "Keys the commit's key hold kept (count, capped at 50).",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "No key hold ran.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.keyhold.dropped_shortcuts",
+    "type": "int",
+    "description": "Shortcuts the key hold dropped (count, capped at 50).",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "No key hold ran.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.activation.ax_frontmost_ok",
+    "type": "bool",
+    "description": "Making Pages frontmost through Accessibility worked.",
+    "source": "Sources/PagesBridge/Activation.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not need Accessibility to come to the front.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.menu_lookup.failed",
+    "type": "token",
+    "description": "Which menu item could not be found.",
+    "source": "Sources/Diagnostics/CommitTrace.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "Every menu lookup worked.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "edit_copy",
+      "format_baseline"
+    ],
+    "token_type": "MenuLookup"
+  },
+  {
+    "name": "mtr.front_app",
+    "type": "token",
+    "description": "The front app as pages, self, other or none (never another app's ID).",
+    "source": "Sources/Diagnostics/Diag.swift",
+    "on": [
+      "mtr.error"
+    ],
+    "absent": "Not emitted yet (#318).",
+    "privacy": "closed-token",
+    "status": "planned",
+    "values": [
+      "pages",
+      "self",
+      "other",
+      "none"
+    ],
+    "token_type": "FrontApp"
+  },
+  {
+    "name": "mtr.feature",
+    "type": "token",
+    "description": "An editor feature that was used.",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.feature.use"
+    ],
+    "absent": "Not emitted yet (#322); its token type comes with #322.",
+    "privacy": "closed-token",
+    "status": "planned"
+  },
+  {
+    "name": "mtr.permission.state",
+    "type": "token",
+    "description": "Accessibility permission state.",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.permission"
+    ],
+    "absent": "Not emitted yet (#318); its token type comes with #318.",
+    "privacy": "closed-token",
+    "status": "planned"
+  },
+  {
+    "name": "mtr.update.previous_version",
+    "type": "version",
+    "description": "The version before an update.",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [
+      "mtr.app.update"
+    ],
+    "absent": "Not emitted yet (#318).",
+    "privacy": "version",
+    "status": "planned"
+  },
+  {
+    "name": "mtr.crash.frames",
+    "type": "frames",
+    "description": "Older name for crash frames; mtr.stack.top_frames replaced it.",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "on": [],
+    "absent": "Never emitted.",
+    "privacy": "code-location",
+    "status": "planned"
+  },
+  {
+    "name": "mtr.native.unsupported_count",
+    "type": "int",
+    "description": "LaTeX commands the native Pages equation does not support (count, capped at 50).",
+    "source": "Sources/PagesBridge/PagesEquationDialog.swift",
+    "on": [
+      "mtr.native_insert"
+    ],
+    "absent": "The native insert did not reach the LaTeX check.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.channel",
+    "type": "token",
+    "description": "Debug or release build (the test insert exists in debug builds).",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "on": [
+      "mtr.test_insert"
+    ],
+    "absent": "Never absent on mtr.test_insert.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "debug",
+      "release"
+    ],
+    "token_type": "BuildChannel"
+  },
+  {
+    "name": "mtr.alert.shown",
+    "type": "bool",
+    "description": "The failed flow's alert was shown.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "on": [
+      "mtr.alert"
+    ],
+    "absent": "The alert was deferred and not shown yet.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.alert.deferred",
+    "type": "bool",
+    "description": "The alert waited until the app was in front.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "on": [
+      "mtr.alert"
+    ],
+    "absent": "Never absent on mtr.alert.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.alert.action",
+    "type": "token",
+    "description": "What the user chose in the alert.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "on": [
+      "mtr.alert"
+    ],
+    "absent": "The alert was not answered.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "ok",
+      "show_pages",
+      "open_settings",
+      "cancel"
+    ],
+    "token_type": "AlertAction"
+  },
+  {
+    "name": "mtr.stall.ms",
+    "type": "token",
+    "description": "Length of a main-thread stall as a duration bucket.",
+    "source": "Sources/Diagnostics/StallWatchdog.swift",
+    "on": [
+      "mtr.stall"
+    ],
+    "absent": "Never absent on mtr.stall.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "lt_50",
+      "50_100",
+      "100_250",
+      "250_500",
+      "500_1000",
+      "1000_2500",
+      "2500_5000",
+      "5000_10000",
+      "ge_10000"
+    ],
+    "token_type": "DurationBucket"
+  },
+  {
+    "name": "mtr.stall.phase",
+    "type": "phase",
+    "description": "The flow phase while the main thread stalled: <flow>.<step>, <flow>, or idle.",
+    "source": "Sources/Diagnostics/StallWatchdog.swift",
+    "on": [
+      "mtr.stall"
+    ],
+    "absent": "Never absent on mtr.stall.",
+    "privacy": "closed-token",
+    "status": "emitted"
+  }
+]

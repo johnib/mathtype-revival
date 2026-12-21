@@ -18,7 +18,7 @@ import Testing
                      "rich", "plain", "title", "documentName", "name", "keys", "body", "clipboard",
                      "bundleIdentifier"]
     let calls = ["Diag.log(", "log?(", "note(", "trace?(", ".notice(", ".info(", ".debug(", ".error(",
-                 ".fault(", "NSLog(", "print("]
+                 ".fault(", "NSLog(", "print(", "Telemetry.record("]
     var bad: [String] = []
     var seen = 0
     for dir in dirs {
@@ -169,4 +169,30 @@ private func codeOutsideLiterals(_ s: Substring) -> String {
     let logged = "commit failed: \(e)"
     #expect(logged.contains("16"))
     #expect(!logged.contains("secret"))
+}
+
+/// #317: a telemetry event never carries an error's text: no `\(error)` and no
+/// `String(describing:` in a `Telemetry.record(` call (values are closed types; this catches
+/// a conversion that would slip one in).
+@Test func telemetryRecordCallsCarryNoErrorText() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    var bad: [String] = []
+    var seen = 0
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics",
+                "Sources/Telemetry"] {
+        guard let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir),
+                                                         includingPropertiesForKeys: nil) else { continue }
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (i, line) in lines.enumerated() where line.contains("Telemetry.record(") && !line.contains("func record") {
+                seen += 1
+                if line.contains("\\(error") || line.contains("String(describing:") {
+                    bad.append("\(file.lastPathComponent):\(i + 1): \(line.trimmingCharacters(in: .whitespaces))")
+                }
+            }
+        }
+    }
+    #expect(seen > 0, "the scan found the record calls")
+    #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
 }

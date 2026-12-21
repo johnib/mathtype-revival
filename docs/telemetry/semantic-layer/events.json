@@ -1,0 +1,146 @@
+[
+  {
+    "name": "mtr.app.install",
+    "description": "First launch of an install.",
+    "attributes": [],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "note": "not sent yet (#318)"
+  },
+  {
+    "name": "mtr.app.update",
+    "description": "First launch after an update.",
+    "attributes": [
+      "mtr.update.previous_version"
+    ],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "note": "not sent yet (#318)"
+  },
+  {
+    "name": "mtr.app.launch",
+    "description": "A launch.",
+    "attributes": [],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "note": "not sent yet (#318)"
+  },
+  {
+    "name": "mtr.app.active_day",
+    "description": "The first launch on a calendar day.",
+    "attributes": [],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "note": "not sent yet (#318)"
+  },
+  {
+    "name": "mtr.permission",
+    "description": "Accessibility permission changed.",
+    "attributes": [
+      "mtr.permission.state"
+    ],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "note": "not sent yet (#318)"
+  },
+  {
+    "name": "mtr.hotkey",
+    "description": "Cmd+E registration result.",
+    "attributes": [
+      "mtr.error.code"
+    ],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "note": "not sent yet (#318)"
+  },
+  {
+    "name": "mtr.feature.use",
+    "description": "An editor feature was used.",
+    "attributes": [
+      "mtr.feature",
+      "mtr.size.class"
+    ],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "note": "not sent yet (#322)"
+  },
+  {
+    "name": "mtr.error",
+    "description": "A failed flow, rate-limited.",
+    "attributes": [
+      "error.type",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.error.user_fixable",
+      "mtr.flow",
+      "mtr.step",
+      "mtr.duration.bucket",
+      "mtr.duration.ms",
+      "mtr.front_app"
+    ],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Telemetry.swift",
+    "note": "not sent yet (#318)"
+  },
+  {
+    "name": "mtr.crash",
+    "description": "A crash from MetricKit.",
+    "attributes": [
+      "mtr.crash.exception_type",
+      "mtr.crash.exception_code",
+      "mtr.crash.signal",
+      "mtr.crash.app_version",
+      "mtr.stack.hash",
+      "mtr.stack.top_frames"
+    ],
+    "status": "emitted",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.hang",
+    "description": "A hang from MetricKit.",
+    "attributes": [
+      "mtr.hang.ms",
+      "mtr.crash.app_version",
+      "mtr.stack.hash",
+      "mtr.stack.top_frames"
+    ],
+    "status": "emitted",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.stall",
+    "description": "The main thread did not answer for more than 1 s.",
+    "attributes": [
+      "mtr.stall.ms",
+      "mtr.stall.phase"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/StallWatchdog.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.daily_metrics",
+    "description": "One day's MetricKit metrics.",
+    "attributes": [
+      "mtr.daily.launch_ms",
+      "mtr.daily.hang_count",
+      "mtr.daily.app_version"
+    ],
+    "status": "emitted",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.telemetry.dropped",
+    "description": "Events the exporter dropped because its memory was full.",
+    "attributes": [
+      "mtr.count"
+    ],
+    "status": "emitted",
+    "source": "Sources/Telemetry/Export/OTLPExporter.swift",
+    "note": ""
+  }
+]
