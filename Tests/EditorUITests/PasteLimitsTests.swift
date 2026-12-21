@@ -28,7 +28,7 @@ private func view(_ name: String) -> EquationView {
 }
 
 @MainActor
-@Test func pasteIgnoresAHugePDF() throws {
+@Test(.noVisibleWindows) func pasteIgnoresAHugePDF() throws {
     let v = view(#function)
     defer { v.pasteboard.releaseGlobally() }
     let pdf = try hugePDF(PDFWriter.make(Equation(root: Slot(text: "x"))).data)
@@ -37,7 +37,7 @@ private func view(_ name: String) -> EquationView {
 }
 
 @MainActor
-@Test(arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
+@Test(.noVisibleWindows, arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
 func editAgainIgnoresAHugePagesPDF(pagesType: String) throws {
     let v = view("\(#function).\(pagesType)")
     defer { v.pasteboard.releaseGlobally() }
@@ -49,7 +49,7 @@ func editAgainIgnoresAHugePagesPDF(pagesType: String) throws {
 
 /// Menu validation reads the pasteboard once per change, and again after it changes.
 @MainActor
-@Test func pasteReadsThePasteboardOncePerChange() throws {
+@Test(.noVisibleWindows) func pasteReadsThePasteboardOncePerChange() throws {
     let v = view(#function)
     defer { v.pasteboard.releaseGlobally() }
     let eq = Equation(root: Slot(text: "x"))
@@ -66,7 +66,7 @@ func editAgainIgnoresAHugePagesPDF(pagesType: String) throws {
 
 /// A template past the depth limit is refused (the view beeps), so the equation stays editable.
 @MainActor
-@Test func viewRefusesATemplatePastTheDepthLimit() throws {
+@Test(.noVisibleWindows) func viewRefusesATemplatePastTheDepthLimit() throws {
     let v = view(#function)
     defer { v.pasteboard.releaseGlobally() }
     for _ in 0..<EquationCodec.Limits.maxDepth { #expect(v.perform(.insertTemplate(.fraction))) }

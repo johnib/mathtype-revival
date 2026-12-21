@@ -25,7 +25,7 @@ private func type(_ v: EquationView, _ s: String) {
 private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .init(item: $0.0, slot: $0.1) }) }
 
 @MainActor
-@Test func demoKeySequenceBuildsTheEquation() {
+@Test(.noVisibleWindows) func demoKeySequenceBuildsTheEquation() {
     let (_, v) = editor()
     // x, Cmd+E, 2, Right, +, Cmd+F, 1, Tab, 2, Right, +, Cmd+R, y
     type(v, "x"); press(v, Keys.letter("e", .command)); type(v, "2")
@@ -57,7 +57,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 ]
 
 @MainActor
-@Test func everyM2ShortcutInsertsItsTemplate() {
+@Test(.noVisibleWindows) func everyM2ShortcutInsertsItsTemplate() {
     #expect(m2Shortcuts.count == TemplateKind.simpleKinds.count)
     for (name, events, kind) in m2Shortcuts {
         let (_, v) = editor()
@@ -69,7 +69,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 }
 
 @MainActor
-@Test func shiftTabAndArrowsMoveBetweenSlots() {
+@Test(.noVisibleWindows) func shiftTabAndArrowsMoveBetweenSlots() {
     let (_, v) = editor()
     press(v, Keys.letter("f", .command))
     type(v, "12")
@@ -84,7 +84,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 }
 
 @MainActor
-@Test func upAndDownKeepTheCaretX() {
+@Test(.noVisibleWindows) func upAndDownKeepTheCaretX() {
     let (_, v) = editor()
     press(v, Keys.letter("f", .command))
     type(v, "1234")
@@ -99,7 +99,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 }
 
 @MainActor
-@Test func clickPlacesTheCaretInAnySlot() throws {
+@Test(.noVisibleWindows) func clickPlacesTheCaretInAnySlot() throws {
     let (_, v) = editor()
     type(v, "x"); press(v, Keys.letter("e", .command)); type(v, "2")
     v.doCommand(by: #selector(NSResponder.moveRight(_:)))
@@ -112,7 +112,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 }
 
 @MainActor
-@Test func caretIsAnLShapeAsWideAsTheSlot() throws {
+@Test(.noVisibleWindows) func caretIsAnLShapeAsWideAsTheSlot() throws {
     let (_, v) = editor()
     type(v, "x"); press(v, Keys.letter("e", .command)); type(v, "23")
     let sup = try #require(v.row.frame(for: path((1, 0))))
@@ -127,7 +127,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 }
 
 @MainActor
-@Test func shiftArrowsSelectAndTypingReplaces() throws {
+@Test(.noVisibleWindows) func shiftArrowsSelectAndTypingReplaces() throws {
     let (_, v) = editor()
     press(v, Keys.letter("f", .command))
     type(v, "ab")
@@ -143,7 +143,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 }
 
 @MainActor
-@Test func undoAndRedoThroughTheEditMenuActions() {
+@Test(.noVisibleWindows) func undoAndRedoThroughTheEditMenuActions() {
     let (_, v) = editor()
     type(v, "x"); press(v, Keys.letter("e", .command)); type(v, "2")
     let item = NSMenuItem(title: "Undo", action: #selector(EquationView.undo(_:)), keyEquivalent: "z")
@@ -160,7 +160,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 }
 
 @MainActor
-@Test func editMenuUndoReachesTheView() throws {
+@Test(.noVisibleWindows) func editMenuUndoReachesTheView() throws {
     let menu = MainMenu.make()
     let edit = try #require(menu.item(withTitle: "Edit")?.submenu)
     #expect(edit.item(withTitle: "Undo")?.action == #selector(EquationView.undo(_:)))
@@ -169,7 +169,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
 }
 
 @MainActor
-@Test func statusShowsMathLeftOfATemplate() {
+@Test(.noVisibleWindows) func statusShowsMathLeftOfATemplate() {
     var s = EditorState()
     s.insert(text: "x")
     s.apply(.insertTemplate(.superscript))
