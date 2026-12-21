@@ -113,7 +113,7 @@ result.
 | `\textdagger` | † in `\text{}` |
 | `\begin{array}` (piles, aligned matrix columns) | pile: `aligned` with `&` before (left) or after (right) each line, `matrix` when centered. Matrix: `matrix`, so a column alignment is lost (`\hfill` is rejected) |
 | `\xleftrightarrow` `\xrightleftharpoons` | `\overset{a}{\underset{b}{\longleftrightarrow}}`, same with `\rightleftharpoons` |
-| `\boxed` (and `\fbox`) | lines: `\left|\underline{\overline{x}}\right|`, partial boxes with `\left.` / `\right.` (#158) |
+| `\boxed` (and `\fbox`) | lines: `\left|\underline{\overline{x}}\right|`, partial boxes with `\left.` / `\right.` (#158, each form measured) |
 | `\hcancel` (horizontal strike, #158) | `\cancel` (in Pages it looks like the up slash) |
 | `\substack` (long arrow over short, #158) | the plain pair `\rightleftarrows` / `\rightleftharpoons` |
 | `\overbracket` `\underbracket`, `\xcancel` `\bcancel` | nothing: the fallback refuses before it touches Pages, and names them (close the editor to insert a picture) |
@@ -125,3 +125,6 @@ and the other amssymb symbols.
 Then one equation per palette through the real fallback (`MTR_LIVE_PAGES=1 swift test --filter
 livePagesFallback`): 16 of 19 went in as native equations. Fences, Underbars and overbars, and
 Boxes were refused up front with the message (they hold `\overbracket`, `\xcancel`, `\boxed`).
+
+After #158 (boxes and labeled arrows rewritten, all 20 new forms measured): 17 of 19 palettes go in
+through the fallback; Fences (`\overbracket`) and Underbars and overbars (`\xcancel`, `\bcancel`) are refused.
