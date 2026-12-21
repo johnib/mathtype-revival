@@ -1,8 +1,8 @@
 # Privacy
 
 Short version: the app sends nothing anywhere, except a bug report that you write and send
-yourself with Help > Report a Bug. It has no analytics and no automatic crash reporting. It keeps your settings on your Mac. It does not log what you type or the text
-of your documents.
+yourself with Help > Report a Bug. It has no analytics and no automatic crash reporting. It
+keeps your settings on your Mac. It does not log what you type or the text of your documents.
 
 This file describes the current version. If a later version collects any data, this file will
 say what, before that version is released.
