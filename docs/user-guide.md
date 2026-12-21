@@ -279,7 +279,7 @@ Help (in the editor's menu bar and in the menu-bar icon's menu, also with the ed
 
 | Item | What it does |
 |---|---|
-| MathType Revival Help | Opens this guide on GitHub. |
+| MathType Revival Help | Shows this guide in a window. It ships inside the app and works offline; "This guide online" at the top opens the web page. |
 | Report a Bug… | Puts the diagnostics on the clipboard and opens the GitHub bug form with the app, macOS and Pages versions and the last error reference (MTR-###) filled in. Paste the diagnostics into the form. Nothing is sent until you submit the form yourself. |
 | Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
 

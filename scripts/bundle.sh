@@ -52,6 +52,8 @@ for bin in "$APP/Contents/MacOS/$PRODUCT" "$APP/Contents/MacOS/mtr"; do
     echo "$name $shipped" >> "$DSYM_DIR/UUIDS"
 done
 cp LICENSE NOTICE "$APP/Contents/Resources/"
+# The user guide, for Help inside the app (#379).
+cp docs/user-guide.md "$APP/Contents/Resources/"
 # mtr's man page and shell completions (the cask links them; see share/).
 cp share/man/man1/mtr.1 share/completions/_mtr share/completions/mtr.bash "$APP/Contents/Resources/"
 # The app icon, from the icon the code draws (StatusIcon.appIcon): one source (#279).
