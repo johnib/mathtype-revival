@@ -107,7 +107,7 @@ extension FlowStep: TelemetryToken {}
 extension FrontApp: TelemetryToken {}
 
 /// How the editor was opened.
-public enum OpenSource: String, Sendable, TelemetryToken, DiagToken {
+public enum OpenSource: String, CaseIterable, Sendable, TelemetryToken, DiagToken {
     case hotKey = "hot_key"
     case statusMenu = "status_menu"
     case reopen

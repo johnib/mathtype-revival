@@ -1,0 +1,108 @@
+[
+  {
+    "name": "service.name",
+    "type": "string",
+    "description": "The service: mathtype-revival (until the product name, #274).",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "service.version",
+    "type": "version",
+    "description": "App version.",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "service.instance.id",
+    "type": "uuid",
+    "description": "Random ID, new at each launch.",
+    "privacy": "random-id",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "deployment.environment.name",
+    "type": "token",
+    "description": "release or dev.",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "os.type",
+    "type": "token",
+    "description": "darwin.",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "os.version",
+    "type": "version",
+    "description": "macOS version.",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "host.arch",
+    "type": "token",
+    "description": "arm64 or amd64.",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "mtr.build",
+    "type": "string",
+    "description": "Build number (CFBundleVersion).",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "mtr.commit",
+    "type": "string",
+    "description": "Git commit of the build.",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "mtr.channel",
+    "type": "token",
+    "description": "release or dev.",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "mtr.install.id",
+    "type": "uuid",
+    "description": "Random install ID; Reset ID or consent off and on makes a new one.",
+    "privacy": "pseudonymous-id",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "mtr.install.age",
+    "type": "token",
+    "description": "Install age class.",
+    "privacy": "closed-token",
+    "source": "Sources/Telemetry/TelemetrySetup.swift",
+    "values": [
+      "d0",
+      "d1_7",
+      "d8_30",
+      "m1_3",
+      "m3_12",
+      "y1plus"
+    ]
+  },
+  {
+    "name": "mtr.locale.language",
+    "type": "string",
+    "description": "Language code of the user's locale (for example en).",
+    "privacy": "locale",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
+    "name": "mtr.locale.region",
+    "type": "string",
+    "description": "Region code of the user's locale (for example US).",
+    "privacy": "locale",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  }
+]
