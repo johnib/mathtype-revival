@@ -139,17 +139,27 @@ public protocol SupportEnvironment: AnyObject {
     func tell(_ message: String)
     /// Shows the user guide's page in the Help window (#379).
     func showGuide(html: String)
+    /// Brings the app to the front, at the menu click (#397).
+    func bringToFront()
 }
 
 public extension SupportEnvironment {
+    func bringToFront() {}
     func showGuide(html: String) {}
 }
 
 /// The real one: the browser, the general pasteboard and an alert with an editable text view.
 @MainActor
 public final class SystemSupportEnvironment: SupportEnvironment {
-    public init() {}
+    /// Brings the app to the front before each alert: the items open from the menu-bar icon
+    /// while Pages is in front, and the user must be able to type at once.
+    let activate: @MainActor () -> Void
+
+    public init(activate: @escaping @MainActor () -> Void = { NSApp.activate() }) {
+        self.activate = activate
+    }
     public func open(_ url: URL) { NSWorkspace.shared.open(url) }
+    public func bringToFront() { activate() }
     public func showGuide(html: String) {
         let controller = GuideWindowController.shared ?? GuideWindowController()
         GuideWindowController.shared = controller
@@ -161,6 +171,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         pb.setString(text, forType: .string)
     }
     public func preview(_ text: String) -> String? {
+        activate()
         let alert = AppAlert.make()
         alert.messageText = "Copy Diagnostics"
         alert.informativeText = "This text goes on the clipboard. It has the versions, states and the app's "
@@ -184,6 +195,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
     }
 
     public func reportForm(diagnostics: String) -> ReportForm? {
+        activate()
         let alert = AppAlert.make()
         alert.messageText = ReportMessages.formTitle
         alert.informativeText = ReportMessages.formText
@@ -230,6 +242,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
     }
 
     public func tell(_ message: String) {
+        activate()
         let alert = AppAlert.make()
         alert.messageText = message
         alert.addButton(withTitle: "OK")
@@ -279,8 +292,16 @@ public final class SupportActions: NSObject {
         }
     }
 
-    @objc public func copyDiagnosticsFromMenu(_ sender: Any?) { Task { await copyDiagnostics() } }
-    @objc public func reportBugFromMenu(_ sender: Any?) { Task { await reportBug() } }
+    // macOS lets the app come to the front only while the click is fresh; the dialogs open
+    // after the diagnostics are collected, too late, so the app comes to the front here (#397).
+    @objc public func copyDiagnosticsFromMenu(_ sender: Any?) {
+        environment.bringToFront()
+        Task { await copyDiagnostics() }
+    }
+    @objc public func reportBugFromMenu(_ sender: Any?) {
+        environment.bringToFront()
+        Task { await reportBug() }
+    }
 
     /// The text in an editable preview, then on the clipboard.
     public func copyDiagnostics() async {
