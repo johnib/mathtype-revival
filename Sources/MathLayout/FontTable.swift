@@ -79,10 +79,20 @@ public struct FontTable: Sendable {
         }
     }
 
+    /// The launch warm-up, on a background thread (#386): a font server call that does not
+    /// come back (#381) then holds up only this thread, not the menu bar icon and Cmd+E. A
+    /// layout that starts before it is done makes the fonts it needs itself; the font caches
+    /// hold no lock while a font is made (#381), so it never waits for the warm-up.
+    /// `warm` is the work (tests block it).
+    public static func warmUpAtLaunch(_ warm: @escaping @Sendable () -> Void = { warmUp() }) {
+        DispatchQueue.global(qos: .utility).async(execute: warm)
+    }
+
     /// Looks up every standard font, the math font and the fallback fonts of common
     /// scripts once, on the calling thread (#108). Each lookup asks the font server
-    /// (fontd) over a synchronous XPC call; the app calls this at launch so the first
-    /// equation does not pay for it, and tests call it before laying out in parallel.
+    /// (fontd) over a synchronous XPC call; the app calls it at launch, off the main thread
+    /// (`warmUpAtLaunch`), so the first equation does not pay for it, and tests call it
+    /// before laying out in parallel.
     public static func warmUp(sizes: SizeTable = SizeTable()) {
         let table = FontTable.standard
         // Letters, Greek, operators, CJK, Hebrew, non-BMP math letters, emoji: each pulls in its fallback.
