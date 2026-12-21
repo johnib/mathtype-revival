@@ -526,3 +526,23 @@ private struct FailingShifter: BaselineShifting {
     left.keyboardSetUnicodeString(stringLength: 1, unicodeString: [0xF702])
     #expect(HeldKey(left).text == nil)
 }
+
+/// #123: Cmd+E with a plain caret right after our equation. Like MathType, that is a new
+/// equation at the caret: only a selected (clicked) picture is edited again. No Shift+Left.
+@MainActor
+@Test func cmdEWithACaretAfterAnEquationOpensANewOne() async throws {
+    let keys = FakeKeys()
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let data = try pdf("a").data
+    var selected = false
+    keys.onSend = { key in
+        if key == .shiftLeft { selected = true }
+        // Nothing selected: Cmd+C copies nothing. After Shift+Left: the picture.
+        if key == .copy, selected { pagesCopy(rich: "\u{FFFC}", plain: " ", pdf: data, to: pb) }
+    }
+    let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, isTrusted: true,
+                                                 copyTimeout: 0.2)
+    #expect(host == nil)
+    #expect(keys.sent == [.copy])
+}
