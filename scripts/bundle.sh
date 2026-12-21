@@ -85,7 +85,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
-    <key>MTRGitCommit</key><string>$(git rev-parse --short HEAD 2>/dev/null || echo unknown)</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
@@ -101,6 +100,9 @@ PLIST
 if [ -n "${MTR_REPORT_ENDPOINT:-}" ]; then
     plutil -insert MTRReportEndpoint -string "$MTR_REPORT_ENDPOINT" "$APP/Contents/Info.plist"
 fi
+# The build identity (git commit, channel) and, for a release, the telemetry key (#326): only
+# when MTR_HONEYCOMB_INGEST_KEY is set; never printed.
+scripts/telemetry-plist.sh "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 # The nested mtr is signed first, then the app around it.
 sign() { codesign --force "$@" "$APP/Contents/MacOS/mtr" && codesign --force "$@" "$APP"; }
