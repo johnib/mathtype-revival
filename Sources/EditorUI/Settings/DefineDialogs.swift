@@ -147,9 +147,24 @@ public class DefineDialog: NSObject {
             Presentation.presenter.beginSheet(panel, on: window)
             return
         }
-        if let window { panel.setFrameOrigin(Self.origin(for: panel.frame.size, beside: window.frame,
-                                                         in: window.screen?.visibleFrame)) } else { panel.center() }
+        if let window {
+            panel.setFrameOrigin(Self.origin(for: panel.frame.size, beside: window.frame, in: window.screen?.visibleFrame))
+            followLevel(of: window)
+        } else {
+            panel.center()
+        }
         Presentation.presenter.show(panel)
+    }
+
+    /// Beside a floating, non-activating editor (Fast Insert, #144) the panel takes the keyboard
+    /// the same way and stays at the editor's level; it does not hide while the host app is in front.
+    private func followLevel(of window: NSWindow) {
+        panel.level = window.level
+        guard window.styleMask.contains(.nonactivatingPanel) else { return }
+        panel.styleMask.insert(.nonactivatingPanel)
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.isFloatingPanel = true
     }
 
     /// Where a panel of `size` goes so it does not cover `editor`: to its right, else to its

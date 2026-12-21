@@ -170,6 +170,26 @@ private func submenu(_ main: NSMenu, _ title: String) throws -> NSMenu {
     other.pressOK()
 }
 
+@MainActor
+@Test func defineDialogBesideTheFastInsertPanelFloatsWithIt() throws {
+    let c = EditorWindowController(settings: prefs(#function), keepsHostInFront: true)
+    let window = try #require(c.window)
+    #expect(window is EditorPanel)
+    c.defineSizes(nil)
+    let d = try #require(c.openDialog)
+    #expect(NoVisibleWindows.presenter.shown.contains { $0 === d.panel })
+    #expect(d.panel.level == window.level)
+    #expect(d.panel.styleMask.contains(.nonactivatingPanel))
+    #expect(!d.panel.hidesOnDeactivate)
+    #expect(!d.panel.frame.intersects(window.frame))
+    d.pressOK()
+    #expect(c.openDialog == nil)
+    // The scroll view and the tab elements work in the panel too.
+    #expect(c.equationView.enclosingScrollView === c.equationScrollView)
+    let tabs = try #require(c.paletteToolbar?.tabStrip?.accessibilityChildren())
+    #expect(tabs.count == PaletteCatalog.tabs.count)
+}
+
 @Test func definePanelGoesWhereItDoesNotCoverTheEditor() {
     let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
     let size = NSSize(width: 400, height: 300)
