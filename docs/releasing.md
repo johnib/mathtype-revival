@@ -31,6 +31,9 @@ RELEASE_PUBLIC=1 DEVELOPER_ID="Developer ID Application: <name> (<team>)" \
   NOTARY_PROFILE=<profile> scripts/release.sh v<version>
 ```
 
+Set `MTR_REPORT_ENDPOINT=https://<relay host>/report` too, so that Help > Report a Bug can send
+reports (docs/report-relay.md). Without it the app keeps the reports in its queue.
+
 Then publish without `--prerelease`, so the cask's `livecheck` finds it. Not done yet:
 a release workflow on `v*` tags that runs this with the secrets in a protected environment,
 and updates the tap (#275).

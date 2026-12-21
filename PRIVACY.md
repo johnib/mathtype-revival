@@ -1,16 +1,35 @@
 # Privacy
 
-Short version: the app sends nothing anywhere. It has no network code, no analytics and no
-crash reporting. It keeps your settings on your Mac. It does not log what you type or the text
-of your documents.
+Short version: the app sends nothing anywhere, except a bug report that you write and send
+yourself with Help > Report a Bug. It has no analytics and no automatic crash reporting. It
+keeps your settings on your Mac. It does not log what you type or the text of your documents.
 
 This file describes the current version. If a later version collects any data, this file will
 say what, before that version is released.
 
 ## What the app sends
 
-Nothing. The app makes no network connections. The only outside thing it opens is the Accessibility pane
-of System Settings, when you click "Open System Settings" in its permission alert.
+Only the bug reports that you send. The app makes no other network connections. The only outside
+thing it opens is the Accessibility pane of System Settings, when you click "Open System Settings"
+in its permission alert.
+
+### Bug reports
+
+Help > Report a Bug opens a form. Nothing is sent until you press Send. A report holds:
+
+| What | Notes |
+|---|---|
+| What you wrote | Your home folder shows as `~`; the user name, host name and key-like text are taken out. |
+| Your email, if you give one | Only so the developers can reply. It is not made public, and it is kept at most 180 days. |
+| The diagnostics shown in the form | The same text as Copy Diagnostics: versions, states and the app's last log lines, with the same redaction. You can change it in the form. No equation, document, clipboard or settings content. |
+| A random install ID | Made on your first report. Used only to limit how many reports one copy of the app can send; it is not made public. |
+
+The app sends the report over HTTPS to a small relay service run by the developers, which files it
+in the project's public bug list (without the email and install ID). The relay keeps no copy of the report (only the email, as above) and
+writes no request logs. If the relay cannot be reached, the report waits in
+`~/Library/Application Support/com.example.mathtyperevival/Reports/` (at most 20 reports) and is sent
+at the next launch or within 30 minutes; delete that folder to cancel them. The relay code is in
+[relay/](relay/).
 
 ## What the Accessibility permission lets the app do
 
@@ -43,6 +62,7 @@ back afterwards.
 |---|---|
 | Settings: styles, sizes, spacing, key shortcuts, the Color menu, toolbar and view options, and the paths of the last 4 preference files you saved or loaded | The app's preferences file in `~/Library/Preferences` (macOS user defaults) |
 | Preference files you save with Preferences > Save to File | Where you choose |
+| Bug reports that wait for a connection, and the random install ID | `~/Library/Application Support/com.example.mathtyperevival/Reports/`; the ID in the preferences file |
 
 The app does not keep a copy of your equations. Each equation is stored only in your Pages
 document, inside the equation picture (see below).

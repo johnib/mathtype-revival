@@ -280,7 +280,7 @@ Help (in the editor's menu bar and in the menu-bar icon's menu, also with the ed
 | Item | What it does |
 |---|---|
 | MathType Revival Help | Shows this guide in a window. It ships inside the app and works offline; "This guide online" at the top opens the web page. |
-| Report a Bug… | Puts the diagnostics on the clipboard and opens the GitHub bug form with the app, macOS and Pages versions and the last error reference (MTR-###) filled in. Paste the diagnostics into the form. Nothing is sent until you submit the form yourself. |
+| Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. |
 | Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
 
 The app's log: Console app, filter `subsystem:com.example.mathtyperevival`, or in Terminal

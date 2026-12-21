@@ -67,7 +67,7 @@ All known limits: [user guide, Known limits](docs/user-guide.md#known-limits).
 
 ## Privacy
 
-The app has no network code: it sends nothing anywhere. It reads only what it needs from Pages
+The app sends nothing anywhere, except a bug report you write and send yourself with Help > Report a Bug. It reads only what it needs from Pages
 to put the equation in, and it does not log what you type or the text of your documents.
 Details: [PRIVACY.md](PRIVACY.md).
 
