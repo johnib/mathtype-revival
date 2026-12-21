@@ -1,34 +1,42 @@
 import AppKit
 import MathCore
 
-/// What the Matrix dialog sets: the size and the column alignment.
+/// What the Matrix dialog sets: the size, the column alignment and the row alignment.
 public struct MatrixSpec: Equatable, Sendable {
     public var rows: Int
     public var columns: Int
     public var columnAlignment: HAlignment
+    public var rowAlignment: RowAlignment
 
-    public init(rows: Int, columns: Int, columnAlignment: HAlignment = Template.defaultColumnAlignment) {
+    public init(rows: Int, columns: Int, columnAlignment: HAlignment = Template.defaultColumnAlignment,
+                rowAlignment: RowAlignment = .baseline) {
         self.rows = rows
         self.columns = columns
         self.columnAlignment = columnAlignment
+        self.rowAlignment = rowAlignment
     }
 }
 
-/// The Matrix dialog (Control+M, N; Change Matrix…): rows, columns and the column alignment
-/// Left / Center / Right (docs/reference/mathtype6-mac-ui.md section 6). Not in it yet, because
-/// the model and the layout do not have them: column alignment At = and At ., row alignment,
-/// equal widths and heights, partition lines (#159).
+/// The Matrix dialog (Control+M, N; Change Matrix…): rows, columns, the column alignment
+/// Left / Center / Right / At = / At . and the row alignment Top / Baseline / Bottom
+/// (docs/reference/mathtype6-mac-ui.md section 6, #164). Not in it yet: equal widths and
+/// heights, partition lines.
 @MainActor
 public final class MatrixDialog {
     /// Largest rows or columns the dialog accepts.
     nonisolated public static let maximum = 32
     /// The column alignment choices, in popup order.
-    public static let alignments: [(HAlignment, String)] = [(.left, "Left"), (.center, "Center"), (.right, "Right")]
+    public static let alignments: [(HAlignment, String)] = [
+        (.left, "Left"), (.center, "Center"), (.right, "Right"), (.equals, "At ="), (.decimal, "At ."),
+    ]
+    /// The row alignment choices, in popup order.
+    public static let rowAlignments: [(RowAlignment, String)] = [(.top, "Top"), (.baseline, "Baseline"), (.bottom, "Bottom")]
 
     public let alert: NSAlert
     public let rowsField: NSTextField
     public let columnsField: NSTextField
     public let alignmentPopup: NSPopUpButton
+    public let rowAlignmentPopup: NSPopUpButton
 
     public init(_ spec: MatrixSpec) {
         alert = NSAlert()
@@ -43,12 +51,17 @@ public final class MatrixDialog {
         alignmentPopup.addItems(withTitles: Self.alignments.map(\.1))
         alignmentPopup.selectItem(at: Self.alignments.firstIndex { $0.0 == spec.columnAlignment } ?? 1)
         alignmentPopup.setAccessibilityIdentifier("matrix.columnAlignment")
+        rowAlignmentPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        rowAlignmentPopup.addItems(withTitles: Self.rowAlignments.map(\.1))
+        rowAlignmentPopup.selectItem(at: Self.rowAlignments.firstIndex { $0.0 == spec.rowAlignment } ?? 1)
+        rowAlignmentPopup.setAccessibilityIdentifier("matrix.rowAlignment")
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "Rows:"), rowsField],
             [NSTextField(labelWithString: "Columns:"), columnsField],
             [NSTextField(labelWithString: "Column alignment:"), alignmentPopup],
+            [NSTextField(labelWithString: "Row alignment:"), rowAlignmentPopup],
         ])
-        grid.frame = NSRect(x: 0, y: 0, width: 240, height: 86)
+        grid.frame = NSRect(x: 0, y: 0, width: 240, height: 116)
         // Rows and Columns: the same width, at the same left edge (#167).
         for field in [rowsField, columnsField] { field.widthAnchor.constraint(equalToConstant: 60).isActive = true }
         grid.column(at: 0).xPlacement = .trailing
@@ -63,7 +76,9 @@ public final class MatrixDialog {
         guard let size = Self.parse(rows: rowsField.stringValue, columns: columnsField.stringValue) else { return nil }
         let i = alignmentPopup.indexOfSelectedItem
         let a = Self.alignments.indices.contains(i) ? Self.alignments[i].0 : Template.defaultColumnAlignment
-        return MatrixSpec(rows: size.rows, columns: size.columns, columnAlignment: a)
+        let r = rowAlignmentPopup.indexOfSelectedItem
+        let row = Self.rowAlignments.indices.contains(r) ? Self.rowAlignments[r].0 : .baseline
+        return MatrixSpec(rows: size.rows, columns: size.columns, columnAlignment: a, rowAlignment: row)
     }
 
     /// Shows the dialog modally. Returns nil on Cancel or a bad value.

@@ -266,7 +266,7 @@ private final class MatrixAnswer: WindowPresenter {
 @MainActor
 @Test func matrixDialogHasColumnAlignment() throws {
     let d = MatrixDialog(MatrixSpec(rows: 3, columns: 2))
-    #expect(d.alignmentPopup.itemTitles == ["Left", "Center", "Right"])
+    #expect(d.alignmentPopup.itemTitles == ["Left", "Center", "Right", "At =", "At ."])
     #expect(d.alignmentPopup.titleOfSelectedItem == "Center")
     #expect(d.spec == MatrixSpec(rows: 3, columns: 2, columnAlignment: .center))
     d.alignmentPopup.selectItem(withTitle: "Right")
@@ -348,4 +348,31 @@ extension MenusAndDialogsTests {
     #expect(tabs[2].accessibilityPerformPress())
     #expect(EditorWindowController(settings: EditorSettings(defaults: settings.defaults)).paletteToolbar?.selectedTab == 2)
 }
+}
+
+/// #164: the Matrix dialog's At = / At . column alignment and its row alignment reach the matrix.
+@MainActor
+@Test func matrixDialogHasRowAlignmentAndAlignAt() throws {
+    let d = MatrixDialog(MatrixSpec(rows: 2, columns: 2))
+    #expect(d.rowAlignmentPopup.itemTitles == ["Top", "Baseline", "Bottom"])
+    #expect(d.rowAlignmentPopup.titleOfSelectedItem == "Baseline")
+    d.rowAlignmentPopup.selectItem(withTitle: "Bottom")
+    d.alignmentPopup.selectItem(withTitle: "At .")
+    #expect(d.spec == MatrixSpec(rows: 2, columns: 2, columnAlignment: .decimal, rowAlignment: .bottom))
+    #expect(MatrixDialog(MatrixSpec(rows: 1, columns: 1, rowAlignment: .top)).rowAlignmentPopup.titleOfSelectedItem == "Top")
+
+    let v = EquationView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    v.matrixPrompt = { _ in MatrixSpec(rows: 2, columns: 2, columnAlignment: .equals, rowAlignment: .top) }
+    #expect(v.perform(EditorCommand.matrixDialog))
+    let m = try #require(v.state.equation.root.items.first?.template)
+    #expect(m.alignments == [.equals, .equals] && m.rowAlignments == [.top, .top])
+    // Change Matrix starts from the row alignment; only a row change is a change.
+    var asked: MatrixSpec?
+    v.matrixPrompt = { asked = $0; return MatrixSpec(rows: 2, columns: 2, columnAlignment: .equals, rowAlignment: .bottom) }
+    #expect(v.perform(EditorCommand.changeMatrix))
+    #expect(asked?.rowAlignment == .top)
+    #expect(v.state.equation.root.items.first?.template?.rowAlignments == [.bottom, .bottom])
+    v.matrixPrompt = { _ in MatrixSpec(rows: 2, columns: 2, columnAlignment: .center, rowAlignment: .baseline) }
+    #expect(v.perform(EditorCommand.changeMatrix))
+    #expect(v.state.equation.root.items.first?.template?.rowAlignments == [], "the default is stored as none")
 }

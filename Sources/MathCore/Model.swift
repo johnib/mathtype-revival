@@ -133,7 +133,9 @@ public struct Equation: Equatable, Sendable {
     /// 1: characters only (M1). 2: templates (M2). 3: M4 templates (big operators,
     /// matrices, piles, bars, accents, labeled arrows, boxes, fences) and embellishments.
     /// 4: bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator (#69).
-    public static let currentFormatVersion = 4
+    /// 5: Align At = / . (`HAlignment.equals`, `.decimal`), vertical alignment of piles and
+    /// matrices, matrix row alignment (#164).
+    public static let currentFormatVersion = 5
 
     public var formatVersion: Int
     public var root: Slot

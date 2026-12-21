@@ -115,7 +115,15 @@ struct EquationGenerator {
         case .matrix(_, let c) where rng.chance(0.4): alignments = (0..<c).map { _ in rng.pick(HAlignment.allCases) }
         default: break
         }
-        return Template(kind: k, slots: slots, alignments: alignments)
+        // #164: vertical alignment of piles and matrices, matrix row alignment.
+        var vertical = VAlignment.center
+        var rows: [RowAlignment] = []
+        switch k {
+        case .pile, .matrix: if rng.chance(0.3) { vertical = rng.pick(VAlignment.allCases) }
+        default: break
+        }
+        if case .matrix(let r, _) = k, rng.chance(0.3) { rows = (0..<r).map { _ in rng.pick(RowAlignment.allCases) } }
+        return Template(kind: k, slots: slots, alignments: alignments, verticalAlignment: vertical, rowAlignments: rows)
     }
 }
 
@@ -175,6 +183,10 @@ enum Shrink {
                 }
                 if !tp.alignments.isEmpty {
                     var tp2 = tp; tp2.alignments = []
+                    var t = s; t.items[i] = .template(tp2); out.append(t)
+                }
+                if tp.verticalAlignment != .center || !tp.rowAlignments.isEmpty {
+                    var tp2 = tp; tp2.verticalAlignment = .center; tp2.rowAlignments = []
                     var t = s; t.items[i] = .template(tp2); out.append(t)
                 }
                 if case .pile = tp.kind, tp.slots.count > 1 {

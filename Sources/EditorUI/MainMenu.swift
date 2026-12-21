@@ -137,6 +137,13 @@ public enum MainMenu {
         center.keyEquivalentModifierMask = [.command, .shift]
         let right = m.addItem(withTitle: "Align Right", action: #selector(EquationView.alignRight(_:)), keyEquivalent: "r")
         right.keyEquivalentModifierMask = [.command, .shift]
+        // Align At = / . and Top / Center / Bottom (#164); no default keys in the 6.x picture.
+        m.addItem(withTitle: "Align At =", action: #selector(EquationView.alignAtEquals(_:)), keyEquivalent: "")
+        m.addItem(withTitle: "Align At .", action: #selector(EquationView.alignAtDecimal(_:)), keyEquivalent: "")
+        m.addItem(.separator())
+        m.addItem(withTitle: "Align At Top", action: #selector(EquationView.alignAtTop(_:)), keyEquivalent: "")
+        m.addItem(withTitle: "Align At Center", action: #selector(EquationView.alignAtCenter(_:)), keyEquivalent: "")
+        m.addItem(withTitle: "Align At Bottom", action: #selector(EquationView.alignAtBottom(_:)), keyEquivalent: "")
         m.addItem(.separator())
         let matrix = NSMenu(title: "Matrix")
         for (title, action) in matrixItems { matrix.addItem(withTitle: title, action: action, keyEquivalent: "") }

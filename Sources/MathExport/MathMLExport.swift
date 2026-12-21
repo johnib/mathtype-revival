@@ -77,6 +77,12 @@ public enum MathMLWriter {
                 i += 1
                 continue
             case .template(let t):
+                // Piles and aligned matrices write their cells themselves, once each (#164).
+                if let table = alignedTable(t) {
+                    out.append(table)
+                    i += 1
+                    continue
+                }
                 let slots = t.slots.map { row($0) }
                 if t.kind.isScript {
                     // The script takes the element on its left as its base; a function name
@@ -87,7 +93,7 @@ public enum MathMLWriter {
                     out.append(render(t.kind, base, slots))
                     if apply { out.append(applyFunction) }
                 } else {
-                    out.append(alignedTable(t, slots) ?? render(t.kind, nil, slots))
+                    out.append(render(t.kind, nil, slots))
                 }
                 i += 1
             case .char(let c):
@@ -130,22 +136,46 @@ public enum MathMLWriter {
         return out
     }
 
-    /// A pile, or a matrix with a column that is not centered, as an `<mtable>` with
-    /// `columnalign`, so Format > Align survives (#128). Nil: use the table.
-    static func alignedTable(_ t: Template, _ slots: [String]) -> String? {
+    /// A pile, or a matrix with a column that is not centered or another alignment, as an
+    /// `<mtable>` with `columnalign`, so Format > Align survives (#128). Align At = / . is a
+    /// right / left column pair with no space between, split at the line's split point; Align
+    /// At Top / Bottom is `align="baseline 1"` / `"baseline -1"`; row alignment is `rowalign`
+    /// (#164). Nil: use the table.
+    static func alignedTable(_ t: Template) -> String? {
         let columns: Int, align: [HAlignment]
         switch t.kind {
         case .pile: columns = 1; align = [t.alignment()]
-        case .matrix(_, let c):
+        case .matrix(let r, let c):
             columns = c
             align = (0..<c).map { t.alignment(column: $0) }
-            guard align.contains(where: { $0 != .center }) else { return nil }
+            guard align.contains(where: { $0 != .center }) || t.verticalAlignment != .center
+                    || (0..<r).contains(where: { t.rowAlignment($0) != .baseline }) else { return nil }
         default: return nil
         }
-        let rows = stride(from: 0, to: slots.count, by: columns).map { start in
-            "<mtr>" + slots[start..<min(start + columns, slots.count)].map { "<mtd>\($0)</mtd>" }.joined() + "</mtr>"
+        var names: [String] = [], gaps: [String] = []
+        for a in align {
+            if !names.isEmpty { gaps.append("0.8em") }
+            if a.splits { names += ["right", "left"]; gaps.append("0em") } else { names.append(a.rawValue) }
         }
-        return "<mtable columnalign=\"\(align.map(\.rawValue).joined(separator: " "))\">" + rows.joined() + "</mtable>"
+        var attrs = ""
+        switch t.verticalAlignment {
+        case .top: attrs += " align=\"baseline 1\""
+        case .bottom: attrs += " align=\"baseline -1\""
+        case .center: break
+        }
+        if align.contains(where: \.splits) { attrs += " columnspacing=\"\(gaps.joined(separator: " "))\"" }
+        if case .matrix(let r, _) = t.kind, !t.rowAlignments.isEmpty {
+            attrs += " rowalign=\"\((0..<r).map { t.rowAlignment($0).rawValue }.joined(separator: " "))\""
+        }
+        let cells = t.slots.indices.map { i -> String in
+            let a = align[i % columns], slot = t.slots[i]
+            guard let k = slot.alignmentSplit(for: a) else { return "<mtd>\(row(slot))</mtd>" }
+            let before = Slot(items: Array(slot.items[..<k]), size: slot.size)
+            let after = Slot(items: Array(slot.items[k...]), size: slot.size)
+            return "<mtd>\(row(before))</mtd><mtd>\(row(after))</mtd>"
+        }
+        let rows = stride(from: 0, to: cells.count, by: columns).map { "<mtr>" + cells[$0..<min($0 + columns, cells.count)].joined() + "</mtr>" }
+        return "<mtable columnalign=\"\(names.joined(separator: " "))\"\(attrs)>" + rows.joined() + "</mtable>"
     }
 
     static func render(_ kind: TemplateKind, _ base: String?, _ slots: [String]) -> String {

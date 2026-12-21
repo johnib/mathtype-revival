@@ -25,11 +25,11 @@ extension LinearLayout {
         case .labeledArrow(let kind, let labels):
             return labeledArrow(kind, labels, slots, slotSize: slotSize)
         case .matrix(let rows, let columns):
-            return grid(slots, rows: rows, columns: columns, alignment: { t.alignment(column: $0) },
+            return grid(slots, t, rows: rows, columns: columns, alignment: { t.alignment(column: $0) },
                         rowSpacing: spacing.matrixRowSpacing, columnGap: spacing.matrixColumnSpacing * points / 100,
                         slotSize: slotSize)
         case .pile:
-            return grid(slots, rows: slots.count, columns: 1, alignment: { _ in t.alignment() },
+            return grid(slots, t, rows: slots.count, columns: 1, alignment: { _ in t.alignment() },
                         rowSpacing: spacing.lineSpacing, columnGap: 0, slotSize: slotSize)
         case .box(let sides):
             return box(sides, slots[0], slotSize: slotSize)
@@ -255,15 +255,30 @@ extension LinearLayout {
 
     // MARK: Matrices and piles
 
-    /// Cells row by row, each row on its own baseline, columns aligned; the whole
-    /// grid is centered on the math axis (MathType "Align At Center", the default).
-    private func grid(_ cells: [Piece], rows: Int, columns: Int, alignment: (Int) -> HAlignment,
+    /// Cells row by row, each row on its own baseline, columns aligned. Align At = / Align At .
+    /// line up the cells of a column at their split point (`Slot.alignmentSplit`). Each cell
+    /// sits in its row at the row's top, baseline or bottom (`Template.rowAlignment`). The grid
+    /// is centered on the math axis (MathType "Align At Center", the default), or has the
+    /// baseline of its first (Top) or last (Bottom) row on the baseline (#164).
+    private func grid(_ cells: [Piece], _ t: Template, rows: Int, columns: Int, alignment: (Int) -> HAlignment,
                       rowSpacing: Double, columnGap: Double, slotSize: SizeRole) -> Piece {
         let points = sizes.points(slotSize)
         let axis = mathFont(slotSize).constants.axisHeight
         let minGap = spacing.minimumGap * points / 100
         func cell(_ r: Int, _ c: Int) -> Piece { cells[r * columns + c] }
-        let colW = (0..<columns).map { c in (0..<rows).map { cell($0, c).width }.max() ?? 0 }
+        // Align At = / .: the x of the split point in each cell, from the cell's own frame.
+        func splitX(_ r: Int, _ c: Int) -> Double? {
+            let piece = cell(r, c)
+            guard let k = t.slots[r * columns + c].alignmentSplit(for: alignment(c)),
+                  let frame = piece.slots.first, k < frame.caretX.count else { return nil }
+            return frame.caretX[k] - frame.origin.x
+        }
+        let leftW = (0..<columns).map { c in (0..<rows).map { splitX($0, c) ?? 0 }.max() ?? 0 }
+        let colW = (0..<columns).map { c in
+            alignment(c).splits
+                ? leftW[c] + ((0..<rows).map { cell($0, c).width - (splitX($0, c) ?? 0) }.max() ?? 0)
+                : (0..<rows).map { cell($0, c).width }.max() ?? 0
+        }
         let rowA = (0..<rows).map { r in (0..<columns).map { cell(r, $0).ascent }.max() ?? 0 }
         let rowD = (0..<rows).map { r in (0..<columns).map { cell(r, $0).descent }.max() ?? 0 }
         var rowY = [0.0]
@@ -271,7 +286,11 @@ extension LinearLayout {
             rowY.append(rowY[r - 1] - max(rowSpacing * points / 100, rowD[r - 1] + rowA[r] + minGap))
         }
         let top = rowA[0], bottom = rowY[rows - 1] - rowD[rows - 1]
-        let shift = axis - (top + bottom) / 2
+        let shift: Double = switch t.verticalAlignment {
+        case .top: 0
+        case .center: axis - (top + bottom) / 2
+        case .bottom: -rowY[rows - 1]
+        }
         var colX = [0.0]
         for c in 1..<max(columns, 1) { colX.append(colX[c - 1] + colW[c - 1] + columnGap) }
         var p = Piece()
@@ -283,8 +302,14 @@ extension LinearLayout {
                 case .left: 0
                 case .center: free / 2
                 case .right: free
+                case .equals, .decimal: leftW[c] - (splitX(r, c) ?? 0)
                 }
-                piece.translate(dx: colX[c] + dx, dy: rowY[r] + shift)
+                let dy: Double = switch t.rowAlignment(r) {
+                case .baseline: 0
+                case .top: rowA[r] - piece.ascent
+                case .bottom: piece.descent - rowD[r]
+                }
+                piece.translate(dx: colX[c] + dx, dy: rowY[r] + dy + shift)
                 p.merge(piece)
             }
         }
