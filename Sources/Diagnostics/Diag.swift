@@ -54,9 +54,14 @@ public enum Diag {
         case .fault: logger.fault("\(line, privacy: .public)")
         }
         if toStderr { FileHandle.standardError.write(Data("[\(category.rawValue)] \(line)\n".utf8)) }
+        recent.append("[\(category.rawValue)] \(level.rawValue) \(line)")
         if level.isKept { currentFile?.record(category, level, line) }
         observer?(category, level, line)
     }
+
+    /// The last lines this process logged, for Help > Copy Diagnostics (#328): kept in memory,
+    /// the same text as the log (no user content, `LogPrivacyTests`).
+    public static let recent = RecentLines(limit: 400)
 
     /// "message k=v k=v".
     static func render(_ message: String, fields: KeyValuePairs<String, DiagValue>) -> String {
@@ -89,5 +94,29 @@ public enum FrontApp: String, DiagToken, Sendable {
         if bundleID == pages { return .pages }
         if let me, bundleID == me { return .`self` }
         return .other
+    }
+}
+
+/// A ring of the last `limit` log lines, with their time.
+public final class RecentLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    private let limit: Int
+    private let formatter = ISO8601DateFormatter()
+
+    init(limit: Int) { self.limit = limit }
+
+    func append(_ line: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        lines.append(formatter.string(from: Date()) + " " + line)
+        if lines.count > limit { lines.removeFirst(lines.count - limit) }
+    }
+
+    /// The lines, oldest first.
+    public var all: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return lines
     }
 }

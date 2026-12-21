@@ -213,9 +213,15 @@ public enum MainMenu {
         return m
     }
 
+    /// Help (#282, #328): the user guide, the bug form, Copy Diagnostics. The app sets the
+    /// target (`SupportActions`).
     private static func helpMenu(appName: String) -> NSMenu {
         let m = NSMenu()
-        m.addItem(withTitle: "\(appName) Help", action: nil, keyEquivalent: "")
+        m.addItem(withTitle: "\(appName) Help", action: #selector(SupportActions.openHelp(_:)), keyEquivalent: "")
+        m.addItem(withTitle: SupportActions.reportBugTitle, action: #selector(SupportActions.reportBugFromMenu(_:)),
+                  keyEquivalent: "")
+        m.addItem(withTitle: SupportActions.copyDiagnosticsTitle,
+                  action: #selector(SupportActions.copyDiagnosticsFromMenu(_:)), keyEquivalent: "")
         return m
     }
 }
