@@ -793,6 +793,31 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     #expect(replayed.map(\.text) == ["\u{B4}"])
 }
 
+/// #137: the reset before the paste goes through `reset` (Use Default in Pages, no popover),
+/// the picture shift through the popover. No fixed paste wait by default.
+@MainActor
+@Test func theResetBeforeThePasteUsesUseDefault() async throws {
+    final class Recorder: BaselineShifting {
+        var calls: [String] = []
+        func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+            calls.append("apply \(points)")
+            return ("0 pt", "0 pt")
+        }
+        func reset(pid: pid_t) throws -> String {
+            calls.append("reset")
+            return "Use Default"
+        }
+    }
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let r = Recorder()
+    f.host.shifter = r
+    let p = try pdf("x")
+    try await f.host.commit(p)
+    #expect(r.calls == ["reset", "apply \(-p.descent)"])
+    #expect(PagesHost(app: .current).pasteSettle == 0)
+}
+
 // MARK: Pages-safe LaTeX (#130)
 
 @MainActor
