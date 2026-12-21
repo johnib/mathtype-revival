@@ -51,15 +51,21 @@ func aRefusedOpenRecordsItsReason(reason: OpenRefusedReason) throws {
 }
 
 /// The span's duration is the time the app logs as "editor key after" (#319): both are read
-/// at the key window.
+/// at the key window. The thread can be preempted between the two reads (#402): the order of
+/// the reads is checked, not a 1 ms window.
 @Test func theOpenSpanLastsUntilTheEditorIsKey() throws {
     var logged: Duration = .zero
+    var afterEnd: Duration = .zero
     let r = try #require(trace { open in
         Thread.sleep(forTimeInterval: 0.03)
         logged = open.elapsed
+        Thread.sleep(forTimeInterval: 0.01) // a preemption between the log and the end
         open.endOpen(keysReplayed: 0)
+        afterEnd = open.elapsed
     })
-    #expect(abs((r.duration - logged) / .milliseconds(1)) < 1)
+    #expect(logged >= .milliseconds(30))
+    #expect(logged <= r.duration)
+    #expect(r.duration <= afterEnd)
 }
 
 /// A set after the end is not recorded.
