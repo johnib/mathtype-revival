@@ -97,6 +97,7 @@ private func commit(into p: Paragraph, target: PagesHost.Target? = nil, selected
     host.shifter = p
     host.keyboardHold = FakeHold()
     host.dialogs = FakeDialogs()
+    host.textCaret = FakeCaret()
     host.pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { host.pasteboard.releaseGlobally() }
     host.isTrusted = { true }

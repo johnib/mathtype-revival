@@ -21,6 +21,9 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     case selectionNotOnlyEquation
     /// Pages shows a sheet or dialog: nothing was pasted (#180).
     case pagesShowsDialog
+    /// Pages has no text insertion point (nothing selected): a paste would make a floating
+    /// object. Nothing was pasted (#449).
+    case noTextCaret
     /// Pages did not handle the commit's keys in time: nothing was pasted (#188).
     case keysNotHandled
     /// Another app came to the front during the commit: its keys stopped there (#191).
@@ -65,6 +68,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .keysNotHandled: "Pages did not answer in time (it is busy); nothing was pasted. Close the editor again in a moment"
         case .insertNotConfirmed: "Pages did not answer in time (it is busy); the equation may not be in the document. Check the text, then close the editor again"
         case .pagesShowsDialog: "Pages shows a dialog; nothing was pasted. Close the dialog in Pages, then close the editor again"
+        case .noTextCaret: "Pages has no insertion point in the text; nothing was pasted. Click in the text in Pages where the equation goes, then close the editor again"
         case .pagesShowedDialogDuringInsert:
             "Pages showed a dialog during the paste; the equation may not be in the document. Close the dialog, check the text, then close the editor again"
         case .insertedButNotFinished(let stage, let cause): "the equation is in the document, but " + Self.unfinished(stage, cause)
@@ -128,6 +132,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .equationTextNotTaken: .equationTextNotTaken
         case .selectionNotOnlyEquation: .selectionNotOnlyEquation
         case .pagesShowsDialog: .pagesShowsDialog
+        case .noTextCaret: .noTextCaret
         case .keysNotHandled: .keysNotHandled
         case .pagesLostFront(let pasted): pasted ? .pagesLostFrontPasted : .pagesLostFront
         case .insertNotConfirmed: .insertNotConfirmed
@@ -143,7 +148,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     public var outcome: FlowOutcome {
         switch self {
         case .hotKeyRegistration, .noAccessibilityPermission, .pagesNotRunning, .pagesNotFrontmost,
-             .noPagesWindow, .pagesShowsDialog, .selectionNotOnlyEquation, .unsupportedInPagesEquation:
+             .noPagesWindow, .pagesShowsDialog, .noTextCaret, .selectionNotOnlyEquation, .unsupportedInPagesEquation:
             .refused
         case .pasteboardWrite, .eventCreation, .axElementNotFound, .axTimeout, .axCall, .valueMismatch,
              .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer:
@@ -159,7 +164,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     public var userFixable: Bool {
         switch self {
         case .noAccessibilityPermission, .pagesNotRunning, .pagesNotFrontmost, .noPagesWindow,
-             .pagesShowsDialog, .pagesShowedDialogDuringInsert, .selectionNotOnlyEquation,
+             .pagesShowsDialog, .noTextCaret, .pagesShowedDialogDuringInsert, .selectionNotOnlyEquation,
              .unsupportedInPagesEquation:
             true
         default:

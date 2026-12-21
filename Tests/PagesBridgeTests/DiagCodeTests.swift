@@ -18,6 +18,7 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
     case .noPagesWindow: ("no_pages_window", 203)
     case .pagesShowsDialog: ("pages_shows_dialog", 204)
     case .pasteboardWrite: ("pasteboard_write", 205)
+    case .noTextCaret: ("no_text_caret", 206)
     case .keysNotHandled: ("keys_not_handled", 301)
     case .noCopyAnswer: ("no_copy_answer", 302)
     case .selectionChanged: ("selection_changed", 303)
@@ -55,7 +56,7 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
 /// A code is its name and nothing else: each one comes back from its raw value alone, so no
 /// case carries a value (that could hold user content).
 @Test func noErrorCodeCarriesAValue() {
-    #expect(DiagCode.allCases.count == 28)
+    #expect(DiagCode.allCases.count == 29)
     for c in DiagCode.allCases { #expect(DiagCode(rawValue: c.rawValue) == c) }
     for o in FlowOutcome.allCases { #expect(FlowOutcome(rawValue: o.rawValue) == o) }
     #expect(FlowOutcome.allCases.map(\.rawValue)
@@ -86,6 +87,8 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
      "Pages' equation field did not take the LaTeX (it reads 3 characters, expected 16)"),
     (.selectionNotOnlyEquation, .selectionNotOnlyEquation, .refused, true,
      "the selection has more than the equation in it"),
+    (.noTextCaret, .noTextCaret, .refused, true,
+     "Pages has no insertion point in the text; nothing was pasted. Click in the text in Pages where the equation goes, then close the editor again"),
     (.pagesShowsDialog, .pagesShowsDialog, .refused, true,
      "Pages shows a dialog; nothing was pasted. Close the dialog in Pages, then close the editor again"),
     (.keysNotHandled, .keysNotHandled, .nothingInserted, false,
