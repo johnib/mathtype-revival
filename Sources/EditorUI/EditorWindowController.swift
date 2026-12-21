@@ -123,11 +123,21 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// window offscreen, where `window.isVisible` stays false (#86).
     public private(set) var isOpen = false
 
+    /// Out of the way, with its equation, not closed (#192): the next open shows it again.
+    public private(set) var isParked = false
+
+    /// Hides the window without a close or commit, so a Pages dialog behind it can be seen.
+    public func park() {
+        isParked = true
+        window?.orderOut(nil)
+    }
+
     /// False for a close by `closeWithoutCommit`.
     private var commitsOnClose = true
 
     public override func showWindow(_ sender: Any?) {
         isOpen = true
+        isParked = false
         commitsOnClose = true
         if let window { Presentation.presenter.show(window) }
         window?.makeFirstResponder(equationView)
@@ -467,6 +477,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     public func windowWillClose(_ notification: Notification) {
         isOpen = false
+        isParked = false
         unbindMenuTargets()
         let pdf = currentPDF()
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).

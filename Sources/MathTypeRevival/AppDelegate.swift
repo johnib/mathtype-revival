@@ -122,8 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func hotKeyPressed() {
         let front = NSWorkspace.shared.frontmostApplication
         note("hot key Cmd+E (front: \(front?.bundleIdentifier ?? "none"))")
-        if let editor, editor.window?.isVisible == true {
-            note("editor already open: bring it to the front")
+        if let editor, editor.window?.isVisible == true || editor.isParked {
+            note(editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
             openEditor(returnTo: front, host: editor.host)
             return
         }
@@ -141,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self else { return }
             // A Close and Return may still be pasting into Pages: let it finish first.
             await self.editor?.commitTask?.value
-            if let editor = self.editor, editor.window?.isVisible == true {
+            if let editor = self.editor, editor.window?.isVisible == true || editor.isParked {
                 // That commit failed and the editor came back (#75).
                 self.openEditor(returnTo: front, host: editor.host)
                 return
@@ -204,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func newEquation(_ sender: Any?) {
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = NSWorkspace.shared.frontmostApplication
-        if let editor, editor.window?.isVisible == true {
+        if let editor, editor.window?.isVisible == true || editor.isParked {
             openEditor(returnTo: nil, host: editor.host)
             return
         }
@@ -406,7 +406,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         present(alert, on: c) { r in
             // Pages' dialog can be behind the editor (#190): Pages to the front shows it.
             if spec.firstButtonShowsPages, r == .alertFirstButtonReturn, let pages, !pages.isTerminated {
-                Activation.yieldAndActivate(pages)
+                // Out of the way, with its equation; Cmd+E brings it back (#192).
+                c?.park()
+                Activation.yieldAndActivate(pages, allWindows: true)
+                note("editor parked to show the Pages dialog")
             }
         }
     }

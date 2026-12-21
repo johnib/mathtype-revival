@@ -148,4 +148,25 @@ final class FailingHost: EquationHost {
     await c.commitTask?.value
     #expect(host.log == ["willCommit", "commit", "willCommit(close)", "close", "commit"])
 }
+
+/// #192: "Show the Dialog in Pages" brought Pages forward, but the editor stayed above its
+/// window and the dialog stayed hidden. The editor is parked: out of the way, with its
+/// equation, still open (not closed, no commit), and the next open shows it again.
+@MainActor
+@Test func aParkedEditorKeepsItsEquationAndComesBack() async {
+    let host = GatedHost()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.park()
+    #expect(c.isParked)
+    #expect(c.isOpen)
+    #expect(c.window?.isVisible == false)
+    #expect(host.started == 0) // no commit
+    #expect(!c.equationView.state.equation.root.items.isEmpty)
+    c.showWindow(nil)
+    #expect(!c.isParked)
+    c.window?.orderOut(nil)
+}
 }
