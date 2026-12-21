@@ -46,9 +46,10 @@ public enum StatusText {
     /// The Color area's swatch; the window draws it in the color.
     public static let swatch = "■"
 
-    /// Points with at most one decimal: 12, 6.96 -> 7, 10.5.
-    static func format(_ points: Double) -> String {
+    /// Points with at most one decimal, in the user's number format (#297): 12, 6.96 -> 7, 10.5
+    /// (10,5 in German).
+    static func format(_ points: Double, locale: Locale = .current) -> String {
         let r = (points * 10).rounded() / 10
-        return r == r.rounded() ? String(Int(r)) : String(format: "%.1f", r)
+        return r.formatted(.number.locale(locale).precision(.fractionLength(0...1)).grouping(.never))
     }
 }
