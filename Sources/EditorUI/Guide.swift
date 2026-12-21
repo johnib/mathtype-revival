@@ -197,10 +197,21 @@ public enum GuideMarkdown {
 /// The Help window: the guide's HTML in a web view that loads nothing else. Web links open in
 /// the browser; links inside the page scroll it.
 @MainActor
-final class GuideWindowController: NSWindowController, WKNavigationDelegate {
+final class GuideWindowController: NSWindowController, WKNavigationDelegate, NSWindowDelegate {
     static var shared: GuideWindowController?
 
     let webView: WKWebView
+    /// The app that was in front before Help (the menu click activates us first, #397).
+    var returnApp: NSRunningApplication?
+    /// Gives the front back to `app` when Help closes (tests replace it).
+    var giveFrontBack: @MainActor (NSRunningApplication) -> Void = { app in
+        NSApp.yieldActivation(to: app)
+        app.activate(from: .current)
+    }
+    /// Whether another window of ours stays (the editor): then the front stays ours.
+    var otherWindowStays: @MainActor (NSWindow?) -> Bool = { help in
+        NSApp.windows.contains { $0 !== help && $0.isVisible && $0.canBecomeMain }
+    }
 
     init() {
         let config = WKWebViewConfiguration()
@@ -213,6 +224,7 @@ final class GuideWindowController: NSWindowController, WKNavigationDelegate {
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("MTRGuideWindow")
         super.init(window: window)
+        window.delegate = self
         webView.navigationDelegate = self
         webView.setAccessibilityLabel("\(AppInfo.name) Help")
     }
@@ -220,11 +232,21 @@ final class GuideWindowController: NSWindowController, WKNavigationDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(html: String) {
+    func show(html: String, returnTo app: NSRunningApplication? = FrontAppTracker.shared.lastOther) {
+        if window?.isVisible != true { returnApp = app }
         webView.loadHTMLString(html, baseURL: nil)
         if window?.isVisible != true { window?.center() }
         NSApp.activate()
         showWindow(nil)
+    }
+
+    /// Help closed and no window of ours is left: give the front back at once to the app that
+    /// was there before. Left to macOS, the hand-over came late (and to another app, #410),
+    /// and the first click on the menu-bar icon in that time did not open its menu.
+    func windowWillClose(_ notification: Notification) {
+        guard let app = returnApp, !app.isTerminated, app != .current, !otherWindowStays(window) else { return }
+        returnApp = nil
+        giveFrontBack(app)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -237,5 +259,30 @@ final class GuideWindowController: NSWindowController, WKNavigationDelegate {
         }
         // The page itself (about:blank) and anchors inside it.
         decisionHandler(action.navigationType == .other || action.request.url?.fragment != nil ? .allow : .cancel)
+    }
+}
+
+/// The last app other than ours that came to the front: where Help returns the front (#410).
+/// The menu-bar click makes us active before Help opens, so the front app then is us.
+@MainActor
+public final class FrontAppTracker {
+    static let shared = FrontAppTracker()
+    /// Starts watching (the app calls it at launch, before any menu click).
+    public static func start() { _ = shared }
+    private(set) var lastOther: NSRunningApplication?
+    private var observer: NSObjectProtocol?
+
+    init(center: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+        let front = NSWorkspace.shared.frontmostApplication
+        if front != .current { lastOther = front }
+        observer = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                      queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated { self?.activated(app) }
+        }
+    }
+
+    func activated(_ app: NSRunningApplication?) {
+        if let app, app != .current { lastOther = app }
     }
 }

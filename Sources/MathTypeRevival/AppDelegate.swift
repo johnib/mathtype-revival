@@ -54,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // The send gate (#314): with no key, no consent or any off switch, nothing is sent.
         telemetryOff = Telemetry.install()
+        // Where Help gives the front back when it closes (#410).
+        FrontAppTracker.start()
         // Main-thread stalls over 1 s, with the flow phase (#324): the log and the local file,
         // and telemetry only through the gate.
         StallWatchdog.shared.start()
