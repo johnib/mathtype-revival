@@ -195,11 +195,14 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     let lower = try #require(r.frame(for: path((0, 1))))
     #expect(lower.size == .sub)
     // The same three characters side by side at the Subscript size, with no space between them.
+    // The italics correction of i before = stays (#171).
     let tight = ["i", "=", "1"].map { engine.layout(Slot(text: $0, size: .sub)).width }.reduce(0, +)
+        + engine.italicCorrection(Char("i"), style: .variable, in: .sub)
     #expect(close(lower.width, tight), "i=1 in a limit: \(lower.width), unspaced: \(tight)")
     // A full-size slot keeps its relation spaces.
     let full = engine.layout(Slot(text: "i=1")).width
     let fullTight = ["i", "=", "1"].map { engine.layout(Slot(text: $0)).width }.reduce(0, +)
+        + engine.italicCorrection(Char("i"), style: .variable, in: .full)
     #expect(close(full, fullTight + 2 * engine.spacing.relation * 12 / 100))
 }
 
@@ -246,4 +249,53 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     #expect(close(x.glyphs[0].origin.x - x.runs[0].advance, start.glyphs[0].origin.x + engine.spacing.beforeBigOperator * 12 / 100))
     let rel = engine.layout(eq(.char(Char("=")), tpl(.bigOperator(.integral, .none), Slot(text: "f"))))
     #expect(close(rel.glyphs[0].origin.x - rel.runs[0].advance, start.glyphs[0].origin.x + engine.spacing.relation * 12 / 100))
+}
+
+// #173: the → assembly abutted the arrow head on the extender with no overlap (the head's start
+// connector is 0), so a hairline showed at high zoom. Each part's ink overlaps the next one.
+@Test func stretchedArrowPartsOverlap() {
+    for kind in ArrowKind.allCases {
+        let r = engine.layout(eq(tpl(.labeledArrow(kind, .upper), Slot(text: "\u{394}"))))
+        for g in r.glyphs where g.construction.isAssembly {
+            var inks: [CGRect] = []
+            for part in g.construction.glyphs {
+                var glyph = part.glyph
+                let b = CTFontGetBoundingRectsForGlyphs(g.font.ctFont, .horizontal, &glyph, nil, 1)
+                inks.append(b.offsetBy(dx: g.origin.x + part.offset, dy: g.origin.y))
+            }
+            for k in 1..<inks.count {
+                let overlap = Double(inks[k - 1].maxX - inks[k].minX)
+                #expect(overlap >= 0.05, "\(kind): parts \(k - 1)-\(k) overlap \(overlap) pt")
+            }
+        }
+    }
+}
+
+// #171 item 3: the arrow over an italic F sat on the box center, left of the slanted letter.
+// Marks and accents over an italic letter center on its MATH top accent attachment.
+@Test func accentsOverItalicLettersCenterOnTheTopAccentAttachment() throws {
+    for letter in ["F", "A", "V", "x", "f", "\u{3B4}"] as [Unicode.Scalar] {
+        let style = Slot(items: [.char(Char(letter))]).resolved()[0].style
+        let attach = try #require(engine.topAccentAttachment(Char(letter), style: style, points: 12))
+        // A char embellishment (Embellishments palette, over right arrow and hat).
+        for mark in [Embellishment.rightArrow, .hat] {
+            let r = engine.layout(eq(.char(Char(letter, embellishments: [mark]))))
+            let mid = Double(try #require(r.glyphs.first).bounds.midX)
+            #expect(abs(mid - attach) < 0.01, "\(letter) \(mark): mark center \(mid), attachment \(attach)")
+        }
+        // An accent template over the one letter (Cmd+Shift+Hyphen style hat, over arrow).
+        for kind in [AccentKind.hat, .overRightArrow] {
+            let r = engine.layout(eq(tpl(.accent(kind), Slot(items: [.char(Char(letter))]))))
+            let slot = try #require(r.frame(for: path((0, 0))))
+            let mid = Double(try #require(r.glyphs.first).bounds.midX)
+            #expect(abs(mid - (slot.origin.x + attach)) < 0.01, "\(letter) \(kind): accent center \(mid)")
+        }
+    }
+    // The slanted capitals lean right: the attachment is right of the ink center.
+    for letter in ["F", "A"] as [Unicode.Scalar] {
+        let r = engine.layout(eq(.char(Char(letter))))
+        let ink = CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds)
+        let attach = try #require(engine.topAccentAttachment(Char(letter), style: .variable, points: 12))
+        #expect(attach > Double(ink.midX) + 0.2, "\(letter)")
+    }
 }
