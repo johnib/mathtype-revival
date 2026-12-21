@@ -54,14 +54,26 @@ public struct PagesEquationDialog: NativeEquationDialog {
             let b = Self.findDialog(in: app)?.insert
             return (b?.value(kAXEnabledAttribute) as? Bool) == true ? b : nil
         }
-        try insert.perform(kAXPressAction, "Insert")
-        do {
-            try await wait("equation dialog to close", timeout: timeout) { Self.findDialog(in: app) == nil ? true : nil }
-        } catch {
-            throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
-        }
+        try await Self.pressInsert(press: { try insert.perform(kAXPressAction, "Insert") },
+                                   dialogClosed: {
+            (try? await wait("equation dialog to close", timeout: timeout) { Self.findDialog(in: app) == nil ? true : nil }) != nil
+        })
         // Never the LaTeX itself: the log is for the steps, not the user's content (#189).
         log?("native equation inserted: \(latex.count) characters of LaTeX")
+    }
+
+    /// Presses Insert; the dialog closing says the equation went in. Pages can do the press and
+    /// still answer kAXErrorCannotComplete (-25204, seen on screen 3 of 3 times): then the
+    /// dialog decides too, else the equation went in and the app said it did not (#245).
+    static func pressInsert(press: () throws -> Void, dialogClosed: () async -> Bool) async throws {
+        do {
+            try press()
+        } catch PagesBridgeError.axCall(_, .cannotComplete) {
+            // No answer in time; the press may still have been done.
+        }
+        guard await dialogClosed() else {
+            throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
+        }
     }
 
     public static let cancelButtonTitle = "Cancel"
