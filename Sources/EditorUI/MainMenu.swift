@@ -75,6 +75,13 @@ public enum MainMenu {
         }
         zoom.addItem(withTitle: otherZoomTitle, action: #selector(EditorWindowController.otherZoom(_:)), keyEquivalent: "")
         m.addItem(submenuItem(zoom, title: zoomTitle))
+        // Show All (Shift+Cmd+Y) and Show Nesting (Shift+Cmd+N), after Zoom (MN7, #220).
+        let all = m.addItem(withTitle: showAllTitle, action: #selector(EditorWindowController.toggleShowAll(_:)),
+                            keyEquivalent: "y")
+        all.keyEquivalentModifierMask = [.command, .shift]
+        let nesting = m.addItem(withTitle: showNestingTitle, action: #selector(EditorWindowController.toggleShowNesting(_:)),
+                                keyEquivalent: "n")
+        nesting.keyEquivalentModifierMask = [.command, .shift]
         // The toolbar parts, the whole toolbar and the ruler, with Cmd+Option keys (#159).
         m.addItem(.separator())
         for (i, part) in ToolbarPart.allCases.enumerated() {
@@ -92,6 +99,8 @@ public enum MainMenu {
         return m
     }
 
+    public static let showAllTitle = "Show All"
+    public static let showNestingTitle = "Show Nesting"
     public static let toolbarTitle = "Toolbar"
     public static let rulerTitle = "Ruler"
 
@@ -155,11 +164,16 @@ public enum MainMenu {
         m.addItem(withTitle: "Align At Bottom", action: #selector(EquationView.alignAtBottom(_:)), keyEquivalent: "")
         m.addItem(.separator())
         m.addItem(submenuItem(ColorMenu.menu(), title: ColorMenu.title))
+        m.addItem(withTitle: lineSpacingTitle, action: #selector(EquationView.lineSpacing(_:)), keyEquivalent: "")
         let matrix = NSMenu(title: "Matrix")
         for (title, action) in matrixItems { matrix.addItem(withTitle: title, action: action, keyEquivalent: "") }
         matrix.insertItem(.separator(), at: 4)
         matrix.insertItem(.separator(), at: 7)
         m.addItem(submenuItem(matrix, title: "Matrix"))
+        // Fence Alignment…, Inline Equation, Reset Nudge (6.x Format menu, DM picture; #219).
+        m.addItem(withTitle: fenceAlignmentTitle, action: #selector(EquationView.fenceAlignment(_:)), keyEquivalent: "")
+        m.addItem(withTitle: inlineEquationTitle, action: #selector(EquationView.toggleInlineEquation(_:)), keyEquivalent: "")
+        m.addItem(withTitle: resetNudgeTitle, action: #selector(EquationView.resetNudge(_:)), keyEquivalent: "")
         // Define Spacing… comes last (M3).
         m.addItem(.separator())
         let tail = StyleSizeMenus.formatMenu()
@@ -169,6 +183,11 @@ public enum MainMenu {
         }
         return m
     }
+
+    public static let lineSpacingTitle = "Line Spacing…"
+    public static let fenceAlignmentTitle = "Fence Alignment…"
+    public static let inlineEquationTitle = "Inline Equation"
+    public static let resetNudgeTitle = "Reset Nudge"
 
     /// Format > Matrix items, in menu order, with the MathType shortcut text.
     public static let matrixItems: [(String, Selector)] = [

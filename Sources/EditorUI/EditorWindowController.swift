@@ -81,6 +81,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView.layoutEngine = settings.layout
         equationView.zoom = settings.zoom
         equationView.workspacePreferences = settings.workspacePreferences
+        equationView.fenceDefaults = settings.fenceDefaults
+        equationView.showAll = settings.workspace.showAll
+        equationView.showNesting = settings.workspace.showNesting
         equationScrollView = EquationScrollView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h),
                                                 equationView: equationView)
         equationScrollView.autoresizingMask = [.width, .height]
@@ -101,6 +104,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         super.init(window: window)
 
         equationView.onChange = { [weak self] _ in self?.updateStatus() }
+        equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
         equationView.onCopy = { [weak self] pdf, equation in
             guard let self else { return }
@@ -170,6 +174,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(EquationView.alignAtCenter(_:)), #selector(EquationView.alignAtBottom(_:)),
         #selector(EquationView.addRowAbove(_:)),
         #selector(EquationView.setColorFromMenu(_:)), #selector(EquationView.otherColor(_:)),
+        #selector(EquationView.lineSpacing(_:)), #selector(EquationView.fenceAlignment(_:)),
+        #selector(EquationView.toggleInlineEquation(_:)), #selector(EquationView.resetNudge(_:)),
         #selector(EquationView.addRowBelow(_:)), #selector(EquationView.addColumnLeft(_:)),
         #selector(EquationView.addColumnRight(_:)), #selector(EquationView.deleteRow(_:)),
         #selector(EquationView.deleteColumn(_:)), #selector(EquationView.changeMatrix(_:)),
@@ -181,6 +187,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(defineStyles(_:)), #selector(defineSizes(_:)), #selector(defineSpacing(_:)),
         #selector(setZoomFromMenu(_:)), #selector(otherZoom(_:)),
         #selector(toggleToolbarPart(_:)), #selector(toggleToolbar(_:)), #selector(toggleRuler(_:)),
+        #selector(toggleShowAll(_:)), #selector(toggleShowNesting(_:)),
         #selector(loadFactoryPreferences(_:)), #selector(loadPreferencesForNewEquations(_:)),
         #selector(savePreferencesForNewEquations(_:)),
         #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)),
@@ -243,6 +250,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func alignLeft(_ sender: Any?) { route(#selector(EquationView.alignLeft(_:)), sender) }
     @objc public func alignCenter(_ sender: Any?) { route(#selector(EquationView.alignCenter(_:)), sender) }
     @objc public func alignRight(_ sender: Any?) { route(#selector(EquationView.alignRight(_:)), sender) }
+    @objc public func lineSpacing(_ sender: Any?) { route(#selector(EquationView.lineSpacing(_:)), sender) }
+    @objc public func fenceAlignment(_ sender: Any?) { route(#selector(EquationView.fenceAlignment(_:)), sender) }
+    @objc public func toggleInlineEquation(_ sender: Any?) { route(#selector(EquationView.toggleInlineEquation(_:)), sender) }
+    @objc public func resetNudge(_ sender: Any?) { route(#selector(EquationView.resetNudge(_:)), sender) }
     @objc public func setColorFromMenu(_ sender: NSMenuItem) { route(#selector(EquationView.setColorFromMenu(_:)), sender) }
     @objc public func otherColor(_ sender: Any?) { route(#selector(EquationView.otherColor(_:)), sender) }
     @objc public func alignAtEquals(_ sender: Any?) { route(#selector(EquationView.alignAtEquals(_:)), sender) }
@@ -330,9 +341,26 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         setWorkspace(w)
     }
 
-    /// Shows the toolbar parts and the ruler of `workspace` and keeps it for the next window.
+    /// View > Show All (Shift+Cmd+Y): MathType spaces in gray, in the editor only (#220).
+    @objc public func toggleShowAll(_ sender: Any?) {
+        var w = settings.workspace
+        w.showAll.toggle()
+        setWorkspace(w)
+    }
+
+    /// View > Show Nesting (Shift+Cmd+N): gray, recessed slot backgrounds, in the editor only (#220).
+    @objc public func toggleShowNesting(_ sender: Any?) {
+        var w = settings.workspace
+        w.showNesting.toggle()
+        setWorkspace(w)
+    }
+
+    /// Shows the toolbar parts, the ruler and the Show modes of `workspace` and keeps it for the
+    /// next window.
     public func setWorkspace(_ workspace: EditorSettings.Workspace) {
         settings.setWorkspace(workspace)
+        equationView.showAll = workspace.showAll
+        equationView.showNesting = workspace.showNesting
         layoutChrome()
     }
 
@@ -458,6 +486,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             item.state = settings.workspace.toolbar ? .on : .off
         case #selector(toggleRuler(_:)):
             item.state = settings.workspace.ruler ? .on : .off
+        case #selector(toggleShowAll(_:)):
+            item.state = settings.workspace.showAll ? .on : .off
+        case #selector(toggleShowNesting(_:)):
+            item.state = settings.workspace.showNesting ? .on : .off
         default: break
         }
         return openDialog == nil

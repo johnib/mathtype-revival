@@ -85,6 +85,7 @@ struct EquationGenerator {
             c.embellishments = (0..<rng.int(1...3)).map { _ in rng.pick(Embellishment.allCases) }
         }
         if rng.chance(0.1) { c.color = rng.pick(Self.colors) }
+        if rng.chance(0.05) { c.nudge = Nudge(dx: Double(rng.int(-4...4)) / 2, dy: Double(rng.int(-4...4)) / 2) }
         return c
     }
 
@@ -129,6 +130,9 @@ struct EquationGenerator {
         if case .matrix(let r, _) = k, rng.chance(0.3) { rows = (0..<r).map { _ in rng.pick(RowAlignment.allCases) } }
         var t = Template(kind: k, slots: slots, alignments: alignments, verticalAlignment: vertical, rowAlignments: rows)
         if rng.chance(0.1) { t.color = rng.pick(Self.colors) }
+        if rng.chance(0.05) { t.nudge = Nudge(dx: 1, dy: -1) }
+        if t.kind.isFence, rng.chance(0.3) { t.fenceAlignment = rng.pick(FenceAlignment.allCases) }
+        if case .pile = t.kind, rng.chance(0.3) { t.slots[t.slots.count - 1].lineSpacing = Double(rng.int(50...300)) }
         // Matrix dialog: equal sizes and partition lines.
         if case .matrix(let r, let c) = k, rng.chance(0.3) {
             t.equalColumnWidths = rng.chance(0.5)

@@ -94,7 +94,7 @@ public final class EditorSettings {
                                              .vectorMatrix, .number, .extraMath, .user1, .user2]
 
     /// Mac defaults (Define Styles, Mac 5.x picture); Extra Math is STIX Two Math in place of MT Extra.
-    public static let factoryStyles: [Style: StyleFont] = [
+    nonisolated public static let factoryStyles: [Style: StyleFont] = [
         .text: StyleFont("Times"), .function: StyleFont("Times"), .variable: StyleFont("Times", italic: true),
         .lcGreek: StyleFont("Symbol", italic: true), .ucGreek: StyleFont("Symbol"), .symbol: StyleFont("Symbol"),
         .vectorMatrix: StyleFont("Times", bold: true), .number: StyleFont("Times"),
@@ -119,6 +119,7 @@ public final class EditorSettings {
     static let spacingKey = "MTRDefineSpacing"
     static let zoomKey = "MTRZoom"
     static let functionsKey = "MTRFunctionsRecognized"
+    static let fenceDefaultsKey = "MTRFenceDefaults"
     static let workspaceKey = "MTRWorkspace"
     static let selectedTabKey = "MTRSelectedTab"
 
@@ -152,7 +153,22 @@ public final class EditorSettings {
         public var parts: Set<ToolbarPart> = Set(ToolbarPart.allCases)
         public var toolbar = true
         public var ruler = true
+        /// View > Show All and View > Show Nesting (#220); off by default.
+        public var showAll = false
+        public var showNesting = false
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case parts, toolbar, ruler, showAll, showNesting }
+
+        /// A key that an older version did not write keeps its default.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            parts = try c.decodeIfPresent(Set<ToolbarPart>.self, forKey: .parts) ?? Set(ToolbarPart.allCases)
+            toolbar = try c.decodeIfPresent(Bool.self, forKey: .toolbar) ?? true
+            ruler = try c.decodeIfPresent(Bool.self, forKey: .ruler) ?? true
+            showAll = try c.decodeIfPresent(Bool.self, forKey: .showAll) ?? false
+            showNesting = try c.decodeIfPresent(Bool.self, forKey: .showNesting) ?? false
+        }
     }
 
     /// The tab of the tabbed bars in front (0 = Algebra), kept for the next equation (#172).
@@ -255,6 +271,14 @@ public final class EditorSettings {
             defaults.set(functionNames, forKey: Self.functionsKey)
         }
         onChange?()
+    }
+
+    /// Fence Alignment for new fence templates (Format > Fence Alignment…, #219).
+    public private(set) var fenceDefaults = FenceDefaults()
+
+    public func setFenceDefaults(_ new: FenceDefaults) {
+        fenceDefaults = new
+        defaults.set(try? JSONEncoder().encode(new), forKey: Self.fenceDefaultsKey)
     }
 
     /// Sets the zoom (clamped to `zoomRange`) and keeps it in user defaults.
@@ -398,6 +422,9 @@ public final class EditorSettings {
         if let tab = defaults.object(forKey: Self.selectedTabKey) as? Int, tab >= 0 { selectedTab = tab }
         if let names = defaults.stringArray(forKey: Self.functionsKey) {
             functionNames = AutoStyle.sortedFunctions(names.filter(AutoStyle.isValidFunctionName))
+        }
+        if let data = defaults.data(forKey: Self.fenceDefaultsKey), let f = try? JSONDecoder().decode(FenceDefaults.self, from: data) {
+            fenceDefaults = f
         }
         if let data = defaults.data(forKey: Self.workspaceKey), let w = try? JSONDecoder().decode(Workspace.self, from: data) {
             workspace = w

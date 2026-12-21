@@ -46,11 +46,11 @@ public enum MathMLWriter {
         "<mrow><mo fence=\"true\" stretchy=\"true\">\(open)</mo>\(body)<mo fence=\"true\" stretchy=\"true\">\(close)</mo></mrow>"
     }
 
-    /// A whole `<math>` element.
-    /// `functions`: Preferences > Functions Recognized (#222).
-    public static func mathML(_ equation: Equation, display: Bool = false,
+    /// A whole `<math>` element. `display` nil: the equation's Format > Inline Equation (#219). `functions`: Preferences >
+    /// Functions Recognized (#222).
+    public static func mathML(_ equation: Equation, display: Bool? = nil,
                               functions: [String] = AutoStyle.functionNames) -> String {
-        AutoStyle.$recognized.withValue(functions) { mathMLElement(equation, display: display) }
+        AutoStyle.$recognized.withValue(functions) { mathMLElement(equation, display: display ?? !equation.isInline) }
     }
 
     static func mathMLElement(_ equation: Equation, display: Bool) -> String {
