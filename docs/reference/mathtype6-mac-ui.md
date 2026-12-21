@@ -402,6 +402,7 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 19 | Format > Color menu (#164) | Black, Red, Green, Blue, Cyan, Magenta, Yellow as pure RGB (#000000, #FF0000, #00FF00, …), then Other… (`ColorMenu.colors`). No Edit Color Menu… | MN7 lists the basic colors, no values |
 | 20 | Define Styles Simple mode (#221) | Opens in Simple when the styles fit the Simple mapping, else Advanced; Greek and math font sets "Symbol and STIX Two Math" (factory) and "STIX Two Math" (`SimpleStyles.fontSets`) | The mapping itself is from the MathType 7 docs (DL7); the open mode and the set list are ours (MT Extra is not ours) |
 | 21 | Define dialogs Help (#221) | The Mac round help button between Factory Settings and Apply; it shows a short text on what the dialog does in this app | 6.x Help opened MathType Help, which we do not copy |
+| 22 | View > Show All / Show Nesting look (#220) | Show All: each MathType space gets a gray box as wide as the space, half the line's ascent high (a zero space: a gray line). Show Nesting: each slot but the top one gets a 10% gray fill with a darker top and left edge, so nested slots are darker. Both kept for the next equation (`Renderer.draw`) | MN7 says what they show (spaces, tabs, alignment marks; gray recessed slot backgrounds) but not the shapes |
 
 ### Screenshots to take on the 6.7h machine
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.
