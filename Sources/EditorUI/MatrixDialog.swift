@@ -49,7 +49,11 @@ public final class MatrixDialog {
             [NSTextField(labelWithString: "Column alignment:"), alignmentPopup],
         ])
         grid.frame = NSRect(x: 0, y: 0, width: 240, height: 86)
-        rowsField.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        // Rows and Columns: the same width, at the same left edge (#167).
+        for field in [rowsField, columnsField] { field.widthAnchor.constraint(equalToConstant: 60).isActive = true }
+        grid.column(at: 0).xPlacement = .trailing
+        grid.column(at: 1).xPlacement = .leading
+        grid.rowAlignment = .firstBaseline
         alert.accessoryView = grid
         alert.window.initialFirstResponder = rowsField
     }
