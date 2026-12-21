@@ -1,0 +1,228 @@
+import AppKit
+import Foundation
+import Testing
+@testable import EditorUI
+
+// #371: Report a Bug sends the report to the relay after the user presses Send. The user never
+// sees or needs GitHub. If the relay cannot be reached, the report waits in a local queue and is
+// sent later. Tests use a fake relay; nothing goes over the network unless MTR_RELAY_URL is set.
+
+private func inputs() -> DiagnosticsReport.Inputs {
+    DiagnosticsReport.Inputs(
+        appVersion: "0.1.0", build: "401", commit: "abc1234", bundleID: "com.example.mathtyperevival",
+        signature: "developer-id", buildKind: "release", macOS: "27.3.0", arch: "arm64",
+        pagesVersion: "16.0", pagesLanguage: "en", pagesRunning: true, accessibility: true,
+        hotKey: "registered", lastErrorReference: "MTR-401", fastInsert: false)
+}
+
+private let install = "8F14E45F-CEEA-467F-A0E6-35B1B6E5C2A1"
+private let redactor = Redactor(home: "/Users/jdoe", user: "jdoe", host: "jdoe-mbp.local")
+
+private func report(_ what: String = "Cmd+E did nothing", diagnostics: String = "## diagnostics") -> BugReport {
+    BugReport.make(whatHappened: what, email: "someone@example.com", diagnostics: diagnostics,
+                   inputs: inputs(), installID: install, redactor: redactor)
+}
+
+/// A fake relay: answers with the next number, or throws the queued errors first.
+final class FakeRelay: ReportTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _bodies: [Data] = []
+    private var errors: [ReportSendError]
+    private var next: Int
+    init(errors: [ReportSendError] = [], first: Int = 42) { self.errors = errors; next = first }
+    var bodies: [Data] { lock.withLock { _bodies } }
+    func failNext(_ e: [ReportSendError]) { lock.withLock { errors = e } }
+    func send(_ body: Data) async throws -> Int {
+        try lock.withLock {
+            _bodies.append(body)
+            if !errors.isEmpty { throw errors.removeFirst() }
+            next += 1
+            return next - 1
+        }
+    }
+}
+
+private func tempDir() -> URL {
+    let d = FileManager.default.temporaryDirectory.appending(path: "mtr-reports-\(UUID().uuidString)")
+    return d
+}
+
+private func queued(_ dir: URL) -> [URL] {
+    ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+        .filter { $0.pathExtension == "json" }
+}
+
+@Test(.noVisibleWindows) func theReportHasOnlyTheRelaysFieldsAndIsRedactedAndCapped() throws {
+    let r = report("crash reading /Users/jdoe/Documents/thesis.pages, token: abc123def",
+                   diagnostics: "[open] /Users/jdoe/x\n" + String(repeating: "y", count: 60_000))
+    let data = try r.encoded()
+    #expect(data.count <= BugReport.maxEncodedBytes)
+    let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    // The relay's schema (relay/src/relay.js FIELDS).
+    #expect(Set(object.keys) == ["schema", "id", "installID", "createdAt", "whatHappened", "email",
+                                 "appVersion", "build", "macOS", "pagesVersion", "lastError", "diagnostics"])
+    #expect(object["schema"] as? Int == 1)
+    #expect(r.whatHappened.contains("~/Documents/thesis.pages"))
+    #expect(!r.whatHappened.contains("jdoe") && !r.whatHappened.contains("abc123def"))
+    #expect(!r.diagnostics.contains("/Users/jdoe"))
+    #expect(r.diagnostics.count <= BugReport.maxDiagnostics)
+    #expect(r.email == "someone@example.com", "the email is the user's own choice: not redacted")
+    #expect(r.lastError == "MTR-401" && r.appVersion == "0.1.0" && r.build == "401")
+    #expect(UUID(uuidString: r.id) != nil)
+    let long = report(String(repeating: "word ", count: 2000))
+    #expect(long.whatHappened.count == BugReport.maxWhatHappened)
+    #expect(report().email != nil)
+    let noEmail = BugReport.make(whatHappened: "x", email: "  ", diagnostics: "d", inputs: inputs(),
+                                 installID: install, redactor: redactor)
+    #expect(noEmail.email == nil)
+}
+
+@Test(.noVisibleWindows) func aSentReportReturnsItsNumberAndLeavesNothingQueued() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let relay = FakeRelay()
+    let outbox = ReportOutbox(directory: dir, transport: relay)
+    #expect(await outbox.submit(report()) == .sent(42))
+    #expect(relay.bodies.count == 1)
+    #expect(queued(dir).isEmpty)
+}
+
+@Test(.noVisibleWindows) func offlineReportsWaitInTheQueueAndAreSentLater() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let relay = FakeRelay(errors: [.network, .retry(503)])
+    let outbox = ReportOutbox(directory: dir, transport: relay)
+    #expect(await outbox.submit(report("first")) == .queued)
+    #expect(queued(dir).count == 1)
+    // The queued file holds the redacted report, nothing more.
+    let saved = try String(contentsOf: try #require(queued(dir).first), encoding: .utf8)
+    #expect(!saved.contains("/Users/jdoe"))
+    // Still failing: stays queued, in order.
+    #expect(await outbox.flush() == [])
+    #expect(queued(dir).count == 1)
+    #expect(await outbox.submit(report("second")) == .sent(42), "a new report goes first")
+    #expect(await outbox.flush() == [43])
+    #expect(queued(dir).isEmpty)
+    #expect(await outbox.pendingCount() == 0)
+}
+
+@Test(.noVisibleWindows) func aRefusedReportIsNotQueued() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let relay = FakeRelay(errors: [.rejected(400)])
+    let outbox = ReportOutbox(directory: dir, transport: relay)
+    #expect(await outbox.submit(report()) == .refused)
+    #expect(queued(dir).isEmpty)
+    // A queued report the relay later refuses is dropped, and the next one still goes.
+    relay.failNext([.network, .network])
+    #expect(await outbox.submit(report("a")) == .queued)
+    #expect(await outbox.submit(report("b")) == .queued)
+    relay.failNext([.rejected(422)])
+    #expect(await outbox.flush() == [42])
+    #expect(queued(dir).isEmpty)
+}
+
+@Test(.noVisibleWindows) func theQueueKeepsAtMostItsLimit() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let relay = FakeRelay(errors: Array(repeating: .network, count: 40))
+    let outbox = ReportOutbox(directory: dir, transport: relay, limit: 5)
+    for i in 0..<8 { #expect(await outbox.submit(report("r\(i)")) == .queued) }
+    #expect(queued(dir).count == 5)
+    relay.failNext([])
+    let sent = await outbox.flush()
+    #expect(sent.count == 5)
+    // The newest five were kept, sent oldest first.
+    let texts = try relay.bodies.suffix(5).map { try JSONDecoder().decode(BugReport.self, from: $0).whatHappened }
+    #expect(texts == ["r3", "r4", "r5", "r6", "r7"], "\(texts)")
+}
+
+@Test(.noVisibleWindows) func theRelayRepliesMapToSentRetryOrRefused() throws {
+    #expect(try RelayTransport.number(status: 201, data: Data(#"{"number":7}"#.utf8)) == 7)
+    for (status, expected) in [(429, ReportSendError.retry(429)), (502, .retry(502)), (503, .retry(503)),
+                               (400, .rejected(400)), (413, .rejected(413)), (404, .rejected(404))] {
+        #expect(throws: expected) { try RelayTransport.number(status: status, data: Data()) }
+    }
+    #expect(throws: ReportSendError.badReply) { try RelayTransport.number(status: 201, data: Data("x".utf8)) }
+    #expect(ReportSendError.rejected(400).retryable == false)
+    #expect(ReportSendError.network.retryable && ReportSendError.notConfigured.retryable)
+}
+
+@Test(.noVisibleWindows) func withoutAnEndpointTheReportWaits() async throws {
+    let t = RelayTransport(endpoint: nil)
+    await #expect(throws: ReportSendError.notConfigured) { try await t.send(Data()) }
+    #expect(RelayTransport.endpoint(info: ["MTRReportEndpoint": "https://r.example/report"])?.absoluteString
+            == "https://r.example/report")
+    #expect(RelayTransport.endpoint(info: ["MTRReportEndpoint": "http://r.example/report"]) == nil, "https only")
+    #expect(RelayTransport.endpoint(info: [:]) == nil)
+}
+
+/// The owner's rule: the user never sees GitHub.
+@MainActor
+@Test(.noVisibleWindows) func noWordOfGitHubInWhatTheUserSees() {
+    let seen = [ReportMessages.sent(12), ReportMessages.queued, ReportMessages.refused,
+                ReportMessages.formTitle, ReportMessages.formText, ReportMessages.whatLabel,
+                ReportMessages.emailLabel, ReportMessages.diagnosticsLabel, ReportMessages.send,
+                SupportActions.reportBugTitle]
+    for s in seen {
+        #expect(!s.localizedCaseInsensitiveContains("github") && !s.localizedCaseInsensitiveContains("issue"), "\(s)")
+    }
+    #expect(ReportMessages.sent(12) == "Thank you. Report #12 was sent.")
+    #expect(ReportMessages.queued == "Your report will be sent when you are online.")
+}
+
+@Test(.ownDefaults, .noVisibleWindows) func theInstallIDIsMadeOnceAndKept() {
+    let d = testDefaults("install")
+    let a = ReportIdentity.installID(defaults: d)
+    #expect(UUID(uuidString: a) != nil)
+    #expect(ReportIdentity.installID(defaults: d) == a)
+}
+
+final class FakeReportEnv: SupportEnvironment {
+    var opened: [URL] = []
+    var clipboard: String?
+    var formAnswer: ReportForm?
+    var formShownWith: String?
+    var told: [String] = []
+    func open(_ url: URL) { opened.append(url) }
+    func copy(_ text: String) { clipboard = text }
+    func preview(_ text: String) -> String? { text }
+    func reportForm(diagnostics: String) -> ReportForm? { formShownWith = diagnostics; return formAnswer }
+    func tell(_ message: String) { told.append(message) }
+}
+
+@MainActor
+@Test(.noVisibleWindows) func reportABugSendsOnlyAfterSendAndSaysThankYou() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let relay = FakeRelay()
+    let env = FakeReportEnv()
+    let support = SupportActions(environment: env, inputs: { inputs() }, logLines: { ["[app] x"] },
+                                 outbox: ReportOutbox(directory: dir, transport: relay),
+                                 installID: { install })
+    // Cancel: nothing sent, nothing said.
+    await support.reportBug()
+    #expect(env.formShownWith?.contains("MTR-401") == true, "the form shows the diagnostics")
+    #expect(relay.bodies.isEmpty && env.told.isEmpty)
+    // Send.
+    env.formAnswer = ReportForm(whatHappened: "It froze", email: "", diagnostics: "edited diagnostics")
+    await support.reportBug()
+    let sent = try JSONDecoder().decode(BugReport.self, from: try #require(relay.bodies.first))
+    #expect(sent.whatHappened == "It froze" && sent.diagnostics == "edited diagnostics" && sent.email == nil)
+    #expect(sent.installID == install)
+    #expect(env.told == ["Thank you. Report #42 was sent."])
+    #expect(env.opened.isEmpty && env.clipboard == nil, "no browser, no clipboard")
+    // Offline: the user hears it will be sent later.
+    relay.failNext([.network])
+    await support.reportBug()
+    #expect(env.told.last == ReportMessages.queued)
+}
+
+/// The live check against `wrangler dev` (relay/): MTR_RELAY_URL=http://127.0.0.1:8787/report.
+@Test(.noVisibleWindows, .enabled(if: ProcessInfo.processInfo.environment["MTR_RELAY_URL"] != nil))
+func liveRelaySend() async throws {
+    let url = try #require(URL(string: ProcessInfo.processInfo.environment["MTR_RELAY_URL"]!))
+    let t = RelayTransport(endpoint: url)
+    let n = try await t.send(try report("live check from the Swift test").encoded())
+    #expect(n > 0)
+}
