@@ -417,7 +417,7 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 34 | TeX entry (#249) | Off by default. A typed backslash starts it; the TeX shows in the status bar; Return (or Tab) reads it into the equation as one undo step, Escape drops it, Delete takes back a character. Paste reads plain text with TeX markup (\, ^, _, {) as TeX when it is on. Reader: letters, digits, operators, Greek, the writer's symbols, \frac, ^ _, \sqrt[n], \sum \prod \int with limits (one atom as the operand), \left \right; unknown commands stay as text (`TeXReader`) | DL7 names only the check box; MathType has "Toggle TeX" (Alt+\) and TeX paste, not the 6.x key flow |
 | 35 | TeX entry and big operators (#305) | A sum, integral or product takes the next atom with its own scripts as its operand (`\sum x^2` is the sum of x²); TeX that ends with one leaves the insertion point at the end of its operand | TeX has no operand; MathType's template puts the insertion point in its slot |
 
-### Screenshots to take on the 6.7h machine
+### Screenshots to take on a Mac with MathType 6.7h
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.
 - [ ] A new equation with Cmd+G, F then Cmd+G, J, at 400% zoom. Item 4.
 - [ ] Preferences > Customize Keyboard: the Integral templates, Underbar and overbar templates, Labeled arrow and Products groups, with the shortcut list visible. Items 5-7.

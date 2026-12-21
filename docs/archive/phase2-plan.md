@@ -60,7 +60,7 @@ scripts/bundle.sh        release build, .app bundle (LSUIElement), ad-hoc sign
 - EditorUI: key sequence tests with synthetic NSEvents; no duplicate bindings.
 - PNG snapshot tests against goldens (`RECORD=1 swift test` updates them).
 - Launch-to-window time test.
-- Real tests on this Mac (screenshots, Pages paste) for each milestone. One GitHub issue for each bug.
+- Real tests on a Mac (screenshots, Pages paste) for each milestone. One GitHub issue for each bug.
 
 ## 7. Milestones (each one can be shown)
 - M0: package, menu bar item, empty window, bundle.sh, one test.
