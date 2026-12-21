@@ -55,23 +55,32 @@ public struct PagesEquationDialog: NativeEquationDialog {
             return (b?.value(kAXEnabledAttribute) as? Bool) == true ? b : nil
         }
         try await Self.pressInsert(press: { try insert.perform(kAXPressAction, "Insert") },
-                                   dialogClosed: {
-            (try? await wait("equation dialog to close", timeout: timeout) { Self.findDialog(in: app) == nil ? true : nil }) != nil
-        })
+                                   dialogClosed: { seconds in
+            (try? await wait("equation dialog to close", timeout: seconds) { Self.findDialog(in: app) == nil ? true : nil }) != nil
+        }, timeout: timeout)
         // Never the LaTeX itself: the log is for the steps, not the user's content (#189).
         log?("native equation inserted: \(latex.count) characters of LaTeX")
     }
 
+    /// The wait for the dialog to close after Pages gave no answer to the Insert press: it is
+    /// busy then, and the close can take longer than `timeout` (#251).
+    static let closeTimeoutAfterNoAnswer: TimeInterval = 10
+
     /// Presses Insert; the dialog closing says the equation went in. Pages can do the press and
     /// still answer kAXErrorCannotComplete (-25204, seen on screen 3 of 3 times): then the
-    /// dialog decides too, else the equation went in and the app said it did not (#245).
-    static func pressInsert(press: () throws -> Void, dialogClosed: () async -> Bool) async throws {
+    /// dialog decides too, else the equation went in and the app said it did not (#245). After
+    /// no answer the wait is longer, and a dialog still open is a result not known (Pages may
+    /// still do the Insert), not "could not be put" (#251).
+    static func pressInsert(press: () throws -> Void, dialogClosed: (TimeInterval) async -> Bool,
+                            timeout: TimeInterval) async throws {
+        var answered = true
         do {
             try press()
         } catch PagesBridgeError.axCall(_, .cannotComplete) {
-            // No answer in time; the press may still have been done.
+            answered = false // no answer in time; the press may still have been done
         }
-        guard await dialogClosed() else {
+        guard await dialogClosed(answered ? timeout : max(timeout, closeTimeoutAfterNoAnswer)) else {
+            if !answered { throw PagesBridgeError.insertNotConfirmed }
             throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
         }
     }
