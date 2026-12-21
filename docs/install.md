@@ -45,8 +45,9 @@ on first open and blocks it ("Apple could not verify ..."). Allow this one app:
 Or, from Terminal, for this app only: `xattr -d com.apple.quarantine /Applications/MathTypeRevival.app`.
 
 Do not turn Gatekeeper off (`spctl --master-disable`); it is not needed.
-`brew upgrade` keeps your approval when the new version is signed with the same certificate
-(Homebrew 7 checks the signature before it carries the approval over).
+You do this once. `brew upgrade` keeps your approval when the new version is signed with the same
+certificate (Homebrew 7 checks the signature before it carries the approval over). A new
+certificate needs a new approval.
 
 ## Accessibility (once)
 
@@ -74,25 +75,4 @@ The Accessibility entry stays in System Settings; remove it there (the minus but
 - `Refusing to load cask ... from untrusted tap`: use the full name
   `johnib/tap/mathtype-revival`, or `brew trust --cask johnib/tap/mathtype-revival`.
 
-## Releasing a new version
-
-1. Set `VERSION` in `scripts/bundle.sh`; commit.
-2. `scripts/release.sh` (builds, signs, zips to `build/MathTypeRevival-<version>.zip` + `.sha256`).
-3. `gh release create v<version> --prerelease --target <commit> build/MathTypeRevival-<version>.zip build/MathTypeRevival-<version>.zip.sha256`
-4. `scripts/cask.sh v<version>`: writes `version`, `sha256` and `asset_id` into
-   `Casks/mathtype-revival.rb` from the uploaded asset. Commit it.
-5. Copy `Casks/mathtype-revival.rb` to `Casks/` in `johnib/homebrew-tap`, commit, push.
-   Then `brew update && brew upgrade --cask mathtype-revival`.
-
-## When the repository becomes public
-
-The token is then not needed. In the cask, drop `asset_id`, `token` and `headers`, and use the
-release download URL:
-
-```ruby
-url "https://github.com/johnib/mathtype-revival/releases/download/v#{version}/MathTypeRevival-#{version}.zip"
-```
-
-Make `johnib/homebrew-tap` public too, and `brew tap johnib/tap` works without the URL. The app is
-still not notarized, so the Gatekeeper step stays until it is signed with a Developer ID and
-notarized (the official `homebrew/cask` repository accepts only notarized apps).
+Maintainers: the release steps are in [releasing.md](releasing.md).

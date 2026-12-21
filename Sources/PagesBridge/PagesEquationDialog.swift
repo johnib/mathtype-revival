@@ -3,6 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import MathCore
 import MathExport
+import Diagnostics
 
 /// The fallback (docs/spec.md): put the equation into Pages as a native Pages equation.
 /// Opens Insert > Equation (Cmd+Option+E), puts the LaTeX in its text box and presses Insert,
@@ -30,7 +31,6 @@ public struct PagesEquationDialog: NativeEquationDialog {
     /// with another app in front the key would go there (#196).
     public var isFront: @MainActor (pid_t) -> Bool = { KeyboardFocus.pid() == $0 }
     public var timeout: TimeInterval = 3.0
-    public var log: (@MainActor (String) -> Void)?
 
     public init() {}
 
@@ -43,7 +43,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
         var dialog = try? await wait("equation dialog", timeout: timeout) { Self.findDialog(in: app) }
         if dialog == nil {
             // The shortcut can be changed by the user: use the menu.
-            log?("Cmd+Option+E did not open the dialog; trying Insert > Equation…")
+            Diag.log(.native, .info, "Cmd+Option+E did not open the dialog; trying Insert > Equation…")
             try Self.pressMenu(app)
             dialog = try await wait("equation dialog", timeout: timeout) { Self.findDialog(in: app) }
         }
@@ -59,7 +59,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
             (try? await wait("equation dialog to close", timeout: seconds) { Self.findDialog(in: app) == nil ? true : nil }) != nil
         }, timeout: timeout)
         // Never the LaTeX itself: the log is for the steps, not the user's content (#189).
-        log?("native equation inserted: \(latex.count) characters of LaTeX")
+        Diag.log(.native, .notice, "native equation inserted: \(latex.count) characters of LaTeX")
     }
 
     /// The wait for the dialog to close after Pages gave no answer to the Insert press: it is
@@ -95,7 +95,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
         if let b = sheet.find(maxDepth: 2, {
             $0.role == kAXButtonRole && $0.string(kAXTitleAttribute) == Self.cancelButtonTitle
         }), (try? b.perform(kAXPressAction, "Cancel")) != nil {
-            log?("equation dialog cancelled")
+            Diag.log(.native, .notice, "equation dialog cancelled")
             return
         }
         try? sheet.perform(kAXCancelAction, "equation dialog")
@@ -106,7 +106,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
     /// Sends `key` only while Pages is in front; else stops (nothing goes into another app).
     private func send(_ key: KeySender.Key, to pid: pid_t) throws {
         guard isFront(pid) else {
-            log?("Pages is no longer in front: stop")
+            Diag.log(.native, .error, "Pages is no longer in front: stop")
             throw PagesBridgeError.pagesLostFront(pasted: false)
         }
         if let k = keys as? KeySender { try k.posting(to: pid).send(key) } else { try keys.send(key) }
@@ -117,7 +117,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
         try? text.set(kAXValueAttribute, latex as CFString, "equation text")
         try await Task.sleep(for: .milliseconds(150))
         if text.string(kAXValueAttribute) == latex { return }
-        log?("AX value not taken; pasting the LaTeX")
+        Diag.log(.native, .info, "AX value not taken; pasting the LaTeX")
         let saved = PasteboardSnapshot()
         defer { saved.restore() }
         NSPasteboard.general.clearContents()
