@@ -407,6 +407,9 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 24 | Fence Alignment defaults (#219) | Both "pointy" (⟨ ⟩) and other new fences start at the first choice (the axis-centered fence this app had before); the three choices follow DL7's text (`FenceAlignment`) | DL7 says there are two defaults, not their values |
 | 25 | Inline Equation (#219) | On for new equations; it changes the MathML `display` only (the picture is the same, as MN7 says for OLE objects) | The 6.x default is not documented; on keeps this app's MathML |
 | 26 | Nudge (#219) | Cmd+arrows move the selected items one pixel at the zoom; no selection beeps; the nudge moves the item only, not what follows it, and is not in LaTeX / MathML | M5 p.104 gives the keys and the step |
+| 27 | Cut and Copy Preferences (#222) | Choices: equation object (default, DL7), LaTeX or MathML text. "Include translator name" off by default, as a first comment line `% Translator: LaTeX (…)`; "Include equation data" on (DL7: "should normally be checked") as a last comment line `MTRV1B64:` + base64 of the equation JSON, which Paste reads back | DL7 gives the options, not the 6.x text forms |
+| 28 | Workspace Preferences (#222) | Small / Medium / Large = 1 / 2 / 3 screen points for the insertion point and the empty slot outline; colors: selection #B3D6FF, background white, empty slots #009900 | DL7 names the choices and colors (aqua, white, green), not the sizes |
+| 29 | Equation preferences files (#222) | This app's JSON (`.mtrprefs`) of the styles, sizes and spacing; Load from File… sets this equation and new equations | MN7: Load / Save to File; the .eqp format is not copied |
 
 ### Screenshots to take on the 6.7h machine
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.

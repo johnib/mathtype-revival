@@ -1,0 +1,289 @@
+import AppKit
+import MathCore
+import MathExport
+
+// Preferences menu items (#222): Functions Recognized, Cut and Copy, Workspace.
+
+/// Preferences > Cut and Copy Preferences… (MathType 7 docs, DL7): what Cut and Copy put on
+/// the clipboard. The default is the equation object (here the PDF picture with its data). The
+/// other choice is a translation, LaTeX or MathML, as text.
+public struct CopyPreferences: Codable, Equatable, Sendable {
+    public enum Format: String, Codable, CaseIterable, Sendable { case equation, latex, mathML }
+    public var format = Format.equation
+    /// "Include translator name in translation" (default off: best guess, not in the docs).
+    public var includeTranslatorName = false
+    /// "Include MathType data in translation": the docs say it "should normally be checked".
+    /// Paste reads the equation back from it.
+    public var includeEquationData = true
+    public init() {}
+
+    public static let translatorNames: [Format: String] = [.latex: "LaTeX", .mathML: "MathML"]
+
+    /// The text Cut and Copy put on the clipboard, or nil for the equation object.
+    public func text(for equation: Equation, functions: [String] = AutoStyle.functionNames) -> String? {
+        let body: String
+        switch format {
+        case .equation: return nil
+        case .latex: body = LaTeXWriter.latex(equation, functions: functions)
+        case .mathML: body = MathMLWriter.mathML(equation, functions: functions)
+        }
+        func comment(_ s: String) -> String { format == .latex ? "% " + s : "<!-- " + s + " -->" }
+        var lines: [String] = []
+        if includeTranslatorName { lines.append(comment("Translator: \(Self.translatorNames[format]!) (\(AppInfo.name))")) }
+        lines.append(body)
+        if includeEquationData, let data = try? Payload.encodeForText(equation) { lines.append(comment(data)) }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Preferences > Workspace Preferences… (DL7), the parts this app has: insertion point and empty
+/// slot thickness, and the selection, background and empty slot colors. Defaults: Small, and the
+/// docs' colors (selection aqua, background white, empty slots green) in this app's shades.
+public struct WorkspacePreferences: Codable, Equatable, Sendable {
+    public enum Thickness: String, Codable, CaseIterable, Sendable {
+        case small, medium, large
+        /// Screen points (best guess, not verified on 6.7h: the docs give the names only).
+        public var points: CGFloat { self == .small ? 1 : self == .medium ? 2 : 3 }
+        public var title: String { rawValue.capitalized }
+    }
+
+    public var insertionPoint = Thickness.small
+    public var emptySlot = Thickness.small
+    public var selectionColor = EquationColor(red: 179, green: 214, blue: 255)
+    public var backgroundColor = EquationColor(red: 255, green: 255, blue: 255)
+    public var emptySlotColor = EquationColor(red: 0, green: 153, blue: 0)
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey { case insertionPoint, emptySlot, selectionColor, backgroundColor, emptySlotColor }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = WorkspacePreferences()
+        insertionPoint = try c.decodeIfPresent(Thickness.self, forKey: .insertionPoint) ?? d.insertionPoint
+        emptySlot = try c.decodeIfPresent(Thickness.self, forKey: .emptySlot) ?? d.emptySlot
+        selectionColor = try c.decodeIfPresent(EquationColor.self, forKey: .selectionColor) ?? d.selectionColor
+        backgroundColor = try c.decodeIfPresent(EquationColor.self, forKey: .backgroundColor) ?? d.backgroundColor
+        emptySlotColor = try c.decodeIfPresent(EquationColor.self, forKey: .emptySlotColor) ?? d.emptySlotColor
+    }
+}
+
+extension EditorSettings {
+    static let copyPreferencesKey = "MTRCopyPreferences"
+    static let workspacePreferencesKey = "MTRWorkspacePreferences"
+
+    /// Cut and Copy Preferences, kept in user defaults.
+    public var copyPreferences: CopyPreferences {
+        get { decode(Self.copyPreferencesKey) ?? CopyPreferences() }
+    }
+
+    public func setCopyPreferences(_ p: CopyPreferences) { encode(p, Self.copyPreferencesKey) }
+
+    /// Workspace Preferences, kept in user defaults.
+    public var workspacePreferences: WorkspacePreferences {
+        decode(Self.workspacePreferencesKey) ?? WorkspacePreferences()
+    }
+
+    public func setWorkspacePreferences(_ p: WorkspacePreferences) {
+        encode(p, Self.workspacePreferencesKey)
+        onChange?()
+    }
+
+    private func decode<T: Decodable>(_ key: String) -> T? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    private func encode<T: Encodable>(_ value: T, _ key: String) {
+        defaults.set(try? JSONEncoder().encode(value), forKey: key)
+    }
+}
+
+// MARK: Functions Recognized
+
+/// Preferences > Functions Recognized… (DM Mac 5.x picture, DL7): the list, a New function
+/// field, Add, Remove, Reset (the Factory Settings button), OK, Cancel.
+@MainActor
+public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSource, NSTableViewDelegate {
+    public private(set) var names: [String] = []
+    public let table = NSTableView()
+    public private(set) var newField: NSTextField!
+    public private(set) var addButton: NSButton!
+    public private(set) var removeButton: NSButton!
+
+    public init(settings: EditorSettings = .shared) {
+        super.init(title: "Functions Recognized", settings: settings, contentHeight: 260, width: 440)
+        factoryButton.title = "Reset"
+        applyButton.isHidden = true
+        let content = panel.contentView!
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
+        column.width = 180
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.dataSource = self
+        table.delegate = self
+        let scroll = NSScrollView(frame: NSRect(x: 20, y: top - 250, width: 200, height: 250))
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        content.addSubview(scroll)
+        _ = label("New function:", frame: NSRect(x: 236, y: top - 20, width: 180, height: 18))
+        newField = NSTextField(frame: NSRect(x: 236, y: top - 46, width: 180, height: 22))
+        newField.setAccessibilityIdentifier("functions.new")
+        content.addSubview(newField)
+        addButton = NSButton(title: "Add", target: self, action: #selector(addPressed(_:)))
+        addButton.frame = NSRect(x: 232, y: top - 80, width: 90, height: 30)
+        removeButton = NSButton(title: "Remove", target: self, action: #selector(removePressed(_:)))
+        removeButton.frame = NSRect(x: 232, y: top - 112, width: 90, height: 30)
+        [addButton, removeButton].forEach { content.addSubview($0!) }
+    }
+
+
+    func show(_ list: [String]) {
+        names = list.sorted()
+        table.reloadData()
+    }
+
+    override func fill() { show(settings.functionNames) }
+    override func fillFactory() { show(AutoStyle.functionNames) }
+
+    /// Adds the name in the New function field (1 to 15 letters). False: not a valid name.
+    @discardableResult
+    public func addNewFunction() -> Bool {
+        let n = newField.stringValue.trimmingCharacters(in: .whitespaces)
+        guard AutoStyle.isValidFunctionName(n) else { NSSound.beep(); return false }
+        if !names.contains(n) { show(names + [n]) }
+        newField.stringValue = ""
+        return true
+    }
+
+    /// Removes the selected name.
+    public func removeSelected() {
+        let row = table.selectedRow
+        guard names.indices.contains(row) else { NSSound.beep(); return }
+        names.remove(at: row)
+        table.reloadData()
+    }
+
+    @objc func addPressed(_ sender: Any?) { addNewFunction() }
+    @objc func removePressed(_ sender: Any?) { removeSelected() }
+
+    public override func apply() { settings.setFunctionNames(names) }
+
+    public func numberOfRows(in tableView: NSTableView) -> Int { names.count }
+
+    public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        NSTextField(labelWithString: names[row])
+    }
+}
+
+// MARK: Cut and Copy Preferences
+
+@MainActor
+public final class CutCopyPreferencesDialog: DefineDialog {
+    public let equationRadio = NSButton(radioButtonWithTitle: "Equation object (picture with the equation data)", target: nil, action: nil)
+    public let translationRadio = NSButton(radioButtonWithTitle: "MathML or TeX:", target: nil, action: nil)
+    public let translatorPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    public let includeNameBox = NSButton(checkboxWithTitle: "Include translator name in translation", target: nil, action: nil)
+    public let includeDataBox = NSButton(checkboxWithTitle: "Include equation data in translation", target: nil, action: nil)
+
+    public init(settings: EditorSettings = .shared) {
+        super.init(title: "Cut and Copy Preferences", settings: settings, contentHeight: 140, width: 460)
+        applyButton.isHidden = true
+        let content = panel.contentView!
+        translatorPopup.addItems(withTitles: ["LaTeX", "MathML"])
+        let rows: [(NSView, CGFloat, CGFloat)] = [(equationRadio, 20, 400), (translationRadio, 20, 130),
+                                                  (includeNameBox, 40, 380), (includeDataBox, 40, 380)]
+        for (i, (v, x, w)) in rows.enumerated() {
+            v.frame = NSRect(x: x, y: top - CGFloat(i + 1) * 30, width: w, height: 22)
+            content.addSubview(v)
+        }
+        translatorPopup.frame = NSRect(x: 160, y: top - 60, width: 140, height: 24)
+        content.addSubview(translatorPopup)
+        for r in [equationRadio, translationRadio] {
+            r.target = self
+            r.action = #selector(radioChanged(_:))
+        }
+    }
+
+    @objc func radioChanged(_ sender: NSButton) {
+        equationRadio.state = sender === equationRadio ? .on : .off
+        translationRadio.state = sender === translationRadio ? .on : .off
+    }
+
+    func show(_ p: CopyPreferences) {
+        equationRadio.state = p.format == .equation ? .on : .off
+        translationRadio.state = p.format == .equation ? .off : .on
+        translatorPopup.selectItem(withTitle: p.format == .mathML ? "MathML" : "LaTeX")
+        includeNameBox.state = p.includeTranslatorName ? .on : .off
+        includeDataBox.state = p.includeEquationData ? .on : .off
+    }
+
+    override func fill() { show(settings.copyPreferences) }
+    override func fillFactory() { show(CopyPreferences()) }
+
+    public var shown: CopyPreferences {
+        var p = CopyPreferences()
+        p.format = equationRadio.state == .on ? .equation : translatorPopup.titleOfSelectedItem == "MathML" ? .mathML : .latex
+        p.includeTranslatorName = includeNameBox.state == .on
+        p.includeEquationData = includeDataBox.state == .on
+        return p
+    }
+
+    public override func apply() { settings.setCopyPreferences(shown) }
+}
+
+// MARK: Workspace Preferences
+
+@MainActor
+public final class WorkspacePreferencesDialog: DefineDialog {
+    public let insertionPointPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    public let emptySlotPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    public let selectionWell = NSColorWell(frame: .zero)
+    public let backgroundWell = NSColorWell(frame: .zero)
+    public let emptySlotWell = NSColorWell(frame: .zero)
+
+    public init(settings: EditorSettings = .shared) {
+        super.init(title: "Workspace Preferences", settings: settings, contentHeight: 160, width: 440)
+        applyButton.isHidden = true
+        let content = panel.contentView!
+        for p in [insertionPointPopup, emptySlotPopup] {
+            p.addItems(withTitles: WorkspacePreferences.Thickness.allCases.map(\.title))
+        }
+        let rows: [(String, NSView)] = [("Insertion point thickness:", insertionPointPopup),
+                                        ("Empty slot thickness:", emptySlotPopup), ("Selection color:", selectionWell),
+                                        ("Background color:", backgroundWell), ("Empty slot color:", emptySlotWell)]
+        for (i, (title, v)) in rows.enumerated() {
+            let y = top - CGFloat(i + 1) * 30
+            _ = label(title, frame: NSRect(x: 20, y: y + 3, width: 190, height: 18))
+            v.frame = NSRect(x: 216, y: y, width: v is NSColorWell ? 50 : 140, height: 24)
+            content.addSubview(v)
+        }
+    }
+
+    func show(_ p: WorkspacePreferences) {
+        insertionPointPopup.selectItem(withTitle: p.insertionPoint.title)
+        emptySlotPopup.selectItem(withTitle: p.emptySlot.title)
+        selectionWell.color = Self.nsColor(p.selectionColor)
+        backgroundWell.color = Self.nsColor(p.backgroundColor)
+        emptySlotWell.color = Self.nsColor(p.emptySlotColor)
+    }
+
+    static func nsColor(_ c: EquationColor) -> NSColor {
+        NSColor(srgbRed: CGFloat(c.red) / 255, green: CGFloat(c.green) / 255, blue: CGFloat(c.blue) / 255, alpha: 1)
+    }
+
+    override func fill() { show(settings.workspacePreferences) }
+    override func fillFactory() { show(WorkspacePreferences()) }
+
+    public var shown: WorkspacePreferences {
+        var p = WorkspacePreferences()
+        let all = WorkspacePreferences.Thickness.allCases
+        p.insertionPoint = all[max(insertionPointPopup.indexOfSelectedItem, 0)]
+        p.emptySlot = all[max(emptySlotPopup.indexOfSelectedItem, 0)]
+        p.selectionColor = ColorMenu.rgb(selectionWell.color)
+        p.backgroundColor = ColorMenu.rgb(backgroundWell.color)
+        p.emptySlotColor = ColorMenu.rgb(emptySlotWell.color)
+        return p
+    }
+
+    public override func apply() { settings.setWorkspacePreferences(shown) }
+}

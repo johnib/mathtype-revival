@@ -23,7 +23,8 @@ public enum Renderer {
     /// a line). Both are for the editor only. `lineWidth` is one screen pixel in layout points.
     public static func draw(_ layout: RowLayout, in ctx: CGContext, at origin: CGPoint,
                             color: CGColor = CGColor(gray: 0, alpha: 1), showEmptySlots: Bool = false,
-                            emptySlotLineWidth: Double = 0.5, showSpaces: Bool = false, showNesting: Bool = false) {
+                            emptySlotLineWidth: Double = 0.5, emptySlotColor: CGColor = Renderer.emptySlotColor,
+                            showSpaces: Bool = false, showNesting: Bool = false) {
         ctx.saveGState()
         ctx.textMatrix = .identity
         if showNesting {
@@ -79,7 +80,7 @@ public enum Renderer {
             }
         }
         if showEmptySlots {
-            ctx.setStrokeColor(emptySlotColor)
+            ctx.setStrokeColor(emptySlotColor) // Workspace Preferences can change it (#222)
             ctx.setLineWidth(emptySlotLineWidth)
             ctx.setLineDash(phase: 0, lengths: [emptySlotLineWidth, emptySlotLineWidth * 1.5])
             for box in layout.slots.compactMap(\.emptyBox) {

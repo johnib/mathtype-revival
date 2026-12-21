@@ -32,6 +32,8 @@ extension EquationView {
         if let found = PagesSelection.equationPDF(on: pasteboard) { return .equation(found.contents.equation) }
         guard let s = pasteboard.string(forType: .string), !s.isEmpty else { return nil }
         if let eq = Payload.decode(s) { return .equation(eq) }
+        // A translation copied with "Include equation data" (Cut and Copy Preferences, #222).
+        if let eq = Payload.decode(embeddedIn: s) { return .equation(eq) }
         return .text(s)
     }
 
@@ -46,12 +48,13 @@ extension EquationView {
     /// Puts the selection on the pasteboard as an equation and removes it.
     @objc public func cut(_ sender: Any?) {
         var s = state
-        guard let items = s.cutSelection(),
-              let pdf = try? PDFWriter.make(Equation(root: Slot(items: items)), layout: layoutEngine) else {
+        guard let items = s.cutSelection() else { NSSound.beep(); return }
+        let cutEquation = Equation(root: Slot(items: items))
+        guard let pdf = try? PDFWriter.make(cutEquation, layout: layoutEngine) else {
             NSSound.beep()
             return
         }
-        onCopy?(pdf)
+        onCopy?(pdf, cutEquation)
         state = s
     }
 

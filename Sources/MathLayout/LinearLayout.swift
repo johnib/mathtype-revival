@@ -120,17 +120,21 @@ public struct LinearLayout: Sendable {
     public var fonts: FontTable
     public var sizes: SizeTable
     public var spacing: Spacing
+    /// Preferences > Functions Recognized (#222), longest first.
+    public var functionNames: [String] = AutoStyle.functionNames
 
-    public init(fonts: FontTable = .standard, sizes: SizeTable = SizeTable(), spacing: Spacing = .standard) {
+    public init(fonts: FontTable = .standard, sizes: SizeTable = SizeTable(), spacing: Spacing = .standard,
+                functionNames: [String] = AutoStyle.functionNames) {
         self.fonts = fonts
         self.sizes = sizes
         self.spacing = spacing
+        self.functionNames = functionNames
     }
 
     public func layout(_ equation: Equation) -> RowLayout { layout(equation.root) }
 
     public func layout(_ slot: Slot) -> RowLayout {
-        let p = layoutSlot(slot, path: .root)
+        let p = AutoStyle.$recognized.withValue(functionNames) { layoutSlot(slot, path: .root) }
         return RowLayout(runs: p.runs, caretX: p.slots[0].caretX, width: p.width, ascent: p.ascent,
                          descent: p.descent, inkBounds: p.ink.isNull ? .zero : p.ink, rules: p.rules,
                          glyphs: p.glyphs, strokes: p.strokes, slots: p.slots)

@@ -15,6 +15,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
     /// 2 = 200%, the MathType default.
     public var zoom: CGFloat = 2 { didSet { fitToContent(); needsDisplay = true } }
+    /// Preferences > Workspace Preferences (#222): insertion point and empty slot thickness,
+    /// selection, background and empty slot colors.
+    public var workspacePreferences = WorkspacePreferences() { didSet { needsDisplay = true } }
     /// Fence Alignment for the fences this view inserts (#219).
     public var fenceDefaults = FenceDefaults()
     /// Called when the Fence Alignment dialog changes the defaults for new fences.
@@ -39,7 +42,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Called after each edit or caret move.
     public var onChange: ((EquationView) -> Void)?
     /// Called by Edit > Copy and Cut.
-    public var onCopy: ((EquationPDF) -> Void)?
+    public var onCopy: ((EquationPDF, Equation) -> Void)?
     /// Edit > Paste reads here (the editor sets the host's copy pasteboard).
     public var pasteboard: NSPasteboard = .general
     /// What `pasted` last read, and from which pasteboard change.
@@ -91,7 +94,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         let o = baselineOrigin
         let x = o.x + CGFloat(f.caretX[state.cursor.index]) * zoom
         return CGRect(x: x.rounded(.down), y: o.y + CGFloat(f.origin.y - f.descent) * zoom,
-                      width: 1, height: CGFloat(f.ascent + f.descent) * zoom)
+                      width: workspacePreferences.insertionPoint.points, height: CGFloat(f.ascent + f.descent) * zoom)
     }
 
     /// The bottom line of the insertion point: along the bottom of the slot.
@@ -99,7 +102,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         let f = viewRect(currentFrame.rect)
         let bar = caretRect
         let left = min(f.minX, bar.minX).rounded(.down)
-        return CGRect(x: left, y: bar.minY, width: max(f.maxX, bar.maxX).rounded(.up) - left, height: 1)
+        return CGRect(x: left, y: bar.minY, width: max(f.maxX, bar.maxX).rounded(.up) - left,
+                      height: workspacePreferences.insertionPoint.points)
     }
 
     /// Highlight of the selected items in view coordinates, or nil.
@@ -181,18 +185,20 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public override var isOpaque: Bool { true }
 
     public override func draw(_ dirtyRect: NSRect) {
-        NSColor.white.setFill()
+        let w = workspacePreferences
+        WorkspacePreferencesDialog.nsColor(w.backgroundColor).setFill()
         dirtyRect.fill()
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         if let sel = selectionRect {
-            Self.selectionColor.setFill()
+            WorkspacePreferencesDialog.nsColor(w.selectionColor).setFill()
             sel.fill()
         }
         let o = baselineOrigin
         ctx.saveGState()
         ctx.translateBy(x: o.x, y: o.y)
         ctx.scaleBy(x: zoom, y: zoom)
-        Renderer.draw(row, in: ctx, at: .zero, showEmptySlots: true, emptySlotLineWidth: Double(1 / zoom),
+        Renderer.draw(row, in: ctx, at: .zero, showEmptySlots: true,
+                      emptySlotLineWidth: Double(w.emptySlot.points / zoom), emptySlotColor: Renderer.cgColor(w.emptySlotColor),
                       showSpaces: showAll, showNesting: showNesting)
         ctx.restoreGState()
         if caretVisible && isActiveFirstResponder && state.selection == nil {
@@ -482,7 +488,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             NSSound.beep()
             return
         }
-        onCopy?(pdf)
+        onCopy?(pdf, state.equation)
     }
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
