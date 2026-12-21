@@ -5,7 +5,7 @@ import Diagnostics
 @testable import EditorUI
 
 // #282, #328: Help, Report a Bug and Copy Diagnostics. No user content in the text; nothing
-// is sent anywhere; Report a Bug only opens a browser page after the user's click.
+// is sent anywhere by these items (Report a Bug: BugReportTests).
 
 private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs {
     DiagnosticsReport.Inputs(
@@ -77,21 +77,6 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
     #expect(!text.isEmpty)
 }
 
-@Test(.noVisibleWindows) func theBugReportURLIsTheTemplateWithTheVersions() throws {
-    let url = try #require(SupportLinks.bugReportURL(inputs()))
-    let s = url.absoluteString
-    #expect(s.hasPrefix(SupportLinks.repository + "/issues/new?"))
-    #expect(s.contains("template=bug_report.yml"))
-    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-    func value(_ n: String) -> String? { items.first { $0.name == n }?.value }
-    #expect(value("app-version") == "0.1.0 (396)")
-    #expect(value("macos-version") == "27.3.0")
-    #expect(value("pages-version") == "16.0, en")
-    #expect(value("extra")?.contains("MTR-401") == true)
-    #expect(s.count < 2000)
-    #expect(SupportLinks.helpURL.absoluteString.hasSuffix("/blob/main/docs/user-guide.md"))
-}
-
 final class FakeSupportEnv: SupportEnvironment {
     var opened: [URL] = []
     var clipboard: String?
@@ -102,6 +87,8 @@ final class FakeSupportEnv: SupportEnvironment {
         if case .some(let a) = previewAnswer { return a }
         return text
     }
+    func reportForm(diagnostics: String) -> ReportForm? { nil }
+    func tell(_ message: String) {}
 }
 
 @MainActor
@@ -119,11 +106,6 @@ final class FakeSupportEnv: SupportEnvironment {
     env.previewAnswer = .some(nil)
     await support.copyDiagnostics()
     #expect(env.clipboard == nil)
-    // Report a Bug: the diagnostics on the clipboard, then the issue page in the browser.
-    env.previewAnswer = .none
-    await support.reportBug()
-    #expect(env.clipboard?.contains("MTR-401") == true)
-    #expect(env.opened.last?.absoluteString.contains("template=bug_report.yml") == true)
 }
 
 @MainActor

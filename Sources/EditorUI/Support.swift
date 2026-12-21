@@ -2,31 +2,14 @@ import AppKit
 import Foundation
 import Diagnostics
 
-// Help, Report a Bug and Copy Diagnostics (#282, #328). Nothing is sent anywhere: Copy
-// Diagnostics puts text on the clipboard after the user sees it, and Report a Bug opens the
-// GitHub issue form in the browser. Both only run when the user chooses them.
+// Help, Report a Bug and Copy Diagnostics (#282, #328, #371). Copy Diagnostics puts text on
+// the clipboard after the user sees it. Report a Bug sends a report only when the user presses
+// Send in its form (BugReport.swift). Both only run when the user chooses them.
 
 /// The project's links.
 public enum SupportLinks {
     public static let repository = "https://github.com/johnib/mathtype-revival"
     public static let helpURL = URL(string: repository + "/blob/main/docs/user-guide.md")!
-
-    /// The bug form (`.github/ISSUE_TEMPLATE/bug_report.yml`) with the versions and the last
-    /// error reference filled in. Under 2,000 characters; no user content.
-    public static func bugReportURL(_ i: DiagnosticsReport.Inputs) -> URL? {
-        var c = URLComponents(string: repository + "/issues/new")
-        var extra = "The diagnostics are on the clipboard (Help > Copy Diagnostics): paste them here."
-        if let ref = i.lastErrorReference { extra = "Last error: \(ref).\n" + extra }
-        c?.queryItems = [
-            URLQueryItem(name: "template", value: "bug_report.yml"),
-            URLQueryItem(name: "app-version", value: "\(i.appVersion) (\(i.build))"),
-            URLQueryItem(name: "macos-version", value: i.macOS),
-            URLQueryItem(name: "pages-version", value: i.pagesVersion.map { "\($0), \(i.pagesLanguage ?? "?")" }),
-            URLQueryItem(name: "extra", value: extra),
-        ].filter { $0.value != nil }
-        guard let url = c?.url, url.absoluteString.count < 2000 else { return nil }
-        return url
-    }
 }
 
 /// Takes the user's home folder, user name, host name, keys and secret headers out of text.
@@ -150,6 +133,10 @@ public protocol SupportEnvironment: AnyObject {
     func copy(_ text: String)
     /// Shows the text in an editable sheet; nil: cancelled.
     func preview(_ text: String) -> String?
+    /// The Report a Bug form, with the diagnostics in it; nil: cancelled.
+    func reportForm(diagnostics: String) -> ReportForm?
+    /// A short message to the user.
+    func tell(_ message: String)
 }
 
 /// The real one: the browser, the general pasteboard and an alert with an editable text view.
@@ -184,6 +171,59 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
         return view.string
     }
+
+    public func reportForm(diagnostics: String) -> ReportForm? {
+        let alert = AppAlert.make()
+        alert.messageText = ReportMessages.formTitle
+        alert.informativeText = ReportMessages.formText
+        alert.addButton(withTitle: ReportMessages.send)
+        alert.addButton(withTitle: "Cancel")
+        func label(_ s: String) -> NSTextField {
+            let l = NSTextField(wrappingLabelWithString: s)
+            l.preferredMaxLayoutWidth = 520
+            return l
+        }
+        func textArea(_ s: String, height: CGFloat, name: String, mono: Bool) -> (NSScrollView, NSTextView) {
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: height))
+            scroll.hasVerticalScroller = true
+            scroll.borderType = .bezelBorder
+            scroll.translatesAutoresizingMaskIntoConstraints = false
+            scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
+            scroll.widthAnchor.constraint(equalToConstant: 520).isActive = true
+            let view = NSTextView(frame: scroll.bounds)
+            view.isEditable = true
+            view.isRichText = false
+            view.font = mono ? .monospacedSystemFont(ofSize: 11, weight: .regular) : .systemFont(ofSize: 13)
+            view.string = s
+            view.autoresizingMask = [.width]
+            view.setAccessibilityLabel(name)
+            scroll.documentView = view
+            return (scroll, view)
+        }
+        let (whatScroll, what) = textArea("", height: 90, name: ReportMessages.whatLabel, mono: false)
+        let email = NSTextField(string: "")
+        email.placeholderString = "name@example.com"
+        email.setAccessibilityLabel("Email")
+        let (diagScroll, diag) = textArea(diagnostics, height: 200, name: "Diagnostics text", mono: true)
+        let stack = NSStackView(views: [label(ReportMessages.whatLabel), whatScroll,
+                                        label(ReportMessages.emailLabel), email,
+                                        label(ReportMessages.diagnosticsLabel), diagScroll])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.frame = NSRect(x: 0, y: 0, width: 520, height: stack.fittingSize.height)
+        alert.accessoryView = stack
+        alert.window.initialFirstResponder = what
+        guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
+        return ReportForm(whatHappened: what.string, email: email.stringValue, diagnostics: diag.string)
+    }
+
+    public func tell(_ message: String) {
+        let alert = AppAlert.make()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        _ = Presentation.presenter.runModal(alert)
+    }
 }
 
 /// Help, Report a Bug and Copy Diagnostics, for the Help menu and the status item menu (they
@@ -193,13 +233,20 @@ public final class SupportActions: NSObject {
     let environment: SupportEnvironment
     let inputs: @MainActor () -> DiagnosticsReport.Inputs
     let logLines: @Sendable () -> [String]
+    /// Sends reports and keeps the ones that wait (#371).
+    public let outbox: ReportOutbox
+    let installID: @MainActor () -> String
 
     public init(environment: SupportEnvironment = SystemSupportEnvironment(),
                 inputs: @escaping @MainActor () -> DiagnosticsReport.Inputs,
-                logLines: @escaping @Sendable () -> [String] = { DiagnosticsReport.recentLogLines() }) {
+                logLines: @escaping @Sendable () -> [String] = { DiagnosticsReport.recentLogLines() },
+                outbox: ReportOutbox = ReportOutbox(transport: RelayTransport(endpoint: RelayTransport.endpoint())),
+                installID: @escaping @MainActor () -> String = { ReportIdentity.installID() }) {
         self.environment = environment
         self.inputs = inputs
         self.logLines = logLines
+        self.outbox = outbox
+        self.installID = installID
     }
 
     func text() async -> String {
@@ -222,12 +269,20 @@ public final class SupportActions: NSObject {
         Diag.log(.diagnostics, .notice, "diagnostics copied")
     }
 
-    /// The diagnostics on the clipboard, then the bug form in the browser.
+    /// The form with the diagnostics; on Send, the report goes to the relay, or waits in the
+    /// queue when the relay cannot be reached. The user hears which.
     public func reportBug() async {
         let i = inputs()
-        environment.copy(await text())
-        if let url = SupportLinks.bugReportURL(i) { environment.open(url) }
-        Diag.log(.diagnostics, .notice, "bug form opened")
+        guard let form = environment.reportForm(diagnostics: await text()) else { return }
+        let report = BugReport.make(whatHappened: form.whatHappened, email: form.email,
+                                    diagnostics: form.diagnostics, inputs: i, installID: installID())
+        switch await outbox.submit(report) {
+        case .sent(let n):
+            environment.tell(ReportMessages.sent(n))
+            await outbox.flush()
+        case .queued: environment.tell(ReportMessages.queued)
+        case .refused: environment.tell(ReportMessages.refused)
+        }
     }
 
     public static let reportBugTitle = "Report a Bug…"

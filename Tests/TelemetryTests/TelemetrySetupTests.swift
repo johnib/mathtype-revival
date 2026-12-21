@@ -135,7 +135,8 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
 }
 
 /// Nothing may send yet (#314): no network API anywhere in the sources. The exporter (#315)
-/// will live in Sources/Telemetry/Export/, the only place allowed to have one (#317).
+/// will live in Sources/Telemetry/Export/, the only place allowed to have one (#317), besides
+/// the report relay client that sends a bug report the user sent (#371).
 @Test func noSourceHasNetworkCodeOutsideTheExporter() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
@@ -146,7 +147,8 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
     guard let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil) else {
         Issue.record("no sources"); return
     }
-    for case let file as URL in files where file.pathExtension == "swift" && !file.path.contains("/Sources/Telemetry/Export/") {
+    for case let file as URL in files where file.pathExtension == "swift" && !file.path.contains("/Sources/Telemetry/Export/")
+        && !file.path.hasSuffix("/Sources/EditorUI/ReportRelay.swift") {
         let text = try String(contentsOf: file, encoding: .utf8)
         for word in network where text.contains(word) { hits.append("\(file.lastPathComponent): \(word)") }
     }

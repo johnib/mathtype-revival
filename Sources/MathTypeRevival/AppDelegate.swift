@@ -19,7 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var hotKey: AppGatedHotKey?
     /// The reference of the last failure the user saw (MTR-###), for Copy Diagnostics (#328).
     private var lastErrorReference: String?
-    /// Help, Report a Bug, Copy Diagnostics (#282, #328).
+    /// Sends the reports that waited for a connection (#371), at launch and every 30 minutes.
+    private var reportRetry: Timer?
+    /// Help, Report a Bug, Copy Diagnostics (#282, #328, #371).
     private lazy var support = SupportActions(inputs: { [weak self] in self?.diagnosticsInputs() ?? Self.emptyInputs })
     /// The app that was in front when the editor opened; Close and Return goes back to it.
     private var returnApp: NSRunningApplication?
@@ -76,6 +78,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if let help = mainMenu.item(withTitle: "Help")?.submenu {
             for item in help.items { item.target = support }
+        }
+        // Reports that could not be sent before go now, and then every 30 minutes (#371). Only
+        // reports the user sent with Report a Bug; nothing else goes over the network.
+        let outbox = support.outbox
+        Task { await outbox.flush() }
+        reportRetry = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { _ in
+            Task { await outbox.flush() }
         }
         NSApp.mainMenu = mainMenu
 
