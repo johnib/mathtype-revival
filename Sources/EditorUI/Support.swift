@@ -148,7 +148,13 @@ public extension SupportEnvironment {
 /// The real one: the browser, the general pasteboard and an alert with an editable text view.
 @MainActor
 public final class SystemSupportEnvironment: SupportEnvironment {
-    public init() {}
+    /// Brings the app to the front before each alert: the items open from the menu-bar icon
+    /// while Pages is in front, and the user must be able to type at once.
+    let activate: @MainActor () -> Void
+
+    public init(activate: @escaping @MainActor () -> Void = { NSApp.activate() }) {
+        self.activate = activate
+    }
     public func open(_ url: URL) { NSWorkspace.shared.open(url) }
     public func showGuide(html: String) {
         let controller = GuideWindowController.shared ?? GuideWindowController()
@@ -161,6 +167,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         pb.setString(text, forType: .string)
     }
     public func preview(_ text: String) -> String? {
+        activate()
         let alert = AppAlert.make()
         alert.messageText = "Copy Diagnostics"
         alert.informativeText = "This text goes on the clipboard. It has the versions, states and the app's "
@@ -184,6 +191,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
     }
 
     public func reportForm(diagnostics: String) -> ReportForm? {
+        activate()
         let alert = AppAlert.make()
         alert.messageText = ReportMessages.formTitle
         alert.informativeText = ReportMessages.formText
@@ -230,6 +238,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
     }
 
     public func tell(_ message: String) {
+        activate()
         let alert = AppAlert.make()
         alert.messageText = message
         alert.addButton(withTitle: "OK")
