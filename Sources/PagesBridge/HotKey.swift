@@ -82,6 +82,8 @@ public final class AppGatedHotKey {
     public let bundleIDs: Set<String>
     private var observer: NSObjectProtocol?
     public private(set) var lastError: Error?
+    /// After each update: whether the hot key is registered (Cmd+E is ours).
+    public var onUpdate: (@MainActor (Bool) -> Void)?
 
     /// Off while our editor panel has the keyboard with Pages still in front (fast insert,
     /// #144): Cmd+E there is the editor's own shortcut, not "open the editor".
@@ -124,5 +126,6 @@ public final class AppGatedHotKey {
         } else {
             hotKey.unregister()
         }
+        onUpdate?(hotKey.isRegistered)
     }
 }

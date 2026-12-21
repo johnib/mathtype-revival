@@ -33,6 +33,13 @@ public final class OpenKeyHold {
         endLater(after: afterOpen)
     }
 
+    /// Cmd+E that opens nothing new (no Accessibility, or an editor already open): a hold its
+    /// tap started at the Cmd+E press (#207) ends now, the keys go on as typed.
+    public func cancel() {
+        guard !isHolding else { return }
+        hold.release()
+    }
+
     /// The editor window is key, or the open failed: the held keys go to the front app.
     public func end() {
         guard isHolding else { return }
