@@ -1353,3 +1353,46 @@ final class FakeDialogs: DialogReading {
     h2.release()
     #expect(h2.keepLocal(t, ourWindowIsKey: false) === t)
 }
+
+/// #186: the held keys (and late keys) were typed with a global post, whatever app was in
+/// front. Switched to another app during a commit, the user's keys went there. They go out
+/// only while Pages (or our editor) is in front; else they are kept out, with a beep.
+@MainActor
+@Test func heldKeysGoOutOnlyWhilePagesIsInFront() throws {
+    let pagesPid: pid_t = 4242
+    let hold = KeyboardHold()
+    var front: pid_t = 999 // another app
+    var typed: [HeldKey] = []
+    var beeps = 0
+    hold.frontmost = { front }
+    hold.allowedFront = { $0 == pagesPid }
+    hold.replay = { typed += $0 }
+    hold.beep = { beeps += 1 }
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    hold.hold(keepAppKeys: true)
+    _ = hold.keepLocal(t, ourWindowIsKey: false)
+    hold.release()
+    #expect(typed.isEmpty)
+    #expect(beeps == 1)
+    // A late key with another app in front: not typed either (kept from our app, beep).
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) == nil)
+    #expect(typed.isEmpty)
+    #expect(beeps == 2)
+    // Pages in front: typed.
+    front = pagesPid
+    hold.hold(keepAppKeys: true)
+    _ = hold.keepLocal(t, ourWindowIsKey: false)
+    hold.release()
+    #expect(typed.map(\.text) == ["t"])
+}
+
+/// PagesHost lets the held keys go to its Pages and to our own app only.
+@MainActor
+@Test func pagesHostAllowsOnlyItsPagesAndUs() {
+    let host = PagesHost(app: .current)
+    let hold = host.keyboardHold as? KeyboardHold
+    #expect(hold?.allowedFront?(NSRunningApplication.current.processIdentifier) == true)
+    #expect(hold?.allowedFront?(1) == false)
+}

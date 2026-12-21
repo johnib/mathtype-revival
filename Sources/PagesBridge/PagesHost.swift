@@ -103,6 +103,13 @@ public final class PagesHost: EquationHost {
         self.original = original
         self.selectedLength = selectedLength
         self.target = target ?? (original == nil ? .caret : .selection)
+        // The held keys go only to this Pages (also after a relaunch: `app` is read each
+        // time) or to our own app (#186).
+        if let hold = keyboardHold as? KeyboardHold {
+            hold.allowedFront = { [weak self] pid in
+                pid == self?.app.processIdentifier || pid == ProcessInfo.processInfo.processIdentifier
+            }
+        }
     }
 
     public convenience init() throws {

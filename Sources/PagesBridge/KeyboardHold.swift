@@ -141,8 +141,41 @@ public final class KeyboardHold: @unchecked Sendable {
     private var deadKeyPending = false
     /// Shortcuts typed while held: dropped, not typed again (#113).
     private var droppedShortcuts = 0
-    /// Types the held keys again (tests replace it).
-    public var replay: @MainActor ([HeldKey]) -> Void = { KeyboardHold.type($0) }
+    /// Types the held keys again (tests replace it; nil: `type`, one key at a time, each only
+    /// while an allowed app is in front).
+    public var replay: (@MainActor ([HeldKey]) -> Void)?
+    /// Which app is in front now (tests replace it).
+    public var frontmost: @MainActor () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    /// The apps the held keys may go to (PagesHost: its Pages, and our app). The keys are posted
+    /// to the front app, so with another app in front they would go there: they are kept out,
+    /// with a beep (#186). nil: any app.
+    public var allowedFront: (@MainActor (pid_t) -> Bool)?
+
+    @MainActor
+    func frontIsAllowed() -> Bool {
+        guard let allowedFront else { return true }
+        return frontmost().map(allowedFront) ?? false
+    }
+
+    /// Types `keys` again while an allowed app is in front; stops with a beep when not.
+    @MainActor
+    func deliver(_ keys: [HeldKey]) {
+        guard !keys.isEmpty else { return }
+        if let replay {
+            if frontIsAllowed() { replay(keys) } else { keptOut(keys.count) }
+            return
+        }
+        for (i, k) in keys.enumerated() {
+            guard frontIsAllowed() else { keptOut(keys.count - i); return }
+            Self.type([k])
+        }
+    }
+
+    @MainActor
+    private func keptOut(_ n: Int) {
+        Self.trace?("key hold: \(n) keys not typed: another app is in front")
+        beep()
+    }
     /// Says that held shortcuts were dropped (tests replace it).
     public var beep: @MainActor () -> Void = { NSSound.beep() }
     public private(set) var timeouts = 0
@@ -300,7 +333,7 @@ public final class KeyboardHold: @unchecked Sendable {
             Self.trace?("key hold: a late key typed into Pages")
             let key = HeldKey(text: HeldKey.isPrintable(chars) ? chars : nil, keyCode: e.keyCode,
                               flags: UInt64(e.modifierFlags.rawValue))
-            MainActor.assumeIsolated { replay([key]) }
+            MainActor.assumeIsolated { deliver([key]) }
             return nil
         }
         guard held else { return e }
@@ -356,7 +389,7 @@ public final class KeyboardHold: @unchecked Sendable {
         if let rl { CFRunLoopStop(rl) }
         // Counts only: the keys themselves are the user's text.
         Self.trace?("key hold: off, \(keys.count) keys typed again, \(dropped) shortcuts dropped")
-        if !keys.isEmpty { replay(keys) }
+        deliver(keys)
         if dropped > 0 { beep() }
     }
 
