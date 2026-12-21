@@ -70,6 +70,8 @@ swift run mtr mathml eq.json            # also reads an equation PDF
 swift run mtr --version                 # the version; the release app has mtr in Contents/MacOS
 ```
 
+The commands and exit codes: [docs/mtr.md](docs/mtr.md) (also `man mtr` after the cask install).
+
 ## Documents for contributors
 
 - [docs/architecture.md](docs/architecture.md): the modules and how an equation goes to Pages and back.

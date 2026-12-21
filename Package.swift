@@ -28,6 +28,6 @@ let package = Package(
         .testTarget(name: "PagesBridgeTests",
                     dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI", "Diagnostics"]),
         // Runs the built mtr binary; the dependency makes `swift test` build it first.
-        .testTarget(name: "MtrTests", dependencies: ["mtr", "MathCore"]),
+        .testTarget(name: "MtrTests", dependencies: ["mtr", "MathCore", "MathExport"]),
     ]
 )

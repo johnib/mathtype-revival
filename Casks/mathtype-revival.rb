@@ -21,6 +21,9 @@ cask "mathtype-revival" do
 
   app "MathTypeRevival.app"
   binary "#{appdir}/MathTypeRevival.app/Contents/MacOS/mtr"
+  manpage "#{appdir}/MathTypeRevival.app/Contents/Resources/mtr.1"
+  bash_completion "#{appdir}/MathTypeRevival.app/Contents/Resources/mtr.bash"
+  zsh_completion "#{appdir}/MathTypeRevival.app/Contents/Resources/_mtr"
 
   uninstall quit: "com.example.mathtyperevival"
 

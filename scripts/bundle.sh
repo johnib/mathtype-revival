@@ -1,6 +1,7 @@
 #!/bin/bash
 # Release build -> build/MathTypeRevival.app (menu bar app), with the mtr CLI in
-# Contents/MacOS/mtr (the cask links it onto the PATH).
+# Contents/MacOS/mtr and its man page and completions in Contents/Resources (the cask links
+# them).
 # Signing: the identity "MathType Revival Local Signing" if the keychain has it (see CONTRIBUTING.md),
 # else ad-hoc. Accessibility permission follows a stable signature, so with the local identity
 # the permission stays across rebuilds; an ad-hoc build must be allowed again each time (#26).
@@ -31,6 +32,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$PRODUCT" "$APP/Contents/MacOS/$PRODUCT"
 cp "$BIN_DIR/mtr" "$APP/Contents/MacOS/mtr"
 cp LICENSE NOTICE "$APP/Contents/Resources/"
+# mtr's man page and shell completions (the cask links them; see share/).
+cp share/man/man1/mtr.1 share/completions/_mtr share/completions/mtr.bash "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
