@@ -1700,6 +1700,41 @@ final class FakeDialogs: DialogReading {
     #expect(f.keys.sent.isEmpty)
 }
 
+/// #212: File > Insert as Pages Equation while Pages shows a sheet (its close sheet after a
+/// Cmd+W): refuse as `commit` does (#180). The select keys of edit again went into the sheet.
+@MainActor
+@Test func nativeInsertRefusesWhilePagesShowsADialog() async throws {
+    let f = Fake(target: .object) // edit again
+    defer { f.pasteboard.releaseGlobally() }
+    let d = FakeDialogs()
+    d.shows = true
+    f.host.dialogs = d
+    let dialog = RecordingDialog()
+    await #expect(throws: PagesBridgeError.pagesShowsDialog) {
+        try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: dialog)
+    }
+    #expect(f.keys.sent.isEmpty)
+    #expect(dialog.latex.isEmpty)
+    #expect(f.host.target == .object)
+}
+
+/// #212: Pages quit and came back while the editor was open. The native insert said "Pages is
+/// not running"; it now uses the Pages that runs, at its caret, as `commit` does (#182).
+@MainActor
+@Test func nativeInsertAfterAPagesRelaunchGoesToTheNewPages() async throws {
+    let f = Fake(target: .object) // edit again: the old picture is not in the new Pages
+    defer { f.pasteboard.releaseGlobally() }
+    var relaunched = false
+    f.host.isRunning = { _ in relaunched }
+    f.host.findPages = { relaunched = true; return .current }
+    let dialog = RecordingDialog()
+    try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: dialog)
+    #expect(dialog.latex.count == 1)
+    #expect(f.host.target == .caret)
+    // No select or delete of a picture that is not there: only Right past the selection there.
+    #expect(f.keys.sent == [.right])
+}
+
 /// #202: records whether Pages had a selection when the paste was sent (a paste then
 /// replaces that selection).
 @MainActor

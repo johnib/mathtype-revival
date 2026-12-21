@@ -169,12 +169,14 @@ extension PagesHost {
         // Refuse what Pages cannot take before anything is sent to Pages (#130).
         let pages = PagesLaTeX.make(equation, unsupported: unsupported)
         guard pages.unsupported.isEmpty else { throw PagesBridgeError.unsupportedInPagesEquation(pages.unsupported) }
-        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
+        // The same guards as `commit`: the Pages that runs (#182), no keys into a sheet (#180, #212).
+        try usePagesThatRuns()
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // The user's keys would go into the dialog's LaTeX (#96).
         keyboardHold.hold()
         defer { keyboardHold.release() }
         try await bringPagesToFront()
+        try refuseIfPagesShowsADialog()
         let saved = PasteboardSnapshot(pasteboard)
         defer { saved.restore(to: pasteboard) }
         try await selectTarget()
