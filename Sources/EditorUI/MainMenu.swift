@@ -132,6 +132,9 @@ public enum MainMenu {
         let prefs = NSMenu()
         for (title, action) in equationPreferencesItems { prefs.addItem(withTitle: title, action: action, keyEquivalent: "") }
         m.addItem(submenuItem(prefs, title: equationPreferencesTitle))
+        // Telemetry consent (#316): answered by the app delegate.
+        m.addItem(.separator())
+        m.addItem(withTitle: PrivacyLinks.privacyTitle, action: #selector(PrivacyMenuTarget.showPrivacySettings(_:)), keyEquivalent: "")
         // Up to 4 recent preference files, filled when the menu opens (#234).
         m.delegate = recentPreferences
         return m

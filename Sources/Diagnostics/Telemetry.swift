@@ -35,6 +35,8 @@ public enum TelemetryEvent: String, CaseIterable, Sendable {
     case dailyMetrics = "mtr.daily_metrics"
     /// Events the exporter dropped (its memory was full), with `mtr.count`.
     case telemetryDropped = "mtr.telemetry.dropped"
+    /// The user said yes to telemetry (sent once, then; a no sends nothing, #316).
+    case telemetryEnabled = "mtr.telemetry.enabled"
 }
 
 /// The attribute keys: ours under `mtr.`, and standard OpenTelemetry ones.

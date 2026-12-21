@@ -33,6 +33,11 @@ actor OTLPExporter {
     private let jitter: @Sendable () -> Double
 
     private(set) var buffer: [ExportItem] = []
+    /// The last 100 request bodies, byte for byte (Privacy > Show Data Sent, #316).
+    private(set) var recentBodies: [Data] = []
+    static let recentLimit = 100
+    /// Consent was withdrawn: nothing more is kept or sent by this exporter.
+    private(set) var closed = false
     private(set) var dropped = 0
     private(set) var stopped = false
     private(set) var nextAttempt: Date?
@@ -100,7 +105,7 @@ actor OTLPExporter {
 
     func add(_ items: [ExportItem]) async {
         work()
-        guard !stopped, !items.isEmpty else { return }
+        guard !stopped, !closed, !items.isEmpty else { return }
         buffer += items
         if buffer.count > Self.memoryLimit {
             let over = buffer.count - Self.memoryLimit
@@ -139,6 +144,7 @@ actor OTLPExporter {
     func flush() async -> Result {
         work()
         guard !stopped else { return .stopped }
+        guard !closed else { return .skipped }
         if let next = nextAttempt, now() < next { return .skipped }
         guard !sending, !buffer.isEmpty || dropped > 0 else { return .skipped }
         sending = true
@@ -193,6 +199,8 @@ actor OTLPExporter {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             for (k, v) in config.headers { request.setValue(v, forHTTPHeaderField: k) }
             request.httpBody = body
+            recentBodies.append(body)
+            if recentBodies.count > Self.recentLimit { recentBodies.removeFirst(recentBodies.count - Self.recentLimit) }
             let r: SendResult
             do {
                 let (_, response) = try await session.data(for: request)
@@ -221,6 +229,28 @@ actor OTLPExporter {
             return .retryLater(after)
         default: return .dropped
         }
+    }
+
+    /// Consent withdrawn (#316): the queue goes at once, from memory and from disk, and
+    /// nothing more is kept or sent.
+    func close() {
+        work()
+        closed = true
+        buffer = []
+        dropped = 0
+        inFlight = 0
+        nextAttempt = nil
+        clearDisk()
+    }
+
+    /// What waits to be sent, as the request bodies it would make (none when the queue is empty).
+    func queuedBodies() -> [Data] {
+        work()
+        guard !buffer.isEmpty else { return [] }
+        var out: [Data] = []
+        if buffer.contains(where: { $0.kind == .span }), let d = try? OTLP.traces(buffer, resource: resource, scope: scope) { out.append(d) }
+        if buffer.contains(where: { $0.kind == .log }), let d = try? OTLP.logs(buffer, resource: resource, scope: scope) { out.append(d) }
+        return out
     }
 
     private func work() { onWork?(Thread.isMainThread) }
@@ -269,4 +299,13 @@ final class ExporterSink: TelemetrySink, @unchecked Sendable {
     }
 
     func flushSoon() { Task { await exporter.flush() } }
+
+    /// Replaced by a new exporter on the same queue (a new install ID): no more timer sends.
+    func retire() { timer?.cancel() }
+
+    /// Consent withdrawn: no more timer sends, the queue cleared.
+    func close() async {
+        timer?.cancel()
+        await exporter.close()
+    }
 }

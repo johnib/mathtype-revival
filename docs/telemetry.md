@@ -57,7 +57,7 @@ told: [PRIVACY.md](../PRIVACY.md#telemetry). Every name and value:
 | `OTEL_SDK_DISABLED=true` | environment | Off (only the value `true`, any case). |
 | `DO_NOT_TRACK=1` | environment | Off. |
 | `MTRTelemetryDisabled` | user defaults (or an MDM profile) | Off. |
-| Consent | the consent question (#316, not in the app yet: always off) | Off until the user says yes. |
+| `MTRTelemetryConsent` | user defaults: `{version, allowed, date}`, from the consent question or Preferences > Privacy… (#316) | Off until the user says yes. The question shows once, at a calm moment, only when no other switch is off; it is asked again only when `TelemetryConsent.currentVersion` goes up (a new kind of data). Turning it off clears the queue at once and makes a new install ID on the next yes. |
 
 The gate (`SendGate.offReasons`) is open only when nothing says off; it is decided once at
 launch, and the reasons are logged as a count and the first reason. Tests always run with the
