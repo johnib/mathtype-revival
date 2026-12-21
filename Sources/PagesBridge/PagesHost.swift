@@ -74,6 +74,10 @@ public final class PagesHost: EquationHost {
     /// The open could not read Pages' selection (Pages busy, #169): something may be selected,
     /// maybe one of our pictures. The commit must not paste over it (#178).
     public var selectionUnknown = false
+    /// The key that leaves an unknown selection without replacing it: Right (after it) for the
+    /// user's selection (#178); Left (back to the caret) when the selection may be the
+    /// character our look-ahead selected (#202).
+    var unknownSelectionExit: KeySender.Key = .right
     /// Finds Pages again after it quit and came back (a crash and relaunch, #182).
     public var findPages: @MainActor () -> NSRunningApplication? = { Pages.running }
     /// Pages is the front app now (tests replace it). Every key of a commit or a removal goes
@@ -305,9 +309,10 @@ public final class PagesHost: EquationHost {
         }
         switch selected {
         case true?:
-            log?("a selection the open could not read: insert after it, nothing replaced")
-            try sendToPages(.right)
+            log?("a selection not known: leave it, nothing replaced")
+            try sendToPages(unknownSelectionExit)
             selectionUnknown = false
+            unknownSelectionExit = .right
             return true
         case false?:
             break
@@ -318,7 +323,18 @@ public final class PagesHost: EquationHost {
             }
         }
         selectionUnknown = false
+        unknownSelectionExit = .right
         return false
+    }
+
+    /// Pages lost the front in the middle of the old picture's delete or look-ahead (#202):
+    /// Pages may have a caret or the character after it selected. The next commit reads the
+    /// selection and takes the caret back (Left) before it pastes, so it never replaces or
+    /// deletes the user's text.
+    func lostFrontWithALookAheadSelection() {
+        target = .caret
+        selectionUnknown = true
+        unknownSelectionExit = .left
     }
 
     /// `.selection`: Right, then Backspace for each selected character, from the caret.
@@ -327,13 +343,24 @@ public final class PagesHost: EquationHost {
     func deleteSelection() async throws {
         guard target == .selection else { return }
         try sendToPages(.right)
+        // Pages lost the front from here on: the caret is no longer on the old selection, a
+        // retry's Right and Backspace would delete the user's next character (#202).
+        do {
+            try await deleteAfterRight()
+        } catch let e as PagesBridgeError where e.isLostFront {
+            lostFrontWithALookAheadSelection()
+            throw e
+        }
+        target = .caret
+    }
+
+    private func deleteAfterRight() async throws {
         // Only the picture was selected: its U+200B may follow. Look now, with the caret right
         // after the picture (a stable anchor): after the Backspace, at the end of the document
         // the caret went back before the letter in front of the picture, and the look's Left
         // put the paste there (#179).
         if selectedLength < 2 { try await dropZeroWidthSpaceAhead(pictureBefore: true) }
         for _ in 0..<max(selectedLength, 1) { try sendToPages(.backspace) }
-        target = .caret
     }
 
     /// Shift+Right and Cmd+C on the character after the caret; its U+200B is deleted.
@@ -349,6 +376,16 @@ public final class PagesHost: EquationHost {
     func dropZeroWidthSpaceAhead(pictureBefore: Bool) async throws -> Bool {
         let start = ContinuousClock.now
         try sendToPages(.shiftRight)
+        do {
+            return try await checkAhead(pictureBefore: pictureBefore, start: start)
+        } catch let e as PagesBridgeError where e.isLostFront {
+            // The character after the caret may still be selected (#202).
+            lostFrontWithALookAheadSelection()
+            throw e
+        }
+    }
+
+    private func checkAhead(pictureBefore: Bool, start: ContinuousClock.Instant) async throws -> Bool {
         if try await waitForSelection(true) == false { return false }
         // The first Cmd+C after Pages comes to the front can take over a second (#132).
         var copied = try await copy(timeout: objectCopyTimeout)
@@ -497,7 +534,7 @@ public final class PagesHost: EquationHost {
             }
         case .object where selectionUnchanged:
             target = .caret
-            try sendToPages(.backspace)
+            try sendBackspaceOnTheClickedPicture()
             try await dropZeroWidthSpaceAfterCaret()
             return true
         case .object:
@@ -524,12 +561,23 @@ public final class PagesHost: EquationHost {
                 log?("the selection in Pages changed: nothing deleted")
                 throw PagesBridgeError.selectionChanged
             }
-            try sendToPages(.backspace)
+            try sendBackspaceOnTheClickedPicture()
             try await dropZeroWidthSpaceAfterCaret()
             return true
         case .caret, .selection: break
         }
         return false
+    }
+
+    /// Backspace on the clicked picture. Pages lost the front: nothing was sent, the picture
+    /// is still selected; the retry must delete it, not paste over it (#202).
+    private func sendBackspaceOnTheClickedPicture() throws {
+        do {
+            try sendToPages(.backspace)
+        } catch let e as PagesBridgeError where e.isLostFront {
+            target = .object
+            throw e
+        }
     }
 
     static func ms(since t: ContinuousClock.Instant) -> Int { Int((ContinuousClock.now - t) / .milliseconds(1)) }

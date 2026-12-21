@@ -1627,3 +1627,117 @@ final class FakeDialogs: DialogReading {
     #expect(dialog.latex.isEmpty)
     #expect(f.keys.sent.isEmpty)
 }
+
+/// #202: records whether Pages had a selection when the paste was sent (a paste then
+/// replaces that selection).
+@MainActor
+private func recordSelectionAtPaste(_ f: Fake) -> () -> [Bool] {
+    var seen: [Bool] = []
+    let observe = f.keys.observer
+    f.keys.observer = { [selection = f.selection] key in
+        if key == .paste { seen.append(selection.selected) }
+        observe?(key)
+    }
+    return { seen }
+}
+
+/// #202: Pages lost the front during the look-ahead after the clicked picture's Backspace:
+/// the user's next character was selected (Shift+Right) and `target` said "a caret". The
+/// retry pasted over that character. Now the retry first takes the caret back (Left).
+@MainActor
+@Test func aLostFrontDuringTheLookAheadKeepsTheUsersNextCharacter() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    let original = try pdf("a").data
+    var copies = 0
+    f.onCopy = {
+        copies += 1
+        if copies == 1 { pagesObjectCopy(original, to: f.pasteboard) }
+        else { pagesCopy(rich: "n", plain: "n", pdf: nil, to: f.pasteboard) }
+    }
+    let keys = f.keys
+    f.host.pagesIsFront = { keys.sent.last != .shiftRight } // lost at the look-ahead's Cmd+C
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent == [.copy, .backspace, .shiftRight])
+    let atPaste = recordSelectionAtPaste(f)
+    f.host.pagesIsFront = { true }
+    let before = f.keys.sent.count
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent[before] == .left)
+    #expect(atPaste() == [false])
+}
+
+/// #202: edit again on a picture selected as text, Pages lost the front after Right (the
+/// look-ahead's Shift+Right not sent): `target` still said "the selection", and the retry's
+/// Right and Backspace deleted the user's next character. Now nothing is deleted: the
+/// equation goes in at the caret.
+@MainActor
+@Test func aLostFrontAfterTheRightPastTheOldPictureDeletesNothingOnTheRetry() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "n", plain: "n", pdf: nil, to: f.pasteboard) }
+    let keys = f.keys
+    f.host.pagesIsFront = { keys.sent.last != .right }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent == [.right])
+    let atPaste = recordSelectionAtPaste(f)
+    f.host.pagesIsFront = { true }
+    let before = f.keys.sent.count
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent[before] == .paste)
+    #expect(!f.keys.sent[before...].contains(.backspace))
+    #expect(atPaste() == [false])
+}
+
+/// #202: same, lost at the look-ahead's Cmd+C (the user's next character selected): the retry
+/// takes the caret back with Left, never Right and Backspace.
+@MainActor
+@Test func aLostFrontDuringTheSelectionsLookAheadDeletesNothingOnTheRetry() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.onCopy = { pagesCopy(rich: "n", plain: "n", pdf: nil, to: f.pasteboard) }
+    let keys = f.keys
+    f.host.pagesIsFront = { keys.sent.last != .shiftRight }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent == [.right, .shiftRight])
+    let atPaste = recordSelectionAtPaste(f)
+    f.host.pagesIsFront = { true }
+    let before = f.keys.sent.count
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent[before] == .left)
+    #expect(!f.keys.sent[before...].contains(.backspace))
+    #expect(atPaste() == [false])
+}
+
+/// #202: Pages lost the front at the clicked picture's Backspace (not sent): the picture was
+/// still selected and `target` said "a caret"; the retry pasted over the picture object.
+/// Now `target` stays `.object` and the retry deletes the picture first.
+@MainActor
+@Test func aLostFrontAtTheClickedPicturesBackspaceKeepsTheObjectTarget() async throws {
+    for checked in [false, true] {
+        let f = Fake(target: .object)
+        defer { f.pasteboard.releaseGlobally() }
+        f.host.selectionUnchanged = !checked
+        let original = try pdf("a").data
+        f.onCopy = { pagesObjectCopy(original, to: f.pasteboard) }
+        let keys = f.keys
+        // Lost at the Backspace: after the Cmd+C check, or at once without it.
+        f.host.pagesIsFront = { checked && keys.sent.last != .copy }
+        await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("x")) }
+        #expect(f.keys.sent == (checked ? [.copy] : []))
+        #expect(f.host.target == .object)
+        let atPaste = recordSelectionAtPaste(f)
+        f.host.pagesIsFront = { true }
+        // The retry: the picture's Cmd+C check (when checked), then the look-ahead's.
+        var copies = checked ? 0 : 1
+        f.onCopy = {
+            copies += 1
+            if copies == 1 { pagesObjectCopy(original, to: f.pasteboard) }
+            else { pagesCopy(rich: "n", plain: "n", pdf: nil, to: f.pasteboard) }
+        }
+        let before = f.keys.sent.count
+        try await f.host.commit(pdf("x"))
+        #expect(f.keys.sent[before...].first(where: { $0 != .copy }) == .backspace)
+        #expect(atPaste() == [false])
+    }
+}
