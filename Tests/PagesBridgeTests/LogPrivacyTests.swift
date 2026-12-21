@@ -1,4 +1,5 @@
 import Foundation
+import PagesBridge
 import Testing
 
 /// #189: the log (stderr and the unified log, public) must never hold the user's content:
@@ -37,4 +38,84 @@ import Testing
     }
     #expect(seen > 10, "the scan found the log calls")
     #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
+}
+
+/// #206: a failed commit logs its error (`note("commit failed: \(error)")`, public), so no error
+/// may carry the user's content. Every `PagesBridgeError` the sources throw is read here: an
+/// argument that names a value that can hold such content fails the test (a count of it is
+/// fine). The text of a string literal is ours; only its interpolations and the plain
+/// arguments are checked.
+@Test func errorsDoNotCarryUserContent() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let forbidden = ["latex", "pasteboard", "pb.", "string(forType", "text", "chars", "characters",
+                     "rich", "plain", "title", "documentName", "name", "keys", "body", "clipboard",
+                     "kAXValueAttribute"]
+    // Known to be ours: Pages' own menu title, and the Baseline Shift field's point values
+    // (`text` there is `fieldText(points:)`).
+    let allowed = ["equationMenuTitle", "BaselineShifter.swift: valueMismatch(expected: text"]
+    var bad: [String] = []
+    var seen = 0
+    let url = root.appendingPathComponent("Sources/PagesBridge")
+    guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else {
+        Issue.record("no sources"); return
+    }
+    for case let file as URL in files where file.pathExtension == "swift" {
+        let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+        for (i, line) in lines.enumerated() {
+            guard let r = line.range(of: "PagesBridgeError."),
+                  let open = line[r.upperBound...].firstIndex(of: "(") else { continue }
+            let call = line[r.upperBound...]
+            // Only a construction with arguments: `.case(` right after the name.
+            guard call[..<open].allSatisfy({ $0.isLetter || $0.isNumber }) else { continue }
+            seen += 1
+            // A count of it is fine.
+            let code = codeOutsideLiterals(line[line.index(after: open)...])
+                .replacingOccurrences(of: #"[A-Za-z_][\w.]*(\([^()]*\))?\.count\b"#, with: "",
+                                      options: .regularExpression)
+            for hit in forbidden where code.lowercased().contains(hit.lowercased()) {
+                let site = "\(file.lastPathComponent): \(call)"
+                if allowed.contains(where: { code.contains($0) || site.contains($0) }) { continue }
+                bad.append("\(file.lastPathComponent):\(i + 1) [\(hit)]: \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+    }
+    #expect(seen > 10, "the scan found the throws")
+    #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
+}
+
+/// The code of `s`: plain code and the inside of each `\( ... )`, without the literal text.
+private func codeOutsideLiterals(_ s: Substring) -> String {
+    var out = ""
+    var inString = false
+    var depth = 0 // open parens of an interpolation inside the literal
+    var i = s.startIndex
+    while i < s.endIndex {
+        let c = s[i]
+        let next = s.index(after: i)
+        if inString && depth == 0 {
+            if c == "\\", next < s.endIndex, s[next] == "(" {
+                depth = 1; i = s.index(after: next); continue
+            }
+            if c == "\\" { i = next < s.endIndex ? s.index(after: next) : next; continue }
+            if c == "\"" { inString = false }
+        } else {
+            if c == "\"" && depth == 0 { inString = true; i = next; continue }
+            if inString {
+                if c == "(" { depth += 1 } else if c == ")" { depth -= 1; if depth == 0 { i = next; continue } }
+            }
+            out.append(c)
+        }
+        i = next
+    }
+    return out
+}
+
+/// #206: the LaTeX that did not read back in Pages' equation dialog: the error says how long,
+/// never what.
+@Test func theEquationTextErrorDoesNotCarryTheText() {
+    let e = PagesBridgeError.equationTextNotTaken(expectedLength: 16, actualLength: 3)
+    let logged = "commit failed: \(e)"
+    #expect(logged.contains("16"))
+    #expect(!logged.contains("secret"))
 }
