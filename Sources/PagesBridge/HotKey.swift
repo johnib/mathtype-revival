@@ -12,10 +12,10 @@ public final class HotKey {
     public let keyCode: UInt32
     public let modifiers: UInt32
     private let id: UInt32
-    private var ref: EventHotKeyRef?
+    private var takeOff: (@MainActor () -> Void)?
     private let handler: @MainActor () -> Void
 
-    public var isRegistered: Bool { ref != nil }
+    public var isRegistered: Bool { takeOff != nil }
 
     /// `keyCode` is a virtual key code (`kVK_*`), `modifiers` Carbon flags (`cmdKey`, ...).
     public init(keyCode: UInt32, modifiers: UInt32, handler: @escaping @MainActor () -> Void) {
@@ -29,19 +29,15 @@ public final class HotKey {
 
     /// Registers the hot key. Throws the Carbon status on failure.
     public func register() throws {
-        guard ref == nil else { return }
-        var newRef: EventHotKeyRef?
-        let hkID = EventHotKeyID(signature: HotKeyCenter.signature, id: id)
-        let status = RegisterEventHotKey(keyCode, modifiers, hkID, GetApplicationEventTarget(), 0, &newRef)
-        guard status == noErr, let newRef else { throw PagesBridgeError.hotKeyRegistration(status) }
-        ref = newRef
+        guard takeOff == nil else { return }
+        takeOff = try LiveSystem.input.registerHotKey(keyCode, modifiers: modifiers, id: id)
         HotKeyCenter.shared.handlers[id] = { [weak self] in self?.handler() }
     }
 
     public func unregister() {
-        guard let ref else { return }
-        UnregisterEventHotKey(ref)
-        self.ref = nil
+        guard let takeOff else { return }
+        takeOff()
+        self.takeOff = nil
         HotKeyCenter.shared.handlers[id] = nil
     }
 

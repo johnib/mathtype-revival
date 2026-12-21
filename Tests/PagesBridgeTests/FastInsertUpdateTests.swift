@@ -304,7 +304,7 @@ func keysTypedDuringAnUpdateDoNotMakeASecondEquation(fastInsert: Bool) async thr
     #expect(beeps == 1)
 }
 
-/// A hold whose event tap lets the real keys of other apps pass (a test machine in use).
+/// A hold for the keys of this process, whatever app is in front on the test machine.
 @MainActor
 private func holdForThisProcess() -> KeyboardHold {
     let hold = KeyboardHold()

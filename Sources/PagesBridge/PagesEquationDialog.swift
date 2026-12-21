@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import EditorUI
 import MathCore
 import MathExport
 import Diagnostics
@@ -124,10 +125,11 @@ public struct PagesEquationDialog: NativeEquationDialog {
         try await Task.sleep(for: .milliseconds(150))
         if text.string(kAXValueAttribute) == latex { return }
         Diag.log(.native, .info, "AX value not taken; pasting the LaTeX")
-        let saved = PasteboardSnapshot()
-        defer { saved.restore() }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(latex, forType: .string)
+        let pasteboard = UserClipboard.pasteboard
+        let saved = PasteboardSnapshot(pasteboard)
+        defer { saved.restore(to: pasteboard) }
+        pasteboard.clearContents()
+        pasteboard.setString(latex, forType: .string)
         try send(KeySender.Key(kVK_ANSI_A, .maskCommand), to: pid)
         try send(.paste, to: pid)
         try await Task.sleep(for: .milliseconds(250))

@@ -23,10 +23,12 @@ swift test --filter Golden
   a window server.
 - They do not put windows on the screen. Each editor test uses an off-screen presenter and fails
   if a window of the test process is visible when it ends (`NoVisibleWindows.swift`).
-- They do not touch your clipboard. Each test that copies or pastes makes its own named
-  pasteboard.
+- They do not touch your keyboard, your hot keys or your clipboard, so you can use the Mac while
+  they run. The app turns the real ones on at launch (`LiveSystem.turnOn`); in a test run they are
+  off, and there is nothing to set up. A test that needs a keyboard gives its own `FakeInput`. A
+  test that copies or pastes makes its own named pasteboard. `RealSystemSafetyTests` checks this.
 - They do not need Pages or the Accessibility permission. Pages is replaced by fakes, except in
-  the one manual test below.
+  the one manual test below, which also turns the real keyboard and clipboard on.
 
 ## Environment variables
 

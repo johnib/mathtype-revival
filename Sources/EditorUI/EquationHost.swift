@@ -8,7 +8,7 @@ import MathExport
 public protocol EquationHost: AnyObject {
     /// Title of File > Close and Return.
     var returnTitle: String { get }
-    /// Edit > Copy writes here (the general pasteboard unless a host says otherwise).
+    /// Edit > Copy writes here (the user's clipboard unless a host says otherwise).
     var copyPasteboard: NSPasteboard { get }
     /// The equation to edit, or nil for a new one.
     func load() -> Equation?
@@ -34,7 +34,7 @@ public protocol EquationHost: AnyObject {
 }
 
 public extension EquationHost {
-    var copyPasteboard: NSPasteboard { .general }
+    var copyPasteboard: NSPasteboard { UserClipboard.pasteboard }
     var documentName: String? { nil }
     func removeEquation() async throws {}
     func willCommit(closing: Bool) {}
@@ -48,7 +48,7 @@ public final class StandaloneHost: EquationHost {
     public var returnTitle: String { MainMenu.closeAndReturnTitle }
     public var copyPasteboard: NSPasteboard { pasteboard }
 
-    public init(pasteboard: NSPasteboard = .general) { self.pasteboard = pasteboard }
+    public init(pasteboard: NSPasteboard = UserClipboard.pasteboard) { self.pasteboard = pasteboard }
 
     public func load() -> Equation? { nil }
 

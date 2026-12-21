@@ -84,7 +84,7 @@ public final class PagesHost: EquationHost {
     /// Holds the user's keys while we type into Pages; they go in after (#96).
     public var keyboardHold: any KeyboardHolding = KeyboardHold()
     /// The pasteboard used for the paste (the user's clipboard is put back on it).
-    public var pasteboard: NSPasteboard = .general
+    public var pasteboard: NSPasteboard = UserClipboard.pasteboard
     public var isTrusted: @MainActor () -> Bool = { AccessibilityPermission.isGranted }
     public var isRunning: @MainActor (NSRunningApplication) -> Bool = { !$0.isTerminated }
     /// Brings Pages to the front before the keys (nil: `activatePages`).
@@ -899,7 +899,7 @@ public final class PagesHost: EquationHost {
     /// A text selection with more than our picture in it (text, or a second picture) throws
     /// `selectionNotOnlyEquation`: the commit would paste over all of it and delete the text.
     public static func editSelection(in app: NSRunningApplication, keys: any KeySending = KeySender(),
-                                     pasteboard pb: NSPasteboard = .general,
+                                     pasteboard pb: NSPasteboard = UserClipboard.pasteboard,
                                      selection: any SelectionReading = MenuSelectionReader(),
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
                                      copyTimeout: TimeInterval = 3.0,

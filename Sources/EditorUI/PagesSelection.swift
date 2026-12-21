@@ -27,7 +27,7 @@ public enum PagesSelection {
 
     /// The first PDF on `pasteboard` that carries an MTRV1 payload.
     @MainActor
-    public static func equationPDF(on pasteboard: NSPasteboard = .general) -> Found? {
+    public static func equationPDF(on pasteboard: NSPasteboard) -> Found? {
         for item in pasteboard.pasteboardItems ?? [] {
             for t in candidateTypes(item.types) {
                 guard let data = item.data(forType: t), isPDF(data), let c = PDFReader.read(data) else { continue }

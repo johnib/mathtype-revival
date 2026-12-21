@@ -136,12 +136,11 @@ func holdDecision(type: CGEventType, ours: Bool, hotKey: Bool = false) -> HoldDe
     }
 }
 
-/// The real hold: a session event tap on its own thread, so it answers at once even while
-/// the main thread waits on AX (a slow tap is turned off by macOS and the keys get through).
+/// The real hold: an event tap (`LiveSystem`) that keeps the user's keys.
 public final class KeyboardHold: @unchecked Sendable {
     private let lock = NSLock()
     private var keptKeys: [HeldKey] = []
-    private var tap: CFMachPort?
+    private var tap: (any EventTap)?
     /// Between hold and release (also when the tap could not be made).
     private var holding = false
     /// Holds not yet released; the last release ends the hold (#203). 0 while held: the tap
@@ -164,7 +163,6 @@ public final class KeyboardHold: @unchecked Sendable {
     private var forwarding = false
     /// Catches the keys our own app gets while held (#181).
     private var localMonitor: Any?
-    private var runLoop: CFRunLoop?
     private var layout: Data?
     /// A dead key typed while held, waiting for the next key (#113).
     private var deadKeyState: UInt32 = 0
@@ -317,8 +315,6 @@ public final class KeyboardHold: @unchecked Sendable {
     /// The armed state without the tap (arm, and tests).
     func beginArmed() { lock.withLock { armed = true } }
 
-    /// Starts the tap on its own thread, unless it is up.
-    @MainActor
     /// The state of the last event tap any hold made (Copy Diagnostics, #328).
     public enum TapState: String, Sendable { case notUsedYet = "not used yet", ready, unavailable }
     private static let tapStateLock = NSLock()
@@ -326,59 +322,33 @@ public final class KeyboardHold: @unchecked Sendable {
     public static var tapState: TapState { tapStateLock.withLock { lastTapState } }
     static func setTapState(_ s: TapState) { tapStateLock.withLock { lastTapState = s } }
 
+    /// Starts the tap, unless it is up.
     private func startTap() {
         guard lock.withLock({ tap == nil }) else { return }
-        let ready = DispatchSemaphore(value: 0)
-        let thread = Thread { [self] in
-            let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
-                | (1 << CGEventType.flagsChanged.rawValue)
-            let me = Unmanaged.passUnretained(self).toOpaque()
-            if let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                         eventsOfInterest: CGEventMask(mask), callback: { _, type, event, info in
-                guard let info else { return Unmanaged.passUnretained(event) }
-                return Unmanaged<KeyboardHold>.fromOpaque(info).takeUnretainedValue().handle(type, event)
-            }, userInfo: me) {
-                let source = CFMachPortCreateRunLoopSource(nil, t, 0)
-                CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
-                CGEvent.tapEnable(tap: t, enable: true)
-                self.lock.withLock {
-                    self.tap = t
-                    self.runLoop = CFRunLoopGetCurrent()
-                }
-                KeyboardHold.setTapState(.ready)
-                ready.signal()
-                CFRunLoopRun()
-            } else {
-                KeyboardHold.setTapState(.unavailable)
-                // No tap: the hold cannot keep keys. A fault in the log and an error report (#318).
-                Lifecycle.shared.tapUnavailable()
-                ready.signal()
-            }
+        if let t = LiveSystem.input.startTap({ [self] in handle($0, $1) }) {
+            lock.withLock { tap = t }
+            Self.setTapState(.ready)
+        } else {
+            Self.setTapState(.unavailable)
+            // No tap: the hold cannot keep keys. A fault in the log and an error report (#318).
+            Lifecycle.shared.tapUnavailable()
         }
-        thread.start()
-        ready.wait()
     }
 
     /// Stops the tap.
     private func stopTap() {
-        let (t, rl) = lock.withLock { () -> (CFMachPort?, CFRunLoop?) in
-            let r = (tap, runLoop)
-            tap = nil
-            runLoop = nil
-            return r
+        let t = lock.withLock { () -> (any EventTap)? in
+            defer { tap = nil }
+            return tap
         }
-        if let t {
-            CGEvent.tapEnable(tap: t, enable: false)
-            CFMachPortInvalidate(t)
-        }
-        if let rl { CFRunLoopStop(rl) }
+        t?.stop()
     }
 
     func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             lock.withLock {
                 timeouts += 1
-                if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                tap?.enable()
             }
             return Unmanaged.passUnretained(event)
         }
@@ -660,7 +630,7 @@ public final class KeyboardHold: @unchecked Sendable {
             }
             for e in [down, up] {
                 if marked { e.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData) }
-                e.post(tap: .cghidEventTap)
+                LiveSystem.input.post(e, to: nil)
             }
             Thread.sleep(forTimeInterval: 0.008)
         }

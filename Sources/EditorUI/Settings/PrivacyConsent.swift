@@ -215,7 +215,7 @@ public final class DataSentViewer: NSObject {
     public let displayText: String
     public private(set) var textView: NSTextView!
     public private(set) var copyButton: NSButton!
-    public var pasteboard: NSPasteboard = .general
+    public var pasteboard: NSPasteboard = UserClipboard.pasteboard
 
     public init(sent: [Data], queued: [Data]) {
         text = Self.text(sent: sent, queued: queued)
