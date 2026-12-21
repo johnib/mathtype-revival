@@ -71,6 +71,9 @@ public final class PagesHost: EquationHost {
     /// time): the clicked picture is still the selection, so the Cmd+C check before Backspace
     /// is skipped (it takes about 1.1 s for a picture, #170).
     public var selectionUnchanged = false
+    /// The open could not read Pages' selection (Pages busy, #169): something may be selected,
+    /// maybe one of our pictures. The commit must not paste over it (#178).
+    public var selectionUnknown = false
     /// How long to wait for Pages to answer a Cmd+C.
     public var copyTimeout: TimeInterval = 1.0
     /// The same for the checks of the picture to replace (clicked, or after Update): right
@@ -124,6 +127,7 @@ public final class PagesHost: EquationHost {
         try await selectTarget()
         t.mark("select")
         try await deleteSelection()
+        try await keepAnUnknownSelection()
         // A caret: the old picture is gone, or there was none.
         _ = try await waitForSelection(false)
         // The paste takes the caret's attributes: a shift there (text after another equation)
@@ -166,6 +170,33 @@ public final class PagesHost: EquationHost {
         try keys.send(.right)
         target = .lastInsert
         lastInsertPDF = pdf.data
+    }
+
+    /// The open could not read the selection (#178): read it now. A selection stays: Right
+    /// puts the caret after it and the equation goes in there. No answer at all: nothing is
+    /// pasted (`noCopyAnswer`), the equation stays in the editor.
+    func keepAnUnknownSelection() async throws {
+        guard selectionUnknown, target == .caret else { return }
+        let pid = app.processIdentifier
+        let end = ContinuousClock.now + .seconds(lateCopyTimeout)
+        var selected = selection.hasSelection(pid: pid)
+        while selected == nil, selection.canRead, ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(20))
+            selected = selection.hasSelection(pid: pid)
+        }
+        switch selected {
+        case true?:
+            log?("a selection the open could not read: insert after it, nothing replaced")
+            try keys.send(.right)
+        case false?:
+            break
+        case nil:
+            guard !selection.canRead else {
+                log?("Pages did not answer: nothing pasted")
+                throw PagesBridgeError.noCopyAnswer
+            }
+        }
+        selectionUnknown = false
     }
 
     /// `.selection`: Right, then Backspace for each selected character, from the caret.
@@ -441,7 +472,12 @@ public final class PagesHost: EquationHost {
         if selected == false { return nil }
         // Still no answer (Pages busy): a new equation at once, with no Cmd+C. A Cmd+C on a
         // caret is never answered, and waiting for it made these opens 1.6-2.7 s (#169).
-        if selected == nil, selection.canRead { return nil }
+        if selected == nil, selection.canRead {
+            let host = PagesHost(app: app)
+            host.selection = selection
+            host.selectionUnknown = true
+            return host
+        }
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
 
