@@ -210,7 +210,7 @@
   },
   {
     "name": "mtr.telemetry.enabled",
-    "description": "The user said yes to telemetry (sent once, then; a no sends nothing).",
+    "description": "The user turned telemetry on again in Privacy settings (sent once, then; a no sends nothing).",
     "attributes": [],
     "status": "emitted",
     "source": "Sources/Telemetry/TelemetryController.swift",

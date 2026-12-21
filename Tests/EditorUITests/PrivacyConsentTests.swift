@@ -26,26 +26,26 @@ private func named(_ views: [NSView]) -> Bool {
 
 extension PrivacyConsentTests {
 
-/// Share and Do Not Share: same size, same style, and neither is the default (Return does
-/// nothing); Escape and closing the window are a no.
+/// Keep On and Turn Off: same size, same style, and neither is the default (Return does
+/// nothing). The text says that telemetry is on. Closing the window keeps it on.
 @MainActor
-@Test func theQuestionHasTwoEqualButtonsAndNoIsTheDefault() {
+@Test func theNoticeHasTwoEqualButtonsAndClosingKeepsItOn() {
     let w = ConsentWindow(appName: "MathType Revival")
     #expect(w.shareButton.frame.size == w.declineButton.frame.size)
     #expect(w.shareButton.bezelStyle == w.declineButton.bezelStyle)
     #expect(w.shareButton.keyEquivalent != "\r" && w.declineButton.keyEquivalent != "\r")
-    #expect(w.declineButton.keyEquivalent == "\u{1b}")
+    #expect(ConsentWindow.heading.hasSuffix("are on") && w.declineButton.title == "Turn Off")
     #expect(named([w.shareButton, w.declineButton, w.whatLink, w.privacyLink]))
     var answers: [Bool] = []
     w.onAnswer = { answers.append($0) }
     w.show()
-    w.window.close() // no button: a no, once
-    w.share(nil)
-    #expect(answers == [false])
+    w.window.close() // no button: stays on, once
+    w.decline(nil)
+    #expect(answers == [true])
 }
 
 @MainActor
-@Test func shareAndDoNotShareAnswerOnce() {
+@Test func keepOnAndTurnOffAnswerOnce() {
     for (press, expected) in [(true, true), (false, false)] {
         let w = ConsentWindow(appName: "MathType Revival")
         var answers: [Bool] = []
@@ -141,12 +141,12 @@ extension PrivacyConsentTests {
     #expect(!viewer.window.hidesOnDeactivate)
 }
 
-/// The question waits for a calm moment.
+/// The notice waits for a calm moment.
 @MainActor
-@Test func theQuestionWaitsForACalmMoment() {
+@Test func theNoticeWaitsForACalmMoment() {
     func calm(ask: Bool = true, ax: Bool = true, editor: Bool = false, commit: Bool = false, modal: Bool = false,
               shown: Bool = false) -> Bool {
-        ConsentPrompt.isCalm(shouldAsk: ask, accessibilityGranted: ax, editorOpen: editor, commitRunning: commit,
+        ConsentPrompt.isCalm(shouldNotify: ask, accessibilityGranted: ax, editorOpen: editor, commitRunning: commit,
                              modalOpen: modal, alreadyShown: shown)
     }
     #expect(calm())

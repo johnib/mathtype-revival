@@ -26,15 +26,17 @@ cask "mathtype-revival" do
   bash_completion "#{appdir}/MathTypeRevival.app/Contents/Resources/mtr.bash"
   zsh_completion "#{appdir}/MathTypeRevival.app/Contents/Resources/_mtr"
 
-  uninstall quit: "com.example.mathtyperevival"
+  uninstall quit: "dev.barazany.mathtyperevival"
 
   zap trash: [
     "~/Library/Application Support/com.example.mathtyperevival",
-    "~/Library/Caches/com.example.mathtyperevival",
-    "~/Library/HTTPStorages/com.example.mathtyperevival",
+    "~/Library/Application Support/dev.barazany.mathtyperevival",
+    "~/Library/Caches/dev.barazany.mathtyperevival",
+    "~/Library/HTTPStorages/dev.barazany.mathtyperevival",
     "~/Library/Logs/MathType Revival",
     "~/Library/Preferences/com.example.mathtyperevival.plist",
-    "~/Library/Saved Application State/com.example.mathtyperevival.savedState",
+    "~/Library/Preferences/dev.barazany.mathtyperevival.plist",
+    "~/Library/Saved Application State/dev.barazany.mathtyperevival.savedState",
   ]
 
   caveats <<~EOS
@@ -49,7 +51,8 @@ cask "mathtype-revival" do
     The mtr command line tool is linked into the PATH. If macOS stops its first run
     ("killed"), allow it under Privacy & Security too.
 
-    The app sends no usage data or crash reports unless you turn telemetry on.
+    The app sends anonymous usage, error and crash reports. To turn this off, open
+    Privacy... in the menu of its menu bar icon.
     Details: #{homepage}/blob/main/PRIVACY.md
   EOS
 end

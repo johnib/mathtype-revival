@@ -39,8 +39,9 @@ public enum FirstRun {
     public static let openAccessibilityTitle = "Open Accessibility Settings"
     public static let launchAtLoginTitle = "Launch at Login"
 
-    /// The welcome: where the app lives, how to use it, and the Accessibility step.
-    public static func welcome(appName: String, accessibilityGranted: Bool) -> Message {
+    /// The welcome: where the app lives, how to use it, the Accessibility step, and, when this
+    /// build sends telemetry, that it does and where to turn it off.
+    public static func welcome(appName: String, accessibilityGranted: Bool, telemetryOn: Bool = false) -> Message {
         var body = "\(appName) lives in the menu bar, at the top right of the screen (a √ sign). "
             + "In Pages, put the insertion point in the text and press Cmd+E: the editor opens. "
             + "Close it (Cmd+W) and the equation goes into the text. To change it, click it and press "
@@ -48,6 +49,10 @@ public enum FirstRun {
         if !accessibilityGranted {
             body += "\n\nTo put equations into Pages, the app needs Accessibility permission once: "
                 + "System Settings > Privacy & Security > Accessibility, turn on \(appName)."
+        }
+        if telemetryOn {
+            body += "\n\n\(appName) sends anonymous usage and error reports, never your equations or "
+                + "documents. To turn this off: Privacy… in the menu of the menu-bar icon."
         }
         return Message(title: "Welcome to \(appName)", body: body,
                        buttons: accessibilityGranted ? ["OK"] : [openAccessibilityTitle, "Later"])

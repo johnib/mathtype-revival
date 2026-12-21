@@ -15,6 +15,8 @@ final class Stub: URLProtocol, @unchecked Sendable {
         let lock = NSLock()
         var statuses: [(Int, [String: String])] = []
         var seen: [Seen] = []
+        /// Runs for each request before its answer (off the main thread; it may wait).
+        var onRequest: (@Sendable (URL) -> Void)?
         /// The answer for the next request: the first status queued, else the last one.
         func next() -> (Int, [String: String]) {
             lock.withLock { statuses.count > 1 ? statuses.removeFirst() : (statuses.first ?? (200, [:])) }
@@ -50,6 +52,7 @@ final class Stub: URLProtocol, @unchecked Sendable {
             s.close()
         }
         t.lock.withLock { t.seen.append(Seen(url: url, headers: request.allHTTPHeaderFields ?? [:], body: body, onMain: Thread.isMainThread)) }
+        t.lock.withLock { t.onRequest }?(url)
         let (status, headers) = t.next()
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

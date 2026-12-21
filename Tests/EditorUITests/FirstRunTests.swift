@@ -28,6 +28,9 @@ final class FakeLoginItem: LoginItemService {
     #expect(w.buttons.first == "Open Accessibility Settings")
     let granted = FirstRun.welcome(appName: "App", accessibilityGranted: true)
     #expect(granted.buttons == ["OK"], "nothing to allow")
+    #expect(!granted.body.contains("usage"), "a build that sends nothing does not say it does")
+    let telemetry = FirstRun.welcome(appName: "App", accessibilityGranted: true, telemetryOn: true)
+    #expect(telemetry.body.contains("anonymous usage") && telemetry.body.contains("turn this off"))
 }
 
 @Test(.noVisibleWindows) func launchAtLoginTogglesTheService() throws {

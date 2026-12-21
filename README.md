@@ -67,17 +67,18 @@ All known limits: [user guide, Known limits](docs/user-guide.md#known-limits).
 
 ## Privacy
 
-The app sends nothing anywhere, except a bug report you write and send yourself with Help > Report a Bug. It reads only what it needs from Pages
-to put the equation in, and it does not log what you type or the text of your documents.
+The app sends anonymous usage and error reports, and you can turn this off (see [Telemetry](#telemetry)).
+It never sends your equations or your documents. It reads only what it needs from Pages to put the equation in, and it does not log what you type or the text of your documents.
 Details: [PRIVACY.md](PRIVACY.md).
 
 ## Telemetry
 
-This version sends no telemetry. When the consent question is in the app, telemetry will be
-opt-in: nothing is sent unless you say yes. It would send only closed names and values (versions,
-counts, times, error codes, the app's own step names), never equation content, document names,
-clipboard data, keys, other apps, paths, or host or user names. `MTRTelemetryDisabled`,
-`OTEL_SDK_DISABLED=true` and `DO_NOT_TRACK=1` turn it off. The `mtr` tool sends nothing. The full
+Telemetry is on by default in release builds from 0.2.0. To turn it off, use the notice that the
+app shows after the setup, or Preferences > Privacy… at any time. The app sends only closed names
+and values: versions, locale codes, a random install ID, counts, times, error codes, the app's own
+step names, and the stack frames of a crash or a hang. It never sends equation content, document
+names, clipboard data, keys, other apps, paths, or host or user names. `MTRTelemetryDisabled`,
+`OTEL_SDK_DISABLED=true` and `DO_NOT_TRACK=1` turn it off too. The `mtr` tool sends nothing. The full
 list: [PRIVACY.md](PRIVACY.md#telemetry) and
 [docs/telemetry/semantic-layer.md](docs/telemetry/semantic-layer.md).
 

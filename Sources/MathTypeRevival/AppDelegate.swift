@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
             return
         }
-        // The send gate (#314): with no key, no consent or any off switch, nothing is sent.
+        // The send gate (#314): with no key, a no from the user or any off switch, nothing is sent.
         telemetryOff = Telemetry.install()
         // Where Help gives the front back when it closes (#410).
         FrontAppTracker.start()
@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             for item in help.items { item.target = support }
         }
         // Reports that could not be sent before go now, and then every 30 minutes (#371). Only
-        // reports the user sent with Report a Bug; nothing else goes over the network.
+        // reports the user sent with Report a Bug; telemetry has its own exporter.
         let outbox = support.outbox
         Task { await outbox.flush() }
         reportRetry = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { _ in
@@ -204,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                                                queue: .main) { _ in
             Lifecycle.shared.axChecked(granted: AccessibilityPermission.isGranted)
             Lifecycle.shared.activeDay()
-            // Back after granting Accessibility: a calm moment for the consent question (#316).
+            // Back after granting Accessibility: a calm moment for the telemetry notice (#316).
             MainActor.assumeIsolated { self.askConsentIfCalm() }
         }
         // The first run: a welcome once, then a word if Pages is not installed (#293).
@@ -543,7 +543,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func showFirstRunMessages() {
         if FirstRun.shouldShowWelcome() {
             FirstRun.markWelcomeShown()
-            let w = FirstRun.welcome(appName: AppInfo.name, accessibilityGranted: AccessibilityPermission.isGranted)
+            let w = FirstRun.welcome(appName: AppInfo.name, accessibilityGranted: AccessibilityPermission.isGranted,
+                                     telemetryOn: TelemetryController.shared?.sink.isEnabled == true)
             let alert = AppAlert.make()
             alert.messageText = w.title
             alert.informativeText = w.body
@@ -570,8 +571,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 if alert.suppressionButton?.state == .on { FirstRun.suppressPagesMissing() }
             }
         }
-        // After the welcome (never on top of it, or of the Accessibility alert): the consent
-        // question, once (#316).
+        // After the welcome (never on top of it, or of the Accessibility alert): the
+        // telemetry notice, once (#316).
         askConsentIfCalm()
     }
 
@@ -582,10 +583,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var privacyDialog: PrivacyDialog?
     private lazy var privacyBackend: PrivacySettings? = TelemetryController.shared.map { PrivacySettings($0) }
 
-    /// The consent question, at a calm moment only. No answer is a no: nothing is sent.
+    /// The telemetry notice, at a calm moment only. Telemetry is on until the user turns it off.
     private func askConsentIfCalm() {
         guard let controller = TelemetryController.shared else { return }
-        guard ConsentPrompt.isCalm(shouldAsk: controller.shouldAsk, accessibilityGranted: AccessibilityPermission.isGranted,
+        guard ConsentPrompt.isCalm(shouldNotify: controller.shouldNotify, accessibilityGranted: AccessibilityPermission.isGranted,
                                    editorOpen: editor?.window?.isVisible == true || editor?.isParked == true,
                                    commitRunning: editor?.commitTask != nil, modalOpen: NSApp.modalWindow != nil,
                                    alreadyShown: consentShown) else { return }
@@ -593,7 +594,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let w = ConsentWindow(appName: AppInfo.name)
         w.onAnswer = { [weak self] allowed in
             Diag.log(.telemetry, .notice, "consent answered", fields: ["allowed": .bool(allowed)])
-            Task { @MainActor in await controller.setConsent(allowed) }
+            if allowed {
+                controller.acknowledgeNotice()
+            } else {
+                Task { @MainActor in await controller.setConsent(false) }
+            }
             self?.consentWindow = nil
         }
         consentWindow = w

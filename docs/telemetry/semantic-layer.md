@@ -3,7 +3,7 @@
 Every name the app can send, generated from `docs/telemetry/semantic-layer/*.json` (the
 source; edit it, then `MTR_RENDER_SEMANTIC_LAYER=1 swift test --filter SemanticLayer`).
 Tests keep it equal to the code (`Tests/TelemetryTests/SemanticLayerTests.swift`).
-Nothing is sent unless the user turns telemetry on; see [PRIVACY.md](../../PRIVACY.md).
+Release builds send these until the user turns telemetry off; see [PRIVACY.md](../../PRIVACY.md).
 
 Privacy classes: `closed-token` one value of a closed list in the code; `number`;
 `flag`; `version` x.y.z; `code-location` frames or a hash of frames of our own binary
@@ -31,7 +31,7 @@ Privacy classes: `closed-token` one value of a closed list in the code; `number`
 | `mtr.stall` | sent | `mtr.stall.ms`, `mtr.stall.phase` | The main thread did not answer for more than 1 s. |
 | `mtr.daily_metrics` | sent | `mtr.daily.launch_ms`, `mtr.daily.hang_count`, `mtr.daily.app_version` | One day's MetricKit metrics. |
 | `mtr.telemetry.dropped` | sent | `mtr.count` | Events the exporter dropped because its memory was full. |
-| `mtr.telemetry.enabled` | sent |  | The user said yes to telemetry (sent once, then; a no sends nothing). |
+| `mtr.telemetry.enabled` | sent |  | The user turned telemetry on again in Privacy settings (sent once, then; a no sends nothing). |
 
 ## Spans (OTLP traces)
 

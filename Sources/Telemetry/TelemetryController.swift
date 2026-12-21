@@ -2,8 +2,8 @@ import Diagnostics
 import Foundation
 
 /// The gate at run time (#316): decides at launch, and again when the user answers the
-/// consent question or changes it in Privacy settings. A no sends nothing, not even the no;
-/// taking consent back deletes the queue at once.
+/// telemetry notice or changes it in Privacy settings. Telemetry is on until the user turns it
+/// off. A no sends nothing, not even the no, and deletes the queue at once.
 @MainActor
 public final class TelemetryController {
     /// The app's (set by `Telemetry.install`).
@@ -38,10 +38,10 @@ public final class TelemetryController {
     /// A reason the user cannot change in the Privacy dialog (consent is not one).
     public var hardOff: TelemetryOff? { offReasons.first { $0 != .noConsent } }
     public var consentGiven: Bool { TelemetryConsent.isGiven(defaults) }
-    /// Ask the question: never answered for this kind of data, and nothing else keeps it off.
-    public var shouldAsk: Bool { hardOff == nil && TelemetryConsent.needsAsking(defaults) }
+    /// Show the notice: not seen for this kind of data, and nothing keeps telemetry off.
+    public var shouldNotify: Bool { hardOff == nil && TelemetryConsent.needsNotice(defaults) }
 
-    /// The user's answer (the question, or the Privacy toggle).
+    /// The user's answer (the notice, or the Privacy toggle).
     public func setConsent(_ allowed: Bool) async {
         let before = consentGiven
         TelemetryConsent(allowed: allowed).save(defaults)
@@ -51,6 +51,13 @@ public final class TelemetryController {
         if allowed && !before && sink.isEnabled {
             Telemetry.$sinkOverride.withValue(sink) { Telemetry.record(.telemetryEnabled) }
         }
+    }
+
+    /// The notice was closed, or Keep On pressed: remembers that it was shown. It changes nothing
+    /// else: when the user turned telemetry off in Privacy settings meanwhile, it stays off.
+    public func acknowledgeNotice() {
+        guard consentGiven else { return }
+        TelemetryConsent(allowed: true).save(defaults)
     }
 
     /// Privacy > Reset ID: a new random install ID from now on.

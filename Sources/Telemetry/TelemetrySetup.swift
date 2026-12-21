@@ -107,7 +107,7 @@ public enum SendGate {
     }
 }
 
-/// Consent (#316): the user's answer, kept on this Mac (`TelemetryConsent`). No answer: no.
+/// Consent (#316): the user's choice, kept on this Mac (`TelemetryConsent`). On until a no.
 public enum Consent {
     public static func isGiven(_ defaults: UserDefaults = .standard) -> Bool { TelemetryConsent.isGiven(defaults) }
 }

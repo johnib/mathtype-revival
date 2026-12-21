@@ -194,6 +194,8 @@ jobs:
           VERSION: ${{ steps.check.outputs.version }}
           DEVELOPER_ID_SECRET: ${{ secrets.DEVELOPER_ID }}
           MTR_CHANNEL: release
+          # A release with no telemetry key stops (#307 is done).
+          MTR_REQUIRE_TELEMETRY_KEY: "1"
           MTR_HONEYCOMB_INGEST_KEY: ${{ secrets.MTR_HONEYCOMB_INGEST_KEY }}
           MTR_REPORT_ENDPOINT: ${{ vars.MTR_REPORT_ENDPOINT }}
         run: |

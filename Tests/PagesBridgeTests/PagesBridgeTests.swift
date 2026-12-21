@@ -10,7 +10,7 @@ import MathExport
     let ids: Set = [Pages.bundleID]
     #expect(AppGatedHotKey.shouldRegister(frontmost: "com.apple.Pages", bundleIDs: ids))
     #expect(!AppGatedHotKey.shouldRegister(frontmost: "com.apple.TextEdit", bundleIDs: ids))
-    #expect(!AppGatedHotKey.shouldRegister(frontmost: "com.example.mathtyperevival", bundleIDs: ids))
+    #expect(!AppGatedHotKey.shouldRegister(frontmost: "dev.barazany.mathtyperevival", bundleIDs: ids))
     #expect(!AppGatedHotKey.shouldRegister(frontmost: nil, bundleIDs: ids))
 }
 
@@ -53,7 +53,7 @@ import MathExport
 }
 
 @Test func singleInstanceFindsAnotherCopyByBundleID() {
-    let id = "com.example.mathtyperevival"
+    let id = "dev.barazany.mathtyperevival"
     let running: [(pid: pid_t, bundleID: String?)] = [(1, "com.apple.Pages"), (5, id), (9, id), (12, nil)]
     #expect(SingleInstance.other(myPID: 5, myBundleID: id, running: running) == 9)
     #expect(SingleInstance.other(myPID: 5, myBundleID: id, running: [(5, id), (1, "com.apple.Pages")]) == nil)

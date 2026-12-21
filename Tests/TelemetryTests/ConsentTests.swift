@@ -3,10 +3,10 @@ import Foundation
 import Testing
 @testable import Telemetry
 
-// #316: the consent question and the Privacy switch, through the real gate and exporter. The
+// #316: the telemetry notice and the Privacy switch, through the real gate and exporter. The
 // requests go to the in-process `Stub` (ExporterTests.swift) at 127.0.0.1: nothing leaves this
 // Mac. The gate is built as in a release with a key and no other switch off (not "under test"),
-// so only consent decides.
+// so only the user's choice decides.
 
 @MainActor
 private final class Rig {
@@ -52,26 +52,26 @@ private func recordAndSend(_ c: TelemetryController) async {
     _ = await e.flush()
 }
 
-/// No request before consent, none after "Do Not Share"; after "Share", the requests go
-/// (and the first says the user said yes).
+/// On by default: the requests go before any choice. After "Turn Off", none goes (the no
+/// itself included). After a yes in Privacy settings they go again, and one says so.
 @MainActor
-@Test func nothingIsSentBeforeConsentOrAfterDoNotShare() async {
+@Test func itSendsByDefaultAndNothingAfterTurnOff() async {
     let rig = Rig()
     defer { rig.cleanUp() }
     let c = rig.controller()
-    #expect(c.offReasons == [.noConsent])
-    #expect(c.shouldAsk)
-    #expect(c.sink is NoopSink)
+    #expect(c.offReasons.isEmpty)
+    #expect(c.shouldNotify)
+    #expect(c.sink.isEnabled)
     await recordAndSend(c)
-    #expect(rig.stub.requests.isEmpty, "a request before consent")
+    let before = rig.stub.requests.count
+    #expect(before > 0, "on by default")
 
-    await c.setConsent(false) // Do Not Share
+    await c.setConsent(false) // Turn Off
     #expect(c.sink is NoopSink)
-    #expect(!c.shouldAsk, "asked once")
+    #expect(!c.shouldNotify, "no notice after a no")
     await recordAndSend(c)
-    #expect(rig.stub.requests.isEmpty, "a request after Do Not Share (the no itself included)")
+    #expect(rig.stub.requests.count == before, "a request after Turn Off (the no itself included)")
 
-    // The same rig sends once the user says yes: the stub would have seen the requests.
     await c.setConsent(true)
     #expect(c.sink.isEnabled)
     await recordAndSend(c)
@@ -80,17 +80,19 @@ private func recordAndSend(_ c: TelemetryController) async {
     #expect(rig.stub.requests.allSatisfy { $0.url.host == "127.0.0.1" })
 }
 
-/// A no is remembered: a new start does not ask again. A new kind of data (a higher
-/// question version) asks again.
+/// The notice shows once. A new kind of data (a higher version) shows it again to those who
+/// share. A no stays a no in every later version, with no notice.
 @MainActor
-@Test func theQuestionIsAskedOnceUntilANewKindOfData() async {
+@Test func theNoticeShowsOnceAndANoStaysANo() async {
     let rig = Rig()
     defer { rig.cleanUp() }
-    await rig.controller().setConsent(false)
-    #expect(!rig.controller().shouldAsk)
-    TelemetryConsent(version: TelemetryConsent.currentVersion - 1, allowed: true).save(rig.defaults)
-    #expect(rig.controller().shouldAsk)
-    #expect(!rig.controller().consentGiven, "a yes to older data is not a yes")
+    await rig.controller().setConsent(true) // Keep On
+    #expect(!rig.controller().shouldNotify)
+    let older = TelemetryConsent.currentVersion - 1
+    TelemetryConsent(version: older, allowed: true).save(rig.defaults)
+    #expect(rig.controller().shouldNotify && rig.controller().consentGiven)
+    TelemetryConsent(version: older, allowed: false).save(rig.defaults)
+    #expect(!rig.controller().shouldNotify && !rig.controller().consentGiven, "a new version turned it on again")
 }
 
 /// Turning the switch off deletes the queue at once, memory and disk, and the next yes has a
@@ -115,15 +117,15 @@ private func recordAndSend(_ c: TelemetryController) async {
     #expect(TelemetryIDs.installID(rig.defaults) != id)
 }
 
-/// A hard off (the MTRTelemetryDisabled default, no key, OTEL_SDK_DISABLED): the question
-/// is not asked, and the Privacy dialog can say why.
+/// A hard off (the MTRTelemetryDisabled default, no key, OTEL_SDK_DISABLED): the notice
+/// does not show, and the Privacy dialog can say why.
 @MainActor
 @Test func aHardOffIsNotAskedAndHasItsReason() {
     let rig = Rig()
     defer { rig.cleanUp() }
     rig.defaults.set(true, forKey: SendGate.disabledKey)
     let managed = rig.controller()
-    #expect(!managed.shouldAsk)
+    #expect(!managed.shouldNotify)
     #expect(managed.hardOff == .disabledByDefault)
     #expect(managed.hardOff?.userText?.hasPrefix("Turned off by your administrator") == true)
     rig.defaults.removeObject(forKey: SendGate.disabledKey)
@@ -147,4 +149,67 @@ private func recordAndSend(_ c: TelemetryController) async {
     #expect(!sent.isEmpty)
     #expect(sent == rig.stub.requests.map(\.body))
     #expect(queued.isEmpty)
+}
+
+/// The notice is not modal: the user can turn telemetry off in Privacy settings while it is
+/// open. Closing it afterwards must not turn telemetry on again.
+@MainActor
+@Test func closingTheNoticeAfterTurnOffKeepsItOff() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    #expect(c.shouldNotify)
+    await c.setConsent(false) // Privacy settings, with the notice open
+    c.acknowledgeNotice() // the notice closes
+    #expect(!c.consentGiven && c.sink is NoopSink)
+    #expect(!rig.controller().consentGiven, "the next start turned it on again")
+}
+
+/// Keep On, or closing the notice: telemetry goes on, the notice does not come back, and no
+/// event says that the user turned it on.
+@MainActor
+@Test func theNoticeIsRememberedWithoutAnEvent() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    c.acknowledgeNotice()
+    #expect(c.sink.isEnabled && !c.shouldNotify && !rig.controller().shouldNotify)
+    await recordAndSend(c)
+    let bodies = rig.stub.requests.map { String(decoding: $0.body, as: UTF8.self) }
+    #expect(!bodies.isEmpty && !bodies.contains { $0.contains("mtr.telemetry.enabled") })
+}
+
+/// A stored choice that cannot be read is a no, not the default.
+@Test func aDamagedChoiceIsANo() {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "MTRTests.\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let suite = dir.appending(path: "settings").path
+    let d = UserDefaults(suiteName: suite)!
+    defer { UserDefaults().removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: dir) }
+    #expect(TelemetryConsent.isGiven(d) && TelemetryConsent.needsNotice(d))
+    d.set(["allowed": false], forKey: TelemetryConsent.key)
+    #expect(!TelemetryConsent.isGiven(d) && !TelemetryConsent.needsNotice(d))
+    d.set("?", forKey: TelemetryConsent.key)
+    #expect(!TelemetryConsent.isGiven(d) && !TelemetryConsent.needsNotice(d))
+}
+
+/// Turn Off while the traces request is on its way: the logs request does not follow, and the
+/// queue file does not come back.
+@MainActor
+@Test func turnOffInTheMiddleOfASendStopsTheRest() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    let e = try #require((c.sink as? ExporterSink)?.exporter)
+    rig.stub.lock.withLock {
+        rig.stub.onRequest = { _ in
+            let closed = DispatchSemaphore(value: 0)
+            Task.detached { await e.close(); closed.signal() }
+            closed.wait()
+        }
+    }
+    let queue = await e.queueURL
+    await recordAndSend(c)
+    #expect(rig.stub.requests.map(\.url.lastPathComponent) == ["traces"])
+    #expect(!FileManager.default.fileExists(atPath: queue.path))
 }

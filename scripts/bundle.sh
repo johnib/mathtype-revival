@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PRODUCT=MathTypeRevival
-BUNDLE_ID=com.example.mathtyperevival
+BUNDLE_ID=dev.barazany.mathtyperevival
 VERSION=$(scripts/version.sh)
 # CFBundleVersion: a build number that only goes up (the commit count), unless BUILD_NUMBER is set.
 BUILD_NUMBER=${BUILD_NUMBER:-$(git rev-list --count HEAD)}

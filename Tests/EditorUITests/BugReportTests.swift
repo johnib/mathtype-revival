@@ -9,7 +9,7 @@ import Testing
 
 private func inputs() -> DiagnosticsReport.Inputs {
     DiagnosticsReport.Inputs(
-        appVersion: "0.1.0", build: "401", commit: "abc1234", bundleID: "com.example.mathtyperevival",
+        appVersion: "0.1.0", build: "401", commit: "abc1234", bundleID: "dev.barazany.mathtyperevival",
         signature: "developer-id", buildKind: "release", macOS: "27.3.0", arch: "arm64",
         pagesVersion: "16.0", pagesLanguage: "en", pagesRunning: true, accessibility: true,
         hotKey: "registered", lastErrorReference: "MTR-401", fastInsert: false)
@@ -189,6 +189,21 @@ final class FakeReportEnv: SupportEnvironment {
     func preview(_ text: String) -> String? { text }
     func reportForm(diagnostics: String) -> ReportForm? { formShownWith = diagnostics; return formAnswer }
     func tell(_ message: String) { told.append(message) }
+}
+
+/// A report ends in the public bug list: the form has no telemetry install ID (PRIVACY.md).
+@MainActor
+@Test(.noVisibleWindows) func theReportFormHasNoTelemetryInstallID() async {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let env = FakeReportEnv()
+    let id = "0E984725-C51C-4BF4-9960-E1C80E27ABA0"
+    let support = SupportActions(environment: env, inputs: { var i = inputs(); i.installID = id; return i },
+                                 logLines: { [] }, outbox: ReportOutbox(directory: dir, transport: FakeRelay()),
+                                 installID: { install })
+    await support.reportBug()
+    #expect(env.formShownWith?.contains(id) == false)
+    #expect(await support.text().contains(id), "Copy Diagnostics keeps it: the user sees where it goes")
 }
 
 @MainActor

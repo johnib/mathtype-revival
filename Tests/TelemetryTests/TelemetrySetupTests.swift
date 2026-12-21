@@ -56,14 +56,16 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
     #expect(!Telemetry.sink.isEnabled)
 }
 
-/// Until consent exists (#316), even a build with a key stays off.
+/// On by default: with a key and no choice of the user, only the test process keeps it off.
+/// A no closes the gate.
 @MainActor
-@Test func aKeyAloneDoesNotOpenTheGate() {
+@Test func aKeyAloneOpensTheGateAndANoClosesIt() {
     let (d, dir) = freshDefaults()
     defer { cleanUp(d, dir) }
-    let off = Telemetry.install(info: ["MTRHoneycombIngestKey": "k-123"], env: [:], defaults: d)
-    #expect(off.contains(.noConsent))
-    #expect(!off.contains(.noDestination))
+    let info: [String: Any] = ["MTRHoneycombIngestKey": "k-123"]
+    #expect(Telemetry.install(info: info, env: [:], defaults: d) == [.underTest])
+    TelemetryConsent(allowed: false).save(d)
+    #expect(Telemetry.install(info: info, env: [:], defaults: d) == [.underTest, .noConsent])
     #expect(Telemetry.sink is NoopSink)
 }
 
@@ -136,8 +138,8 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
     #expect(SendGate.isUnderTest)
 }
 
-/// Nothing may send yet (#314): no network API anywhere in the sources. The exporter (#315)
-/// will live in Sources/Telemetry/Export/, the only place allowed to have one (#317), besides
+/// No network API anywhere in the sources (#314), except the exporter (#315) in
+/// Sources/Telemetry/Export/, the only place allowed to have one (#317), besides
 /// the report relay client that sends a bug report the user sent (#371).
 @Test func noSourceHasNetworkCodeOutsideTheExporter() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
