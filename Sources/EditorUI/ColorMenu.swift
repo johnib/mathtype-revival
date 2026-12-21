@@ -352,8 +352,11 @@ public final class OtherColorDialog: NSObject {
         current = d
         defer {
             current = nil
-            d.well.deactivate()
-            NSColorPanel.shared.orderOut(nil)
+            // Not if the user did not open the panel: each of these calls makes it (13 to 49 MB).
+            if NSColorPanel.sharedColorPanelExists {
+                d.well.deactivate()
+                NSColorPanel.shared.orderOut(nil)
+            }
         }
         guard Presentation.presenter.runModal(d.alert) == .alertFirstButtonReturn else { return nil }
         return d.color

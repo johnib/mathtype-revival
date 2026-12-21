@@ -26,9 +26,18 @@ private func withPresenter<T>(_ p: WindowPresenter, _ body: () -> T) -> T {
 }
 
 /// #248: the Colors panel takes no typing while the alert is modal, so the alert has its own
-/// "#RRGGBB" field; and the Colors panel closes with the alert.
+/// "#RRGGBB" field; and the Colors panel closes with the alert. If the user did not open that
+/// panel, the dialog does not make it: it costs 13 to 49 MB. One test, because the panel stays
+/// for the life of the process.
 @MainActor
 @Test(.noVisibleWindows) func otherColorTakesATypedHexAndClosesTheColorsPanel() throws {
+    try #require(!NSColorPanel.sharedColorPanelExists, "another test made the Colors panel first")
+    for response in [NSApplication.ModalResponse.alertFirstButtonReturn, .alertSecondButtonReturn] {
+        let unopened = Answer { _ in }
+        unopened.response = response
+        _ = withPresenter(unopened) { OtherColorDialog.run(nil) }
+        #expect(!NSColorPanel.sharedColorPanelExists, "the dialog made the Colors panel only to hide it")
+    }
     // The test orders the shared Colors panel in, as a click on the well does: keep it off
     // every screen and invisible, so the test shows nothing (#339).
     let colors = NSColorPanel.shared
