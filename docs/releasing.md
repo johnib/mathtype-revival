@@ -36,19 +36,25 @@ A tag with a pre-release suffix, for example `v0.2.0-rc.1`, makes a GitHub pre-r
 version in `Version.swift` (here 0.2.0). It does not change the tap, so Homebrew users do not get
 it.
 
+Never delete or move a release tag. A ruleset on this repository blocks the deletion and the
+update of `refs/tags/v*`.
+
 ## What the workflow does
 
 The workflow runs on a GitHub-hosted runner (`xcode-27`) in the environment `release`. Only `v*`
 tags can use this environment.
 
 1. It checks that the tag is `v$(scripts/version.sh)` (or that version with a pre-release
-   suffix), and that `CHANGELOG.md` has a `## [<x.y.z>]` section. If not, it stops.
+   suffix), and that `CHANGELOG.md` has a `## [<x.y.z>]` section that is not empty. If not, it
+   stops.
 2. It selects the signing level from the secrets (see the next section) and imports the identity
-   into a temporary keychain.
+   into a temporary keychain. At level b, it checks the SHA-1 of the certificate.
 3. It runs `scripts/release.sh`. The script builds the app with `mtr` inside, signs it, checks
    that `mtr --version` agrees, and writes these files:
    `build/MathTypeRevival-<x.y.z>.zip`, `build/MathTypeRevival-<x.y.z>.dSYM.zip`,
-   `build/SHA256SUMS` and `build/MathTypeRevival-<x.y.z>.dSYM-UUIDS.txt`.
+   `build/SHA256SUMS` and `build/MathTypeRevival-<x.y.z>.dSYM-UUIDS.txt`. At level b, the
+   workflow then checks that the designated requirement of the app contains the pinned
+   certificate.
 4. It creates the GitHub release `v<x.y.z>`. The notes are the `CHANGELOG.md` section of the
    version and the dSYM UUID lines. The assets are the zip, the dSYM zip and `SHA256SUMS`.
 5. It runs `scripts/cask.sh v<x.y.z> <zip>`, which writes `version` and `sha256` into
@@ -58,19 +64,23 @@ tags can use this environment.
    as the tap. Merge that PR.
 7. It always deletes the temporary keychain and the key files at the end.
 
+Only one release runs at a time (the concurrency group `release`). A second tag waits for the
+first run.
+
 Keep the dSYM zip of each release: without it, crash frames of that build cannot be read.
 
 ## Signing levels and secrets
 
 Set the secrets in Settings > Environments > `release`. The workflow uses the first level that
 has all its secrets. If a level has only some of its secrets, the workflow stops. This prevents
-a release at a lower level by mistake.
+a release at a lower level by mistake. An ad-hoc build never reaches users: for a tag with no
+pre-release suffix, the workflow stops before the build when no level a or b secrets are set.
 
 | Level | Secrets | Result |
 | --- | --- | --- |
 | a) Developer ID | `DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`, `DEVELOPER_ID`, `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`, `NOTARY_KEY_P8_BASE64` | Signed with the hardened runtime, notarized and stapled. A full release. |
 | b) Local signing | `LOCAL_SIGNING_P12_BASE64`, `LOCAL_SIGNING_P12_PASSWORD` | Signed with "MathType Revival Local Signing". A full release. |
-| c) Ad-hoc | none | An ad-hoc signature. A pre-release, with a warning that users must allow the app again. |
+| c) Ad-hoc | none | Only for a tag with a pre-release suffix. An ad-hoc signature, a GitHub pre-release with a warning, and no change to the tap. |
 
 - `DEVELOPER_ID` is the identity name, for example `Developer ID Application: <name> (<team>)`.
 - `*_P12_BASE64` is the `.p12` export of the certificate and its private key, as one base64 line:
@@ -85,15 +95,28 @@ a release at a lower level by mistake.
 - `TAP_DEPLOY_KEY` is an SSH private key. Its public key is a deploy key with write access on
   `johnib/homebrew-tap`.
 
-To use the same local identity as your Mac at level b, export "MathType Revival Local Signing"
-from Keychain Access as a `.p12`. Then users keep their Gatekeeper and Accessibility approval
-after `brew upgrade`.
+### The local signing certificate (level b)
+
+- The certificate is "MathType Revival Local Signing", a self-signed certificate. Its SHA-1 is
+  `55CA574DC094603EDECFA279965CA789D50E7574`. It is valid until 2046.
+- The workflow keeps this SHA-1 in one place: `LOCAL_SIGNING_SHA1` at the top of
+  `.github/workflows/release.yml`. The workflow stops when the p12 has another certificate.
+- Never change the certificate. macOS ties the Gatekeeper and Accessibility approval of each
+  user to it. A new certificate resets the Accessibility permission of every user.
+- The backup is in the owner's login keychain on the maintainer Mac: the identity
+  "MathType Revival Local Signing", and two generic password items with the account
+  `release-signing`: "MathType Revival signing p12 (base64)" and
+  "MathType Revival signing p12 password". These items are the values of
+  `LOCAL_SIGNING_P12_BASE64` and `LOCAL_SIGNING_P12_PASSWORD`.
 
 ## Check the result
 
-1. `gh run view --log-failed` shows the cause if the run fails. After a fix, delete the tag
-   (`git push origin :refs/tags/v<x.y.z>` and `git tag -d v<x.y.z>`), then tag again. A rerun of
-   the same run replaces the release assets and the notes.
+1. `gh run view <run-id> --log-failed` shows the cause if the run fails.
+   - If the cause is outside the tagged commit (a secret, a setting, a runner fault), fix it,
+     then run `gh run rerun <run-id>`. A rerun replaces the release assets and the notes.
+   - If the tagged commit itself is wrong, fix it on `main` with a PR. Then bump the patch
+     version (`x.y.z+1`), add its `CHANGELOG.md` section, and push a new tag.
+   - Never delete or move a release tag. The ruleset blocks it.
 2. `gh release view v<x.y.z>` shows the three assets and the pre-release flag.
 3. `gh api repos/johnib/homebrew-tap/commits/main --jq .commit.message` shows
    "mathtype-revival <x.y.z>".

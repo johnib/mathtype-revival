@@ -36,4 +36,20 @@ Details: [docs/releasing.md](docs/releasing.md).
 8. Merge the PR "chore: cask for mathtype-revival X.Y.Z" that the workflow opens.
 
 The workflow stops when the tag does not agree with `Version.swift`, or when `CHANGELOG.md` has
-no `## [X.Y.Z]` section. Fix the cause, delete the tag, and tag again.
+no `## [X.Y.Z]` section or an empty one. It also stops for a full release with no signing
+secrets: an ad-hoc build never reaches users.
+
+### A failed run
+
+- Never delete or move a release tag. A ruleset blocks it on `refs/tags/v*`.
+- If the cause is outside the tagged commit, fix it, then run `gh run rerun <run-id>`.
+- If the tagged commit is wrong, fix it on `main`, bump the patch version, and push a new tag.
+
+### The signing certificate
+
+- Level b signs with "MathType Revival Local Signing", SHA-1
+  `55CA574DC094603EDECFA279965CA789D50E7574` (`LOCAL_SIGNING_SHA1` in `release.yml`).
+- Never change this certificate. A change resets the Accessibility permission of every user.
+- The backup is in the owner's login keychain on the maintainer Mac: the identity, and the
+  generic passwords "MathType Revival signing p12 (base64)" and
+  "MathType Revival signing p12 password" (account `release-signing`).
