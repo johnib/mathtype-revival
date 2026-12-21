@@ -48,4 +48,6 @@ jobs:
       - name: Verify the signature
         run: codesign --verify --deep --strict --verbose=2 build/MathTypeRevival.app
       - name: Check the cask style
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew style --except-cops Style/FrozenStringLiteralComment Casks/mathtype-revival.rb
