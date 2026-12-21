@@ -216,7 +216,7 @@ Cmd+E.
 | Cmd+W | Close and Return to Pages |
 | Cmd+S | Update: put the equation in, keep editing |
 | Cmd+1, Cmd+2, Cmd+4, Cmd+8 | Zoom 100%, 200%, 400%, 800% |
-| Cmd+Z, Shift+Cmd+Z | Undo, Redo |
+| Cmd+Z; Cmd+Y (or Shift+Cmd+Z) | Undo; Redo |
 | Cmd+C | Copy the equation as a picture |
 | Cmd+F | Fraction |
 | Cmd+T, then Shift+F | Reduced fraction |
