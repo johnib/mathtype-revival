@@ -56,7 +56,7 @@ public final class PagesHost: EquationHost {
     /// Tells when Pages has handled the keys before a Baseline Shift step (#114).
     public var selection: any SelectionReading = MenuSelectionReader()
     /// How long to wait for Pages to handle those keys.
-    public var keysTimeout: TimeInterval = 2.0
+    public var keysTimeout: TimeInterval = 8.0 // a long Pages stall took 5.5 s (#188)
     /// Holds the user's keys while we type into Pages; they go in after (#96).
     public var keyboardHold: any KeyboardHolding = KeyboardHold()
     /// The pasteboard used for the paste (the user's clipboard is put back on it).
@@ -133,8 +133,13 @@ public final class PagesHost: EquationHost {
         t.mark("select")
         try await deleteSelection()
         try await keepAnUnknownSelection()
-        // A caret: the old picture is gone, or there was none.
-        _ = try await waitForSelection(false)
+        // A caret: the old picture is gone, or there was none. Pages still busy with those
+        // keys: stop, nothing pasted. Going on put the paste and the shift on the old
+        // selection, and the edit was lost without a word (#188).
+        guard try await waitForSelection(false) != false else {
+            target = .caret
+            throw PagesBridgeError.keysNotHandled
+        }
         // No reset at the caret: the paste takes the attributes of the character before the
         // caret, not the caret's (checked on screen, #149). A shift it brings is cleared from the
         // U+200B below.
@@ -146,8 +151,12 @@ public final class PagesHost: EquationHost {
         EquationClipboard.write(pdf, to: pb)
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
-        // The caret is after the U+200B: Left, then Shift+Left selects the picture.
-        _ = try await waitForSelection(false)
+        // The caret is after the U+200B: Left, then Shift+Left selects the picture. The paste
+        // not handled in time: its result is not known, say so (#188).
+        guard try await waitForSelection(false) != false else {
+            target = .caret
+            throw PagesBridgeError.insertNotConfirmed
+        }
         t.mark("paste")
         // A sheet that came up during the paste took the keys: the paste may not be in, and
         // the next keys would go into the sheet too (#180).
@@ -299,10 +308,13 @@ public final class PagesHost: EquationHost {
         let pid = app.processIdentifier
         let end = ContinuousClock.now + .seconds(keysTimeout)
         while true {
-            guard let now = selection.hasSelection(pid: pid) else { return nil }
+            let now = selection.hasSelection(pid: pid)
+            // No answer at all (no Accessibility): go on as before. No answer now (Pages busy,
+            // #188): keep asking; Pages has not handled the keys yet.
+            if now == nil, !selection.canRead { return nil }
             if now == want { return true }
             guard ContinuousClock.now < end else {
-                log?("Pages did not handle the keys in time (selection: \(now), expected \(want))")
+                log?("Pages did not handle the keys in time (selection: \(now.map { "\($0)" } ?? "no answer"), expected \(want))")
                 return false
             }
             try await Task.sleep(for: .milliseconds(10))

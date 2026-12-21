@@ -1240,3 +1240,31 @@ final class FakeDialogs: DialogReading {
     #expect(f.keys.sent == [.paste])
     #expect(f.host.target == .caret)
 }
+
+/// #188: edit again in a Pages stall. Pages had not handled Right and Backspace (the old
+/// picture still selected) when the wait gave up, and the commit went on: the paste and the
+/// shift went on the old selection, and it said nothing. Now it stops before the paste and
+/// says so; the equation stays in the editor.
+@MainActor
+@Test func editAgainStopsWhenPagesDoesNotHandleTheDelete() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selection = FixedSelection(selected: true) // the old picture stays selected
+    await #expect(throws: PagesBridgeError.keysNotHandled) { try await f.host.commit(pdf("x")) }
+    #expect(!f.keys.sent.contains(.paste))
+    #expect(f.host.target == .caret)
+}
+
+/// #188: Edit > Copy gives no answer for a while (Pages busy): the commit waits for Pages
+/// instead of going on blind, then goes on when it answers.
+@MainActor
+@Test func theCommitWaitsWhilePagesGivesNoAnswer() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 10
+    var reads = 0
+    f.host.selection = PendingAwareSelection(f.selection) { reads += 1; return reads <= 20 }
+    try await f.host.commit(pdf("x"))
+    #expect(reads > 20)
+    #expect(f.keys.sent.contains(.paste))
+}
