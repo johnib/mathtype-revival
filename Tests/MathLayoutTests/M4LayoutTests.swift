@@ -270,3 +270,32 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
         }
     }
 }
+
+// #171 item 3: the arrow over an italic F sat on the box center, left of the slanted letter.
+// Marks and accents over an italic letter center on its MATH top accent attachment.
+@Test func accentsOverItalicLettersCenterOnTheTopAccentAttachment() throws {
+    for letter in ["F", "A", "V", "x", "f", "\u{3B4}"] as [Unicode.Scalar] {
+        let style = Slot(items: [.char(Char(letter))]).resolved()[0].style
+        let attach = try #require(engine.topAccentAttachment(Char(letter), style: style, points: 12))
+        // A char embellishment (Embellishments palette, over right arrow and hat).
+        for mark in [Embellishment.rightArrow, .hat] {
+            let r = engine.layout(eq(.char(Char(letter, embellishments: [mark]))))
+            let mid = Double(try #require(r.glyphs.first).bounds.midX)
+            #expect(abs(mid - attach) < 0.01, "\(letter) \(mark): mark center \(mid), attachment \(attach)")
+        }
+        // An accent template over the one letter (Cmd+Shift+Hyphen style hat, over arrow).
+        for kind in [AccentKind.hat, .overRightArrow] {
+            let r = engine.layout(eq(tpl(.accent(kind), Slot(items: [.char(Char(letter))]))))
+            let slot = try #require(r.frame(for: path((0, 0))))
+            let mid = Double(try #require(r.glyphs.first).bounds.midX)
+            #expect(abs(mid - (slot.origin.x + attach)) < 0.01, "\(letter) \(kind): accent center \(mid)")
+        }
+    }
+    // The slanted capitals lean right: the attachment is right of the ink center.
+    for letter in ["F", "A"] as [Unicode.Scalar] {
+        let r = engine.layout(eq(.char(Char(letter))))
+        let ink = CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds)
+        let attach = try #require(engine.topAccentAttachment(Char(letter), style: .variable, points: 12))
+        #expect(attach > Double(ink.midX) + 0.2, "\(letter)")
+    }
+}

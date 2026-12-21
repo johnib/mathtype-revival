@@ -386,6 +386,27 @@ public struct LinearLayout: Sendable {
         }
     }
 
+    /// Where an accent over an italic letter (Variable or L.C. Greek style, no Style > Other font)
+    /// centers, as x from the letter's pen position: the MATH table top accent attachment of the
+    /// matching STIX Two Math italic glyph, moved onto the drawn glyph by mapping the STIX ink box
+    /// onto the drawn ink box. Without an attachment, the italic skew: the advance center plus half
+    /// the italics correction (#171). Nil for other characters.
+    func topAccentAttachment(_ ch: Char, style: Style, points: Double) -> Double? {
+        guard ch.font == nil, style == .variable || style == .lcGreek, let math = Self.mathItalic(ch.scalar) else { return nil }
+        let line = Self.line(String(Character(ch.scalar)), fonts.font(for: ch, style: style, points: points))
+        let advance = Double(CTLineGetTypographicBounds(line, nil, nil, nil))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let mf = MathFontCache.font(size: points)
+        if !ink.isEmpty, var g = mf.glyph(for: Character(math)), let a = mf.topAccentAttachment(for: g) {
+            let stix = CTFontGetBoundingRectsForGlyphs(mf.ctFont, .horizontal, &g, nil, 1)
+            if stix.width > 0 {
+                return Double(ink.minX) + (a - Double(stix.minX)) * Double(ink.width) / Double(stix.width)
+            }
+        }
+        let table = mf.glyph(for: Character(math)).map { mf.italicsCorrection(for: $0) } ?? 0
+        return advance / 2 + table / 2
+    }
+
     /// The Mathematical Italic character for a Latin or lower-case Greek letter.
     static func mathItalic(_ s: Unicode.Scalar) -> Unicode.Scalar? {
         switch s.value {

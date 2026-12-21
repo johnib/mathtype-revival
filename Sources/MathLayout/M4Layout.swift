@@ -15,7 +15,13 @@ extension LinearLayout {
         case .bar(let kind):
             return bar(kind, slots[0], slotSize: slotSize)
         case .accent(let kind):
-            return accent(kind, slots[0], slotSize: slotSize)
+            // One italic letter under the accent: its top accent attachment (#171).
+            var attach: Double?
+            if !kind.isBelow, t.slots[0].items.count == 1, let ch = t.slots[0].items[0].char {
+                let r = t.slots[0].resolved()[0]
+                attach = topAccentAttachment(ch, style: r.style, points: sizes.points(for: ch, in: t.slots[0].size))
+            }
+            return accent(kind, slots[0], slotSize: slotSize, attach: attach)
         case .labeledArrow(let kind, let labels):
             return labeledArrow(kind, labels, slots, slotSize: slotSize)
         case .matrix(let rows, let columns):
@@ -174,7 +180,7 @@ extension LinearLayout {
         return p
     }
 
-    private func accent(_ kind: AccentKind, _ content: Piece, slotSize: SizeRole) -> Piece {
+    private func accent(_ kind: AccentKind, _ content: Piece, slotSize: SizeRole, attach: Double? = nil) -> Piece {
         var content = content
         let points = sizes.points(slotSize)
         let mf = mathFont(slotSize)
@@ -187,7 +193,8 @@ extension LinearLayout {
         let ink = ink0.offsetBy(dx: (w - content.width) / 2, dy: 0)
         let gap = spacing.embellishmentGap * points / 100
         let y = kind.isBelow ? min(Double(ink.minY), 0) - gap - Double(b.maxY) : Double(ink.maxY) + gap - Double(b.minY)
-        let origin = CGPoint(x: Double(ink.midX) - Double(b.midX), y: y)
+        let cx = attach.map { $0 + (w - content.width) / 2 } ?? Double(ink.midX)
+        let origin = CGPoint(x: cx - Double(b.midX), y: y)
         var p = Piece()
         p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin,
                                   bounds: b.offsetBy(dx: origin.x, dy: origin.y)))
@@ -355,6 +362,7 @@ extension LinearLayout {
             for e in marks where e.placement == .before { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
         }
         let font = fonts.font(for: ch, style: style, points: points)
+        let charStart = x
         let charInk = run(String(Character(Self.drawnScalar(ch, in: font))), font, style, inkMetrics: false)
         // MathType spaces have their own width, whatever the font gives (#90).
         if let w = MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
@@ -372,6 +380,8 @@ extension LinearLayout {
         let gap = spacing.embellishmentGap * points / 100
         // Italic letters lean right: marks over them move right, marks under them left.
         let lean = (style == .variable || style == .lcGreek) ? FontTable.slant * Double(base.height) / 2 : 0
+        // Marks over an italic letter center on its top accent attachment (#171).
+        let attach = topAccentAttachment(ch, style: style, points: points).map { $0 + charStart }
         var top = Double(base.maxY), bottom = min(Double(base.minY), 0)
         for e in marks where e.placement == .over || e.placement == .under {
             guard let g = mf.glyph(for: Character(e.scalar!)) else { continue }
@@ -380,7 +390,7 @@ extension LinearLayout {
             let cons = mf.horizontalVariant(for: g, minWidth: e.stretches ? Double(base.width) * spacing.embellishmentStretch / 100 : 0)
             let b = mf.bounds(of: cons)
             let over = e.placement == .over
-            let cx = Double(base.midX) + (over ? lean : -lean)
+            let cx = over ? (attach ?? Double(base.midX) + lean) : Double(base.midX) - lean
             let origin = CGPoint(x: cx - Double(b.midX),
                                  y: over ? top + gap - Double(b.minY) : bottom - gap - Double(b.maxY))
             let placed = b.offsetBy(dx: origin.x, dy: origin.y)
