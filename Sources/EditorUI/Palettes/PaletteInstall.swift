@@ -39,6 +39,7 @@ public extension EditorWindowController {
         let ruler = RulerView(frame: NSRect(x: 0, y: 0, width: b.width, height: RulerView.height))
         ruler.autoresizingMask = [.width, .minYMargin]
         ruler.zoom = equationView.zoom
+        ruler.units = settings.workspacePreferences.rulerUnits
         ruler.originX = equationView.margin.x
         content.addSubview(toolbar)
         content.addSubview(ruler)

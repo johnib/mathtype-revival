@@ -15,6 +15,38 @@ public enum TabStopKind: String, CaseIterable, Hashable, Sendable {
     }
 }
 
+/// Workspace Preferences > Ruler units (DL7, #234). Tab stops stay in inches; only the scale changes.
+public enum RulerUnit: String, Codable, CaseIterable, Sendable {
+    case inches, centimeters, points, picas
+
+    public var title: String { rawValue.capitalized }
+    /// Size of one unit in points.
+    public var points: Double {
+        switch self {
+        case .inches: 72
+        case .centimeters: 72 / 2.54
+        case .points: 1
+        case .picas: 12
+        }
+    }
+    /// Units between two labeled marks (best guess for points and picas: one inch).
+    public var labelStep: Double {
+        switch self {
+        case .inches, .centimeters: 1
+        case .points: 72
+        case .picas: 6
+        }
+    }
+    /// Ticks between two labeled marks.
+    var ticksPerLabel: Int {
+        switch self {
+        case .inches, .points: 8
+        case .centimeters: 10
+        case .picas: 6
+        }
+    }
+}
+
 /// A tab stop: a position in inches from the ruler's 0, and its kind.
 public struct TabStop: Hashable, Sendable {
     public var position: Double
@@ -49,6 +81,21 @@ public final class RulerView: NSView {
 
     /// Equation zoom: 1 inch = 72 * zoom points.
     public var zoom: CGFloat = 2 { didSet { needsDisplay = true } }
+    /// The scale's unit (Workspace Preferences, #234).
+    public var units: RulerUnit = .inches { didSet { needsDisplay = true } }
+
+    /// The labeled marks of the scale up to view x `maxX`: their x and their text.
+    public func labelPositions(upTo maxX: CGFloat) -> [(x: CGFloat, label: String)] {
+        let step = CGFloat(units.labelStep * units.points) * zoom
+        var out: [(CGFloat, String)] = []
+        var k = 0
+        while originX + CGFloat(k) * step <= maxX {
+            let v = Double(k) * units.labelStep
+            out.append((originX + CGFloat(k) * step, v == v.rounded() ? String(Int(v)) : String(v)))
+            k += 1
+        }
+        return out
+    }
     /// x of the ruler's 0 (the equation margin).
     public var originX: CGFloat = 16 { didSet { needsDisplay = true } }
 
@@ -147,21 +194,22 @@ public final class RulerView: NSView {
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
 
         ink.setFill()
-        let eighth = pointsPerInch / 8
+        let n = units.ticksPerLabel
+        let tick = CGFloat(units.labelStep * units.points) * zoom / CGFloat(n)
         var k = 0
         while true {
-            let x = (originX + CGFloat(k) * eighth).rounded(.down)
+            let x = (originX + CGFloat(k) * tick).rounded(.down)
             if x > bounds.maxX { break }
             let len: CGFloat
-            if k % 8 == 0 { len = base - top } else if k % 4 == 0 { len = 6 } else if k % 2 == 0 { len = 4 } else { len = 3 }
+            if k % n == 0 { len = base - top } else if n % 2 == 0, k % (n / 2) == 0 { len = 6 } else if k % 2 == 0 { len = 4 } else { len = 3 }
             NSRect(x: x, y: base - len, width: 1, height: len).fill()
-            if k % 8 == 0 {
-                let label = NSAttributedString(string: "\(k / 8)", attributes: [
-                    .font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.black,
-                ])
-                label.draw(at: NSPoint(x: x + 2, y: top - 1))
-            }
             k += 1
+        }
+        for mark in labelPositions(upTo: bounds.maxX) {
+            let label = NSAttributedString(string: mark.label, attributes: [
+                .font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.black,
+            ])
+            label.draw(at: NSPoint(x: mark.x.rounded(.down) + 2, y: top - 1))
         }
 
         // Default tab stops: small inverted-T marks on the bottom line, every 1/2 inch.

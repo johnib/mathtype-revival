@@ -97,7 +97,18 @@ name TeX does not know as `\mathrm{...}`. Preferences > Cut and Copy Preferences
 Cut and Copy put on the clipboard: the equation picture (default), or LaTeX or MathML text, with
 an optional translator-name comment and the equation data in a comment, so Paste in the editor gets
 the equation back. Preferences > Workspace Preferences… sets the insertion point and empty slot
-thickness and the selection, background and empty slot colors.
+thickness, the selection, background, empty slot and spaces colors, and the ruler units (inches,
+centimeters, points, picas). The last 4 preference files saved or loaded are at the end of the
+Preferences menu; choose one to load it (with Shift: for this equation only).
+
+Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
+the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
+click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring
+the standard keys back. Changes are kept at once.
+
+Format > Color > Edit Color Menu… changes the Color menu: reorder (Up, Down), add (New…), rename or
+recolor (Edit…), Remove, and Set as default (the color new equations type in); Default Settings
+brings back the standard menu and black.
 
 The Matrix dialog (Control+M, N and Format > Matrix > Change Matrix) sets the rows, the columns,
 the column alignment (Left, Center, Right, At =, At .), the row alignment (Top, Baseline, Bottom),

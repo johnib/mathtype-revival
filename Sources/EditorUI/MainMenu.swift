@@ -120,7 +120,11 @@ public enum MainMenu {
         ("Cut and Copy Preferences…", #selector(EditorWindowController.cutCopyPreferences(_:))),
         ("Functions Recognized…", #selector(EditorWindowController.functionsRecognized(_:))),
         ("Workspace Preferences…", #selector(EditorWindowController.workspacePreferences(_:))),
+        ("Customize Keyboard…", #selector(EditorWindowController.customizeKeyboard(_:))),
     ]
+
+    /// The Preferences menu's delegate (a menu does not keep its delegate).
+    static let recentPreferences = RecentPreferencesMenu()
 
     private static func preferencesMenu() -> NSMenu {
         let m = NSMenu()
@@ -128,6 +132,8 @@ public enum MainMenu {
         let prefs = NSMenu()
         for (title, action) in equationPreferencesItems { prefs.addItem(withTitle: title, action: action, keyEquivalent: "") }
         m.addItem(submenuItem(prefs, title: equationPreferencesTitle))
+        // Up to 4 recent preference files, filled when the menu opens (#234).
+        m.delegate = recentPreferences
         return m
     }
 

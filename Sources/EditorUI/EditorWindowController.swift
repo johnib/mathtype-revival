@@ -81,6 +81,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView.layoutEngine = settings.layout
         equationView.zoom = settings.zoom
         equationView.workspacePreferences = settings.workspacePreferences
+        equationView.keys.setTable(settings.keyTable)
         equationView.fenceDefaults = settings.fenceDefaults
         equationView.showAll = settings.workspace.showAll
         equationView.showNesting = settings.workspace.showNesting
@@ -118,10 +119,14 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() { equationView.load(eq) }
+        // Edit Color Menu > Set as default: a new equation types in that color (#234).
+        if equationView.state.equation.root.items.isEmpty, let c = settings.defaultEquationColor { equationView.applyColor(c) }
         settings.onChange = { [weak self] in
             guard let self else { return }
             self.equationView.layoutEngine = self.settings.layout
             self.equationView.workspacePreferences = self.settings.workspacePreferences
+            self.ruler?.units = self.settings.workspacePreferences.rulerUnits
+            self.equationView.keys.setTable(self.settings.keyTable)
             self.updateStatus()
         }
         updateStatus()
@@ -190,8 +195,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(toggleShowAll(_:)), #selector(toggleShowNesting(_:)),
         #selector(loadFactoryPreferences(_:)), #selector(loadPreferencesForNewEquations(_:)),
         #selector(savePreferencesForNewEquations(_:)),
-        #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)),
+        #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)), #selector(loadRecentPreferences(_:)),
         #selector(cutCopyPreferences(_:)), #selector(functionsRecognized(_:)), #selector(workspacePreferences(_:)),
+        #selector(editColorMenu(_:)), #selector(customizeKeyboard(_:)),
     ])
 
     /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
@@ -277,7 +283,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The status bar text for the current state.
     public var statusText: String {
         StatusText.make(state: equationView.state, zoom: equationView.zoom, sizes: settings.sizes,
-                        pendingPrefix: equationView.keys.pendingPrefixDescription, functions: settings.functionNames)
+                        pendingPrefix: equationView.keys.pendingPrefixDescription, functions: settings.functionNames,
+                        colorNames: settings.menuColors)
     }
 
     /// The status text, with the Color swatch (■) drawn in the color (#164).
@@ -403,7 +410,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Equation Preferences > Save to File… (MN7): this equation's styles, sizes and spacing (#222).
     @objc public func savePreferencesToFile(_ sender: Any?) {
         guard let url = savePreferencesPrompt() else { return }
-        do { try settings.preferencesFileData().write(to: url, options: .atomic) } catch { showError("The preferences file could not be saved.") }
+        do {
+            try settings.preferencesFileData().write(to: url, options: .atomic)
+            settings.noteRecentPreferenceFile(url)
+        } catch { showError("The preferences file could not be saved.") }
     }
 
     /// Equation Preferences > Load from File… (MN7): the file's styles, sizes and spacing for this
@@ -411,10 +421,23 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// equation) (#222).
     @objc public func loadPreferencesFromFile(_ sender: Any?) {
         guard let url = openPreferencesPrompt() else { return }
-        guard let data = try? Data(contentsOf: url), (try? settings.loadPreferencesFile(data)) != nil else {
+        loadPreferences(from: url, forNewEquations: true)
+    }
+
+    /// Preferences > a recent preference file: loads it; with Shift, for this equation only (MN7).
+    @objc public func loadRecentPreferences(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        let shift = NSApp?.currentEvent?.modifierFlags.contains(.shift) == true
+        loadPreferences(from: URL(fileURLWithPath: path), forNewEquations: !shift)
+    }
+
+    private func loadPreferences(from url: URL, forNewEquations: Bool) {
+        guard let data = try? Data(contentsOf: url),
+              (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
             showError("This file is not an equation preferences file.")
             return
         }
+        settings.noteRecentPreferenceFile(url)
     }
 
     private func showError(_ text: String) {
@@ -423,6 +446,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         alert.addButton(withTitle: "OK")
         _ = Presentation.presenter.runModal(alert)
     }
+
+    /// Preferences > Customize Keyboard… (#234).
+    @objc public func customizeKeyboard(_ sender: Any?) { present(CustomizeKeyboardDialog(settings: settings)) }
+
+    /// Format > Color > Edit Color Menu… (#234).
+    @objc public func editColorMenu(_ sender: Any?) { present(EditColorMenuDialog(settings: settings)) }
 
     @objc public func functionsRecognized(_ sender: Any?) { present(FunctionsRecognizedDialog(settings: settings)) }
     @objc public func cutCopyPreferences(_ sender: Any?) { present(CutCopyPreferencesDialog(settings: settings)) }
