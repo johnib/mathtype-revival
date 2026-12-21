@@ -111,6 +111,18 @@ extension PrivacyConsentTests {
     #expect(DataSentViewer.text(sent: [], queued: []) == "Nothing has been sent.\n\nNothing waits to be sent.")
 }
 
+/// None of the Privacy windows hides when the app is not active: the screen check found the
+/// Data Sent viewer hidden while another app was in front (an NSPanel hides by default).
+@MainActor
+@Test func thePrivacyWindowsStayWhenTheAppIsNotActive() {
+    let consent = ConsentWindow(appName: "MathType Revival")
+    let dialog = PrivacyDialog(backend: FakeBackend())
+    let viewer = DataSentViewer(sent: [], queued: [])
+    #expect(!consent.window.hidesOnDeactivate)
+    #expect(!dialog.window.hidesOnDeactivate)
+    #expect(!viewer.window.hidesOnDeactivate)
+}
+
 /// The question waits for a calm moment.
 @MainActor
 @Test func theQuestionWaitsForACalmMoment() {

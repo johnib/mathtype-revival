@@ -221,6 +221,7 @@ public final class DataSentViewer: NSObject {
         super.init()
         window.title = "Data Sent"
         window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = false // stays when another app comes in front
         let c = window.contentView!
         let scroll = NSTextView.scrollableTextView()
         scroll.frame = NSRect(x: 20, y: 60, width: 600, height: 380)
