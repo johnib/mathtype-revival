@@ -69,8 +69,8 @@ public final class PagesHost: EquationHost {
     private var lastInsertPDF: Data?
     /// How long to wait for Pages to answer a Cmd+C.
     public var copyTimeout: TimeInterval = 1.0
-    /// The same for the clicked picture: right after Pages comes back to the front it took
-    /// 1.2-1.3 s to answer (#132).
+    /// The same for the checks of the picture to replace (clicked, or after Update): right
+    /// after Pages comes back to the front it took 1.2-1.3 s to answer (#132).
     public var objectCopyTimeout: TimeInterval = 3.0
     public var activationTimeout: TimeInterval = 2.0
     /// Time for Pages to finish the paste before the next keys.
@@ -220,8 +220,21 @@ public final class PagesHost: EquationHost {
             try keys.send(.shiftLeft)
             target = .selection
             selectedLength = 2
-            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: copyTimeout)
-            guard copied, let last = lastInsertPDF.flatMap(PDFReader.read)?.equation,
+            // Nothing selected (the caret is at the start of the text): not our picture.
+            if try await waitForSelection(true) == false {
+                log?("the caret moved since the last commit: insert at the caret")
+                target = .caret
+                return false
+            }
+            // Pages can take over a second to answer right after it comes to the front (#132).
+            let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: objectCopyTimeout)
+            guard copied else {
+                log?("Pages did not answer Cmd+C: nothing changed")
+                try keys.send(.right)
+                target = .lastInsert
+                throw PagesBridgeError.noCopyAnswer
+            }
+            guard let last = lastInsertPDF.flatMap(PDFReader.read)?.equation,
                   PagesSelection.equationPDF(on: pasteboard)?.contents.equation == last,
                   !Self.hasMoreThanThePicture(pasteboard) else {
                 log?("the caret moved since the last commit: insert at the caret")

@@ -104,6 +104,7 @@ private final class Fake {
         host.activator = {}
         host.pasteSettle = 0
         host.copyTimeout = 0.2
+        host.objectCopyTimeout = 0.3
         keys.observer = { [selection] in selection.keySent($0) }
         keys.onSend = { [unowned self] key in
             if key == .paste {
@@ -259,16 +260,40 @@ extension PagesCommitFlowTests {
     #expect(f.keys.sent == reselect + [.right] + commitKeys)
 }
 
-/// Cmd+C gives nothing (Pages did not answer): do not paste over the selection.
+/// Cmd+C gives nothing (Pages did not answer): no paste at all (a second picture), Right
+/// puts the caret back, and the next close checks again.
 @MainActor
-@Test func commitWhenTheCheckCopyFailsInsertsAtTheCaret() async throws {
+@Test func commitWhenTheCheckCopyGetsNoAnswerPastesNothing() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.commit(pdf("x"))
     f.keys.sent = []
     f.keys.onSend = nil
+    await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.host.commit(pdf("y")) }
+    #expect(f.keys.sent == reselect + [.right])
+    #expect(f.host.target == .lastInsert)
+}
+
+/// #132 for File > Update (seen on screen): right after Pages comes to the front, the check's
+/// Cmd+C took over a second; with the 1 s wait the check failed and a second picture went
+/// in next to the first. The check waits as long as for a clicked picture.
+@MainActor
+@Test func slowCheckCopyAfterUpdateStillReplacesThePicture() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.copyTimeout = 0.2
+    f.host.objectCopyTimeout = 2.0
+    try await f.host.commit(pdf("x"))
+    f.keys.sent = []
+    let pasted = try #require(f.lastPasted)
+    f.onCopy = {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: pasted, to: f.pasteboard)
+        }
+    }
     try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == reselect + [.right] + commitKeys)
+    #expect(f.keys.sent == reselect + deleteBoth + commitKeys)
 }
 
 @MainActor
