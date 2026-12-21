@@ -118,6 +118,10 @@ public final class KeyboardHold: @unchecked Sendable {
     private let lock = NSLock()
     private var keptKeys: [HeldKey] = []
     private var tap: CFMachPort?
+    /// Between hold and release (also when the tap could not be made).
+    private var holding = false
+    /// Catches the keys our own app gets while held (#181).
+    private var localMonitor: Any?
     private var runLoop: CFRunLoop?
     private var layout: Data?
     /// A dead key typed while held, waiting for the next key (#113).
@@ -145,6 +149,13 @@ public final class KeyboardHold: @unchecked Sendable {
     @MainActor
     public func hold() {
         guard tap == nil else { return }
+        beginHolding()
+        // A key typed with Cmd+W can already be on its way to our app when the tap starts: it
+        // would be lost there (#181). Keep it like the others.
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            let ourWindowIsKey = MainActor.assumeIsolated { NSApp.keyWindow?.isVisible == true }
+            return self?.keepLocal(e, ourWindowIsKey: ourWindowIsKey) ?? e
+        }
         let layout = HeldKey.currentLayout()
         lock.withLock {
             keptKeys = []
@@ -254,9 +265,35 @@ public final class KeyboardHold: @unchecked Sendable {
     /// The keyboard layout for the held keys (hold reads the current one).
     func use(layout: Data?) { lock.withLock { self.layout = layout } }
 
+    /// The held state without the tap (hold, and tests).
+    @MainActor
+    func beginHolding() { lock.withLock { holding = true } }
+
+    /// A key our app got while held: kept (nil) when no window of ours is key (the editor
+    /// closed), else passed on (File > Update: the editor keeps its keys). Our own events pass.
+    func keepLocal(_ e: NSEvent, ourWindowIsKey: Bool) -> NSEvent? {
+        guard lock.withLock({ holding }), !ourWindowIsKey else { return e }
+        if let cg = e.cgEvent, OwnEvents.isOurs(cg) { return e }
+        // AppKit already made the characters (exact, composed): keep them as they are.
+        let flags = CGEventFlags(rawValue: UInt64(e.modifierFlags.rawValue))
+        lock.withLock {
+            if !e.modifierFlags.intersection([.command, .control]).isEmpty {
+                droppedShortcuts += 1 // as in take (#113)
+                return
+            }
+            let chars = e.characters ?? ""
+            keptKeys.append(HeldKey(text: HeldKey.isPrintable(chars) ? chars : nil, keyCode: e.keyCode,
+                                    flags: flags.rawValue))
+        }
+        return nil
+    }
+
     @MainActor
     public func release() {
+        if let m = localMonitor { NSEvent.removeMonitor(m) }
+        localMonitor = nil
         let (t, rl, keys, dropped) = lock.withLock { () -> (CFMachPort?, CFRunLoop?, [HeldKey], Int) in
+            holding = false
             flushDeadKey()
             let r = (tap, runLoop, keptKeys, droppedShortcuts)
             tap = nil

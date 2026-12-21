@@ -1229,3 +1229,24 @@ private final class PendingAwareSelection: SelectionReading {
     try await f.host.removeEquation()
     #expect(f.keys.sent == [.right, .shiftRight, .backspace])
 }
+
+/// #181 on screen: a key typed in the same instant as Cmd+W reached our own app before the
+/// hold's tap existed, and was lost. While held, a key our app gets with no window of ours
+/// key is kept too, and typed after the commit like the others.
+@MainActor
+@Test func aKeyOurAppGetsDuringTheHoldIsKept() throws {
+    let hold = KeyboardHold()
+    var replayed: [HeldKey] = []
+    hold.replay = { replayed = $0 }
+    hold.beginHolding() // as hold() does, without the tap
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) == nil)
+    // The editor is open and key (File > Update): its keys stay in the editor.
+    #expect(hold.keepLocal(t, ourWindowIsKey: true) === t)
+    hold.release()
+    #expect(replayed.map(\.text) == ["t"])
+    // Not held: nothing is taken.
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) === t)
+}
