@@ -8,19 +8,17 @@ import Testing
 
 @MainActor
 private func fresh(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
-@Test func toolbarSizesScaleTheButtons() {
+@Test(.ownDefaults) func toolbarSizesScaleTheButtons() {
     #expect(ToolbarSize.allCases.map(\.title) == ["Small", "Medium", "Large"])
     #expect(ToolbarSize.small.scale == 1)
     #expect(abs(ToolbarSize.medium.scale * 50 - 68) < 0.01 && abs(ToolbarSize.large.scale * 50 - 85) < 0.01)
 }
 
 @MainActor
-@Test func largeToolbarDrawsBiggerButtonsAndTheWindowMakesRoom() throws {
+@Test(.ownDefaults) func largeToolbarDrawsBiggerButtonsAndTheWindowMakesRoom() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let toolbar = try #require(c.paletteToolbar)

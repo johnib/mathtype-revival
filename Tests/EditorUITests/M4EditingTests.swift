@@ -25,7 +25,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 @MainActor private var ctrlM: NSEvent { Keys.letter("m", .control) }
 
 @MainActor
-@Test func controlM2BuildsA2x2MatrixAndTabWalksItsCells() {
+@Test(.ownDefaults) func controlM2BuildsA2x2MatrixAndTabWalksItsCells() {
     let (_, v) = editor()
     press(v, ctrlM, Keys.digit("2"))
     #expect(v.state.equation.root.items.first?.template?.kind == .matrix(rows: 2, columns: 2))
@@ -38,7 +38,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 }
 
 @MainActor
-@Test func formatMatrixShortcutsEditTheMatrix() {
+@Test(.ownDefaults) func formatMatrixShortcutsEditTheMatrix() {
     let (_, v) = editor()
     press(v, ctrlM, Keys.digit("2"))
     type(v, "a")
@@ -56,7 +56,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 }
 
 @MainActor
-@Test func matrixDialogInsertsTheChosenSizeAndCancelDoesNothing() {
+@Test(.ownDefaults) func matrixDialogInsertsTheChosenSizeAndCancelDoesNothing() {
     let (_, v) = editor()
     var asked: [(Int, Int)] = []
     v.matrixPrompt = { asked.append(($0.rows, $0.columns)); return MatrixSpec(rows: 3, columns: 4) }
@@ -73,7 +73,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     #expect(v.state == before)
 }
 
-@Test func matrixDialogParsesItsFields() {
+@Test(.ownDefaults) func matrixDialogParsesItsFields() {
     #expect(MatrixDialog.parse(rows: " 3", columns: "4 ")! == (3, 4))
     #expect(MatrixDialog.parse(rows: "0", columns: "2") == nil)
     #expect(MatrixDialog.parse(rows: "2", columns: "x") == nil)
@@ -81,7 +81,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 }
 
 @MainActor
-@Test func sumIntegralAndMatrixFromTheKeyboard() {
+@Test(.ownDefaults) func sumIntegralAndMatrixFromTheKeyboard() {
     let (_, v) = editor()
     press(v, Keys.letter("t", .command), Keys.letter("s"))
     type(v, "i"); press(v, Keys.tab()); type(v, "i=1"); press(v, Keys.tab()); type(v, "n")
@@ -93,7 +93,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 }
 
 @MainActor
-@Test func returnMakesAPile() {
+@Test(.ownDefaults) func returnMakesAPile() {
     let (_, v) = editor()
     type(v, "a")
     v.doCommand(by: #selector(NSResponder.insertNewline(_:)))
@@ -105,7 +105,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 }
 
 @MainActor
-@Test func formatMenuHasAlignmentAndMatrixItems() throws {
+@Test(.ownDefaults) func formatMenuHasAlignmentAndMatrixItems() throws {
     let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
     let left = try #require(format.item(withTitle: "Align Left"))
     #expect(left.keyEquivalent == "l" && left.keyEquivalentModifierMask == [.command, .shift])
@@ -128,7 +128,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 
 /// Every template palette item that is not pending inserts a template.
 @MainActor
-@Test func everyWiredTemplateItemInsertsItsTemplate() {
+@Test(.ownDefaults) func everyWiredTemplateItemInsertsItsTemplate() {
     var count = 0
     for item in PaletteCatalog.templatePalettes.flatMap(\.items) {
         guard let command = item.action.command else { continue }
@@ -145,7 +145,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 }
 
 /// Template palettes still pending: the templates M4 does not cover.
-@Test func onlyTheseTemplateItemsArePending() {
+@Test(.ownDefaults) func onlyTheseTemplateItemsArePending() {
     let pending = PaletteCatalog.templatePalettes.flatMap(\.items).compactMap { item -> String? in
         if case .pending(let id) = item.action { return id }
         return nil
@@ -154,7 +154,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 }
 
 @MainActor
-@Test func embellishmentPaletteMarksTheCharacter() throws {
+@Test(.ownDefaults) func embellishmentPaletteMarksTheCharacter() throws {
     let palette = try #require(PaletteCatalog.symbolPalettes.first { $0.id == "embellishments" })
     #expect(palette.items.allSatisfy { $0.action.command != nil }, "no pending embellishments")
     let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
@@ -168,7 +168,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     #expect(view.state.equation.root.items[0].char?.embellishments == [])
 }
 
-@Test func contourIntegralIconsMatchTheirNames() throws {
+@Test(.ownDefaults) func contourIntegralIconsMatchTheirNames() throws {
     let items = PaletteCatalog.templatePalettes.flatMap(\.items)
     let cw = try #require(items.first { $0.name == "Clockwise contour integral, no limits" })
     let ccw = try #require(items.first { $0.name == "Counter-clockwise contour integral, no limits" })
@@ -182,7 +182,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 
 /// #44: the tab cells that need M4 templates insert their expressions.
 @MainActor
-@Test func m4TabCellsInsertTheirExpressions() {
+@Test(.ownDefaults) func m4TabCellsInsertTheirExpressions() {
     let expected: [(String, String)] = [
         ("limit", "(lim)__(x→∞)"),
         ("xDoubleDot", "x{dot2}"), ("xTripleDot", "x{dot3}"),
@@ -204,7 +204,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 }
 
 @MainActor
-@Test func underScriptShortcutPutsLimUnderAFunctionName() {
+@Test(.ownDefaults) func underScriptShortcutPutsLimUnderAFunctionName() {
     let (_, v) = editor()
     press(v, Keys.letter("t", .command), Keys.letter("l", .control))
     #expect(v.state.equation.root.items.first?.template?.kind == .limit(.under))
@@ -219,15 +219,13 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
 
 @MainActor
 private func m4Settings(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 /// #67: Format > Align and Format > Matrix follow the #57 targeting: they work while the
 /// editor window is not key (opened behind another app or a system dialog).
 @MainActor
-@Test func formatMatrixItemsWorkWhenEditorWindowIsNotKey() throws {
+@Test(.ownDefaults) func formatMatrixItemsWorkWhenEditorWindowIsNotKey() throws {
     let app = NSApplication.shared
     let saved = app.mainMenu
     defer { app.mainMenu = saved }
@@ -251,7 +249,7 @@ private func m4Settings(_ name: String = #function) -> EditorSettings {
 
 /// #44: the best-guess Sets, Trig and Geometry cells insert their expressions.
 @MainActor
-@Test func bestGuessTabCellsInsertTheirExpressions() {
+@Test(.ownDefaults) func bestGuessTabCellsInsertTheirExpressions() {
     let expected: [(String, String)] = [
         ("unionFamily", "⋃_(i=1)^(n)(A_(i))"), ("intersectionFamily", "⋂_(i=1)^(n)(A_(i))"),
         ("arcsin", "sin^(−1)x"), ("lineAB", "overDoubleArrow(AB)"), ("arcAB", "arc(AB)"),
@@ -265,7 +263,7 @@ private func m4Settings(_ name: String = #function) -> EditorSettings {
 
 /// #164: Format > Align At = / . and Align At Top / Center / Bottom, in the 6.x menu order.
 @MainActor
-@Test func formatMenuHasAlignAtItemsInThe6xOrder() throws {
+@Test(.ownDefaults) func formatMenuHasAlignAtItemsInThe6xOrder() throws {
     let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
     let titles = format.items.map { $0.isSeparatorItem ? "-" : $0.title }
     let expected = ["Align Left", "Align Center", "Align Right", "Align At =", "Align At .", "-",
@@ -301,7 +299,7 @@ private func m4Settings(_ name: String = #function) -> EditorSettings {
 /// #164: Format > Color: the basic colors and Other…, with a mark on the current color, and
 /// the status bar's Color area.
 @MainActor
-@Test func formatColorMenuColorsTheSelectionAndTheNextCharacters() throws {
+@Test(.ownDefaults) func formatColorMenuColorsTheSelectionAndTheNextCharacters() throws {
     let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
     let color = try #require(format.item(withTitle: "Color")?.submenu)
     #expect(color.items.map { $0.isSeparatorItem ? "-" : $0.title }

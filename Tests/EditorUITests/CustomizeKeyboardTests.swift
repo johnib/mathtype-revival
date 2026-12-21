@@ -8,15 +8,13 @@ import MathCore
 
 @MainActor
 private func fresh(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 private let cmdOptF = [KeyStroke.code(KeyCodes.letters["f"]!, [.command, .option])]
 private let cmdF = KeyStroke.letter("f", .command)
 
-@Test func customizationAddsRemovesAndOverridesBindings() throws {
+@Test(.ownDefaults) func customizationAddsRemovesAndOverridesBindings() throws {
     var k = KeyCustomization()
     k.assign(cmdOptF, to: .squareRoot)
     var t = KeyBindingTable.standard.customized(with: k)
@@ -42,7 +40,7 @@ private let cmdF = KeyStroke.letter("f", .command)
 }
 
 @MainActor
-@Test func everyBoundCommandHasACategoryAndAName() {
+@Test(.ownDefaults) func everyBoundCommandHasACategoryAndAName() {
     let entries = KeyboardCommands.all
     #expect(Set(entries.map(\.command)) == Set(KeyBindingTable.standard.bindings.map(\.command)))
     #expect(entries.allSatisfy { !$0.name.isEmpty && !$0.category.isEmpty })
@@ -50,7 +48,7 @@ private let cmdF = KeyStroke.letter("f", .command)
 }
 
 @MainActor
-@Test func customizeKeyboardDialogAssignsAndTheEditorUsesIt() throws {
+@Test(.ownDefaults) func customizeKeyboardDialogAssignsAndTheEditorUsesIt() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let d = CustomizeKeyboardDialog(settings: settings)

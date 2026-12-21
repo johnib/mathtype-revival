@@ -6,15 +6,13 @@ import Testing
 /// #159: 6.x menu items and dialog parts from docs/reference/mathtype6-mac-ui.md sections 4 and 6:
 /// the Preferences menu, View toggles for the toolbar parts and the ruler, the Matrix dialog's
 /// column alignment, Define dialogs beside the equation with "Use for new equations".
-@Suite(.noVisibleWindows) struct MenusAndDialogsTests {}
+@Suite(.noVisibleWindows, .ownDefaults) struct MenusAndDialogsTests {}
 
 extension MenusAndDialogsTests {
 
 @MainActor
 private func prefs(_ name: String) -> EditorSettings {
-    let suite = "MTRTests.menus.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults("menus.\(name)"))
 }
 
 @MainActor
