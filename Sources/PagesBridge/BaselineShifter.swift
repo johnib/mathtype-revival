@@ -39,6 +39,43 @@ public struct BaselineShifter: Sendable {
     @discardableResult
     public func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        // Menu items first: each open of the More Text Options popover grows Pages' SwiftUI
+        // AttributeGraph, and after many opens in a long session Pages aborted in
+        // -[NSPopover showRelativeToRect:] (#182). The popover is the fallback.
+        if let r = try applyByMenu(points: points, pid: pid) { return r }
+        return try applyByPopover(points: points, pid: pid)
+    }
+
+    /// Format > Font > Baseline: Use Default (0), then Lower or Raise once per point (each
+    /// is exactly 1 pt, checked on screen: 13 x Lower read -13 pt). Nil when the shift is not
+    /// whole points or the items are not there (then the popover is used).
+    func applyByMenu(points: Double, pid: pid_t) throws -> (before: String, after: String)? {
+        let n = Int(points.rounded())
+        guard Double(n) == points, abs(n) <= 200 else { return nil }
+        var t = StepTimes()
+        defer { Self.trace?("baseline shift \(n) pt by menu times (ms): \(t)") }
+        let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
+        func item(_ menu: AXElement?, _ title: String) -> AXElement? {
+            menu?.children.first?.children.first { $0.string(kAXTitleAttribute) == title }
+        }
+        let step = n < 0 ? "Lower" : "Raise"
+        // Short calls, retried: Pages may still be in its stall after an activation (#137).
+        guard let items = try? AXElement.wait("Format > Font > Baseline", timeout: timeout + 3, { () -> (AXElement, AXElement)? in
+            let format = app.element(kAXMenuBarAttribute)?.children.first { $0.string(kAXTitleAttribute) == "Format" }
+            let baseline = item(item(format, "Font"), "Baseline")
+            guard let use = item(baseline, "Use Default"), let move = item(baseline, step) else { return nil }
+            return (use, move)
+        }) else { return nil }
+        t.mark("find")
+        AXUIElementSetMessagingTimeout(app.ref, Float(timeout))
+        guard items.0.value(kAXEnabledAttribute) as? Bool != false else { return nil }
+        try items.0.perform(kAXPressAction, "Format > Font > Baseline > Use Default")
+        for _ in 0..<abs(n) { try items.1.perform(kAXPressAction, "Format > Font > Baseline > \(step)") }
+        t.mark("press")
+        return ("?", Self.fieldText(points: points) + " (menu)")
+    }
+
+    func applyByPopover(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         var t = StepTimes()
         defer { Self.trace?("baseline shift \(Self.fieldText(points: points)) times (ms): \(t)") }
         // Short calls, retried: right after an activation change Pages answers no AX call
