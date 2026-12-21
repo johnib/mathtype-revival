@@ -117,6 +117,62 @@ public enum CrashReports {
         return StackHash(rawValue: String(hex.prefix(16)))
     }
 
+    // MARK: Daily metrics
+
+    /// `mtr.daily_metrics`: the launch time (the count-weighted middle of the buckets, in ms),
+    /// the number of hangs, and the app version. No other metric goes out.
+    static func event(for d: DailyMetrics) -> (TelemetryEvent, [TelemetryAttribute: TelemetryValue]) {
+        var a: [TelemetryAttribute: TelemetryValue] = [.dailyHangCount: .int(d.hangs.reduce(0) { $0 + $1.count })]
+        let launches = d.launch.reduce(0) { $0 + $1.count }
+        if launches > 0 {
+            let total = d.launch.reduce(0.0) { $0 + ($1.lowerMs + $1.upperMs) / 2 * Double($1.count) }
+            a[.dailyLaunchMs] = .int(Int(total / Double(launches)))
+        }
+        if let v = d.appVersion.flatMap(AppVersion.init) { a[.dailyAppVersion] = .version(v) }
+        return (.dailyMetrics, a)
+    }
+
+    /// Records one day's metrics.
+    public static func handle(_ daily: DailyMetrics) {
+        let (event, attributes) = event(for: daily)
+        Telemetry.record(event, attributes: attributes)
+    }
+
+    /// The daily metrics of an `MXMetricPayload` (before macOS 27).
+    static func daily(_ p: MXMetricPayload) -> DailyMetrics {
+        DailyMetrics(launch: buckets(p.applicationLaunchMetrics?.histogrammedOptimizedTimeToFirstDraw),
+                     hangs: buckets(p.applicationResponsivenessMetrics?.histogrammedApplicationHangTime),
+                     appVersion: p.latestApplicationVersion)
+    }
+
+    private static func buckets(_ h: MXHistogram<UnitDuration>?) -> [DailyMetrics.Bucket] {
+        guard let h else { return [] }
+        return h.bucketEnumerator.compactMap { $0 as? MXHistogramBucket<UnitDuration> }.map {
+            DailyMetrics.Bucket(lowerMs: $0.bucketStart.converted(to: .milliseconds).value,
+                                upperMs: $0.bucketEnd.converted(to: .milliseconds).value, count: $0.bucketCount)
+        }
+    }
+
+    /// The same for a macOS 27 `MetricReport` (its full-day entry).
+    @available(macOS 27.0, *)
+    static func daily(_ r: MetricReport) -> DailyMetrics {
+        func buckets(_ h: Histogram<UnitDuration>) -> [DailyMetrics.Bucket] {
+            h.buckets.map { DailyMetrics.Bucket(lowerMs: $0.lowerBound.converted(to: .milliseconds).value,
+                                                upperMs: $0.upperBound.converted(to: .milliseconds).value,
+                                                count: $0.count) }
+        }
+        var launch: [DailyMetrics.Bucket] = [], hangs: [DailyMetrics.Bucket] = []
+        let values = r.intervalEntries.isEmpty ? [] : r.intervalEntries.fullDayEntry.values
+        for value in values {
+            switch value {
+            case .optimizedTimeToFirstDraw(let m): launch += buckets(m.histogram)
+            case .hangTime(let m): hangs += buckets(m.histogram)
+            default: break
+            }
+        }
+        return DailyMetrics(launch: launch, hangs: hangs, appVersion: r.environment?.latestApplicationVersion)
+    }
+
     // MARK: Handling
 
     /// Keeps the payload locally, then records its crashes and hangs.
@@ -191,8 +247,23 @@ public enum CrashReports {
     }
 }
 
-/// Receives MetricKit diagnostics (#323): `MetricManager` on macOS 27+, `MXMetricManager`
-/// before. Past payloads are read at start; new ones come as MetricKit delivers them.
+/// One day's MetricKit metrics, as histograms in ms (#323).
+public struct DailyMetrics: Sendable, Equatable {
+    public struct Bucket: Sendable, Equatable {
+        public let lowerMs: Double, upperMs: Double, count: Int
+        public init(lowerMs: Double, upperMs: Double, count: Int) { (self.lowerMs, self.upperMs, self.count) = (lowerMs, upperMs, count) }
+    }
+    public let launch: [Bucket]
+    public let hangs: [Bucket]
+    public let appVersion: String?
+    public init(launch: [Bucket], hangs: [Bucket], appVersion: String?) {
+        (self.launch, self.hangs, self.appVersion) = (launch, hangs, appVersion)
+    }
+}
+
+/// Receives MetricKit diagnostics and the daily metrics (#323): `MetricManager` on macOS 27+,
+/// `MXMetricManager` before. Past diagnostics are read at start; new payloads come as
+/// MetricKit delivers them.
 public final class CrashReporter: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
     public static let shared = CrashReporter()
     private var manager: AnyObject?
@@ -204,7 +275,10 @@ public final class CrashReporter: NSObject, MXMetricManagerSubscriber, @unchecke
             let m = MetricManager()
             manager = m
             task = Task.detached(priority: .utility) {
-                for await report in m.diagnosticReports { CrashReports.handle(report: report) }
+                await withTaskGroup(of: Void.self) { g in
+                    g.addTask { for await report in m.diagnosticReports { CrashReports.handle(report: report) } }
+                    g.addTask { for await report in m.metricReports { CrashReports.handle(CrashReports.daily(report)) } }
+                }
             }
         } else {
             let m = MXMetricManager.shared
@@ -219,5 +293,9 @@ public final class CrashReporter: NSObject, MXMetricManagerSubscriber, @unchecke
 
     public func didReceive(_ payloads: [MXDiagnosticPayload]) {
         for p in payloads { CrashReports.handle(payloadJSON: p.jsonRepresentation()) }
+    }
+
+    public func didReceive(_ payloads: [MXMetricPayload]) {
+        for p in payloads { CrashReports.handle(CrashReports.daily(p)) }
     }
 }

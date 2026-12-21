@@ -20,6 +20,8 @@ public enum TelemetryEvent: String, CaseIterable, Sendable {
     case crash = "mtr.crash"
     case hang = "mtr.hang"
     case stall = "mtr.stall"
+    /// The daily MetricKit metrics: launch time and hangs (#323).
+    case dailyMetrics = "mtr.daily_metrics"
     /// Events the exporter dropped (its memory was full), with `mtr.count`.
     case telemetryDropped = "mtr.telemetry.dropped"
 }
@@ -37,6 +39,10 @@ public enum TelemetryAttribute: String, CaseIterable, Sendable {
     case hangMs = "mtr.hang.ms"
     case stackHash = "mtr.stack.hash"
     case stackTopFrames = "mtr.stack.top_frames"
+    // The daily metrics (#323).
+    case dailyLaunchMs = "mtr.daily.launch_ms"
+    case dailyHangCount = "mtr.daily.hang_count"
+    case dailyAppVersion = "mtr.daily.app_version"
     case errorCode = "mtr.error.code"
     case errorNumber = "mtr.error.number"
     case errorUserFixable = "mtr.error.user_fixable"

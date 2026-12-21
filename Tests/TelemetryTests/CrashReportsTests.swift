@@ -107,3 +107,21 @@ private final class Spy: TelemetrySink, @unchecked Sendable {
     func record(_ span: SpanRecord) {}
     var all: [TelemetryRecord] { lock.withLock { events } }
 }
+
+/// #323: the daily metric payload: the launch time (the count-weighted middle of the
+/// time-to-first-draw buckets) and the number of hangs, with the app version.
+@Test func dailyMetricsHaveTheLaunchTimeAndTheHangCount() {
+    let daily = DailyMetrics(launch: [.init(lowerMs: 100, upperMs: 200, count: 3), .init(lowerMs: 400, upperMs: 600, count: 1)],
+                             hangs: [.init(lowerMs: 250, upperMs: 500, count: 2), .init(lowerMs: 1_000, upperMs: 2_000, count: 1)],
+                             appVersion: "0.2.0")
+    let (event, a) = CrashReports.event(for: daily)
+    #expect(event == .dailyMetrics)
+    #expect(a[.dailyLaunchMs] == .int(237)) // (150*3 + 500) / 4 = 237.5, rounded down
+    #expect(a[.dailyHangCount] == .int(3))
+    #expect(a[.dailyAppVersion] == .version(AppVersion(major: 0, minor: 2, patch: 0)))
+    // No launches: no launch time; a version that is not numbers: none.
+    let empty = CrashReports.event(for: DailyMetrics(launch: [], hangs: [], appVersion: "dev build")).1
+    #expect(empty[.dailyLaunchMs] == nil)
+    #expect(empty[.dailyHangCount] == .int(0))
+    #expect(empty[.dailyAppVersion] == nil)
+}
