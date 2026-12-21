@@ -101,6 +101,11 @@ thickness, the selection, background, empty slot and spaces colors, and the rule
 centimeters, points, picas). The last 4 preference files saved or loaded are at the end of the
 Preferences menu; choose one to load it (with Shift: for this equation only).
 
+With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
+starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
+the status bar, and press Return to put it in the equation (Escape drops it). Pasted text with TeX
+markup is read as TeX too.
+
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring

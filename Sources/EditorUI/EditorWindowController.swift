@@ -284,7 +284,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The status bar text for the current state.
     public var statusText: String {
         StatusText.make(state: equationView.state, zoom: equationView.zoom, sizes: settings.sizes,
-                        pendingPrefix: equationView.keys.pendingPrefixDescription, functions: settings.functionNames,
+                        pendingPrefix: equationView.texEntry.map { "TeX: \($0)" } ?? equationView.keys.pendingPrefixDescription, functions: settings.functionNames,
                         colorNames: settings.menuColors)
     }
 
