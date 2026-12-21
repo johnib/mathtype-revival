@@ -67,6 +67,10 @@ public final class PagesHost: EquationHost {
     public var activator: (@MainActor () async throws -> Void)?
     /// The PDF the last commit put in (for `.lastInsert`).
     private var lastInsertPDF: Data?
+    /// Nothing reached Pages since the editor opened (the editor kept the keyboard all the
+    /// time): the clicked picture is still the selection, so the Cmd+C check before Backspace
+    /// is skipped (it takes about 1.1 s for a picture, #170).
+    public var selectionUnchanged = false
     /// How long to wait for Pages to answer a Cmd+C.
     public var copyTimeout: TimeInterval = 1.0
     /// The same for the checks of the picture to replace (clicked, or after Update): right
@@ -189,10 +193,12 @@ public final class PagesHost: EquationHost {
     /// alone is deleted (Right, Backspace); any other character stays (Left puts the caret
     /// back). Nothing selected (end of the text) or no answer: nothing to do.
     func dropZeroWidthSpaceAfterCaret() async throws {
+        let start = ContinuousClock.now
         try keys.send(.shiftRight)
         if try await waitForSelection(true) == false { return }
         // The first Cmd+C after Pages comes to the front can take over a second (#132).
         let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: objectCopyTimeout)
+        log?("U+200B check: \(Self.ms(since: start)) ms")
         if copied, Self.isOnlyZeroWidthSpace(pasteboard) {
             try keys.send(.right)
             try keys.send(.backspace)
@@ -297,6 +303,11 @@ public final class PagesHost: EquationHost {
                 target = .caret
                 return false
             }
+        case .object where selectionUnchanged:
+            target = .caret
+            try keys.send(.backspace)
+            try await dropZeroWidthSpaceAfterCaret()
+            return true
         case .object:
             // A caret (Edit > Copy off): the user clicked into the text; insert there.
             if try await waitForSelection(true) == false {
@@ -307,7 +318,9 @@ public final class PagesHost: EquationHost {
             // Cmd+C first: Backspace must only delete our clicked picture (#97). Pages can take
             // over a second to answer right after it comes to the front (#132). Without an
             // answer nothing is pasted: a paste over the selected picture makes a floating copy.
+            let copyStart = ContinuousClock.now
             let copied = try await Self.copySelection(keys: keys, pasteboard: pasteboard, timeout: objectCopyTimeout)
+            log?("clicked picture check: Cmd+C answered in \(Self.ms(since: copyStart)) ms")
             guard copied else {
                 log?("Pages did not answer Cmd+C: nothing changed")
                 throw PagesBridgeError.noCopyAnswer
@@ -325,6 +338,8 @@ public final class PagesHost: EquationHost {
         }
         return false
     }
+
+    static func ms(since t: ContinuousClock.Instant) -> Int { Int((ContinuousClock.now - t) / .milliseconds(1)) }
 
     /// Cmd+C; true when Pages wrote the pasteboard within `timeout`.
     static func copySelection(keys: any KeySending, pasteboard pb: NSPasteboard,
@@ -371,12 +386,21 @@ public final class PagesHost: EquationHost {
                                      pasteboard pb: NSPasteboard = .general,
                                      selection: any SelectionReading = MenuSelectionReader(),
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
-                                     copyTimeout: TimeInterval = 1.0) async throws -> PagesHost? {
+                                     copyTimeout: TimeInterval = 1.0,
+                                     selectionTimeout: TimeInterval = 1.5) async throws -> PagesHost? {
         guard isTrusted else { throw PagesBridgeError.noAccessibilityPermission }
         // Edit > Copy off: a plain caret, a new equation at once (no Cmd+C, no wait). With a
         // selection, Cmd+C may take a while if Pages is still busy with the keys that made it
         // (0.3 s missed a picture + U+200B selection, #143).
-        if selection.hasSelection(pid: app.processIdentifier) == false { return nil }
+        // A read with no answer (Pages busy, each read gives up after 0.5 s) is read again:
+        // falling through to Cmd+C waited the whole 1 s copy timeout on a caret (#169).
+        let end = ContinuousClock.now + .seconds(selectionTimeout)
+        var selected = selection.hasSelection(pid: app.processIdentifier)
+        while selected == nil, selection.canRead, ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(20))
+            selected = selection.hasSelection(pid: app.processIdentifier)
+        }
+        if selected == false { return nil }
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
 
