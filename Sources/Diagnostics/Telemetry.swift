@@ -55,6 +55,12 @@ public enum TelemetryAttribute: String, CaseIterable, Sendable {
     case permissionState = "mtr.permission.state"
     case previousVersion = "mtr.update.previous_version"
     case frames = "mtr.crash.frames"
+    // The native insert and the alerts (#321).
+    case nativeUnsupportedCount = "mtr.native.unsupported_count"
+    case channel = "mtr.channel"
+    case alertShown = "mtr.alert.shown"
+    case alertDeferred = "mtr.alert.deferred"
+    case alertAction = "mtr.alert.action"
 }
 
 /// A token: one of our own enums with `String` raw values (`DiagCode`, `FlowOutcome`,

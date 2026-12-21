@@ -39,25 +39,31 @@ public struct PagesEquationDialog: NativeEquationDialog {
         guard isFront(pid) else { throw PagesBridgeError.pagesLostFront(pasted: false) }
         guard AccessibilityPermission.isGranted else { throw PagesBridgeError.noAccessibilityPermission }
         let app = AXElement.application(pid: pid, messagingTimeout: Float(timeout))
-        try send(Self.openKey, to: pid)
-        var dialog = try? await wait(.equationDialog, timeout: timeout) { Self.findDialog(in: app) }
-        if dialog == nil {
-            // The shortcut can be changed by the user: use the menu.
-            Diag.log(.native, .info, "Cmd+Option+E did not open the dialog; trying Insert > Equation…")
-            try Self.pressMenu(app)
-            dialog = try await wait(.equationDialog, timeout: timeout) { Self.findDialog(in: app) }
+        // Each dialog step is a child span of the native insert (#321).
+        let dialog = try await Flow.child(.nativeOpenDialog) { () -> (text: AXElement, insert: AXElement?) in
+            try send(Self.openKey, to: pid)
+            var dialog = try? await wait(.equationDialog, timeout: timeout) { Self.findDialog(in: app) }
+            if dialog == nil {
+                // The shortcut can be changed by the user: use the menu.
+                Diag.log(.native, .info, "Cmd+Option+E did not open the dialog; trying Insert > Equation…")
+                try Self.pressMenu(app)
+                dialog = try await wait(.equationDialog, timeout: timeout) { Self.findDialog(in: app) }
+            }
+            guard let dialog else { throw PagesBridgeError.axElementNotFound(.insertEquationDialog) }
+            return (dialog.text, dialog.insert)
         }
-        guard let dialog else { throw PagesBridgeError.axElementNotFound(.insertEquationDialog) }
-        try await fill(dialog.text, with: latex, pid: pid)
-        // Pages renders the preview and enables Insert once the LaTeX parses.
-        let insert = try await wait(.insertButtonEnabled, timeout: timeout) { () -> AXElement? in
-            let b = Self.findDialog(in: app)?.insert
-            return (b?.value(kAXEnabledAttribute) as? Bool) == true ? b : nil
+        try await Flow.child(.nativeFillText) { try await fill(dialog.text, with: latex, pid: pid) }
+        try await Flow.child(.nativePressInsert) {
+            // Pages renders the preview and enables Insert once the LaTeX parses.
+            let insert = try await wait(.insertButtonEnabled, timeout: timeout) { () -> AXElement? in
+                let b = Self.findDialog(in: app)?.insert
+                return (b?.value(kAXEnabledAttribute) as? Bool) == true ? b : nil
+            }
+            try await Self.pressInsert(press: { try insert.perform(.press, .insertButton) },
+                                       dialogClosed: { seconds in
+                (try? await wait(.equationDialogClose, timeout: seconds) { Self.findDialog(in: app) == nil ? true : nil }) != nil
+            }, timeout: timeout)
         }
-        try await Self.pressInsert(press: { try insert.perform(.press, .insertButton) },
-                                   dialogClosed: { seconds in
-            (try? await wait(.equationDialogClose, timeout: seconds) { Self.findDialog(in: app) == nil ? true : nil }) != nil
-        }, timeout: timeout)
         // Never the LaTeX itself: the log is for the steps, not the user's content (#189).
         Diag.log(.native, .notice, "native equation inserted: \(latex.count) characters of LaTeX")
     }
@@ -189,6 +195,8 @@ extension PagesHost {
                                      unsupported: Set<String> = PagesLaTeX.unsupportedCommands) async throws {
         // Refuse what Pages cannot take before anything is sent to Pages (#130).
         let pages = PagesLaTeX.make(equation, unsupported: unsupported)
+        // A count only, never the command names (#321).
+        Flow.current?.set(.nativeUnsupportedCount, .int(Telemetry.count(pages.unsupported.count)))
         guard pages.unsupported.isEmpty else { throw PagesBridgeError.unsupportedInPagesEquation(pages.unsupported) }
         // The same guards as `commit`: the Pages that runs (#182), no keys into a sheet (#180, #212).
         try usePagesThatRuns()

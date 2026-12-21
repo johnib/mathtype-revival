@@ -12,7 +12,16 @@ public struct CommitAlert: Equatable, Sendable {
 
     public static let showPagesDialogTitle = "Show the Dialog in Pages"
 
-    public static func make(for error: Error, editorOpen: Bool) -> CommitAlert {
+    /// `trace`: the failed flow's trace; the alert ends with "Error MTR-### · Reference
+    /// <first 8 hex of it>" (#321), so a user's report leads to the trace and to the local
+    /// diagnostics file.
+    public static func make(for error: Error, editorOpen: Bool, trace: TraceID? = nil) -> CommitAlert {
+        var a = makeText(for: error, editorOpen: editorOpen)
+        a.info += "\n\n" + ErrorReference.line(code: (error as? DiagnosableError)?.code ?? .unknown, trace: trace)
+        return a
+    }
+
+    private static func makeText(for error: Error, editorOpen: Bool) -> CommitAlert {
         var a = CommitAlert(message: "The equation could not be put into the document.",
                             info: String(describing: error), buttons: ["OK"], firstButtonShowsPages: false)
         if case PagesBridgeError.insertedButNotFinished = error {

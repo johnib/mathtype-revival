@@ -2313,3 +2313,96 @@ private func selectionState(selection: any SelectionReading, rich: String? = "\u
     #expect(await selectionState(selection: FixedSelection(selected: true), rich: "see \u{FFFC} here", plain: "see   here")
             == .token(SelectionState.mixed))
 }
+
+// MARK: #321: the native insert's trace and the alert's reference
+
+/// A dialog that does not take the LaTeX (lengths only, as the app reports it).
+@MainActor
+private final class TextNotTakenDialog: NativeEquationDialog {
+    func insert(latex: String, pid: pid_t) async throws {
+        try await Flow.child(.nativeFillText) {
+            throw PagesBridgeError.equationTextNotTaken(expectedLength: latex.count, actualLength: 0)
+        }
+    }
+    func cancel(pid: pid_t) {}
+}
+
+@MainActor
+@Test func aNativeInsertThatFailsIsTracedWithItsCode() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let flow = Flow.begin(.nativeInsert)
+        do {
+            try await Flow.$current.withValue(flow) {
+                try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: TextNotTakenDialog())
+            }
+            flow.end()
+        } catch {
+            flow.setFailedAXStep(of: error)
+            flow.end(error: error)
+        }
+    }
+    let root = try #require(sink.all.first { $0.name == SpanName.nativeInsert.rawValue })
+    #expect(root.error == .equationTextNotTaken)
+    #expect(root.attributes[.nativeUnsupportedCount] == .int(0))
+    let step = try #require(sink.all.first { $0.name == SpanName.nativeFillText.rawValue })
+    #expect(step.parentID == root.spanID && step.error == .equationTextNotTaken)
+}
+
+/// An unsupported command: the count goes on the span, never the names.
+@MainActor
+@Test func unsupportedCommandsAreACount() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let flow = Flow.begin(.nativeInsert)
+        _ = try? await Flow.$current.withValue(flow) {
+            let e = Equation(root: Slot(items: [.template(Template(.fraction, [Slot(text: "a"), Slot(text: "b")]))]))
+            try await f.host.insertNativeEquation(e, dialog: FailingDialog(), unsupported: ["frac"])
+        }
+        flow.end()
+    }
+    let root = try #require(sink.all.first)
+    #expect(root.attributes[.nativeUnsupportedCount] == .int(1))
+}
+
+/// The alert's last line for each outcome class: the code and the trace reference, nothing
+/// of the user's.
+@Test(arguments: [PagesBridgeError.pagesShowsDialog, .noCopyAnswer, .insertNotConfirmed,
+                  .insertedButNotFinished(stage: .baseline, cause: nil)])
+func theAlertEndsWithTheErrorAndReference(error: PagesBridgeError) throws {
+    let sink = SpanLog()
+    let trace = Flow.$sinkOverride.withValue(sink) { () -> TraceID in
+        let flow = Flow.begin(.commit)
+        flow.end(error: error)
+        return flow.traceID
+    }
+    let alert = CommitAlert.make(for: error, editorOpen: true, trace: trace)
+    let line = try #require(alert.info.components(separatedBy: "\n").last)
+    #expect(line == "Error \(error.code.reference) · Reference \(trace.short)")
+    #expect(line.count == "Error MTR-000 · Reference 00000000".count)
+}
+
+/// The reference is the start of the trace ID in the sink and in the local file.
+@Test func theReferenceFindsTheTraceInTheSinkAndTheFile() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-ref-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = DiagnosticsFile(folder: folder)
+    let sink = SpanLog()
+    let trace = Diag.$fileOverride.withValue(file) {
+        Flow.$sinkOverride.withValue(sink) { () -> TraceID in
+            let flow = Flow.begin(.commit)
+            flow.end(error: PagesBridgeError.noCopyAnswer)
+            return flow.traceID
+        }
+    }
+    file.flush()
+    let reference = String(try #require(CommitAlert.make(for: PagesBridgeError.noCopyAnswer, editorOpen: false, trace: trace)
+        .info.components(separatedBy: "Reference ").last))
+    #expect(sink.all.first?.traceID.hex.hasPrefix(reference) == true)
+    let text = try String(contentsOf: file.url, encoding: .utf8)
+    #expect(text.contains("\"trace\":\"\(reference)"))
+}

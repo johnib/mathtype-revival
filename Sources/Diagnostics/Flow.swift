@@ -31,12 +31,18 @@ public enum SpanName: String, CaseIterable, Sendable, DiagToken {
     case nativeInsert = "mtr.native_insert"
     case testInsert = "mtr.test_insert"
     case baselineShift = "mtr.baseline_shift"
+    // The native insert's dialog steps (#321).
+    case nativeOpenDialog = "mtr.native.open_dialog"
+    case nativeFillText = "mtr.native.fill_text"
+    case nativePressInsert = "mtr.native.press_insert"
+    /// The alert for a failed flow, in that flow's trace (#321).
+    case alert = "mtr.alert"
 
     var category: Diag.Category {
         switch self {
         case .open, .editAgainRead, .documentName: .open
-        case .commit, .remove, .testInsert: .commit
-        case .nativeInsert: .native
+        case .commit, .remove, .testInsert, .alert: .commit
+        case .nativeInsert, .nativeOpenDialog, .nativeFillText, .nativePressInsert: .native
         case .baselineShift: .baseline
         }
     }
@@ -227,6 +233,20 @@ public enum Flow {
         return s
     }
 
+    /// The same for async work.
+    public static func child<T>(_ name: SpanName, isolation: isolated (any Actor)? = #isolation,
+                                _ body: () async throws -> T) async rethrows -> T {
+        guard let span = current?.child(name) else { return try await body() }
+        do {
+            let v = try await $current.withValue(span, operation: body, isolation: isolation)
+            span.end()
+            return v
+        } catch {
+            span.end(error: error)
+            throw error
+        }
+    }
+
     /// Runs `body` in a child span of the current one (none: just runs it).
     public static func child<T>(_ name: SpanName, _ body: () throws -> T) rethrows -> T {
         guard let span = current?.child(name) else { return try body() }
@@ -252,6 +272,10 @@ extension SpanName {
         case .nativeInsert: "mtr.native_insert"
         case .testInsert: "mtr.test_insert"
         case .baselineShift: "mtr.baseline_shift"
+        case .nativeOpenDialog: "mtr.native.open_dialog"
+        case .nativeFillText: "mtr.native.fill_text"
+        case .nativePressInsert: "mtr.native.press_insert"
+        case .alert: "mtr.alert"
         }
     }
 }

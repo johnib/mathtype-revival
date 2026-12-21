@@ -611,7 +611,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
                 flow.end()
             } catch {
                 flow.end(error: error)
-                if let self { onCommitError?(self, error) }
+                if let self {
+                    failedFlow = flow
+                    onCommitError?(self, error)
+                }
             }
             if let self, self.commitGeneration == generation { self.commitTask = nil }
         }
@@ -625,8 +628,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
             await previous?.value
-            Flow.begin(.commit).end(error: PictureNotMade())
+            let flow = Flow.begin(.commit)
+            flow.end(error: PictureNotMade())
             guard let self else { return }
+            self.failedFlow = flow
             if self.commitGeneration == generation { self.commitTask = nil }
             self.reopen()
             self.onCommitError?(self, PictureNotMade())
@@ -638,6 +643,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     private func reopen() {
         if mayTakeKeyboard?() == false { window?.orderFront(nil) } else { showWindow(nil) }
     }
+
+    /// The trace of the last commit or removal that failed, for the alert's reference (#321).
+    public private(set) var failedFlow: Span?
 
     /// Runs `work` as the running commit, after any before it: Cmd+E's edit-again, File >
     /// Update and a close wait for it (the native Pages insert, #243).
@@ -685,6 +693,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             // A later commit may be queued: leave its task in place.
             if self.commitGeneration == generation { self.commitTask = nil }
             if let failure {
+                self.failedFlow = flow
                 if reopenOnError { self.reopen() }
                 self.onCommitError?(self, failure)
             } else {
