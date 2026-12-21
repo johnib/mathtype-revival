@@ -70,8 +70,11 @@ from the editor at the insertion point; plain text goes in as characters (spaces
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
 `x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. ℝ ℤ ℂ ℚ ℕ are written as
-`\mathbb{R}` ... (needs the amssymb package). A matrix with a column that is not centered, and a
-pile, are written as `\begin{array}{lc}...` so Format > Align is kept.
+`\mathbb{R}` ... (needs the amssymb package). Every toolbar symbol is written as a command, not raw
+Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
+XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column that is not centered, and a
+pile, are written as `\begin{array}{lc}...` (MathML: `<mtable columnalign="left center">`) so
+Format > Align is kept.
 
 On the command line: `mtr latex eq.json` and `mtr mathml eq.json`. Both also read an equation PDF
 made by the app.
