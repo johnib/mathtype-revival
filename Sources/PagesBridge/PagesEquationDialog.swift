@@ -177,6 +177,11 @@ extension PagesHost {
         defer { saved.restore(to: pasteboard) }
         try await selectTarget()
         try await deleteSelection()
+        // A selection the open could not read is kept, as in `commit` (#178, #205): the
+        // dialog's Insert would replace it. Its Right not handled yet: stop, nothing sent.
+        if try await keepAnUnknownSelection(), try await waitForSelection(false) == false {
+            throw PagesBridgeError.keysNotHandled
+        }
         do {
             try await dialog.insert(latex: pages.latex, pid: app.processIdentifier)
         } catch {

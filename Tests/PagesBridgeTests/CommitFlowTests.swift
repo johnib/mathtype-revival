@@ -1588,3 +1588,42 @@ final class FakeDialogs: DialogReading {
     key.setIntegerValueField(.eventTargetUnixProcessID, value: 42) // Pages
     #expect(hold.decide(.keyDown, key) == .keep)
 }
+
+/// #205: File > Insert as Pages Equation with a selection the open could not read (#178): the
+/// selection is read again and kept (Right past it), as in `commit`. The dialog's Insert
+/// replaced it.
+@MainActor
+@Test func nativeInsertKeepsASelectionTheOpenCouldNotRead() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnknown = true
+    f.selection.selected = true // the user's text or picture is selected
+    final class Probe: NativeEquationDialog {
+        let sel: FakeSelection
+        var selectedAtInsert: Bool?
+        init(_ s: FakeSelection) { sel = s }
+        func insert(latex: String, pid: pid_t) async throws { selectedAtInsert = sel.selected }
+        func cancel(pid: pid_t) {}
+    }
+    let dialog = Probe(f.selection)
+    try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: dialog)
+    #expect(dialog.selectedAtInsert == false)
+    #expect(f.keys.sent == [.right])
+    #expect(!f.host.selectionUnknown)
+}
+
+/// #205: Pages still gives no answer: nothing is sent and the dialog is not opened.
+@MainActor
+@Test func nativeInsertWithAnUnreadableSelectionOpensNoDialog() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnknown = true
+    f.host.lateCopyTimeout = 0.2
+    f.host.selection = BusySelection(busy: 1_000_000, then: false)
+    let dialog = RecordingDialog()
+    await #expect(throws: PagesBridgeError.noCopyAnswer) {
+        try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: dialog)
+    }
+    #expect(dialog.latex.isEmpty)
+    #expect(f.keys.sent.isEmpty)
+}
