@@ -30,7 +30,7 @@ public extension BaselineShifting {
 ///
 /// Precondition: the picture character is selected as text (the Format inspector shows a
 /// "Text" tab). Element lookup uses English help strings and labels, because AXIdentifier
-/// values in Pages are "_NS:nn" and not stable. Ported from spikes/phase2-ax/baseline.swift.
+/// values in Pages are "_NS:nn" and not stable. Ported from docs/archive/spikes/phase2-ax/baseline.swift.
 public struct BaselineShifter: Sendable {
     public static let moreTextOptionsHelp = "Show more text options."
     public static let popoverTitle = "More Text Options"

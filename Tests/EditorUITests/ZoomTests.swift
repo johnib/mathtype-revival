@@ -5,14 +5,12 @@ import Testing
 
 @MainActor
 private func zoomSettings(_ name: String) -> EditorSettings {
-    let suite = "MTRTests.zoom.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults("zoom.\(name)"))
 }
 
 /// #84: View > Zoom like MathType: 100% (Cmd+1), 200% (Cmd+2), 400% (Cmd+4), 800% (Cmd+8),
 /// Other…; check marks; the status bar shows the zoom; the zoom is kept in user defaults.
-@Suite(.noVisibleWindows) struct ZoomTests {}
+@Suite(.noVisibleWindows, .ownDefaults) struct ZoomTests {}
 
 extension ZoomTests {
 

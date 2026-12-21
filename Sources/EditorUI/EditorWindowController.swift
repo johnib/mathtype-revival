@@ -226,18 +226,39 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     /// Who does a view action: what the responder chain finds (a text field in an open dialog
-    /// keeps Cmd+C and Cmd+Z), else the equation view when no window of ours is key.
-    private func routeTarget(_ action: Selector, from sender: Any?) -> AnyObject {
+    /// keeps Cmd+C and Cmd+Z), else the equation view when no window of ours is key. While a
+    /// modal dialog is up, only its own responder chain, never the equation (#265); nil: none.
+    private func routeTarget(_ action: Selector, from sender: Any?) -> AnyObject? {
+        if let modal = NSApp?.modalWindow {
+            var r: NSResponder? = modal.firstResponder
+            while let responder = r {
+                if responder.responds(to: action) { return responder }
+                r = responder.nextResponder
+            }
+            return modal.responds(to: action) ? modal : nil
+        }
         if let t = NSApp?.target(forAction: action, to: nil, from: sender) as AnyObject?, t !== self { return t }
         return equationView
     }
 
     private func route(_ action: Selector, _ sender: Any?) {
-        NSApp?.sendAction(action, to: routeTarget(action, from: sender), from: sender)
+        guard let target = routeTarget(action, from: sender) else { NSSound.beep(); return }
+        // In a modal session the app does not send to the dialog's field editor (tested): ask it.
+        if NSApp?.modalWindow != nil, let r = target as? NSResponder {
+            if !r.tryToPerform(action, with: sender) { NSSound.beep() }
+            return
+        }
+        NSApp?.sendAction(action, to: target, from: sender)
     }
 
+    /// The main menu's items have this controller as their target (#57). AppKit turns such items
+    /// off while a modal dialog runs unless the target works when modal, so Cmd+A, Cmd+C… did
+    /// not reach a dialog's text field (#265). `validateMenuItem` keeps every item that the
+    /// dialog cannot take off.
+    @objc public var worksWhenModal: Bool { true }
+
     private func validateRouted(_ item: NSMenuItem, action: Selector) -> Bool {
-        let t = routeTarget(action, from: item)
+        guard let t = routeTarget(action, from: item) else { return false }
         if let v = t as? NSMenuItemValidation { return v.validateMenuItem(item) }
         if let v = t as? NSUserInterfaceValidations { return v.validateUserInterfaceItem(item) }
         return true
@@ -492,6 +513,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // A modal dialog is up: only the actions its fields take (Edit menu), nothing for the equation.
+        if NSApp?.modalWindow != nil {
+            guard let a = item.action, Self.viewActions.contains(a) else { return false }
+            return validateRouted(item, action: a)
+        }
         if item.action == #selector(updateHost(_:)) {
             return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
         }

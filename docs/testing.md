@@ -1,0 +1,80 @@
+# Testing
+
+```sh
+swift build
+swift test
+```
+
+`swift test` runs every test target: `MathCoreTests`, `MathLayoutTests`, `MathExportTests`,
+`EditorUITests`, `PropertyTests` and `PagesBridgeTests`. The tests use Swift Testing (`@Test`).
+CI runs the same two commands (`.github/workflows/ci.yml`).
+
+Run one part:
+
+```sh
+swift test --filter MathCoreTests
+swift test --filter Golden
+```
+
+## Where to run them
+
+- The editor and Pages tests use AppKit: they make windows, menus and pasteboards. Run them in a
+  logged-in macOS user session (a desktop session or a macOS CI runner), not in a session without
+  a window server.
+- They do not put windows on the screen. Each editor test uses an off-screen presenter and fails
+  if a window of the test process is visible when it ends (`NoVisibleWindows.swift`).
+- They do not touch your clipboard. Each test that copies or pastes makes its own named
+  pasteboard.
+- They do not need Pages or the Accessibility permission. Pages is replaced by fakes, except in
+  the one manual test below.
+
+## Environment variables
+
+| Variable | Used by | What it does |
+|---|---|---|
+| `RECORD=1` | `GoldenTests` | Writes new golden PNGs instead of comparing. |
+| `PROPERTY_SEEDS=<n>` | `PropertyTests` | Number of seeds per property. Default 500 (the same seeds in every run). Set a larger number for a longer hunt. |
+| `PROPERTY_SEED=<n>` | `PropertyTests` | Editor property: run only seed n. |
+| `PROPERTY_TRACE=1` | `PropertyTests` | Editor property: print each seed (to find the seed of a crash). |
+| `PROPERTY_TRACE_OPS=1` | `PropertyTests` | Editor property: print each edit and the state before it. |
+| `MATH_RENDER_DIR=<dir>` | `MathTableRenderTests` | Where the stretchy-glyph sheets go. Default: the temporary folder. |
+| `MTR_LIVE_PAGES=1` | `LivePagesFallbackTests` | Turns on a manual test against the real Pages (see below). Off by default and in CI. |
+| `MTR_LIVE_PAGES_OUT=<file>` | `LivePagesFallbackTests` | Where that test writes its results (TSV). |
+
+## Golden images
+
+`Tests/MathExportTests/Golden/<name>.png` are pictures of the sample equations
+(`Tests/MathExportTests/Samples.swift`), drawn at 4x. The test allows small antialiasing
+differences: at most 0.5% of the pixels may differ by more than 64 in a channel.
+
+The pictures come from the fonts of macOS (STIX Two Math, Times, Symbol). A new macOS version can
+change a font and so a picture. When a golden test fails:
+
+1. Look at what changed. A moved or missing part is a bug; a font change is not.
+2. If the new pictures are right, record them: `RECORD=1 swift test --filter Golden`.
+3. Look at each new PNG before you commit it, and say in the PR which macOS version made them.
+
+## Property tests
+
+`PropertyTests` make random equations from fixed seeds (`Generators.swift`) and check that the
+model, the layout and every export hold for them (for example: export, read back, same equation).
+A failure prints its seed and the equation (or the list of edits), so it can be run again. A
+crash ends the test process: find its seed with `PROPERTY_TRACE=1`. Failures that have an open
+issue are listed in `KnownIssues.swift`. The header of `PropertyCheck.swift` has the details.
+
+## The manual Pages test
+
+`LivePagesFallbackTests` puts one equation per palette into Pages through File > Insert as Pages
+Equation, with real key presses. It needs Pages in front with the caret in an empty document, and
+the Accessibility permission for the test runner. It types into the front app, so do not use the
+Mac while it runs.
+
+```sh
+MTR_LIVE_PAGES=1 MTR_LIVE_PAGES_OUT=/tmp/live.tsv swift test --filter LivePagesFallbackTests
+```
+
+## Before you open a PR
+
+- `swift build` and `swift test` pass, with no failed test.
+- A bug fix has a test that fails without the fix and passes with it.
+- Changed golden PNGs are explained in the PR.

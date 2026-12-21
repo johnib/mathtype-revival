@@ -18,10 +18,8 @@ private struct Editor {
         // once (another worktree) cleared and wrote each other's (#266).
         board = NSPasteboard(name: .init("MTRTests.\(name).\(UUID().uuidString)"))
         board.clearContents()
-        let suite = "MTRTests.\(name)"
-        UserDefaults().removePersistentDomain(forName: suite)
         controller = EditorWindowController(host: StandaloneHost(pasteboard: board),
-                                            settings: EditorSettings(defaults: UserDefaults(suiteName: suite)!))
+                                            settings: EditorSettings(defaults: testDefaults(name)))
         edit = try #require(app.mainMenu?.item(withTitle: "Edit")?.submenu)
     }
 
@@ -44,7 +42,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test func selectAllSelectsTheWholeEquation() throws {
+@Test(.ownDefaults) func selectAllSelectsTheWholeEquation() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -57,7 +55,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test func cutPutsTheSelectionOnThePasteboardAndRemovesIt() throws {
+@Test(.ownDefaults) func cutPutsTheSelectionOnThePasteboardAndRemovesIt() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -73,7 +71,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test func pasteInsertsOurEquationAtTheCaret() throws {
+@Test(.ownDefaults) func pasteInsertsOurEquationAtTheCaret() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -87,7 +85,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test func pasteInsertsPlainTextAsCharacters() throws {
+@Test(.ownDefaults) func pasteInsertsPlainTextAsCharacters() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -100,7 +98,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test func pasteReplacesTheSelection() throws {
+@Test(.ownDefaults) func pasteReplacesTheSelection() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -117,7 +115,7 @@ private struct Editor {
 /// the original PDF rides under a Pages type (object selection: content-language resource;
 /// text selection: TSPData). Paste rebuilds the equation from it (#70).
 @MainActor
-@Test(arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
+@Test(.ownDefaults, arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
 func pasteRebuildsAnEquationCopiedFromPages(pagesType: String) throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }

@@ -7,13 +7,11 @@ import Testing
 
 @MainActor
 private func settings(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 @MainActor
-@Test func viewMenuHasShowAllAndShowNestingAfterZoom() throws {
+@Test(.ownDefaults) func viewMenuHasShowAllAndShowNestingAfterZoom() throws {
     let view = try #require(MainMenu.make().item(withTitle: "View")?.submenu)
     let titles = view.items.map(\.title)
     #expect(Array(titles.prefix(3)) == ["Zoom", "Show All", "Show Nesting"])
@@ -23,7 +21,7 @@ private func settings(_ name: String = #function) -> EditorSettings {
 }
 
 @MainActor
-@Test func showModesToggleTheViewAndAreKept() throws {
+@Test(.ownDefaults) func showModesToggleTheViewAndAreKept() throws {
     let s = settings()
     let c = EditorWindowController(settings: s)
     let menu = MainMenu.make()
@@ -45,7 +43,7 @@ private func settings(_ name: String = #function) -> EditorSettings {
     #expect(!c.equationView.showAll)
 }
 
-@Test func workspaceFromAnOlderVersionKeepsTheDefaults() throws {
+@Test(.ownDefaults) func workspaceFromAnOlderVersionKeepsTheDefaults() throws {
     let old = Data(#"{"parts":["smallBar"],"toolbar":false,"ruler":true}"#.utf8)
     let w = try JSONDecoder().decode(EditorSettings.Workspace.self, from: old)
     #expect(!w.toolbar && w.ruler && w.parts == [.smallBar])

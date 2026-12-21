@@ -9,13 +9,11 @@ import MathLayout
 
 @MainActor
 private func fresh(_ name: String = #function) -> EditorSettings {
-    let suite = "MTRTests.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults(name))
 }
 
 /// DL7: Ruler units inches, centimeters, points, picas. The labels count the unit.
-@Test func rulerUnitsHaveTheirSizeAndLabels() {
+@Test(.ownDefaults) func rulerUnitsHaveTheirSizeAndLabels() {
     #expect(RulerUnit.allCases.map(\.title) == ["Inches", "Centimeters", "Points", "Picas"])
     #expect(RulerUnit.inches.points == 72 && RulerUnit.picas.points == 12 && RulerUnit.points.points == 1)
     #expect(abs(RulerUnit.centimeters.points - 72 / 2.54) < 1e-9)
@@ -25,7 +23,7 @@ private func fresh(_ name: String = #function) -> EditorSettings {
 }
 
 @MainActor
-@Test func rulerShowsTheUnitOfTheWorkspacePreferences() throws {
+@Test(.ownDefaults) func rulerShowsTheUnitOfTheWorkspacePreferences() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let ruler = try #require(c.ruler)
@@ -47,7 +45,7 @@ private func fresh(_ name: String = #function) -> EditorSettings {
 }
 
 @MainActor
-@Test func spacesColorIsAWorkspacePreference() throws {
+@Test(.ownDefaults) func spacesColorIsAWorkspacePreference() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     #expect(settings.workspacePreferences.spacesColor == EquationColor(red: 128, green: 128, blue: 128))
