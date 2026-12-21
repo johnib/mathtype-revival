@@ -12,8 +12,11 @@ import Testing
 final class FakeKeys: KeySending {
     var sent: [KeySender.Key] = []
     var onSend: ((KeySender.Key) -> Void)?
+    /// Sees every key, also when a test replaces `onSend`.
+    var observer: ((KeySender.Key) -> Void)?
     func send(_ key: KeySender.Key) throws {
         sent.append(key)
+        observer?(key)
         onSend?(key)
     }
 }
@@ -78,6 +81,7 @@ private final class Fake {
     var lastPasted: Data?
     var caretMoved = false
     let hold = FakeHold()
+    let selection = FakeSelection()
     /// What Cmd+C copies, when set (else the picture before the caret).
     var onCopy: (() -> Void)?
 
@@ -86,6 +90,8 @@ private final class Fake {
         host.keys = keys
         host.shifter = FakeShifter()
         host.keyboardHold = hold
+        host.selection = selection
+        host.keysTimeout = 0.2
         hold.keys = keys
         host.pasteboard = pasteboard
         host.isTrusted = { true }
@@ -93,6 +99,7 @@ private final class Fake {
         host.activator = {}
         host.pasteSettle = 0
         host.copyTimeout = 0.2
+        keys.observer = { [selection] in selection.keySent($0) }
         keys.onSend = { [unowned self] key in
             if key == .paste { lastPasted = pasteboard.data(forType: .pdf) }
             if key == .copy {
@@ -105,6 +112,47 @@ private final class Fake {
                 }
             }
         }
+    }
+}
+
+/// Pages' selection as Edit > Copy shows it: Shift+Left selects, the other keys leave a
+/// caret. A key is handled only after `lag` reads (Pages busy), or never (`stuck`).
+@MainActor
+final class FakeSelection: SelectionReading {
+    var selected = false
+    var lag = 0
+    var stuck: KeySender.Key?
+    private var pending: (value: Bool, reads: Int)?
+    func keySent(_ key: KeySender.Key) {
+        let value: Bool
+        switch key {
+        case .shiftLeft: value = true
+        case .paste, .backspace, .right: value = false
+        default: return
+        }
+        if key == stuck { pending = nil; return }
+        pending = (value, lag)
+        settle()
+    }
+    private func settle() {
+        guard let p = pending else { return }
+        if p.reads <= 0 { selected = p.value; pending = nil } else { pending = (p.value, p.reads - 1) }
+    }
+    func hasSelection(pid: pid_t) -> Bool? {
+        settle()
+        return selected
+    }
+}
+
+/// Records each Baseline Shift and whether Pages had a selection then.
+@MainActor
+final class RecordingShifter: BaselineShifting {
+    let selection: FakeSelection
+    var calls: [(points: Double, selected: Bool)] = []
+    init(_ selection: FakeSelection) { self.selection = selection }
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        calls.append((points, selection.selected))
+        return ("0 pt", "0 pt")
     }
 }
 
@@ -525,6 +573,43 @@ private struct FailingShifter: BaselineShifting {
     let left = try #require(CGEvent(keyboardEventSource: src, virtualKey: 123, keyDown: true))
     left.keyboardSetUnicodeString(stringLength: 1, unicodeString: [0xF702])
     #expect(HeldKey(left).text == nil)
+}
+
+/// #114: Pages is slow to handle the keys. The shift goes on the picture only once Shift+Left
+/// is handled (not on the caret before it), and the reset to 0 only once Right is handled
+/// (not on the still selected picture, which would lose its shift).
+@MainActor
+@Test func baselineStepsWaitForPagesToHandleTheKeys() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.selection.lag = 5
+    f.host.keysTimeout = 10 // the lag is in reads; a loaded CI machine reads slowly
+    let shifter = RecordingShifter(f.selection)
+    f.host.shifter = shifter
+    let p = try pdf("x")
+    try await f.host.commit(p)
+    #expect(shifter.calls.map(\.points) == [-p.descent, 0])
+    #expect(shifter.calls.map(\.selected) == [true, false])
+}
+
+/// #114: Pages never handles Right (the picture stays selected). The reset is not sent: it
+/// would take the picture's shift away. The error says the picture is in.
+@MainActor
+@Test func noResetWhileThePictureIsStillSelected() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.selection.stuck = .right
+    let shifter = RecordingShifter(f.selection)
+    f.host.shifter = shifter
+    let p = try pdf("x")
+    await #expect {
+        try await f.host.commit(p)
+    } throws: { error in
+        guard case PagesBridgeError.insertedButNotFinished(let why) = error else { return false }
+        return why.contains("could not be reset")
+    }
+    #expect(shifter.calls.map(\.points) == [-p.descent])
+    #expect(f.host.target == .lastInsert)
 }
 
 /// #123: Cmd+E with a plain caret right after our equation. Like MathType, that is a new
