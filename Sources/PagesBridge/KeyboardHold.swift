@@ -268,6 +268,9 @@ public final class KeyboardHold: @unchecked Sendable {
     @MainActor
     public func arm() {
         beginArmed()
+        // Keys for another app pass from the Cmd+E press on, before the hot key handler takes
+        // the hold (#216).
+        watchFront()
         let layout = HeldKey.currentLayout()
         lock.withLock { if !holding { self.layout = layout } }
         startTap()
@@ -280,7 +283,10 @@ public final class KeyboardHold: @unchecked Sendable {
             armed = false
             return !holding
         }
-        if stop { stopTap() }
+        if stop {
+            stopWatchingFront()
+            stopTap()
+        }
     }
 
     /// The armed state without the tap (arm, and tests).
@@ -343,6 +349,7 @@ public final class KeyboardHold: @unchecked Sendable {
         // Armed: the Cmd+E press goes on to the hot key and starts the hold; until then every
         // event passes.
         if type == .keyDown, !OwnEvents.isOurs(event), Self.isHotKey(event), let n = startAtHotKey() {
+            DispatchQueue.main.async { Self.trace?("key hold: on at the Cmd+E press") }
             DispatchQueue.main.asyncAfter(deadline: .now() + unclaimedAfter) { [weak self] in
                 MainActor.assumeIsolated { self?.endUnclaimed(n) }
             }
@@ -390,6 +397,9 @@ public final class KeyboardHold: @unchecked Sendable {
         // we learn from a notification on the main run loop (#197).
         let target = pid_t(truncatingIfNeeded: event.getIntegerValueField(.eventTargetUnixProcessID))
         if target > 0, let allowed = lock.withLock({ allowedTargets }), !allowed.contains(target) { return .pass }
+        // The hot key's key-up always passes: with it dropped, the next Cmd+E did not fire the
+        // hot key (seen on screen, #207). A key-up alone types nothing.
+        if type == .keyUp, event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E { return .pass }
         return holdDecision(type: type, ours: OwnEvents.isOurs(event), hotKey: passesHotKey && Self.isHotKey(event))
     }
 
@@ -535,7 +545,8 @@ public final class KeyboardHold: @unchecked Sendable {
             return true
         }
         if outer { return }
-        stopWatchingFront()
+        // Armed: the next hold can start at any Cmd+E press; it follows the front app (#216).
+        if !lock.withLock({ armed }) { stopWatchingFront() }
         // A close's hold: keep the monitor a little longer for keys our app gets late (#181).
         if let m = localMonitor {
             if lock.withLock({ keepAppKeys }) {

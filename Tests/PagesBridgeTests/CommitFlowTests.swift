@@ -1175,6 +1175,26 @@ private final class BusySelection: SelectionReading {
     #expect(hold.handle(.keyDown, a) != nil) // armed again, not held
 }
 
+/// #207 on screen: the open hold dropped the key-up of the Cmd+E that started it. After that
+/// the hot key did not fire for the next Cmd+E: the tap held the keys and let them go a second
+/// later into Pages, at every try. The key-up of the hot key's key always passes.
+@MainActor
+@Test func theHoldLetsTheCmdEKeyUpThrough() throws {
+    let open = KeyboardHold.forOpen()
+    let up = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
+                                  virtualKey: CGKeyCode(kVK_ANSI_E), keyDown: false))
+    up.flags = .maskCommand
+    #expect(open.decide(.keyUp, up) == .pass)
+    up.flags = [] // Cmd let go first
+    #expect(open.decide(.keyUp, up) == .pass)
+    let commit = KeyboardHold()
+    #expect(commit.decide(.keyUp, up) == .pass)
+    // Other key-ups are still dropped.
+    let x = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
+                                 virtualKey: CGKeyCode(kVK_ANSI_X), keyDown: false))
+    #expect(open.decide(.keyUp, x) == .drop)
+}
+
 /// #207: a Cmd+E press the hot key handler never takes (the hot key was just turned off) does
 /// not keep the keyboard: the keys go on to the front app.
 @MainActor
@@ -1218,6 +1238,26 @@ private final class BusySelection: SelectionReading {
     gate.onUpdate = { seen.append($0) }
     gate.update(frontmost: "com.apple.TextEdit")
     #expect(seen == [false])
+}
+
+/// #216 on screen: a hold the tap started at Cmd+E did not know the front app until the hot
+/// key handler took it, so keys typed in TextEdit then were held, and kept out at the end (lost).
+/// While armed, the hold follows the front app, also between holds.
+@MainActor
+@Test func theArmedOpenHoldFollowsTheFrontApp() throws {
+    let hold = KeyboardHold.forOpen(isPages: { $0 == 42 })
+    var front: pid_t = 7 // TextEdit
+    hold.frontmost = { front }
+    hold.arm()
+    defer { hold.disarm() }
+    let x = try keyDown(kVK_ANSI_X, "x")
+    #expect(hold.decide(.keyDown, x) == .pass)
+    hold.hold()
+    hold.release()
+    #expect(hold.decide(.keyDown, x) == .pass) // still armed: still follows the front app
+    front = 42
+    hold.noteFront(front)
+    #expect(hold.decide(.keyDown, x) == .keep)
 }
 
 /// #216: the open hold kept the keys of every app. Keys typed in another app during the open
