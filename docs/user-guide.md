@@ -137,8 +137,8 @@ Preferences menu; choose one to load it (with Shift: for this equation only).
 
 With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
-the status bar, and press Return to put it in the equation (Escape drops it). Pasted text with TeX
-markup is read as TeX too.
+the status bar, and press Return to put it in the equation (Escape drops it). With this option on,
+pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
 
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
@@ -179,8 +179,13 @@ Pages equation dialog gets no color.
 ## Cut, Paste and Select All
 
 Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on
-the clipboard as an equation and removes it. Edit > Paste (Cmd+V) inserts an equation copied
-from the editor at the insertion point; plain text goes in as characters (spaces are dropped).
+the clipboard as an equation and removes it. Edit > Paste (Cmd+V) puts in, at the insertion point:
+
+- an equation copied from the editor, an equation picture copied from Pages, or LaTeX or MathML
+  copied with "Include equation data" (Cut and Copy Preferences): the equation itself;
+- other text with TeX markup (a backslash, `^`, `_` or `{`), when Workspace Preferences > "Allow
+  TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
+- any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
 
 ## Copy as LaTeX or MathML
 
