@@ -4,54 +4,82 @@ import MathCore
 import MathLayout
 import MathExport
 
-// Minimal repros of the property failures, one per open issue. Each is a known issue
-// until its fix lands: then `withKnownIssue` reports "known issue was not recorded",
-// so the fix must remove the wrapper (and the matching entry in KnownIssues.swift).
+// Minimal repros of property failures. While an issue is open its repro is wrapped in
+// `withKnownIssue` (and KnownIssues.swift skips or marks the matching cases); the fix
+// removes both, so the repro stays as a regression test.
 // Crashes run in a child process (exit tests), so a trap fails only that test.
 
-// MARK: #104: spaces have no ink
+// MARK: #104 (fixed): spaces have no ink
 
 @Test func spaceInRadicalDoesNotCrashLayout() async {
-    await withKnownIssue("#104: space glyphs have no ink; a radical around one traps") {
-        await #expect(processExitsWith: .success) {
-            var s = EditorState()
-            s.apply(.insertTemplate(.squareRoot))                       // Cmd+R
-            s.apply(.insertChar(Char(MathSpace.thin, style: .text)))    // Ctrl+Space
-            _ = LinearLayout().layout(s.equation)
-        }
+    await #expect(processExitsWith: .success) {
+        var s = EditorState()
+        s.apply(.insertTemplate(.squareRoot))                       // Cmd+R
+        s.apply(.insertChar(Char(MathSpace.thin, style: .text)))    // Ctrl+Space
+        _ = LinearLayout().layout(s.equation)
     }
 }
 
-@Test func spaceOnlySlotHasFiniteLayout() {
-    withKnownIssue("#104: space glyphs have no ink; layout sizes go infinite") {
-        // A Text-style space as the base of a superscript.
-        let sup = LinearLayout().layout(Slot(items: [.char(Char(" ", style: .text)), .template(Template(.superscript, [Slot(text: "2")]))]))
-        #expect(sup.ascent.isFinite)
+@Test(arguments: [Char(" ", style: .text), Char(" "), Char(MathSpace.thin, style: .text), Char(MathSpace.zero, style: .text)])
+func spaceOnlySlotsHaveFiniteLayout(space: Char) throws {
+    let engine = LinearLayout()
+    let s = Slot(items: [.char(space)])
+    let cases: [Slot] = [
+        s,
+        Slot(items: [.char(space), .template(Template(.superscript, [Slot(text: "2")]))]),
+        Slot(items: [.template(Template(.leftSubscript, [Slot(text: "2")])), .char(space)]),
+        Slot(items: [.template(Template(.fraction, [s, Slot(text: "2")]))]),
+        Slot(items: [.template(Template(.squareRoot, [s]))]),
+        Slot(items: [.template(Template(.parentheses, [s]))]),
+        Slot(items: [.template(Template(.box(.all), [s]))]),
+    ]
+    for slot in cases {
+        let row = engine.layout(slot)
+        #expect(row.width.isFinite && row.ascent.isFinite && row.descent.isFinite, "\(Equation(root: slot).json)")
+        #expect(row.ascent >= 0 && row.descent >= 0)
+        let pdf = try PDFWriter.make(Equation(root: slot), layout: engine)
+        #expect(pdf.size.height < 1000, "\(Equation(root: slot).json)")
     }
 }
 
-// MARK: #105: Vector-Matrix LaTeX joins control words
+// MARK: #105 (fixed): Vector-Matrix LaTeX joins control words
 
 @Test func vectorMatrixLaTeXSeparatesControlWords() {
-    withKnownIssue("#105: \\mathbf{\\alphax}") {
-        let eq = Equation(root: Slot(items: [.char(Char("\u{3B1}", style: .vectorMatrix)), .char(Char("x", style: .vectorMatrix))]))
-        #expect(LaTeXWriter.latex(eq) == "\\mathbf{\\alpha x}")
+    let eq = Equation(root: Slot(items: [.char(Char("\u{3B1}", style: .vectorMatrix)), .char(Char("x", style: .vectorMatrix))]))
+    #expect(LaTeXWriter.latex(eq) == "\\mathbf{\\alpha x}")
+    let in2 = Equation(root: Slot(items: [.char(Char("\u{2208}", style: .vectorMatrix)), .char(Char("A", style: .vectorMatrix))]))
+    #expect(LaTeXWriter.latex(in2) == "\\mathbf{\\in A}")
+    // No space where none is needed.
+    let ab = Equation(root: Slot(items: [.char(Char("a", style: .vectorMatrix)), .char(Char("b", style: .vectorMatrix))]))
+    #expect(LaTeXWriter.latex(ab) == "\\mathbf{ab}")
+}
+
+// MARK: #106 (fixed): Size menu on a pile of 3+ lines
+
+@Test func sizeRoleOnThreeLinePileDoesNotCrash() async {
+    await #expect(processExitsWith: .success) {
+        var s = EditorState()
+        s.insert(text: "a")
+        s.apply(.newLine)       // Return: a pile of 2 lines
+        s.apply(.newLine)       // Return: 3 lines
+        s.selectAll()
+        s.applySize(.role(.sub)) // Size > Subscript
     }
 }
 
-// MARK: #106: Size menu on a pile of 3+ lines
-
-@Test func sizeRoleOnThreeLinePileDoesNotCrash() async {
-    await withKnownIssue("#106: applySize indexes past slotSizes(in:) for piles") {
-        await #expect(processExitsWith: .success) {
-            var s = EditorState()
-            s.insert(text: "a")
-            s.apply(.newLine)       // Return: a pile of 2 lines
-            s.apply(.newLine)       // Return: 3 lines
-            s.selectAll()
-            s.applySize(.role(.sub)) // Size > Subscript
-        }
-    }
+@Test func sizeRoleResizesEveryPileLine() throws {
+    var s = EditorState()
+    s.insert(text: "a")
+    s.apply(.newLine)
+    s.insert(text: "b")
+    s.apply(.newLine)
+    s.insert(text: "c")
+    s.selectAll()
+    let resized = s.applySize(.role(.sub))
+    #expect(resized)
+    let pile = try #require(s.equation.root.items.first?.template)
+    #expect(pile.slots.count == 3)
+    #expect(pile.slots.map(\.size) == [.sub, .sub, .sub])
 }
 
 // MARK: #73 (fixed): matrix rows x columns overflow

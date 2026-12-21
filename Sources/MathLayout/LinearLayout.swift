@@ -542,6 +542,13 @@ struct Piece {
         descent = max(descent, other.descent)
     }
 
+    /// A space has no glyph ink: give it a zero-height ink on the baseline, as wide as its
+    /// advance, so templates that place by ink (scripts, fractions, radicals) get finite
+    /// numbers. A null ink there gave infinite sizes and a trap in GlyphConstruction (#104).
+    mutating func inkOnBaselineIfNone() {
+        if ink.isNull { ink = CGRect(x: 0, y: 0, width: width, height: 0) }
+    }
+
     mutating func addRule(_ r: CGRect) {
         rules.append(Rule(rect: r))
         ink = ink.union(r)

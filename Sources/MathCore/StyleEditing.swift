@@ -223,7 +223,8 @@ extension EditorState {
                     case .template(var t):
                         switch choice {
                         case .role(let role):
-                            let sizes = t.kind.slotSizes(in: role)
+                            // A pile can have any number of lines (#106).
+                            let sizes = t.kind.slotSizes(in: role, count: t.slots.count)
                             for k in t.slots.indices { t.slots[k].resize(to: sizes[k]) }
                         case .other(let p):
                             t.slots = t.slots.map { $0.mapChars { var x = $0; x.pointSize = p; x.sizeSteps = 0; return x } }
