@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 PRODUCT=MathTypeRevival
 BUNDLE_ID=com.example.mathtyperevival
-VERSION=0.0.1
+VERSION=0.1.0
 # The display name lives in one place: AppInfo.name in Sources/EditorUI/AppInfo.swift.
 APP_NAME=$(sed -n 's/.*static let name = "\(.*\)".*/\1/p' Sources/EditorUI/AppInfo.swift)
 [ -n "$APP_NAME" ] || { echo "bundle.sh: cannot read AppInfo.name" >&2; exit 1; }

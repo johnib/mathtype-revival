@@ -5,6 +5,8 @@ Pages, build the equation, close the window. The equation goes into the text.
 
 ## Install
 
+With Homebrew: see [install.md](install.md). By hand:
+
 1. Unzip `MathTypeRevival-<version>.zip`.
 2. Move `MathTypeRevival.app` to the Applications folder (or any folder you like).
 3. Open it. The app has no Dock icon while it waits. It lives in the menu bar (a small
