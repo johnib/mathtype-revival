@@ -229,10 +229,9 @@ public final class PagesHost: EquationHost {
     // MARK: Edit again
 
     /// Reads the equation selected in Pages (Pages must be in front): Cmd+C, then our PDF
-    /// from the pasteboard. Two cases work:
-    /// - the picture is selected (a click on it): one Cmd+C;
-    /// - nothing is selected and the caret is right after the picture: Shift+Left selects it
-    ///   as text, then Cmd+C. If that is not our picture, Right puts the caret back.
+    /// from the pasteboard. Only a selected picture (clicked, or selected as text) is edited.
+    /// A plain caret, even right after one of our pictures, gives nil: a new equation at the
+    /// caret, as in MathType (#123).
     /// Returns a host that replaces the picture, or nil (no equation selected). The selection
     /// is left on the picture. The clipboard is put back.
     ///
@@ -256,12 +255,8 @@ public final class PagesHost: EquationHost {
             return PagesHost(app: app, editing: found.contents.equation,
                              target: found.isObjectSelection ? .object : .selection)
         }
-        // No selection: try the character before the caret.
-        try keys.send(.shiftLeft)
-        if try await copy(), let found = PagesSelection.equationPDF(on: pb) {
-            return PagesHost(app: app, editing: found.contents.equation)
-        }
-        try keys.send(.right)
+        // No selection, only a caret: a new equation at the caret, even right after one of
+        // ours. Like MathType, only a selected picture is edited again (#123).
         return nil
     }
 

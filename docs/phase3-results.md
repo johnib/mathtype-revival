@@ -30,7 +30,7 @@ clipboard put back
 | Close with an empty equation | Nothing goes in. |
 | Format sidebar scrolled down, so the Baseline Shift gear is out of view (#103) | Failed: Pages opens no More Text Options popover for a hidden gear, and after that the gear of that window opens none again, even on a click. The picture stayed too high and the alert said it was not put in. Fixed: the sidebar is scrolled to the top before the press; if the shift still fails, the caret goes after the picture and the alert says the picture is in but its baseline could not be set. A tall 3x3 determinant then went in at -22 pt. |
 | File > Update (Cmd+S), more typing, Cmd+W | Works. Update puts the picture in and the editor comes back to the front; the close replaces that picture (one picture in the text). |
-| Edit again, caret right after the picture | Works. Shift+Left selects the picture as text; Cmd+C gives `com.apple.iWork.TSPData*` with the original PDF; the close pastes over it. |
+| Edit again, caret right after the picture | Was edit again (Shift+Left, Cmd+C). Changed (#123): like MathType, a plain caret gives a new equation; a second picture goes in, the first stays. |
 | Edit again, picture clicked (object selection) | The editor opens it (`content-language.resource-*`). Pages ignores a paste over an object selection, so the close sends Delete first, then pastes. Works. |
 | Caret after normal text, Cmd+E | An empty editor; Right puts the caret back. |
 | An equation from our own Edit > Copy on the clipboard | Was taken as the selection (#35). Fixed: only Pages' own types count. |
@@ -62,7 +62,8 @@ by default) and did not scale it to the body text. We do the same, so the pictur
 10 pt or 24 pt paragraph. Scaling to the body size can be a later preference.
 
 ## Decisions
-- Edit again works both with the picture clicked and with the caret right after it.
+- Edit again only for a selected picture (clicked, or selected as text). A plain caret, even
+  right after one of ours, opens a new equation (#123, as in MathType).
 - If the selection is not one of our equations, the editor opens empty and the insert replaces the
   selection, like any paste.
 - After File > Update, the next commit replaces the picture just put in: Shift+Left, then Cmd+C
