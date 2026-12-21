@@ -11,6 +11,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 - `mtr` ships inside the app (`Contents/MacOS/mtr`), and the cask puts it on the PATH.
 - `mtr --version`, `mtr help`, and `mtr <command> -h`.
+- `mtr` man page and bash and zsh completions, linked by the cask; reference in `docs/mtr.md`.
 - TeX language entry from the keyboard, and TeX paste.
 - Format > Color on characters and templates, and Format > Color > Edit Color Menu.
 - Align At = / . / Top / Center / Bottom, and matrix row alignment.
