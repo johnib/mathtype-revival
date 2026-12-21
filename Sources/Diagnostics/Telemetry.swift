@@ -1,0 +1,232 @@
+import Foundation
+import os
+
+// The telemetry schema (#313): closed event names, closed attribute keys, and values that
+// cannot hold free text. A value is a number, a flag, one of our own enum tokens, an app
+// version or crash frames: never a `String`, `Data`, `URL` or `Error`, so no equation,
+// document name, clipboard text, key or path can go out. Recording does no I/O; the sink
+// (none by default) decides what happens next.
+
+/// The event names. Later issues (#318-#324) add the events they record.
+public enum TelemetryEvent: String, CaseIterable, Sendable {
+    case appInstall = "mtr.app.install"
+    case appUpdate = "mtr.app.update"
+    case appLaunch = "mtr.app.launch"
+    case appActiveDay = "mtr.app.active_day"
+    case permission = "mtr.permission"
+    case hotKey = "mtr.hotkey"
+    case featureUse = "mtr.feature.use"
+    case error = "mtr.error"
+    case crash = "mtr.crash"
+    case hang = "mtr.hang"
+    case stall = "mtr.stall"
+}
+
+/// The attribute keys: ours under `mtr.`, and standard OpenTelemetry ones.
+public enum TelemetryAttribute: String, CaseIterable, Sendable {
+    // OpenTelemetry
+    case errorType = "error.type"
+    // Ours
+    case errorCode = "mtr.error.code"
+    case errorNumber = "mtr.error.number"
+    case errorUserFixable = "mtr.error.user_fixable"
+    case outcome = "mtr.outcome"
+    case flow = "mtr.flow"
+    case step = "mtr.step"
+    case axStep = "mtr.ax.step"
+    case axError = "mtr.ax.error"
+    case durationBucket = "mtr.duration.bucket"
+    case durationMs = "mtr.duration.ms"
+    case count = "mtr.count"
+    case sizeClass = "mtr.size.class"
+    case openSource = "mtr.open.source"
+    case frontApp = "mtr.front_app"
+    case feature = "mtr.feature"
+    case permissionState = "mtr.permission.state"
+    case previousVersion = "mtr.update.previous_version"
+    case frames = "mtr.crash.frames"
+}
+
+/// A token: one of our own enums with `String` raw values (`DiagCode`, `FlowOutcome`,
+/// `OpenSource`, ...). A `String` itself is not one.
+public protocol TelemetryToken: RawRepresentable, Sendable where RawValue == String {}
+
+extension DiagCode: TelemetryToken {}
+extension FlowOutcome: TelemetryToken {}
+extension SpanName: TelemetryToken {}
+extension FlowStep: TelemetryToken {}
+extension FrontApp: TelemetryToken {}
+
+/// How the editor was opened.
+public enum OpenSource: String, Sendable, TelemetryToken, DiagToken {
+    case hotKey = "hot_key"
+    case statusMenu = "status_menu"
+    case reopen
+}
+
+/// An app version: numbers only.
+public struct AppVersion: Sendable, Equatable, CustomStringConvertible {
+    public let major: Int, minor: Int, patch: Int
+    public init(major: Int, minor: Int, patch: Int) { (self.major, self.minor, self.patch) = (major, minor, patch) }
+    /// "1.2.3" (missing parts are 0); nil for anything else.
+    public init?(_ s: String) {
+        let parts = s.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        guard (1...3).contains(parts.count), parts.allSatisfy({ ($0 ?? -1) >= 0 }) else { return nil }
+        let n = parts.map { $0! } + [0, 0]
+        (major, minor, patch) = (n[0], n[1], n[2])
+    }
+    public var description: String { "\(major).\(minor).\(patch)" }
+}
+
+/// One frame of a crash or hang stack: which loaded image (its build UUID) and the offset
+/// in it. No symbol names, no paths.
+public struct FrameRef: Sendable, Equatable {
+    public let image: UUID
+    public let offset: UInt64
+    public init(image: UUID, offset: UInt64) { (self.image, self.offset) = (image, offset) }
+}
+
+/// An attribute value. There is no case for free text:
+///
+/// ```swift
+/// let ok: TelemetryValue = .token(DiagCode.noCopyAnswer)
+/// let no: TelemetryValue = .string("x")      // does not compile: no such case
+/// let no2: TelemetryValue = .token("x")      // does not compile: String is not a TelemetryToken
+/// ```
+public enum TelemetryValue: Sendable {
+    case int(Int)
+    case double(Double)
+    case bool(Bool)
+    case token(any TelemetryToken)
+    case version(AppVersion)
+    case frames([FrameRef])
+}
+
+extension TelemetryValue: Equatable {
+    public static func == (a: TelemetryValue, b: TelemetryValue) -> Bool {
+        switch (a, b) {
+        case let (.int(x), .int(y)): x == y
+        case let (.double(x), .double(y)): x == y
+        case let (.bool(x), .bool(y)): x == y
+        case let (.token(x), .token(y)): type(of: x) == type(of: y) && x.rawValue == y.rawValue
+        case let (.version(x), .version(y)): x == y
+        case let (.frames(x), .frames(y)): x == y
+        default: false
+        }
+    }
+}
+
+/// One recorded event.
+public struct TelemetryRecord: Sendable, Equatable {
+    public let event: TelemetryEvent
+    public let attributes: [TelemetryAttribute: TelemetryValue]
+    public let time: Date
+}
+
+/// Where events and ended spans go: the exporter (#315), or nothing. A class: it has state.
+public protocol TelemetrySink: AnyObject, FlowSink {
+    /// False: `record` drops events at once (no buffering, nothing kept).
+    var isEnabled: Bool { get }
+    func deliver(_ records: [TelemetryRecord])
+}
+
+/// The default: nothing is kept, nothing goes anywhere.
+public final class NoopSink: TelemetrySink, @unchecked Sendable {
+    public init() {}
+    public var isEnabled: Bool { false }
+    public func deliver(_ records: [TelemetryRecord]) {}
+    public func record(_ span: SpanRecord) {}
+}
+
+public enum Telemetry {
+    private struct Pending: @unchecked Sendable {
+        var items: [(sink: any TelemetrySink, record: TelemetryRecord)] = []
+        var scheduled = false
+    }
+    private static let pending = OSAllocatedUnfairLock(initialState: Pending())
+    private static let queue = DispatchQueue(label: "telemetry.deliver", qos: .utility)
+    /// At most this many events wait for the sink; older ones are dropped.
+    static let pendingLimit = 1_000
+
+    private static let sinkLock = OSAllocatedUnfairLock<any TelemetrySink>(initialState: NoopSink())
+    /// Events and ended spans go here (`NoopSink` until the app installs one, #314).
+    public static var sink: any TelemetrySink {
+        get { sinkLock.withLock { $0 } }
+        set {
+            sinkLock.withLock { $0 = newValue }
+            Flow.sink = newValue
+        }
+    }
+    /// A sink for the events recorded in this task (tests).
+    @TaskLocal public static var sinkOverride: (any TelemetrySink)?
+
+    /// Records `event`: appends it and returns at once. Delivery to the sink runs on a
+    /// queue of its own.
+    public nonisolated static func record(_ event: TelemetryEvent,
+                                          _ attributes: KeyValuePairs<TelemetryAttribute, TelemetryValue> = [:]) {
+        let sink = sinkOverride ?? self.sink
+        guard sink.isEnabled else { return }
+        let r = TelemetryRecord(event: event, attributes: Dictionary(attributes.map { ($0.key, $0.value) },
+                                                                     uniquingKeysWith: { _, last in last }),
+                                time: Date())
+        let schedule = pending.withLock { p -> Bool in
+            p.items.append((sink, r))
+            if p.items.count > pendingLimit { p.items.removeFirst(p.items.count - pendingLimit) }
+            defer { p.scheduled = true }
+            return !p.scheduled
+        }
+        if schedule { queue.async { deliverPending() } }
+    }
+
+    /// Waits until the events recorded so far are with their sinks (tests, quit).
+    public static func flush() { queue.sync { deliverPending() } }
+
+    private static func deliverPending() {
+        let items = pending.withLock { p in
+            defer { p.items = []; p.scheduled = false }
+            return p.items
+        }
+        var bySink: [ObjectIdentifier: (any TelemetrySink, [TelemetryRecord])] = [:]
+        var order: [ObjectIdentifier] = []
+        for (s, r) in items {
+            let key = ObjectIdentifier(s)
+            if bySink[key] == nil { bySink[key] = (s, []); order.append(key) }
+            bySink[key]!.1.append(r)
+        }
+        for key in order { if let (s, rs) = bySink[key] { s.deliver(rs) } }
+    }
+
+    // MARK: Buckets: a range, never the exact value.
+
+    /// A count, capped at 50.
+    public static func count(_ n: Int) -> Int { min(max(n, 0), 50) }
+}
+
+/// A duration as a range of milliseconds.
+public enum DurationBucket: String, CaseIterable, Sendable, TelemetryToken {
+    case under50 = "lt_50", under100 = "50_100", under250 = "100_250", under500 = "250_500"
+    case under1000 = "500_1000", under2500 = "1000_2500", under5000 = "2500_5000"
+    case under10000 = "5000_10000", over10000 = "ge_10000"
+
+    /// The upper edges in ms.
+    public static let edges = [50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000]
+
+    public init(ms: Double) {
+        let i = Self.edges.firstIndex { ms < Double($0) } ?? Self.edges.count
+        self = Self.allCases[i]
+    }
+}
+
+/// A size as a class: xs, s, m, l (an equation's items, a selection's characters).
+public enum SizeClass: String, CaseIterable, Sendable, TelemetryToken {
+    case xs, s, m, l
+
+    public init(_ n: Int) {
+        switch n {
+        case ..<4: self = .xs
+        case ..<16: self = .s
+        case ..<51: self = .m
+        default: self = .l
+        }
+    }
+}
