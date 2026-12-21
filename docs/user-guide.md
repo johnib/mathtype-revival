@@ -24,6 +24,10 @@ controls by their English names). These are the setups the project has tested:
 |---|---|---|---|---|
 | 27.3 | 16.0 (Creator Studio) | English | Apple silicon | Works |
 
+The menus must be in English, but the document text can be in any language. Right-to-left
+paragraphs work: insert, Update, edit again, remove and Fast Insert were checked in a Hebrew
+paragraph (at the start, in the middle and at the end of a line). Arabic has not been tested.
+
 Other versions may work, but nobody has tested them. If you use another version, a report of
 what works and what does not is welcome (open an issue).
 
