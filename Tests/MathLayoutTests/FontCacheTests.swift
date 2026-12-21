@@ -108,3 +108,55 @@ private final class Lookups: @unchecked Sendable {
     func add() { lock.withLock { n += 1 } }
     var count: Int { lock.withLock { n } }
 }
+
+// #386: the launch warm-up asks the font server for every font. On the main thread, a fontd
+// call that does not come back (#381) froze the whole app: menu bar icon, Cmd+E.
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aStuckLaunchWarmUpLeavesTheMainThreadFree() async {
+    let release = DispatchSemaphore(value: 0)
+    let finished = DispatchSemaphore(value: 0)
+    let start = ContinuousClock.now
+    FontTable.warmUpAtLaunch {
+        _ = release.wait(timeout: .now() + 5) // fontd not answering (gives up after 5 s)
+        finished.signal()
+    }
+    let returnedAfter = ContinuousClock.now - start
+    // The main thread runs other work while the warm-up is stuck.
+    let mainRan = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+        DispatchQueue.main.async { done.resume(returning: true) }
+    }
+    #expect(returnedAfter < .seconds(1), "the warm-up held the main thread for \(returnedAfter)")
+    #expect(mainRan)
+    release.signal()
+    let ended = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+        DispatchQueue.global().async { done.resume(returning: finished.wait(timeout: .now() + 10) == .success) }
+    }
+    #expect(ended, "the warm-up still runs to its end")
+}
+
+/// A layout that starts while the warm-up is stuck making a font does not wait for it: the
+/// font cache holds no lock while a font is made (#386, guard).
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aLayoutDuringAStuckFontMakeDoesNotWait() async {
+    let inside = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+        _ = FontCache.shared.font("test|stuck|386") {
+            inside.signal()
+            _ = release.wait(timeout: .now() + 10) // fontd not answering
+            return CTFontCreateWithName("Times-Roman" as CFString, 12, nil)
+        }
+    }
+    let entered = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+        DispatchQueue.global().async { done.resume(returning: inside.wait(timeout: .now() + 10) == .success) }
+    }
+    #expect(entered)
+    let start = ContinuousClock.now
+    let box = LinearLayout().layout(Slot(items: [.template(Template(.fraction, [Slot(text: "x"), Slot(text: "2")]))]))
+    let took = ContinuousClock.now - start
+    release.signal()
+    #expect(box.width > 0)
+    #expect(took < .seconds(5), "the layout waited \(took) for the stuck font")
+}
