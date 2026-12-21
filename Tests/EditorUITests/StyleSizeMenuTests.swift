@@ -292,7 +292,7 @@ extension StyleSizeMenuTests {
     let d = DefineStylesDialog(settings: settings)
     d.show(on: nil)
     // Factory styles open in Simple (#221); Bold on Text is an Advanced change.
-    d.advancedButton.performClick(nil)
+    d.modeChanged(d.advancedButton)
     let text = try #require(d.rows[.text])
     #expect(text.font.titleOfSelectedItem == "Times")
     #expect(d.rows[.variable]?.italic.state == .on)

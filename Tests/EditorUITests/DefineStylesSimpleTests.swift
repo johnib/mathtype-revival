@@ -4,6 +4,8 @@ import MathCore
 @testable import EditorUI
 
 // #221: Define Styles, Simple mode, and the Help button of the Define dialogs.
+// The tests call the controls' actions: performClick on a radio button once ended the whole
+// EditorUITests process with exit 0 and no summary (#222).
 
 @MainActor
 private func freshSettings(_ name: String = #function) -> EditorSettings {
@@ -59,7 +61,7 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     #expect(settings.styles[.vectorMatrix] == StyleFont("Courier", bold: true))
     // Advanced shows the mapped rows; a change there that Simple cannot show opens in Advanced.
     d.show(on: nil)
-    d.advancedButton.performClick(nil)
+    d.modeChanged(d.advancedButton)
     #expect(!d.isSimple && d.rows[.text]?.font.isHidden == false)
     #expect(d.rows[.text]?.font.titleOfSelectedItem == "Courier")
     d.rows[.function]?.font.selectItem(withTitle: "Times")
@@ -67,7 +69,7 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     d.show(on: nil)
     #expect(!d.isSimple)
     // Simple from Advanced: the Simple controls show the Advanced Text / L.C. Greek rows.
-    d.simpleButton.performClick(nil)
+    d.modeChanged(d.simpleButton)
     #expect(d.isSimple && d.primaryFont.titleOfSelectedItem == "Courier")
     d.pressCancel()
 }
@@ -87,7 +89,7 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
         }
         var shown: String?
         d.showHelp = { shown = $0 }
-        help.performClick(nil)
+        d.helpPressed(help)
         #expect(shown == d.helpText)
     }
 }
