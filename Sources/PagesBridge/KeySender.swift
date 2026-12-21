@@ -31,7 +31,19 @@ public struct KeySender: Sendable {
     /// Pause after each key so the target handles it before the next step.
     public var gap: TimeInterval
 
-    public init(gap: TimeInterval = 0.05) { self.gap = gap }
+    /// Post to this app only (`CGEvent.postToPid`), not to the front app: a key can then
+    /// never reach another app (#191). Pages handles arrows, Backspace, Cmd+C and Cmd+V posted
+    /// this way while it is in front (checked on screen); in the background it ignores its
+    /// menu shortcuts, and nothing goes elsewhere. nil: the session, to the front app.
+    public var targetPID: pid_t?
+
+    public init(gap: TimeInterval = 0.05, targetPID: pid_t? = nil) {
+        self.gap = gap
+        self.targetPID = targetPID
+    }
+
+    /// The same sender, posting to `pid` only.
+    public func posting(to pid: pid_t) -> KeySender { KeySender(gap: gap, targetPID: pid) }
 
     public func send(_ key: Key) throws {
         let src = CGEventSource(stateID: .combinedSessionState)
@@ -46,8 +58,13 @@ public struct KeySender: Sendable {
         // KeyboardHold lets these through while it holds the user's keys (#96).
         down.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
         up.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        if let targetPID {
+            down.postToPid(targetPID)
+            up.postToPid(targetPID)
+        } else {
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
         Thread.sleep(forTimeInterval: gap)
     }
 }

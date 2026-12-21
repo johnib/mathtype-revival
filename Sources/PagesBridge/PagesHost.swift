@@ -110,9 +110,7 @@ public final class PagesHost: EquationHost {
         self.original = original
         self.selectedLength = selectedLength
         self.target = target ?? (original == nil ? .caret : .selection)
-        pagesIsFront = { [unowned self] in
-            NSWorkspace.shared.frontmostApplication?.processIdentifier == self.app.processIdentifier
-        }
+        pagesIsFront = { [unowned self] in KeyboardFocus.pid() == self.app.processIdentifier }
         // The held keys go only to this Pages (also after a relaunch: `app` is read each
         // time) or to our own app (#186).
         if let hold = keyboardHold as? KeyboardHold {
@@ -265,7 +263,8 @@ public final class PagesHost: EquationHost {
             if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // checked next time
             throw PagesBridgeError.pagesLostFront(pasted: pasteSent)
         }
-        try keys.send(key)
+        // To Pages' process only, never to the front app (#191).
+        if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(key) } else { try keys.send(key) }
         if key == .paste { pasteSent = true }
     }
 
@@ -648,6 +647,8 @@ public final class PagesHost: EquationHost {
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
 
+        // Our Cmd+C goes to this Pages only (#191).
+        let keys = (keys as? KeySender)?.posting(to: app.processIdentifier) ?? keys
         func copy() async throws -> Bool {
             try await copySelection(keys: keys, pasteboard: pb, timeout: copyTimeout)
         }

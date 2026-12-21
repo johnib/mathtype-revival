@@ -28,7 +28,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
     public var keys: any KeySending = KeySender()
     /// Pages (`pid`) is the front app (tests replace it). Each key goes only while it is:
     /// with another app in front the key would go there (#196).
-    public var isFront: @MainActor (pid_t) -> Bool = { NSWorkspace.shared.frontmostApplication?.processIdentifier == $0 }
+    public var isFront: @MainActor (pid_t) -> Bool = { KeyboardFocus.pid() == $0 }
     public var timeout: TimeInterval = 3.0
     public var log: (@MainActor (String) -> Void)?
 
@@ -88,7 +88,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
             log?("Pages is no longer in front: stop")
             throw PagesBridgeError.pagesLostFront(pasted: false)
         }
-        try keys.send(key)
+        if let k = keys as? KeySender { try k.posting(to: pid).send(key) } else { try keys.send(key) }
     }
 
     private func fill(_ text: AXElement, with latex: String, pid: pid_t) async throws {

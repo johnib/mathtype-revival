@@ -82,3 +82,24 @@ public enum SingleInstance {
         NSWorkspace.shared.openApplication(at: url, configuration: config) { _, _ in completion() }
     }
 }
+
+/// The app that has the keyboard now, asked live. `NSWorkspace.frontmostApplication` is
+/// updated by a notification on our main run loop: during a commit it still said Pages after
+/// another app had taken the front, and a Cmd+V went to that app (#191).
+public enum KeyboardFocus {
+    @MainActor
+    public static func pid() -> pid_t? {
+        if AXIsProcessTrusted() {
+            let system = AXUIElementCreateSystemWide()
+            AXUIElementSetMessagingTimeout(system, 0.25)
+            var v: AnyObject?
+            if AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &v) == .success,
+               let v, CFGetTypeID(v) == AXUIElementGetTypeID() {
+                var pid: pid_t = 0
+                // swiftlint:disable:next force_cast
+                if AXUIElementGetPid(v as! AXUIElement, &pid) == .success { return pid }
+            }
+        }
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+}
