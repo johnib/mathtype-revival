@@ -11,11 +11,16 @@ import Testing
 /// Cmd+C gives what `copied` says.
 @MainActor
 final class FakeKeys: KeySending {
+    /// The keys, with the host's text-order moves (Control+B/F, #376) written as arrows.
     var sent: [KeySender.Key] = []
+    /// The keys as posted.
+    var posted: [KeySender.Key] = []
     var onSend: ((KeySender.Key) -> Void)?
     /// Sees every key, also when a test replaces `onSend`.
     var observer: ((KeySender.Key) -> Void)?
-    func send(_ key: KeySender.Key) throws {
+    func send(_ posted: KeySender.Key) throws {
+        self.posted.append(posted)
+        let key = posted.asArrow
         sent.append(key)
         observer?(key)
         onSend?(key)

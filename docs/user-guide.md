@@ -24,6 +24,10 @@ controls by their English names). These are the setups the project has tested:
 |---|---|---|---|---|
 | 27.3 | 16.0 (Creator Studio) | English | Apple silicon | Works |
 
+The menus must be in English, but the document text can be in any language. Right-to-left
+paragraphs work: insert, Update, edit again, remove and Fast Insert were checked in a Hebrew
+paragraph (at the start, in the middle and at the end of a line). Arabic has not been tested.
+
 Other versions may work, but nobody has tested them. If you use another version, a report of
 what works and what does not is welcome (open an issue).
 
@@ -281,7 +285,7 @@ Help (in the editor's menu bar and in the menu-bar icon's menu, also with the ed
 |---|---|
 | MathType Revival Help | Opens this guide on GitHub. |
 | Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. |
-| Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
+| Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state, the last 20 flows and the last 10 errors (with their MTR-### references) from the diagnostics file in `~/Library/Logs/MathType Revival/`, and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
 
 The app's log: Console app, filter `subsystem:com.example.mathtyperevival`, or in Terminal
 `log stream --predicate 'subsystem == "com.example.mathtyperevival"'`. Crash reports are in
