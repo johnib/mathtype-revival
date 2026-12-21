@@ -2,7 +2,7 @@
 
 Test date: 2026-12-20. macOS 27.3, Pages (Creator Studio). Body text Times New Roman 12 pt.
 Test equation: `x² + y`, 28 × 14 pt PDF, descent 3 pt, metadata in the PDF Info dictionary and in XMP.
-Scripts: [../spikes/phase1](../spikes/phase1).
+Scripts: [spikes/phase1](spikes/phase1).
 
 ## Results
 | Test | Result |

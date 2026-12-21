@@ -740,7 +740,7 @@ enum MathFontCache {
             fonts[size] = f
             return f
         } catch {
-            // STIX Two Math ships with macOS (docs/phase2-plan.md); without it no template can be laid out.
+            // STIX Two Math ships with macOS (docs/archive/phase2-plan.md); without it no template can be laid out.
             fatalError("STIX Two Math not loadable: \(error)")
         }
     }
