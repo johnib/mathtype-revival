@@ -173,6 +173,8 @@ extension EditorState {
     func typed(_ s: Unicode.Scalar) -> Char {
         let a = typingAttributes
         var c = Char(s).restyled(a.style)
+        // Math style: a typed hyphen is a minus sign (#82). Text and other styles keep "-".
+        if c.style == nil, c.scalar == "-" { c.scalar = AutoStyle.minus }
         switch a.size {
         case .role(let r)?: c.size = r
         case .other(let p)?: c.pointSize = p

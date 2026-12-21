@@ -15,8 +15,19 @@ public enum AutoStyle {
         "lg", "ln",
     ].sorted { $0.count > $1.count }
 
+    /// The minus sign. Typed "-" in the Math style becomes this (#82): "since hyphens are very
+    /// uncommon in mathematics, MathType replaces them with minus signs for you (when the Math
+    /// style is in effect)" (MathType 5 Mac manual, Tutorial 1, p.24).
+    public static let minus: Unicode.Scalar = "\u{2212}"
+
+    /// The character to draw for `c`: a Math-style hyphen (from equations saved before #82)
+    /// is drawn as a minus; every other character as itself. The stored character is kept.
+    public static func displayScalar(_ c: Char) -> Unicode.Scalar {
+        c.style == nil && c.scalar == "-" ? minus : c.scalar
+    }
+
     static let binaryOperators: Set<Unicode.Scalar> = [
-        "+", "\u{2212}", "\u{00B1}", "\u{2213}", "\u{00D7}", "\u{00F7}", "\u{22C5}", "\u{2022}",
+        "+", "-", "\u{2212}", "\u{00B1}", "\u{2213}", "\u{00D7}", "\u{00F7}", "\u{22C5}", "\u{2022}",
         "\u{2217}", "\u{2295}", "\u{2297}", "*",
     ]
     static let relations: Set<Unicode.Scalar> = [
@@ -38,7 +49,7 @@ public enum AutoStyle {
     }
 
     public static func mathClass(for s: Unicode.Scalar) -> MathClass {
-        if binaryOperators.contains(s) || s == "-" { return .binary }
+        if binaryOperators.contains(s) { return .binary }
         if relations.contains(s) { return .relation }
         switch s {
         case "(", "[", "{": return .open

@@ -76,7 +76,8 @@ public struct Spacing: Equatable, Sendable {
     // Binary and relation spaces are not used in Subscript / Sub-subscript slots (#55).
     /// Each side of a binary operator (+, −, ±).
     public var binary: Double
-    /// Each side of a relation (=, <, ≤).
+    /// Each side of a relation (=, <, ≤, ∈). ∈ gets the same space as = (#87); see
+    /// docs/reference/mathtype6-mac-ui.md section 6 for the evidence behind the value.
     public var relation: Double
     /// Between a function name and its argument (sin x).
     public var functionArgument: Double

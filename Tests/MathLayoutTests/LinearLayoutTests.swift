@@ -90,3 +90,29 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     #expect(r.hitTest(x: -50) == 0)
     #expect(r.hitTest(x: 500) == 3)
 }
+
+// MARK: Minus (#82)
+
+@Test func mathStyleHyphenIsDrawnAsAMinusLikePlus() {
+    // An equation saved before #82 has a Math-style "-": it is drawn as U+2212, as wide as +,
+    // in the Symbol style, with binary spacing.
+    let legacy = row("b-4"), minus = row("b\u{2212}4"), plus = row("b+4")
+    #expect(psName(legacy.runs[1].font) == psName(plus.runs[1].font))
+    #expect(abs(legacy.runs[1].advance - plus.runs[1].advance) < 0.01)
+    #expect(abs(legacy.width - minus.width) < 0.01)
+    #expect(abs(legacy.width - plus.width) < 0.01)
+    // A Text-style hyphen stays a short hyphen.
+    let text = engine.layout(Slot(items: [.char(Char("b")), .char(Char("-", style: .text)), .char(Char("4"))]))
+    #expect(text.runs[1].advance < plus.runs[1].advance - 1)
+}
+
+// MARK: Relation spacing (#87)
+
+@Test func elementOfGetsTheSameSpaceAsEquals() {
+    // ∈ is a relation: the same automatic space as = on each side.
+    for rel in ["\u{2208}", "="] {
+        let r = row("k\(rel)n")
+        let glyphs = r.runs.map(\.advance).reduce(0, +)
+        #expect(abs(r.width - glyphs - 2 * Spacing.standard.relation * 12 / 100) < 0.01, "\(rel)")
+    }
+}

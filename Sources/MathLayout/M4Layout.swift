@@ -344,7 +344,7 @@ extension LinearLayout {
         if let mf {
             for e in marks where e.placement == .before { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
         }
-        let charInk = run(String(Character(ch.scalar)), fonts.font(for: ch, style: style, points: points), style, inkMetrics: false)
+        let charInk = run(String(Character(AutoStyle.displayScalar(ch))), fonts.font(for: ch, style: style, points: points), style, inkMetrics: false)
         // MathType spaces have their own width, whatever the font gives (#90).
         if let w = MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
             x += w - p.runs[last].advance
