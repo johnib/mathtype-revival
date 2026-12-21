@@ -114,6 +114,11 @@ public final class PagesHost: EquationHost {
     /// Pages is the front app now (tests replace it). Every key of a commit or a removal goes
     /// only to Pages: a key posted with another app in front goes to that app (#191).
     public var pagesIsFront: @MainActor () -> Bool = { true }
+    /// Our own app has the keyboard now (tests replace it).
+    public var ourAppHasKeyboard: @MainActor () -> Bool = { KeyboardFocus.pid() == getpid() }
+    /// How long to wait for the keyboard to go from the Fast Insert panel to Pages, or back.
+    public var keyboardTimeout: TimeInterval = 1.0
+    public var editorTakesKeyboardBack: (@MainActor () -> Bool)?
     /// The commit's moves (written as arrows in this file: Left is back, Right is forward in
     /// the text) go to Pages in text order, Control+B / Control+F, so they also select the
     /// picture in a right-to-left paragraph (#376). False: the arrow keys themselves.
@@ -188,13 +193,38 @@ public final class PagesHost: EquationHost {
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
         // Also on the early errors: willCommit may have started the hold (#181).
         holdKeys()
-        defer {
-            keyboardHold.release()
-            if let c = keyboardHold.lastCounts {
-                flow.set(.keyholdKept, .int(Telemetry.count(c.kept)))
-                flow.set(.keyholdDroppedShortcuts, .int(Telemetry.count(c.droppedShortcuts)))
-            }
+        var failure: Error?
+        do { try await commitWithKeysHeld(pdf, flow: flow) } catch { failure = error }
+        let toEditor = await giveKeyboardBack()
+        keyboardHold.release(toEditor: toEditor)
+        let counts = keyboardHold.lastCounts
+        if let c = counts {
+            flow.set(.keyholdKept, .int(Telemetry.count(c.kept)))
+            flow.set(.keyholdDroppedShortcuts, .int(Telemetry.count(c.droppedShortcuts)))
         }
+        if let failure {
+            // The editor gets its keys before the alert's sheet can take them.
+            if toEditor, let counts, counts.kept > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            throw failure
+        }
+    }
+
+    /// After a File > Update with Fast Insert the editor takes the keyboard back; true: the held
+    /// keys are for it. Not with another app in front: that app keeps the keyboard (#195).
+    private func giveKeyboardBack() async -> Bool {
+        guard let editorTakesKeyboardBack, pagesIsFront(), editorTakesKeyboardBack() else { return false }
+        await waitForKeyboard { ourAppHasKeyboard() }
+        return true
+    }
+
+    /// The window server moves the keyboard between the Fast Insert panel and Pages a moment
+    /// after we ask for it.
+    private func waitForKeyboard(_ there: () -> Bool) async {
+        let end = ContinuousClock.now + .seconds(keyboardTimeout)
+        while !there(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    private func commitWithKeysHeld(_ pdf: EquationPDF, flow: Span) async throws {
         defer {
             flow.step(nil)
             Diag.log(.commit, .notice, "commit times (ms): \(flow.stepTimes)")
@@ -801,6 +831,9 @@ public final class PagesHost: EquationHost {
 
     func bringPagesToFront() async throws {
         if let activator { try await activator() } else { try await activatePages() }
+        // Fast insert: our panel may still have the keyboard for a moment, with Pages the active
+        // app. A third app is not waited for: `sendToPages` stops.
+        await waitForKeyboard { pagesIsFront() || !ourAppHasKeyboard() }
     }
 
     /// Activates Pages and waits until it is the front app.

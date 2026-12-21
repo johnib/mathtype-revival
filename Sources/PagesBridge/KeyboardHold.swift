@@ -19,12 +19,16 @@ public protocol KeyboardHolding {
     /// (a close during File > Update, #203).
     func hold(keepAppKeys: Bool)
     func release()
+    /// `toEditor`: the held keys are for our open editor, which has the keyboard again (File >
+    /// Update with Fast Insert). They go only to it, shortcuts too.
+    func release(toEditor: Bool)
     /// The counts of the last hold that ended (#320); a default gives nil.
     var lastCounts: (kept: Int, droppedShortcuts: Int)? { get }
 }
 
 public extension KeyboardHolding {
     func hold() { hold(keepAppKeys: false) }
+    func release(toEditor: Bool) { release() }
     /// The counts of the last hold that ended: keys typed again and shortcuts dropped
     /// (#320). Counts only, never the keys. nil: not known.
     var lastCounts: (kept: Int, droppedShortcuts: Int)? { nil }
@@ -67,6 +71,9 @@ public struct HeldKey: Equatable, Sendable {
         self.init(text: shortcut || !Self.isPrintable(s) ? nil : s,
                   keyCode: code, flags: e.flags.rawValue)
     }
+
+    /// A Cmd or Control shortcut.
+    var isShortcut: Bool { !CGEventFlags(rawValue: flags).intersection([.maskCommand, .maskControl]).isEmpty }
 
     /// Text, not a control key (Return, Delete) or a function key (arrows: U+F700...).
     static func isPrintable(_ s: String) -> Bool {
@@ -198,23 +205,31 @@ public final class KeyboardHold: @unchecked Sendable {
         return frontmost().map(allowedFront) ?? false
     }
 
-    /// Types `keys` again while an allowed app is in front; stops with a beep when not.
+    /// Our app has the keyboard now, asked live (tests replace it): with Fast Insert the front
+    /// app is Pages all the time.
+    public var editorHasKeyboard: @MainActor () -> Bool = { KeyboardFocus.pid() == getpid() }
+
+    /// Types `keys` again while an allowed app is in front (`toEditor`: while our editor has the
+    /// keyboard); stops with a beep when not.
     @MainActor
-    func deliver(_ keys: [HeldKey]) {
+    func deliver(_ keys: [HeldKey], toEditor: Bool = false) {
         guard !keys.isEmpty else { return }
+        func mayType() -> Bool { toEditor ? editorHasKeyboard() : frontIsAllowed() }
         if let replay {
-            if frontIsAllowed() { replay(keys) } else { keptOut(keys.count) }
+            if mayType() { replay(keys) } else { keptOut(keys.count) }
             return
         }
         for (i, k) in keys.enumerated() {
-            guard frontIsAllowed() else { keptOut(keys.count - i); return }
-            Self.type([k])
+            guard mayType() else { keptOut(keys.count - i); return }
+            // Not marked as ours for the editor: after a held Cmd+W the rest is for Pages, and
+            // the close's hold must keep it (#181).
+            Self.type([k], marked: !toEditor)
         }
     }
 
     @MainActor
     private func keptOut(_ n: Int) {
-        Diag.log(.keyhold, .notice, "key hold: \(n) keys not typed: another app is in front")
+        Diag.log(.keyhold, .notice, "key hold: \(n) keys not typed: another app has the keyboard")
         beep()
     }
     /// Says that held shortcuts were dropped (tests replace it).
@@ -488,17 +503,14 @@ public final class KeyboardHold: @unchecked Sendable {
         return event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E && mods == .maskCommand
     }
 
-    /// Keeps one key press of the user's. Cmd and Control shortcuts are dropped: typed again
-    /// after the commit, Cmd+Z would undo our insert and Cmd+S would save (#113). Text goes
+    /// Keeps one key press of the user's. Cmd and Control shortcuts are dropped at the release,
+    /// unless it is to our editor: typed again into Pages after the commit, Cmd+Z would undo our
+    /// insert and Cmd+S would save (#113). Text goes
     /// through the layout's dead keys, so Option+E, E comes back as é.
     func take(_ event: CGEvent) {
         lock.withLock {
             if !event.flags.intersection([.maskCommand, .maskControl]).isEmpty {
-                if keepsShortcuts {
-                    keptKeys.append(HeldKey(event, layout: layout))
-                } else {
-                    droppedShortcuts += 1
-                }
+                keptKeys.append(HeldKey(event, layout: layout))
                 return
             }
             let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
@@ -573,7 +585,10 @@ public final class KeyboardHold: @unchecked Sendable {
     }
 
     @MainActor
-    public func release() {
+    public func release() { release(toEditor: false) }
+
+    @MainActor
+    public func release(toEditor: Bool) {
         // An earlier hold is still running: its release types the keys (#203).
         let outer = lock.withLock { () -> Bool in
             guard depth > 1 else { depth = 0; return false }
@@ -605,6 +620,11 @@ public final class KeyboardHold: @unchecked Sendable {
             holding = false
             keepAppKeys = false
             flushDeadKey()
+            if !keepsShortcuts, !toEditor {
+                let all = keptKeys.count
+                keptKeys.removeAll(where: \.isShortcut)
+                droppedShortcuts += all - keptKeys.count
+            }
             let r = (keptKeys, droppedShortcuts, armed)
             keptKeys = []
             droppedShortcuts = 0
@@ -614,14 +634,15 @@ public final class KeyboardHold: @unchecked Sendable {
         lock.withLock { counts = (keys.count, dropped) }
         // Counts only: the keys themselves are the user's text.
         Diag.log(.keyhold, .info, "key hold: off, \(keys.count) keys typed again, \(dropped) shortcuts dropped")
-        deliver(keys)
+        deliver(keys, toEditor: toEditor)
         if dropped > 0 { beep() }
     }
 
     /// Text as Unicode strings with no modifiers (exact characters, whatever the modifier
     /// state is now); other keys as the same key and modifiers. A short gap between keys.
+    /// `marked`: as our own keys (`OwnEvents`), so no hold keeps them.
     @MainActor
-    public static func type(_ keys: [HeldKey]) {
+    public static func type(_ keys: [HeldKey], marked: Bool = true) {
         let src = CGEventSource(stateID: .privateState)
         for k in keys {
             let code: CGKeyCode = k.text == nil ? k.keyCode : 0
@@ -638,7 +659,7 @@ public final class KeyboardHold: @unchecked Sendable {
                 up.flags = CGEventFlags(rawValue: k.flags)
             }
             for e in [down, up] {
-                e.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
+                if marked { e.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData) }
                 e.post(tap: .cghidEventTap)
             }
             Thread.sleep(forTimeInterval: 0.008)

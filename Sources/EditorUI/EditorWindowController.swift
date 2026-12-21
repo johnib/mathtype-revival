@@ -117,6 +117,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView.onUndo = { [weak self] in self?.usage.undo() }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
+        if keepsHostInFront { host.editorTakesKeyboardBack = { [weak self] in self?.takeKeyboardBack() ?? false } }
         equationView.withDefinitions = { [weak self] in self?.withDefinitions($0) ?? $0 }
         equationView.onCopy = { [weak self] pdf, equation in
             guard let self else { return }
@@ -658,10 +659,38 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         case .made(let p): pdf = p
         }
         host.willCommit(closing: false)
+        giveKeyboardToHost() // after willCommit: the host holds the user's keys from there on
         startCommit(pdf, reopenOnError: false) { c in
             // A close while the commit ran: the window stays closed.
             if c.isOpen { c.onUpdated?(c) }
         }
+    }
+
+    /// Fast insert: the host's app had the keyboard for an Update, so the user could change
+    /// its selection.
+    public private(set) var gaveKeyboardToHost = false
+
+    /// Fast insert: the open panel has the keyboard, although Pages is the active app, and Pages
+    /// takes the commit's keys only while it has the keyboard itself. On a close the panel goes
+    /// away and Pages gets it. For an Update the panel goes off the screen and comes back at
+    /// once, not key; a click does not make it key until `takeKeyboardBack`.
+    private func giveKeyboardToHost() {
+        guard let panel = window as? EditorPanel else { return }
+        gaveKeyboardToHost = true
+        panel.givesKeyboardAway = true
+        paletteToolbar?.closePopup()
+        guard panel.isVisible else { return } // offscreen in tests
+        panel.orderOut(nil)
+        panel.orderFront(nil)
+    }
+
+    /// The Update's commit is over: the open panel takes the keyboard again. True when it did.
+    private func takeKeyboardBack() -> Bool {
+        guard let panel = window as? EditorPanel, panel.givesKeyboardAway else { return false }
+        panel.givesKeyboardAway = false
+        guard isOpen, !isParked else { return false }
+        Presentation.presenter.show(panel)
+        return true
     }
 
     /// Closes the window with no commit and no removal: the equation went into the document
@@ -771,6 +800,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             }
             flow.end(error: failure)
             guard let self else { return }
+            // Another app in front: the host did not ask for the keyboard back. A click takes it.
+            (self.window as? EditorPanel)?.givesKeyboardAway = false
             // Over before the callbacks: the app's alert must not keep the commit busy (#99).
             // A later commit may be queued: leave its task in place.
             if self.commitGeneration == generation { self.commitTask = nil }
@@ -833,7 +864,10 @@ public final class EditorPanel: NSPanel {
         level = .floating
     }
 
-    override public var canBecomeKey: Bool { true }
+    /// Pages has the keyboard for a File > Update: not key until the commit is over.
+    var givesKeyboardAway = false
+
+    override public var canBecomeKey: Bool { !givesKeyboardAway }
     override public var canBecomeMain: Bool { true }
 }
 

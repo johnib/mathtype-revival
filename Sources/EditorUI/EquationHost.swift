@@ -25,6 +25,11 @@ public protocol EquationHost: AnyObject {
     /// `closing`: the editor is closing (Close and Return); every key the app gets until the
     /// commit is done belongs to the other app.
     func willCommit(closing: Bool)
+    /// File > Update with Fast Insert: the editor gave the keyboard to the host's app for the
+    /// commit. The host calls this after the commit, before it types the keys it held. The
+    /// editor takes the keyboard back and answers true: those keys are for the editor. False:
+    /// it did not give the keyboard away, or it is closed.
+    var editorTakesKeyboardBack: (@MainActor () -> Bool)? { get set }
     /// Name of the document the equation goes to, for the window title (nil: none).
     var documentName: String? { get }
 }
@@ -34,6 +39,7 @@ public extension EquationHost {
     var documentName: String? { nil }
     func removeEquation() async throws {}
     func willCommit(closing: Bool) {}
+    var editorTakesKeyboardBack: (@MainActor () -> Bool)? { get { nil } set {} }
 }
 
 /// No document: commit puts the picture on the pasteboard, like Edit > Copy.

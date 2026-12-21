@@ -831,8 +831,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Fast insert, and Pages got no click or key while the editor was open: its selection
         // is the one the editor opened from (#170). Without fast insert the check stays: the
         // Pages stall after the activation change costs that time anyway, and the check keeps
-        // a changed selection safe (#175).
-        (c.host as? PagesHost)?.selectionUnchanged = c.keepsHostInFront && editorKeptKeyboard
+        // a changed selection safe (#175). An Update gave Pages the keyboard for a moment.
+        (c.host as? PagesHost)?.selectionUnchanged = c.keepsHostInFront && editorKeptKeyboard && !c.gaveKeyboardToHost
         if c.keepsHostInFront, returnApp.map({ NSWorkspace.shared.frontmostApplication == $0 }) == true {
             // Fast insert: Pages never left the front; nothing to hand back.
             Diag.log(.app, .info, "return (kept in front)",

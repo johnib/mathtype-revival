@@ -67,6 +67,7 @@ sends the kept reports.
 - On a small screen, the Define dialogs keep clear of the editor's toolbar when there is room.
 - Cmd+E in Pages: the key hold, the open, the Update and Insert as Pages Equation are more
   reliable when Pages is slow, loses the front, or is relaunched.
+- File > Update (Cmd+S) works with Fast Insert on. It stopped with MTR-305 before.
 - Status bar shows one Color area; alerts carry the app icon; dialog controls fit.
 
 ## [0.1.0] - 2026-12-21
