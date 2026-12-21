@@ -72,6 +72,9 @@ again.
 The equation goes in at the caret, on the text baseline. The caret is after it, so you can go on
 typing. An empty equation puts nothing in. Your clipboard is kept.
 
+If Pages does not answer (MTR-401), it can still paste later. The equation then stays on the
+clipboard until Pages has handled the paste, or until you copy something or quit Pages.
+
 To delete an equation from the editor, empty it (Cmd+A, Delete) and close: the equation that
 File > Update put in, or the one you opened to edit, is taken out of Pages.
 

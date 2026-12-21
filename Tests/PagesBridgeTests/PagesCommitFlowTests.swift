@@ -118,6 +118,7 @@ private final class Fake {
         host.pasteboard = pasteboard
         host.isTrusted = { true }
         host.isRunning = { _ in true }
+        host.pagesAnswers = { _ in true }
         host.dialogs = FakeDialogs()
         host.textCaret = FakeCaret()
         host.pagesIsFront = { true }

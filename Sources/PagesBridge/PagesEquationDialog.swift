@@ -206,8 +206,9 @@ extension PagesHost {
         defer { keyboardHold.release() }
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
-        let saved = PasteboardSnapshot(pasteboard)
-        defer { saved.restore(to: pasteboard) }
+        let clipboard = ClipboardLoan.on(pasteboard)
+        clipboard.borrow()
+        defer { clipboard.giveBack() }
         try await selectTarget()
         try await deleteSelection()
         // A selection the open could not read is kept, as in `commit` (#178, #205): the

@@ -49,7 +49,8 @@ PagesHost commit: RTFD with the PDF + a zero-width space on the pasteboard, Cmd+
   select the picture, set Baseline Shift through AX, caret after it
   |  KeyboardHold keeps the user's key presses during the commit and types them after it
   v
-PasteboardSnapshot puts the user's clipboard back
+ClipboardLoan puts the user's clipboard back, once Pages has handled the Cmd+V (a posted key
+  cannot be taken back: a late one pastes what is on the pasteboard then)
 ```
 
 ## Data flow: edit again

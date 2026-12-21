@@ -42,6 +42,7 @@ private final class FastInsertFake {
         host.pasteboard = pasteboard
         host.isTrusted = { true }
         host.isRunning = { _ in true }
+        host.pagesAnswers = { _ in true }
         host.activator = {}
         host.keysTimeout = 0.2
         host.copyTimeout = 0.2

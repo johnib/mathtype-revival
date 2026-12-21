@@ -68,6 +68,8 @@ sends the kept reports.
 - Cmd+E in Pages: the key hold, the open, the Update and Insert as Pages Equation are more
   reliable when Pages is slow, loses the front, or is relaunched.
 - File > Update (Cmd+S) works with Fast Insert on. It stopped with MTR-305 before.
+- When Pages is blocked during an insert, it never pastes your old clipboard text when it answers
+  again. Your clipboard comes back after Pages has handled the paste.
 - Status bar shows one Color area; alerts carry the app icon; dialog controls fit.
 
 ## [0.1.0] - 2026-12-21

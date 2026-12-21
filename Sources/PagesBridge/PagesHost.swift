@@ -39,7 +39,8 @@ public enum Pages {
 ///
 /// Commit: RTFD + PDF on the pasteboard, Cmd+V (the picture and a U+200B after it), Left,
 /// Shift+Left (selects the picture as text), Baseline Shift = -descent through AX (#1), Right,
-/// Right (caret after the U+200B). The user's clipboard is put back afterwards.
+/// Right (caret after the U+200B). The user's clipboard is put back afterwards, once Pages has
+/// handled the Cmd+V (`ClipboardLoan`).
 ///
 /// The U+200B stays after the picture with Baseline Shift 0: Pages gives text typed at a caret
 /// the attributes of the character before it, so text typed after the equation, then or later,
@@ -142,6 +143,18 @@ public final class PagesHost: EquationHost {
     /// handles keys in order: its late answer would replace our picture on the pasteboard
     /// just before our Cmd+V, and the paste put in a U+200B, not the equation (#175).
     private var unansweredCopy: Int?
+    /// The user's clipboard, while the pasteboard is used for Pages.
+    private var clipboard: ClipboardLoan { .on(pasteboard) }
+    /// Pages answers Accessibility now. Asked off the main thread: a busy Pages takes the whole
+    /// timeout, and the editor is open again by then.
+    public var pagesAnswers: @Sendable (pid_t) async -> Bool = { pid in
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async {
+                let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
+                done.resume(returning: app.element(kAXMenuBarAttribute) != nil)
+            }
+        }
+    }
     public var activationTimeout: TimeInterval = 2.0
     /// Time for Pages to finish the paste before the next keys. 0: Pages handles keys in
     /// order, and the steps after the paste wait for the selection state (#137, checked on
@@ -259,9 +272,8 @@ public final class PagesHost: EquationHost {
         flow.set(.axGranted, .bool(trusted))
         guard trusted else { throw PagesBridgeError.noAccessibilityPermission }
         flow.step(.front)
-        let pb = pasteboard
-        let saved = PasteboardSnapshot(pb)
-        defer { saved.restore(to: pb) }
+        clipboard.borrow()
+        defer { clipboard.giveBack() }
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
         try refuseIfPagesHasNoTextCaret()
@@ -281,6 +293,7 @@ public final class PagesHost: EquationHost {
         // A new equation over the user's own selection (text) keeps it: the paste replaces
         // it, there is no caret to wait for.
         if movedSelection, try await waitForSelection(false) == false {
+            try stopIfThePasteMayComeLate()
             target = .caret
             throw PagesBridgeError.keysNotHandled
         }
@@ -292,7 +305,8 @@ public final class PagesHost: EquationHost {
         // picture on the pasteboard just before the paste (#175).
         try await settleCopies()
         try refuseIfPagesShowsADialog()
-        EquationClipboard.write(pdf, to: pb)
+        EquationClipboard.write(pdf, to: pasteboard)
+        clipboard.wroteEquation()
         pastedPDF = pdf.data
         lastInsertSelect = Self.selectFromAfter
         try sendToPages(.paste)
@@ -399,7 +413,9 @@ public final class PagesHost: EquationHost {
             // Pages did not handle Shift+Left: maybe not the paste either. Not known (#191).
             pasteNotConfirmed(pdf)
             throw PagesBridgeError.insertNotConfirmed
-        case nil: try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
+        case nil:
+            try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
+            clipboard.assumeHandled()
         case true: break
         }
     }
@@ -419,6 +435,17 @@ public final class PagesHost: EquationHost {
         lastInsertPDF = pdf.data
     }
 
+    /// The last commit's paste still waits in Pages, and the keys just sent (Shift+Left twice)
+    /// after it: they will select that picture. Not "the caret moved": the next close checks for
+    /// it from there, else it added a second equation.
+    private func stopIfThePasteMayComeLate() throws {
+        guard clipboard.pasteMayComeLate else { return }
+        Diag.log(.commit, .error, "the last paste may still come: stop")
+        target = .lastInsert
+        lastInsertSelect = Self.selectWithItsZeroWidthSpace
+        throw PagesBridgeError.insertNotConfirmed
+    }
+
     /// Sends `key` to Pages, only while Pages is the front app. With another app in front the
     /// key would go there (the user switched apps right after Cmd+W, #191): stop instead.
     func sendToPages(_ key: KeySender.Key) throws {
@@ -431,6 +458,13 @@ public final class PagesHost: EquationHost {
         // To Pages' process only, never to the front app (#191).
         if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(posted) } else { try keys.send(posted) }
         if key == .paste { pasteSent = true }
+        clipboard.sent(key, to: pagesToAsk)
+    }
+
+    private var pagesToAsk: ClipboardLoan.Pages {
+        let app = app, isRunning = isRunning, answers = pagesAnswers, selection = selection
+        return .init(isRunning: { isRunning(app) }, answers: { await answers(app.processIdentifier) },
+                     hasSelection: { selection.hasSelection(pid: app.processIdentifier) })
     }
 
     /// Pages quit since the editor opened: use the Pages that runs now, if any. Its document
@@ -609,6 +643,7 @@ public final class PagesHost: EquationHost {
         let end = ContinuousClock.now + .seconds(keysTimeout)
         while true {
             let now = selection.hasSelection(pid: pid)
+            clipboard.saw(selection: now)
             // No answer at all (no Accessibility): go on as before. No answer now (Pages busy,
             // #188): keep asking; Pages has not handled the keys yet.
             if now == nil, !selection.canRead { return nil }
@@ -656,14 +691,14 @@ public final class PagesHost: EquationHost {
         try usePagesThatRuns()
         guard target != .caret else { return } // a new Pages: our picture is not known there
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        let pb = pasteboard
-        let saved = PasteboardSnapshot(pb)
-        defer { saved.restore(to: pb) }
+        clipboard.borrow()
+        defer { clipboard.giveBack() }
         try await bringPagesToFront()
         let deleted = try await selectTarget() // .object: deleted here
         if target == .selection {
             try await deleteSelection()
         } else if !deleted {
+            try stopIfThePasteMayComeLate()
             Diag.log(.commit, .notice, "empty equation: our picture is not at the caret, nothing removed")
             return
         }
@@ -776,7 +811,10 @@ public final class PagesHost: EquationHost {
     /// `settleCopies`.
     func copy(timeout: TimeInterval) async throws -> Bool {
         let start = pasteboard.changeCount
-        if try await Self.copySelection(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout) { return true }
+        if try await Self.copySelection(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout) {
+            clipboard.pagesCopied()
+            return true
+        }
         unansweredCopy = start
         return false
     }
@@ -795,6 +833,7 @@ public final class PagesHost: EquationHost {
             if pasteboard.changeCount != start {
                 unansweredCopy = nil
                 try await Task.sleep(for: .milliseconds(50)) // Pages may write the types in steps
+                clipboard.pagesCopied()
                 Diag.log(.commit, .info, "a late Cmd+C answer came in")
                 return true
             }
@@ -908,8 +947,9 @@ public final class PagesHost: EquationHost {
             host.selectionUnknown = true
             return host
         }
-        let saved = PasteboardSnapshot(pb)
-        defer { saved.restore(to: pb) }
+        let clipboard = ClipboardLoan.on(pb)
+        clipboard.borrow()
+        defer { clipboard.giveBack() }
 
         // Our Cmd+C goes to this Pages only (#191).
         let keys = (keys as? KeySender)?.posting(to: app.processIdentifier) ?? keys
@@ -918,6 +958,7 @@ public final class PagesHost: EquationHost {
         }
 
         if try await copy() {
+            clipboard.pagesCopied()
             guard let found = PagesSelection.equationPDF(on: pb) else { return nil }
             if !found.isObjectSelection, hasMoreThanThePicture(pb) { throw PagesBridgeError.selectionNotOnlyEquation }
             return PagesHost(app: app, editing: found.contents.equation,
