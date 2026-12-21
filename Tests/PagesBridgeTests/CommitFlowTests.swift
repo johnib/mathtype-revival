@@ -340,7 +340,7 @@ extension PagesCommitFlowTests {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     f.host.copyTimeout = 0.2
-    f.host.objectCopyTimeout = 2.0
+    f.host.objectCopyTimeout = 30 // the 0.6 s answer passes the short wait only (#298)
     try await f.host.commit(pdf("x"))
     f.keys.sent = []
     let pasted = try #require(f.lastPasted)
@@ -744,7 +744,7 @@ private struct FailingShifter: BaselineShifting {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
     f.host.copyTimeout = 0.2
-    f.host.objectCopyTimeout = 2.0
+    f.host.objectCopyTimeout = 30 // the 0.6 s answer passes the short wait only (#298)
     let original = try pdf("a").data
     f.onCopy = {
         Task { @MainActor in
@@ -897,7 +897,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
     f.host.copyTimeout = 0.2
-    f.host.objectCopyTimeout = 2.0
+    f.host.objectCopyTimeout = 30 // the 0.6 s answer passes the short wait only (#298)
     f.onCopy = {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
@@ -1375,7 +1375,7 @@ private final class PendingAwareSelection: SelectionReading {
     f.host.selection = PendingAwareSelection(f.selection) { pending }
     let p = try pdf("x")
     try await f.host.commit(p)
-    try await Task.sleep(for: .milliseconds(600))
+    try await waitUntil { pasted != nil } // the late answer, then the deferred paste (#298)
     #expect(pasted == .some(p.data))
     // The late U+200B was read as the old picture's and deleted (looked at first, #179).
     #expect(f.keys.sent.prefix(6).elementsEqual(lookFirstThenDeleteBoth))
