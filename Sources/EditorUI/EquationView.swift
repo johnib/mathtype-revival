@@ -199,7 +199,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         ctx.scaleBy(x: zoom, y: zoom)
         Renderer.draw(row, in: ctx, at: .zero, showEmptySlots: true,
                       emptySlotLineWidth: Double(w.emptySlot.points / zoom), emptySlotColor: Renderer.cgColor(w.emptySlotColor),
-                      showSpaces: showAll, showNesting: showNesting)
+                      showSpaces: showAll, showNesting: showNesting, spacesColor: Renderer.cgColor(w.spacesColor))
         ctx.restoreGState()
         if caretVisible && isActiveFirstResponder && state.selection == nil {
             NSColor.black.setFill()

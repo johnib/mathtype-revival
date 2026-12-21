@@ -122,6 +122,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             guard let self else { return }
             self.equationView.layoutEngine = self.settings.layout
             self.equationView.workspacePreferences = self.settings.workspacePreferences
+            self.ruler?.units = self.settings.workspacePreferences.rulerUnits
             self.updateStatus()
         }
         updateStatus()

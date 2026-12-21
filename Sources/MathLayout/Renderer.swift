@@ -24,7 +24,7 @@ public enum Renderer {
     public static func draw(_ layout: RowLayout, in ctx: CGContext, at origin: CGPoint,
                             color: CGColor = CGColor(gray: 0, alpha: 1), showEmptySlots: Bool = false,
                             emptySlotLineWidth: Double = 0.5, emptySlotColor: CGColor = Renderer.emptySlotColor,
-                            showSpaces: Bool = false, showNesting: Bool = false) {
+                            showSpaces: Bool = false, showNesting: Bool = false, spacesColor: CGColor = Renderer.spacesColor) {
         ctx.saveGState()
         ctx.textMatrix = .identity
         if showNesting {

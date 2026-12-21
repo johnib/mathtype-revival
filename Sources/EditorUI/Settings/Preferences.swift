@@ -52,9 +52,15 @@ public struct WorkspacePreferences: Codable, Equatable, Sendable {
     public var selectionColor = EquationColor(red: 179, green: 214, blue: 255)
     public var backgroundColor = EquationColor(red: 255, green: 255, blue: 255)
     public var emptySlotColor = EquationColor(red: 0, green: 153, blue: 0)
+    /// View > Show All's spaces: gray (DL7) (#234).
+    public var spacesColor = EquationColor(red: 128, green: 128, blue: 128)
+    /// The ruler's scale (DL7: inches, centimeters, points, picas) (#234).
+    public var rulerUnits = RulerUnit.inches
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case insertionPoint, emptySlot, selectionColor, backgroundColor, emptySlotColor }
+    private enum CodingKeys: String, CodingKey {
+        case insertionPoint, emptySlot, selectionColor, backgroundColor, emptySlotColor, spacesColor, rulerUnits
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,6 +70,8 @@ public struct WorkspacePreferences: Codable, Equatable, Sendable {
         selectionColor = try c.decodeIfPresent(EquationColor.self, forKey: .selectionColor) ?? d.selectionColor
         backgroundColor = try c.decodeIfPresent(EquationColor.self, forKey: .backgroundColor) ?? d.backgroundColor
         emptySlotColor = try c.decodeIfPresent(EquationColor.self, forKey: .emptySlotColor) ?? d.emptySlotColor
+        spacesColor = try c.decodeIfPresent(EquationColor.self, forKey: .spacesColor) ?? d.spacesColor
+        rulerUnits = try c.decodeIfPresent(RulerUnit.self, forKey: .rulerUnits) ?? d.rulerUnits
     }
 }
 
@@ -240,9 +248,12 @@ public final class WorkspacePreferencesDialog: DefineDialog {
     public let selectionWell = NSColorWell(frame: .zero)
     public let backgroundWell = NSColorWell(frame: .zero)
     public let emptySlotWell = NSColorWell(frame: .zero)
+    public let spacesWell = NSColorWell(frame: .zero)
+    public let rulerUnitsPopup = NSPopUpButton(frame: .zero, pullsDown: false)
 
     public init(settings: EditorSettings = .shared) {
-        super.init(title: "Workspace Preferences", settings: settings, contentHeight: 160, width: 440)
+        super.init(title: "Workspace Preferences", settings: settings, contentHeight: 220, width: 440)
+        rulerUnitsPopup.addItems(withTitles: RulerUnit.allCases.map(\.title))
         applyButton.isHidden = true
         let content = panel.contentView!
         for p in [insertionPointPopup, emptySlotPopup] {
@@ -250,7 +261,8 @@ public final class WorkspacePreferencesDialog: DefineDialog {
         }
         let rows: [(String, NSView)] = [("Insertion point thickness:", insertionPointPopup),
                                         ("Empty slot thickness:", emptySlotPopup), ("Selection color:", selectionWell),
-                                        ("Background color:", backgroundWell), ("Empty slot color:", emptySlotWell)]
+                                        ("Background color:", backgroundWell), ("Empty slot color:", emptySlotWell),
+                                        ("Spaces color:", spacesWell), ("Ruler units:", rulerUnitsPopup)]
         for (i, (title, v)) in rows.enumerated() {
             let y = top - CGFloat(i + 1) * 30
             _ = label(title, frame: NSRect(x: 20, y: y + 3, width: 190, height: 18))
@@ -265,6 +277,8 @@ public final class WorkspacePreferencesDialog: DefineDialog {
         selectionWell.color = Self.nsColor(p.selectionColor)
         backgroundWell.color = Self.nsColor(p.backgroundColor)
         emptySlotWell.color = Self.nsColor(p.emptySlotColor)
+        spacesWell.color = Self.nsColor(p.spacesColor)
+        rulerUnitsPopup.selectItem(withTitle: p.rulerUnits.title)
     }
 
     static func nsColor(_ c: EquationColor) -> NSColor {
@@ -282,6 +296,8 @@ public final class WorkspacePreferencesDialog: DefineDialog {
         p.selectionColor = ColorMenu.rgb(selectionWell.color)
         p.backgroundColor = ColorMenu.rgb(backgroundWell.color)
         p.emptySlotColor = ColorMenu.rgb(emptySlotWell.color)
+        p.spacesColor = ColorMenu.rgb(spacesWell.color)
+        p.rulerUnits = RulerUnit.allCases[max(rulerUnitsPopup.indexOfSelectedItem, 0)]
         return p
     }
 
