@@ -87,7 +87,7 @@ public enum MathMLWriter {
                     out.append(render(t.kind, base, slots))
                     if apply { out.append(applyFunction) }
                 } else {
-                    out.append(render(t.kind, nil, slots))
+                    out.append(alignedTable(t, slots) ?? render(t.kind, nil, slots))
                 }
                 i += 1
             case .char(let c):
@@ -128,6 +128,24 @@ public enum MathMLWriter {
         }
         if prescripts != nil { out.append("<mrow/>"); attachPrescripts() }
         return out
+    }
+
+    /// A pile, or a matrix with a column that is not centered, as an `<mtable>` with
+    /// `columnalign`, so Format > Align survives (#128). Nil: use the table.
+    static func alignedTable(_ t: Template, _ slots: [String]) -> String? {
+        let columns: Int, align: [HAlignment]
+        switch t.kind {
+        case .pile: columns = 1; align = [t.alignment()]
+        case .matrix(_, let c):
+            columns = c
+            align = (0..<c).map { t.alignment(column: $0) }
+            guard align.contains(where: { $0 != .center }) else { return nil }
+        default: return nil
+        }
+        let rows = stride(from: 0, to: slots.count, by: columns).map { start in
+            "<mtr>" + slots[start..<min(start + columns, slots.count)].map { "<mtd>\($0)</mtd>" }.joined() + "</mtr>"
+        }
+        return "<mtable columnalign=\"\(align.map(\.rawValue).joined(separator: " "))\">" + rows.joined() + "</mtable>"
     }
 
     static func render(_ kind: TemplateKind, _ base: String?, _ slots: [String]) -> String {

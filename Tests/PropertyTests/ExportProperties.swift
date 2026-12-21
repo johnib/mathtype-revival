@@ -219,6 +219,20 @@ func latexIsBalancedAndEscaped(chunk: Int) {
 func mathMLIsWellFormedXML(chunk: Int) {
     checkProperty("MathML", seeds: Seeds.chunk(chunk, of: Seeds.chunks.count), known: KnownIssues.mathML) { eq in
         let out = MathMLWriter.mathML(eq)
-        return XMLCheck.problem(out).map { "\($0) in: \(out)" }
+        if let p = XMLCheck.problem(out) { return "\(p) in: \(out)" }
+        // Column alignments survive (#128), as in the LaTeX property.
+        for t in eq.allTemplates {
+            let names: [HAlignment]
+            switch t.kind {
+            case .matrix(_, let c):
+                names = (0..<c).map { t.alignment(column: $0) }
+                guard names.contains(where: { $0 != .center }) else { continue }
+            case .pile: names = [t.alignment()]
+            default: continue
+            }
+            let attr = "<mtable columnalign=\"\(names.map(\.rawValue).joined(separator: " "))\">"
+            if !out.contains(attr) { return "no \(attr) for \(t.kind) in: \(out)" }
+        }
+        return nil
     }
 }

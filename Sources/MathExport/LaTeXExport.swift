@@ -124,6 +124,7 @@ public enum LaTeXWriter {
             case "{", "}", "#", "$", "%", "&", "_": out += "\\" + String(Character(ch))
             case "^": out += "\\textasciicircum{}"
             case "~": out += "\\textasciitilde{}"
+            case "\u{2020}": out += "\\textdagger{}"
             default: out.unicodeScalars.append(ch)
             }
         }
@@ -168,6 +169,20 @@ public enum LaTeXWriter {
         "\u{2198}": "\\searrow", "\u{2196}": "\\nwarrow", "\u{21C4}": "\\rightleftarrows",
         "\u{21CC}": "\\rightleftharpoons", "\u{2299}": "\\odot", "\u{27E8}": "\\langle", "\u{27E9}": "\\rangle",
         "\u{22EE}": "\\vdots", "\u{22F1}": "\\ddots",
+        // The rest of the toolbar (#128). amssymb / LaTeX where it has the symbol; else the
+        // unicode-math name, which the stix2 package (pdfLaTeX) defines too.
+        "\u{1D504}": "\\mathfrak{A}", "\u{1D510}": "\\mathfrak{M}", "\u{1D53D}": "\\mathbb{F}",
+        "\u{1D54A}": "\\mathbb{S}", "\u{1D55C}": "\\Bbbk",
+        "\u{220D}": "\\ni", "\u{2219}": "\\bullet", "\u{2259}": "\\stackrel{\\wedge}{=}", "\u{225C}": "\\triangleq",
+        "\u{22B2}": "\\vartriangleleft", "\u{22B3}": "\\vartriangleright", "\u{22B8}": "\\multimap",
+        "\u{25B7}": "\\triangleright", "\u{25C1}": "\\triangleleft",
+        "\u{27E6}": "\\llbracket", "\u{27E7}": "\\rrbracket", "\u{03D2}": "\\Upsilon",
+        // ƛ: a barred lambda, built like plain TeX's \hbar.
+        "\u{019B}": "{\\mathchar'26\\mkern-9mu\\lambda}",
+        "\u{22F0}": "\\adots", "\u{25AD}": "\\hrectangle", "\u{25B1}": "\\parallelogram",
+        "\u{2921}": "\\nwsearrow", "\u{2922}": "\\neswarrow", "\u{21B5}": "\\carriagereturn",
+        "\u{2942}": "\\rightarrowshortleftarrow", "\u{2944}": "\\shortrightarrowleftarrow",
+        "\u{296C}": "\\rightharpoonupdash", "\u{296D}": "\\dashrightharpoondown",
     ]
 
     static let greek: [Unicode.Scalar: String] = {
@@ -196,7 +211,7 @@ public enum LaTeXWriter {
     /// Every control word the writer can emit (for the tests' "known commands only" check).
     public static var knownCommands: Set<String> {
         var s: Set<String> = ["frac", "tfrac", "sqrt", "left", "right", "text", "mathbf", "mathrm", "circ",
-                              "textbackslash", "textasciicircum", "textasciitilde", "hat",
+                              "textbackslash", "textasciicircum", "textasciitilde", "textdagger", "hat",
                               "scriptscriptstyle", "overline", "overset", "langle", "rangle", "middle"]
         s.formUnion(m4Commands)
         s.formUnion(AutoStyle.functionNames)

@@ -57,3 +57,27 @@ func paletteSymbolsWriteASCII(_ s: Unicode.Scalar) {
     #expect(latex([.template(Template(.pile, lines))]) == "\\begin{array}{l}a\\\\bb\\end{array}")
     #expect(latex([.template(Template(.pile, lines, alignments: [.right]))]) == "\\begin{array}{r}a\\\\bb\\end{array}")
 }
+
+// MARK: #128: MathML column alignment, last raw symbols
+
+@Test func latexRectangleParallelogramLambdaBar() {
+    #expect(latex([.char(Char("\u{25AD}", style: .extraMath))]) == "\\hrectangle")
+    #expect(latex([.char(Char("\u{25B1}", style: .extraMath))]) == "\\parallelogram")
+    #expect(latex([.char(Char("\u{019B}", style: .extraMath))]) == "{\\mathchar'26\\mkern-9mu\\lambda}")
+    #expect(latex([.char(Char("\u{2020}", style: .text))]) == "\\text{\\textdagger{}}")
+}
+
+@Test func mathMLMatrixKeepsColumnAlignment() {
+    let m = Template(.matrix(rows: 1, columns: 2), [Slot(text: "a"), Slot(text: "b")], alignments: [.left, .right])
+    let out = MathMLWriter.mathML(Equation(root: Slot(items: [.template(m)])))
+    #expect(out.contains("<mtable columnalign=\"left right\">"), "\(out)")
+    let centered = Template(.matrix(rows: 1, columns: 2), [Slot(text: "a"), Slot(text: "b")])
+    #expect(MathMLWriter.mathML(Equation(root: Slot(items: [.template(centered)]))).contains("<mtable>"))
+}
+
+@Test func mathMLPileKeepsItsAlignment() {
+    let lines = [Slot(text: "a"), Slot(text: "bb")]
+    #expect(MathMLWriter.mathML(Equation(root: Slot(items: [.template(Template(.pile, lines))]))).contains("<mtable columnalign=\"left\">"))
+    let right = Template(.pile, lines, alignments: [.right])
+    #expect(MathMLWriter.mathML(Equation(root: Slot(items: [.template(right)]))).contains("<mtable columnalign=\"right\">"))
+}
