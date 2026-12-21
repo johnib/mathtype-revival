@@ -49,7 +49,9 @@ told: [PRIVACY.md](../PRIVACY.md#telemetry). Every name and value:
 
 | Setting | Where | Effect |
 |---|---|---|
-| `MTRHoneycombIngestKey` | `Info.plist`, written by the release workflow from a secret (#326) | The built-in destination. No key: nothing can be sent (forks, `swift build`, CI). |
+| `MTRHoneycombIngestKey` | `Info.plist`, written by `scripts/telemetry-plist.sh` from `MTR_HONEYCOMB_INGEST_KEY` (#326) | The built-in destination. No key: nothing can be sent (forks, `swift build`, CI, Homebrew from source). |
+| `MTRChannel` | `Info.plist`, from `MTR_CHANNEL` (`release` or `dev`, default `dev`) | Which environment the build reports to (`deployment.environment.name`). |
+| `MTRGitCommit` | `Info.plist`, from `git rev-parse --short HEAD` | The build's commit (`mtr.commit`). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | environment | Send to this OTLP/HTTP endpoint instead. The built-in key is then not sent. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | environment | `k1=v1,k2=v2` (percent-encoded values): the headers for that endpoint. |
 | `OTEL_SDK_DISABLED=true` | environment | Off (only the value `true`, any case). |
@@ -70,6 +72,35 @@ a test scans the tracked files for `hcaik_…` and `x-honeycomb-team=<value>`.
 at 100 items, after a wake and at quit (2 s at most); retries after a transport error, 429 or 5xx
 from 60 s, doubling up to 6 h, with jitter (`Retry-After` wins); 401 or 403 stops sending and
 clears the queue until the app version changes (deleting the key is the remote off switch).
+
+## The key at build time (#326)
+
+`scripts/bundle.sh` calls `scripts/telemetry-plist.sh`, which writes `MTRGitCommit`,
+`MTRChannel` and, only when `MTR_HONEYCOMB_INGEST_KEY` is set, `MTRHoneycombIngestKey`. The key
+goes to `PlistBuddy` through a temporary file (mode 600), never on a command line, and is never
+printed. A `release` channel with no key prints one warning and ships with telemetry off;
+with `MTR_REQUIRE_TELEMETRY_KEY=1` it stops instead. The flag is off until the Honeycomb key
+exists (#307); the release workflow sets it once #307 is done, so no release can then go out
+without the key. `scripts/tests/telemetry-plist-test.sh` checks this with a made-up key.
+
+- **Release builds:** the release workflow (#275) passes `secrets.HONEYCOMB_INGEST_KEY` from the
+  protected GitHub environment `release` as `MTR_HONEYCOMB_INGEST_KEY`, and sets
+  `MTR_CHANNEL=release` and (after #307) `MTR_REQUIRE_TELEMETRY_KEY=1`. The release job runs only when `github.repository` is the owner's
+  repository, so forks never get the secret. GitHub masks the secret in the log. Check that a
+  release has the key without printing it: `plutil -extract MTRHoneycombIngestKey raw <app>/Contents/Info.plist >/dev/null && echo present`.
+- **The owner's dev builds:** load the dev environment's key from `.env` (ignored by git), for
+  example `set -a; . ./.env; set +a; scripts/bundle.sh`. They report to `<slug>-dev`.
+- **Everyone else:** no key, so the app sends nothing. `swift test` sees no key and gets
+  `NoopSink` (`TelemetrySetupTests`).
+
+**Rotating the key** (each release, or when a key leaks):
+
+1. Make a new ingest key in Honeycomb, in the same environment, without the permission to create
+   datasets.
+2. Put it in the `HONEYCOMB_INGEST_KEY` secret of the `release` environment.
+3. Make a release: new versions send with the new key.
+4. Delete the old key when the versions that carry it may stop sending. A deleted key gets 401
+   or 403, and the app then stops sending until its next version.
 
 ## Environments and volume
 

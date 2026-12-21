@@ -154,3 +154,27 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
     }
     #expect(hits.isEmpty, "\(hits)")
 }
+
+// #326: forks, `swift build`, CI and `swift test` have no key in the plist, so the gate is
+// closed and the sink sends nothing.
+
+@Test func aBuildWithoutTheKeyHasNoDestinationAndSendsNothing() {
+    // The plist as scripts/telemetry-plist.sh writes it without MTR_HONEYCOMB_INGEST_KEY.
+    let info: [String: Any] = ["CFBundleShortVersionString": "0.2.0", "MTRGitCommit": "abc1234", "MTRChannel": "dev"]
+    let config = TelemetryConfig(info: info, env: [:])
+    #expect(!config.hasDestination)
+    #expect(config.headers.isEmpty)
+    let off = SendGate.offReasons(config: config, env: [:], disabledDefault: false, underTest: false, consent: true)
+    #expect(off == [.noDestination], "even with consent, no key means nothing is sent")
+    #expect(BuildInfo(info: info).channel == .dev)
+}
+
+@Test func swiftTestSeesNoKeyAndGetsTheNoopSink() {
+    let (d, dir) = freshDefaults()
+    defer { cleanUp(d, dir) }
+    let off = Telemetry.install(info: Bundle.main.infoDictionary ?? [:], env: ProcessInfo.processInfo.environment,
+                                defaults: d)
+    #expect(off.contains(.underTest))
+    #expect((Bundle.main.infoDictionary?["MTRHoneycombIngestKey"] as? String) == nil)
+    #expect(Telemetry.sink is NoopSink)
+}
