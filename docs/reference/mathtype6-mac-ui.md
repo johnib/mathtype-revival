@@ -399,6 +399,7 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 16 | Align At = / Align At . (#164) | Split before the first relation symbol not inside a template (=, <, ≤…), or before the first "."; a line without one ends at the alignment point (`Slot.alignmentSplit`) | MathType 7 "relation align" / "decimal align" docs; the no-split rule is ours |
 | 17 | Align At Top / Bottom (#164) | Top: the first line's baseline on the baseline; Bottom: the last line's (`M4Layout.grid`) | MathType 7 docs; LaTeX `array[t]` / `[b]` mean the same |
 | 18 | Matrix partition lines (#164) | Only between cells (no outer border); dashed = dashes of 4 line widths with gaps of 2, dotted = squares with gaps of 2 (`M4Layout.lineRects`) | DL7 picture shows lines between cells; dash lengths are ours |
+| 19 | Format > Color menu (#164) | Black, Red, Green, Blue, Cyan, Magenta, Yellow as pure RGB (#000000, #FF0000, #00FF00, …), then Other… (`ColorMenu.colors`). No Edit Color Menu… | MN7 lists the basic colors, no values |
 
 ### Screenshots to take on the 6.7h machine
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.

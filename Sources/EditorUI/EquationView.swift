@@ -271,6 +271,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// from the given values. Nil: cancelled. Tests replace it; the default shows `MatrixDialog`.
     public var matrixPrompt: (MatrixSpec) -> MatrixSpec? = { MatrixDialog.run($0) }
 
+    /// Asks for a color (Format > Color > Other…), starting from the given one (nil: black).
+    /// Nil: cancelled. Tests replace it; the default shows `ColorMenu.run`.
+    public var colorPrompt: (EquationColor?) -> EquationColor? = { ColorMenu.run($0) }
+
     /// Asks for the length of a variable-size row or column (true: row), starting from `length`.
     /// Nil: cancelled. Tests replace it; the default shows `MatrixDialog.runVector`.
     public var vectorLengthPrompt: (_ row: Bool, _ length: Int) -> Int? = {
@@ -453,6 +457,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let ok = validateStyleSize(item) { return ok }
+        if let ok = validateColor(item) { return ok }
         if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
         if let ok = validateEditMenu(item) { return ok }
         if item.action == #selector(undo(_:)) { return state.canUndo }

@@ -145,6 +145,7 @@ public enum MainMenu {
         m.addItem(withTitle: "Align At Center", action: #selector(EquationView.alignAtCenter(_:)), keyEquivalent: "")
         m.addItem(withTitle: "Align At Bottom", action: #selector(EquationView.alignAtBottom(_:)), keyEquivalent: "")
         m.addItem(.separator())
+        m.addItem(submenuItem(ColorMenu.menu(), title: ColorMenu.title))
         let matrix = NSMenu(title: "Matrix")
         for (title, action) in matrixItems { matrix.addItem(withTitle: title, action: action, keyEquivalent: "") }
         matrix.insertItem(.separator(), at: 4)

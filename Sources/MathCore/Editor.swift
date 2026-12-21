@@ -351,6 +351,9 @@ public struct EditorState: Equatable, Sendable {
     private mutating func insertTemplate(_ kind: TemplateKind) {
         let size = currentSlot.size
         var t = Template(kind, in: size)
+        // Typing in a color (Format > Color): the template and what is typed in it take it (#164).
+        let color = selection == nil ? typingAttributes.color : nil
+        t.color = color
         let at: Int
         if let r = selection {
             var first = Slot(items: Array(currentSlot.items[r]))
@@ -372,6 +375,7 @@ public struct EditorState: Equatable, Sendable {
         } else {
             cursor = Cursor(path: base.appending(item: at, slot: 0), index: t.slots[0].items.count)
         }
+        if let color { typingOverride = TypingAttributes(color: color) }
     }
 
     // MARK: Piles

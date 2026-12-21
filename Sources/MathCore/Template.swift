@@ -482,6 +482,9 @@ public struct Template: Equatable, Sendable {
     /// between rows i and i+1. Empty: no lines (#164).
     public var columnLines: [MatrixLine] = []
     public var rowLines: [MatrixLine] = []
+    /// Format > Color of the template's own parts: bars, fences, radical signs, lines (#164).
+    /// Nil: black. The characters in its slots have their own color.
+    public var color: EquationColor?
 
     public init(kind: TemplateKind, slots: [Slot], alignments: [HAlignment] = [],
                 verticalAlignment: VAlignment = .center, rowAlignments: [RowAlignment] = [],
@@ -605,7 +608,7 @@ public struct Template: Equatable, Sendable {
 extension Template: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, slots, open, close, `operator`, limits, bar, accent, arrow, labels, rows, columns, sides, align, scripts
-        case valign, rowAlign, equalColumns, equalRows, columnLines, rowLines
+        case valign, rowAlign, equalColumns, equalRows, columnLines, rowLines, color
     }
 
     public init(from decoder: Decoder) throws {
@@ -654,6 +657,7 @@ extension Template: Codable {
         equalRowHeights = try c.decodeIfPresent(Bool.self, forKey: .equalRows) ?? false
         columnLines = try c.decodeIfPresent([MatrixLine].self, forKey: .columnLines) ?? []
         rowLines = try c.decodeIfPresent([MatrixLine].self, forKey: .rowLines) ?? []
+        color = try c.decodeIfPresent(EquationColor.self, forKey: .color)
         guard kind.accepts(slotCount: slots.count) else {
             throw DecodingError.dataCorruptedError(forKey: .slots, in: c,
                                                    debugDescription: "\(name) cannot have \(slots.count) slots")
@@ -691,6 +695,7 @@ extension Template: Codable {
         if equalRowHeights { try c.encode(true, forKey: .equalRows) }
         if !columnLines.isEmpty { try c.encode(columnLines, forKey: .columnLines) }
         if !rowLines.isEmpty { try c.encode(rowLines, forKey: .rowLines) }
+        try c.encodeIfPresent(color, forKey: .color)
     }
 }
 

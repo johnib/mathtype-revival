@@ -79,7 +79,7 @@ public enum MathMLWriter {
             case .template(let t):
                 // Piles and aligned matrices write their cells themselves, once each (#164).
                 if let table = alignedTable(t) {
-                    out.append(table)
+                    out.append(colored(table, t.color))
                     i += 1
                     continue
                 }
@@ -93,40 +93,41 @@ public enum MathMLWriter {
                     out.append(render(t.kind, base, slots))
                     if apply { out.append(applyFunction) }
                 } else {
-                    out.append(render(t.kind, nil, slots))
+                    out.append(colored(render(t.kind, nil, slots), t.color))
                 }
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
                 if style == .function {
                     var name = ""
-                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function {
+                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function, d.color == c.color {
                         name.unicodeScalars.append(d.scalar)
                         i += 1
                         if resolved[i - 1].endsFunction { break }
                     }
-                    out.append("<mi>\(escape(name))</mi>")
+                    out.append(colored("<mi>\(escape(name))</mi>", c.color))
                     out.append(applyFunction)
                 } else if style == .number {
                     var run = ""
-                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .number {
+                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .number, d.color == c.color {
                         run.unicodeScalars.append(d.scalar)
                         i += 1
                     }
-                    out.append("<mn>\(escape(run))</mn>")
+                    out.append(colored("<mn>\(escape(run))</mn>", c.color))
                 } else if let width = spaceWidths[c.scalar] {
                     // MathType spaces are Text style; write them as mspace (#90).
                     out.append("<mspace width=\"\(width)\"/>")
                     i += 1
                 } else if c.style == .text {
                     var run = ""
-                    while i < slot.items.count, let d = slot.items[i].char, d.style == .text, spaceWidths[d.scalar] == nil {
+                    while i < slot.items.count, let d = slot.items[i].char, d.style == .text, spaceWidths[d.scalar] == nil,
+                          d.color == c.color {
                         run.unicodeScalars.append(d.scalar)
                         i += 1
                     }
-                    out.append("<mtext>\(escape(run))</mtext>")
+                    out.append(colored("<mtext>\(escape(run))</mtext>", c.color))
                 } else {
-                    out.append(embellished(element(for: c.scalar, style: style), c.embellishments))
+                    out.append(colored(embellished(element(for: c.scalar, style: style), c.embellishments), c.color))
                     i += 1
                 }
             }
@@ -188,6 +189,12 @@ public enum MathMLWriter {
         }
         let rows = stride(from: 0, to: cells.count, by: columns).map { "<mtr>" + cells[$0..<min($0 + columns, cells.count)].joined() + "</mtr>" }
         return "<mtable columnalign=\"\(names.joined(separator: " "))\"\(attrs)>" + rows.joined() + "</mtable>"
+    }
+
+    /// Format > Color (#164): `mathcolor` on the element's first tag. No color: as it is.
+    static func colored(_ node: String, _ color: EquationColor?) -> String {
+        guard let color, node.hasPrefix("<"), let end = node.firstIndex(where: { $0 == ">" || $0 == "/" }) else { return node }
+        return String(node[..<end]) + " mathcolor=\"\(color.hex)\"" + String(node[end...])
     }
 
     static func render(_ kind: TemplateKind, _ base: String?, _ slots: [String]) -> String {
