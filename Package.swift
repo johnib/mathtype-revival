@@ -27,7 +27,8 @@ let package = Package(
         .testTarget(name: "EditorUITests", dependencies: ["EditorUI", "Diagnostics"]),
         // Seeded property and fuzz tests over the model, layout and export.
         .testTarget(name: "PropertyTests", dependencies: ["MathCore", "MathLayout", "MathExport"]),
-        .testTarget(name: "TelemetryTests", dependencies: ["Telemetry", "Diagnostics"]),
+        // The OTLP bodies' golden files are read by path (#filePath).
+        .testTarget(name: "TelemetryTests", dependencies: ["Telemetry", "Diagnostics"], exclude: ["Fixtures"]),
         .testTarget(name: "PagesBridgeTests",
                     dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI", "Diagnostics"]),
         // Runs the built mtr binary; the dependency makes `swift test` build it first.
