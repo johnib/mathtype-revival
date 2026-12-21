@@ -151,7 +151,22 @@ public final class EditorSettings {
         public var parts: Set<ToolbarPart> = Set(ToolbarPart.allCases)
         public var toolbar = true
         public var ruler = true
+        /// View > Show All and View > Show Nesting (#220); off by default.
+        public var showAll = false
+        public var showNesting = false
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case parts, toolbar, ruler, showAll, showNesting }
+
+        /// A key that an older version did not write keeps its default.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            parts = try c.decodeIfPresent(Set<ToolbarPart>.self, forKey: .parts) ?? Set(ToolbarPart.allCases)
+            toolbar = try c.decodeIfPresent(Bool.self, forKey: .toolbar) ?? true
+            ruler = try c.decodeIfPresent(Bool.self, forKey: .ruler) ?? true
+            showAll = try c.decodeIfPresent(Bool.self, forKey: .showAll) ?? false
+            showNesting = try c.decodeIfPresent(Bool.self, forKey: .showNesting) ?? false
+        }
     }
 
     /// The tab of the tabbed bars in front (0 = Algebra), kept for the next equation (#172).

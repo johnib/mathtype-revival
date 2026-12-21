@@ -400,6 +400,7 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 17 | Align At Top / Bottom (#164) | Top: the first line's baseline on the baseline; Bottom: the last line's (`M4Layout.grid`) | MathType 7 docs; LaTeX `array[t]` / `[b]` mean the same |
 | 18 | Matrix partition lines (#164) | Only between cells (no outer border); dashed = dashes of 4 line widths with gaps of 2, dotted = squares with gaps of 2 (`M4Layout.lineRects`) | DL7 picture shows lines between cells; dash lengths are ours |
 | 19 | Format > Color menu (#164) | Black, Red, Green, Blue, Cyan, Magenta, Yellow as pure RGB (#000000, #FF0000, #00FF00, …), then Other… (`ColorMenu.colors`). No Edit Color Menu… | MN7 lists the basic colors, no values |
+| 22 | View > Show All / Show Nesting look (#220) | Show All: each MathType space gets a gray box as wide as the space, half the line's ascent high (a zero space: a gray line). Show Nesting: each slot but the top one gets a 10% gray fill with a darker top and left edge, so nested slots are darker. Both kept for the next equation (`Renderer.draw`) | MN7 says what they show (spaces, tabs, alignment marks; gray recessed slot backgrounds) but not the shapes |
 
 ### Screenshots to take on the 6.7h machine
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.

@@ -76,7 +76,9 @@ insertion point in view.
 View > Symbol Palettes (Cmd+Option+K), Template Palettes (Cmd+Option+T), Small Bar (Cmd+Option+F),
 Large Tabbed Bar (Cmd+Option+L) and Small Tabbed Bar (Cmd+Option+S) show or hide each toolbar row.
 View > Toolbar (Cmd+Option+B) hides the whole toolbar, View > Ruler (Cmd+Option+R) the ruler. The
-app keeps these for the next equation.
+app keeps these for the next equation. View > Show All (Shift+Cmd+Y) marks the MathType spaces
+(thin, thick, em…) with gray boxes; View > Show Nesting (Shift+Cmd+N) gives each slot a gray
+background, darker for deeper slots. Neither shows in the picture put in Pages.
 
 Style > Define, Size > Define and Format > Define Spacing open beside the editor, so Apply shows
 its effect on the equation. With "Use for new equations" off, the change is for this equation only.

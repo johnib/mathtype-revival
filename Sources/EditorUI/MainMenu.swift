@@ -75,6 +75,13 @@ public enum MainMenu {
         }
         zoom.addItem(withTitle: otherZoomTitle, action: #selector(EditorWindowController.otherZoom(_:)), keyEquivalent: "")
         m.addItem(submenuItem(zoom, title: zoomTitle))
+        // Show All (Shift+Cmd+Y) and Show Nesting (Shift+Cmd+N), after Zoom (MN7, #220).
+        let all = m.addItem(withTitle: showAllTitle, action: #selector(EditorWindowController.toggleShowAll(_:)),
+                            keyEquivalent: "y")
+        all.keyEquivalentModifierMask = [.command, .shift]
+        let nesting = m.addItem(withTitle: showNestingTitle, action: #selector(EditorWindowController.toggleShowNesting(_:)),
+                                keyEquivalent: "n")
+        nesting.keyEquivalentModifierMask = [.command, .shift]
         // The toolbar parts, the whole toolbar and the ruler, with Cmd+Option keys (#159).
         m.addItem(.separator())
         for (i, part) in ToolbarPart.allCases.enumerated() {
@@ -92,6 +99,8 @@ public enum MainMenu {
         return m
     }
 
+    public static let showAllTitle = "Show All"
+    public static let showNestingTitle = "Show Nesting"
     public static let toolbarTitle = "Toolbar"
     public static let rulerTitle = "Ruler"
 
