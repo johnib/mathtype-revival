@@ -20,11 +20,8 @@ BUILD_NUMBER=${BUILD_NUMBER:-$(git rev-list --count HEAD)}
 APP_NAME=$(sed -n 's/.*static let name = "\(.*\)".*/\1/p' Sources/EditorUI/AppInfo.swift)
 [ -n "$APP_NAME" ] || { echo "bundle.sh: cannot read AppInfo.name" >&2; exit 1; }
 
-# Not a pipe into grep -q: with pipefail, grep's early exit can fail `security` (SIGPIPE).
-if [ -n "${DEVELOPER_ID:-}" ]; then
-    grep -qF "\"$DEVELOPER_ID\"" <<< "$(security find-identity -v -p codesigning)" \
-        || { echo "bundle.sh: DEVELOPER_ID \"$DEVELOPER_ID\" is not a valid signing identity in the keychain" >&2; exit 1; }
-fi
+# Before the build, so a missing Developer ID stops at once.
+SIGN_IDENTITY=$(scripts/signing-identity.sh)
 
 swift build -c release --product "$PRODUCT"
 swift build -c release --product mtr
@@ -63,17 +60,16 @@ PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 # The nested mtr is signed first, then the app around it.
 sign() { codesign --force "$@" "$APP/Contents/MacOS/mtr" && codesign --force "$@" "$APP"; }
-LOCAL_IDENTITY="MathType Revival Local Signing"
 if [ -n "${DEVELOPER_ID:-}" ]; then
     # A public release (scripts/release.sh): Developer ID, hardened runtime, secure timestamp.
-    sign --sign "$DEVELOPER_ID" --options runtime --timestamp
-    echo "signed with \"$DEVELOPER_ID\" (hardened runtime)"
-elif grep -qF "\"$LOCAL_IDENTITY\"" <<< "$(security find-identity -p codesigning)"; then
-    sign --sign "$LOCAL_IDENTITY" --timestamp=none
-    echo "signed with \"$LOCAL_IDENTITY\""
+    sign --sign "$SIGN_IDENTITY" --options runtime --timestamp
+    echo "signed with \"$SIGN_IDENTITY\" (hardened runtime)"
+elif [ "$SIGN_IDENTITY" != "-" ]; then
+    sign --sign "$SIGN_IDENTITY" --timestamp=none
+    echo "signed with \"$SIGN_IDENTITY\""
 else
     sign --sign - --timestamp=none
-    echo "signed ad-hoc (no \"$LOCAL_IDENTITY\" identity; Accessibility must be allowed again after each build)"
+    echo "signed ad-hoc (no local signing identity; Accessibility must be allowed again after each build)"
 fi
 codesign --verify --strict --deep "$APP"
 echo "built $APP ($APP_NAME $VERSION, build $BUILD_NUMBER)"
