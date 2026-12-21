@@ -1181,3 +1181,20 @@ private final class PendingAwareSelection: SelectionReading {
     try await f.host.removeEquation()
     #expect(f.keys.sent.isEmpty)
 }
+
+/// #181: the hold starts when the editor says a commit is coming (before Pages gets the
+/// front), and a removal with nothing to remove still releases it.
+@MainActor
+@Test func theHoldStartsAtWillCommitAndIsAlwaysReleased() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.willCommit()
+    #expect(f.hold.events == ["hold@0"])
+    try await f.host.removeEquation() // a new equation never went in: nothing to remove
+    #expect(f.hold.events.last?.hasPrefix("release") == true)
+    f.hold.events = []
+    f.host.isTrusted = { false }
+    f.host.willCommit()
+    await #expect(throws: PagesBridgeError.noAccessibilityPermission) { try await f.host.commit(pdf("x")) }
+    #expect(f.hold.events.last?.hasPrefix("release") == true)
+}

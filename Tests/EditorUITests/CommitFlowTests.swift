@@ -121,4 +121,31 @@ final class FailingHost: EquationHost {
     await c.commitTask?.value
     #expect(busyDuringError == [false, false])
 }
+
+/// #181: a key typed in the same instant as Cmd+W went before the equation or was lost: the
+/// close gives Pages the front (onClose) before the commit starts holding the keys. The host
+/// hears about the commit first, so it can hold the keys before Pages gets them.
+@MainActor
+@Test func theHostHearsOfTheCommitBeforeTheCloseGivesPagesTheFront() async {
+    final class OrderHost: EquationHost {
+        var log: [String] = []
+        var returnTitle: String { "Close and Return to Test" }
+        let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+        func load() -> Equation? { nil }
+        func willCommit() { log.append("willCommit") }
+        func commit(_ pdf: EquationPDF) async throws { log.append("commit") }
+        func removeEquation() async throws { log.append("remove") }
+    }
+    let host = OrderHost()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host)
+    c.onClose = { _ in host.log.append("close") }
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.updateHost(nil)
+    await c.commitTask?.value
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+    #expect(host.log == ["willCommit", "commit", "willCommit", "close", "commit"])
+}
 }

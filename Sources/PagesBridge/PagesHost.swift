@@ -111,12 +111,13 @@ public final class PagesHost: EquationHost {
     public func load() -> Equation? { original }
 
     public func commit(_ pdf: EquationPDF) async throws {
-        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
-        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // Keys typed during the commit go in after it, at the caret after the picture (#96).
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
+        // Also on the early errors: willCommit may have started the hold (#181).
         keyboardHold.hold()
         defer { keyboardHold.release() }
+        guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
+        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         var t = StepTimes()
         defer { log?("commit times (ms): \(t)") }
         let pb = pasteboard
@@ -280,12 +281,17 @@ public final class PagesHost: EquationHost {
     /// (`.lastInsert`) Shift+Left and a Cmd+C check, then Backspace; edit again: Backspace on
     /// the selected picture. If the caret moved since Update, or there is no picture of ours
     /// (`.caret`), nothing is deleted.
+    /// Holds the user's keys from the Cmd+W (or Update) on: the close gives Pages the front
+    /// before the commit task runs, and a key typed in that moment went in before the picture or
+    /// was lost (#181). The commit or removal releases it.
+    public func willCommit() { keyboardHold.hold() }
+
     public func removeEquation() async throws {
+        keyboardHold.hold()
+        defer { keyboardHold.release() }
         guard target != .caret else { return }
         guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        keyboardHold.hold()
-        defer { keyboardHold.release() }
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
