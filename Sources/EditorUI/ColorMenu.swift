@@ -367,6 +367,8 @@ public enum AppAlert {
     public static func make() -> NSAlert {
         let a = NSAlert()
         a.icon = StatusIcon.bundleAppIcon()
+        // One Cmd+Z undoes one edit in the alert's fields (#382).
+        ModalUndo.install()
         return a
     }
 }
