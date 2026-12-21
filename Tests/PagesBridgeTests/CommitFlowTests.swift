@@ -1077,13 +1077,13 @@ private final class BusySelection: SelectionReading {
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
     let reader = BusySelection(busy: 3, then: false)
-    let start = ContinuousClock.now
+    // A long read deadline: a loaded machine may not reach the 4th read in 0.6 s (#254). No
+    // Cmd+C is what kept the open from waiting the copy timeout.
     let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: reader,
-                                                 isTrusted: true, copyTimeout: 1.0)
+                                                 isTrusted: true, copyTimeout: 1.0, selectionTimeout: 60)
     #expect(host == nil)
     #expect(!keys.sent.contains(.copy))
     #expect(reader.reads == 4)
-    #expect(ContinuousClock.now - start < .milliseconds(800))
 }
 
 /// #168: keys typed between Cmd+E and the editor window are held for the editor, shortcuts
@@ -1107,6 +1107,14 @@ private final class BusySelection: SelectionReading {
     #expect(beeps == 0)
 }
 
+/// Waits until `done`, for at most `seconds`: a timer's end on a loaded machine, without a
+/// fixed sleep that it may outlast (#254).
+@MainActor
+private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
+    let end = ContinuousClock.now + .seconds(seconds)
+    while !done(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+}
+
 /// #204: the open hold was released 3 s after Cmd+E, whatever the open did. The edit-again
 /// read (up to 3.6 s) or a running commit that Cmd+E waits for were still going: the keys went
 /// into Pages there (over the selected equation, or between the commit's keys). The hold now
@@ -1116,12 +1124,12 @@ private final class BusySelection: SelectionReading {
     let hold = FakeHold()
     let open = OpenKeyHold(hold)
     open.afterOpen = 0.05
-    open.limit = 5
+    open.limit = 600 // never reached here
     open.begin()
     try await Task.sleep(for: .milliseconds(300)) // the read, or the commit, still runs
     #expect(hold.events == ["hold@-1"])
     open.opened() // the editor is shown; its window never became key
-    try await Task.sleep(for: .milliseconds(300))
+    try await waitUntil { !open.isHolding }
     #expect(hold.events == ["hold@-1", "release@-1"])
     // The editor window is key (or the open failed): released at once, and only once.
     hold.events = []
@@ -1136,10 +1144,10 @@ private final class BusySelection: SelectionReading {
 @Test func theOpenHoldEndsAtItsLimit() async throws {
     let hold = FakeHold()
     let open = OpenKeyHold(hold)
-    open.afterOpen = 5
+    open.afterOpen = 600 // never started: the open does not end
     open.limit = 0.1
     open.begin()
-    try await Task.sleep(for: .milliseconds(400))
+    try await waitUntil { !open.isHolding }
     #expect(hold.events == ["hold@-1", "release@-1"])
     #expect(!open.isHolding)
 }
@@ -1347,15 +1355,16 @@ private final class PendingAwareSelection: SelectionReading {
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
     let reader = BusySelection(busy: 1_000_000, then: false)
-    let start = ContinuousClock.now
     let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: reader,
-                                                 isTrusted: true)
+                                                 isTrusted: true, selectionTimeout: 0.1)
     // A new equation (no original), marked: the selection is not known (#178).
     #expect(host?.original == nil)
     #expect(host?.target == .caret)
     #expect(host?.selectionUnknown == true)
     #expect(keys.sent.isEmpty)
-    #expect(ContinuousClock.now - start < .milliseconds(900))
+    // The reads stop at the deadline: at least 20 ms between two, so at most 6 in 0.1 s. A
+    // count, not the time taken, which a loaded machine stretches (#254).
+    #expect(reader.reads <= 6)
 }
 
 /// #178: the open could not read the selection (Pages busy) and made a new equation. Maybe a
