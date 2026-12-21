@@ -1268,3 +1268,18 @@ final class FakeDialogs: DialogReading {
     #expect(reads > 20)
     #expect(f.keys.sent.contains(.paste))
 }
+
+/// #188 follow-up (seen on screen): a new equation while the user has text selected in Pages.
+/// No key of ours changes that selection, so there is no caret to wait for: the paste goes
+/// on at once (it replaces the selected text), not after an 8 s wait and an error.
+@MainActor
+@Test func aNewEquationOverTheUsersSelectionDoesNotWaitForACaret() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 3
+    f.selection.selected = true // the user's text is selected
+    let start = ContinuousClock.now
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent == commitKeys)
+    #expect(ContinuousClock.now - start < .seconds(2))
+}

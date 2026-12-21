@@ -129,14 +129,21 @@ public final class PagesHost: EquationHost {
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
         t.mark("front")
+        // Keys that change the selection before the paste: the old picture's select or
+        // delete (any target but a caret), or the Right past an unknown selection. Only then
+        // is a caret expected.
+        let replacing = target != .caret
         try await selectTarget()
         t.mark("select")
         try await deleteSelection()
-        try await keepAnUnknownSelection()
+        let movedPast = try await keepAnUnknownSelection()
+        let movedSelection = replacing || movedPast
         // A caret: the old picture is gone, or there was none. Pages still busy with those
         // keys: stop, nothing pasted. Going on put the paste and the shift on the old
         // selection, and the edit was lost without a word (#188).
-        guard try await waitForSelection(false) != false else {
+        // A new equation over the user's own selection (text) keeps it: the paste replaces
+        // it, there is no caret to wait for.
+        if movedSelection, try await waitForSelection(false) == false {
             target = .caret
             throw PagesBridgeError.keysNotHandled
         }
@@ -236,8 +243,10 @@ public final class PagesHost: EquationHost {
     /// The open could not read the selection (#178): read it now. A selection stays: Right
     /// puts the caret after it and the equation goes in there. No answer at all: nothing is
     /// pasted (`noCopyAnswer`), the equation stays in the editor.
-    func keepAnUnknownSelection() async throws {
-        guard selectionUnknown, target == .caret else { return }
+    /// True when it sent Right.
+    @discardableResult
+    func keepAnUnknownSelection() async throws -> Bool {
+        guard selectionUnknown, target == .caret else { return false }
         let pid = app.processIdentifier
         let end = ContinuousClock.now + .seconds(lateCopyTimeout)
         var selected = selection.hasSelection(pid: pid)
@@ -249,6 +258,8 @@ public final class PagesHost: EquationHost {
         case true?:
             log?("a selection the open could not read: insert after it, nothing replaced")
             try keys.send(.right)
+            selectionUnknown = false
+            return true
         case false?:
             break
         case nil:
@@ -258,6 +269,7 @@ public final class PagesHost: EquationHost {
             }
         }
         selectionUnknown = false
+        return false
     }
 
     /// `.selection`: Right, then Backspace for each selected character, from the caret.
