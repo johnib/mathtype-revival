@@ -140,8 +140,11 @@ public final class KeyboardHold: @unchecked Sendable {
     /// Cmd+E presses that started a hold; the hot key handler takes the last one.
     private var hotKeyHolds = 0
     /// A hold the tap started that the hot key handler has not taken by then ends: the hot
-    /// key did not come (turned off just then), the keys go on to the front app.
+    /// key did not come (turned off just then), the keys go on to the front app. Only time the
+    /// main thread was free counts: the handler runs there too, after a commit's AX wait (#240).
     public var unclaimedAfter: TimeInterval = 1
+    /// The clock for that count (tests move it to stand for a blocked main thread).
+    @MainActor var now: () -> ContinuousClock.Instant = { .now }
     /// Key log (the app writes it to its log). Set once at launch.
     nonisolated(unsafe) public static var trace: (@Sendable (String) -> Void)?
     private var keepAppKeys = false
@@ -350,8 +353,8 @@ public final class KeyboardHold: @unchecked Sendable {
         // event passes.
         if type == .keyDown, !OwnEvents.isOurs(event), Self.isHotKey(event), let n = startAtHotKey() {
             DispatchQueue.main.async { Self.trace?("key hold: on at the Cmd+E press") }
-            DispatchQueue.main.asyncAfter(deadline: .now() + unclaimedAfter) { [weak self] in
-                MainActor.assumeIsolated { self?.endUnclaimed(n) }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.endUnclaimed(n, free: 0) }
             }
             return Unmanaged.passUnretained(event)
         }
@@ -380,12 +383,27 @@ public final class KeyboardHold: @unchecked Sendable {
         }
     }
 
-    /// The hold that Cmd+E press `n` started, if the hot key handler never took it.
+    /// The hold that Cmd+E press `n` started, if the hot key handler never took it in
+    /// `unclaimedAfter` of free main-thread time (`free` so far). Counted in short steps: a step
+    /// that comes late means the main thread was blocked (a commit's AX wait), and the hot key
+    /// event may be waiting behind it, so the count starts again (#240).
     @MainActor
-    private func endUnclaimed(_ n: Int) {
+    private func endUnclaimed(_ n: Int, free: TimeInterval) {
         guard lock.withLock({ holding && depth == 0 && hotKeyHolds == n }) else { return }
-        Self.trace?("key hold: Cmd+E hold not taken by the hot key")
-        release()
+        if free >= unclaimedAfter {
+            Self.trace?("key hold: Cmd+E hold not taken by the hot key")
+            release()
+            return
+        }
+        let step = min(0.1, unclaimedAfter / 2)
+        let start = now()
+        DispatchQueue.main.asyncAfter(deadline: .now() + step) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let took = (self.now() - start) / .seconds(1)
+                self.endUnclaimed(n, free: took > step + 0.1 ? 0 : free + took)
+            }
+        }
     }
 
     /// What the tap does with `event`.

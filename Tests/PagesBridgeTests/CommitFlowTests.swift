@@ -1221,7 +1221,7 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     let x = try keyDown(kVK_ANSI_X, "x")
     _ = hold.handle(.keyDown, try keyDown(kVK_ANSI_E, "e", .maskCommand))
     #expect(hold.handle(.keyDown, x) == nil)
-    try await Task.sleep(for: .milliseconds(400))
+    try await waitUntil { !replayed.isEmpty }
     #expect(replayed.map(\.text) == ["x"])
     #expect(hold.handle(.keyDown, x) != nil)
 }
@@ -1270,6 +1270,40 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     front = 42
     hold.noteFront(front)
     #expect(hold.decide(.keyDown, x) == .keep)
+}
+
+/// #240: a Cmd+E right after Close and Return. The commit blocked the main thread (AX waits
+/// sleep on it) longer than `unclaimedAfter`; when it was free, the timer ran before the hot
+/// key handler and let the keys go into Pages in the middle of the commit. Only time the main
+/// thread was free counts. (The clock jumps here for the blocked time: a real block slows the
+/// other tests, which run at the same time.)
+@MainActor
+@Test func theUnclaimedTimeCountsOnlyWhileTheMainThreadIsFree() async throws {
+    let hold = KeyboardHold.forOpen()
+    hold.unclaimedAfter = 0.3
+    // While blocked, each look at the clock is 0.4 s on: every step comes late.
+    var blocked = false
+    var jump: Duration = .zero
+    hold.now = {
+        if blocked { jump += .milliseconds(400) }
+        return .now + jump
+    }
+    var replayed: [HeldKey] = []
+    hold.replay = { replayed += $0 }
+    hold.frontmost = { getpid() }
+    hold.beginArmed()
+    defer { hold.disarm() }
+    _ = hold.handle(.keyDown, try keyDown(kVK_ANSI_E, "e", .maskCommand)) // the tap starts the hold
+    #expect(hold.handle(.keyDown, try keyDown(kVK_ANSI_Y, "y")) == nil)  // kept for the editor
+    blocked = true // the commit's AX waits, on the main thread
+    try await Task.sleep(for: .milliseconds(450)) // past `unclaimedAfter`; the handler waits
+    blocked = false
+    // Still held for the hot key handler (it takes the hold over, as in
+    // theArmedOpenHoldStartsAtTheCmdEPressItself; no real tap here).
+    #expect(replayed.isEmpty)
+    #expect(hold.kept.map(\.text) == ["y"])
+    hold.release()
+    #expect(replayed.map(\.text) == ["y"])
 }
 
 /// #216: the open hold kept the keys of every app. Keys typed in another app during the open
