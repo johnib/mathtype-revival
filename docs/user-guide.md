@@ -214,6 +214,11 @@ the editor draws it as a minus and the exports write it as one.
 - Only Pages gets Cmd+E. Other apps keep their own Cmd+E. In other apps, choose New Equation in
   the menu bar icon, then Edit > Copy and paste.
 - The app cannot edit a native Pages equation (the fallback).
+- If Pages is too busy to answer Insert as Pages Equation, the app waits up to about 13 s,
+  then cancels Pages' Insert Equation dialog and shows "The equation may not be in the
+  document". Pages can still put the native equation in after that. Look at the text before
+  you close the editor again: if the equation is there, close the editor with the equation
+  cleared (select all, Delete), else closing puts it in a second time, as a picture (#256).
 - Cmd+Z in Pages takes three steps to remove an inserted equation: the first undoes its
   baseline (the equation moves up), the second ("Undo Default Script") changes nothing you
   can see, the third removes it. The app sets the baseline with Format > Font > Baseline: Use
