@@ -7,8 +7,26 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+**Upgrade note:** this release is signed with a new certificate (SHA-1
+`55CA574DC094603EDECFA279965CA789D50E7574`). After the update, allow the app one more time in
+System Settings > Privacy & Security > Accessibility. Later releases keep this certificate, so
+they keep your permission.
+
+**Known gap:** Help > Report a Bug keeps your report on your Mac in this release. A later release
+sends the kept reports.
+
 ### Added
 
+- Help: the user guide inside the app, Help > Report a Bug and Help > Copy Diagnostics.
+- A welcome window on the first open, and Launch at Login in the menu bar menu.
+- Messages when Pages is missing and when Cmd+E cannot be registered.
+- Opt-in telemetry with a consent question and Preferences > Privacy (off by default; this
+  release has no telemetry key, so it sends nothing).
+- A designed app icon.
+- The editor opens where the last one was.
+- Keyboard route to the toolbar (Cmd+F5 to Cmd+F9, Cmd+F10 then a number).
 - `mtr` ships inside the app (`Contents/MacOS/mtr`), and the cask puts it on the PATH.
 - `mtr --version`, `mtr help`, and `mtr <command> -h`.
 - `mtr` man page and bash and zsh completions, linked by the cask; reference in `docs/mtr.md`.
@@ -35,6 +53,16 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- Right-to-left paragraphs (Hebrew): the equation sits on the baseline.
+- A PDF build error on close keeps the old picture in Pages.
+- A missing STIX Two Math font gives a message, not a crash.
+- The Debug menu is hidden in release builds.
+- Cmd+Y redoes, as in MathType 6. One Cmd+Z in a dialog field undoes only the last edit.
+- An equation keeps its own styles, sizes and spacing when you open it again, copy it or cut it.
+- A superscript after a big operator's operand, accent widths, pile parentheses, and colors in
+  LaTeX and MathML export.
+- Dialogs stay light in Dark Mode, and the status bar shows the style and size of the selection.
+- On a small screen, the Define dialogs keep clear of the editor's toolbar when there is room.
 - Cmd+E in Pages: the key hold, the open, the Update and Insert as Pages Equation are more
   reliable when Pages is slow, loses the front, or is relaunched.
 - Status bar shows one Color area; alerts carry the app icon; dialog controls fit.
@@ -43,5 +71,6 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/johnib/mathtype-revival/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/johnib/mathtype-revival/releases/tag/v0.1.0
