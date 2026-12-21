@@ -29,6 +29,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var fenceAlignmentPrompt: (FenceAlignment?, FenceDefaults) -> (FenceAlignment?, FenceDefaults)? = {
         FenceAlignmentDialog.run(current: $0, defaults: $1)
     }
+    /// View > Show All: MathType spaces drawn in gray (#220).
+    public var showAll = false { didSet { needsDisplay = true } }
+    /// View > Show Nesting: gray, recessed slot backgrounds (#220).
+    public var showNesting = false { didSet { needsDisplay = true } }
     /// Space from the window edge to the equation, in screen points.
     public var margin = CGPoint(x: 16, y: 16)
     public var layoutEngine = LinearLayout() { didSet { relayout() } }
@@ -188,7 +192,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         ctx.saveGState()
         ctx.translateBy(x: o.x, y: o.y)
         ctx.scaleBy(x: zoom, y: zoom)
-        Renderer.draw(row, in: ctx, at: .zero, showEmptySlots: true, emptySlotLineWidth: Double(1 / zoom))
+        Renderer.draw(row, in: ctx, at: .zero, showEmptySlots: true, emptySlotLineWidth: Double(1 / zoom),
+                      showSpaces: showAll, showNesting: showNesting)
         ctx.restoreGState()
         if caretVisible && isActiveFirstResponder && state.selection == nil {
             NSColor.black.setFill()

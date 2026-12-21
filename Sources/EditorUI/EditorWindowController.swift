@@ -81,6 +81,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView.layoutEngine = settings.layout
         equationView.zoom = settings.zoom
         equationView.fenceDefaults = settings.fenceDefaults
+        equationView.showAll = settings.workspace.showAll
+        equationView.showNesting = settings.workspace.showNesting
         equationScrollView = EquationScrollView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h),
                                                 equationView: equationView)
         equationScrollView.autoresizingMask = [.width, .height]
@@ -176,6 +178,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(defineStyles(_:)), #selector(defineSizes(_:)), #selector(defineSpacing(_:)),
         #selector(setZoomFromMenu(_:)), #selector(otherZoom(_:)),
         #selector(toggleToolbarPart(_:)), #selector(toggleToolbar(_:)), #selector(toggleRuler(_:)),
+        #selector(toggleShowAll(_:)), #selector(toggleShowNesting(_:)),
         #selector(loadFactoryPreferences(_:)), #selector(loadPreferencesForNewEquations(_:)),
         #selector(savePreferencesForNewEquations(_:)),
     ])
@@ -327,9 +330,26 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         setWorkspace(w)
     }
 
-    /// Shows the toolbar parts and the ruler of `workspace` and keeps it for the next window.
+    /// View > Show All (Shift+Cmd+Y): MathType spaces in gray, in the editor only (#220).
+    @objc public func toggleShowAll(_ sender: Any?) {
+        var w = settings.workspace
+        w.showAll.toggle()
+        setWorkspace(w)
+    }
+
+    /// View > Show Nesting (Shift+Cmd+N): gray, recessed slot backgrounds, in the editor only (#220).
+    @objc public func toggleShowNesting(_ sender: Any?) {
+        var w = settings.workspace
+        w.showNesting.toggle()
+        setWorkspace(w)
+    }
+
+    /// Shows the toolbar parts, the ruler and the Show modes of `workspace` and keeps it for the
+    /// next window.
     public func setWorkspace(_ workspace: EditorSettings.Workspace) {
         settings.setWorkspace(workspace)
+        equationView.showAll = workspace.showAll
+        equationView.showNesting = workspace.showNesting
         layoutChrome()
     }
 
@@ -412,6 +432,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             item.state = settings.workspace.toolbar ? .on : .off
         case #selector(toggleRuler(_:)):
             item.state = settings.workspace.ruler ? .on : .off
+        case #selector(toggleShowAll(_:)):
+            item.state = settings.workspace.showAll ? .on : .off
+        case #selector(toggleShowNesting(_:)):
+            item.state = settings.workspace.showNesting ? .on : .off
         default: break
         }
         return openDialog == nil

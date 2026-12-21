@@ -441,6 +441,7 @@ extension LinearLayout {
         if let w = MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
             x += w - p.runs[last].advance
             p.runs[last].advance = w
+            p.runs[last].isExplicitSpace = true
         }
         guard let mf else { p.width = x; p.inkOnBaselineIfNone(); return p }
         // Define Spacing, Prime height: primes move up by the change from the factory value (#157).

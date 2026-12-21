@@ -16,6 +16,8 @@ public struct GlyphRun: @unchecked Sendable {
     public var descent: Double
     /// Format > Color (#164). Nil: the drawing color (black).
     public var color: EquationColor?
+    /// A MathType space (zero, 1-pt, thin, thick, em): View > Show All marks it (#220).
+    public var isExplicitSpace = false
 }
 
 /// A filled rectangle: fraction bars and radical overbars.
