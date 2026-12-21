@@ -31,6 +31,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Called when a commit fails. After a failed Close and Return the window is open again
     /// with the equation (#75).
     public var onCommitError: ((EditorWindowController, Error) -> Void)?
+    /// False while an app other than the host's and ours is in front: a failed close then
+    /// shows the editor without making it key (#195). nil: always may.
+    public var mayTakeKeyboard: (() -> Bool)?
     /// The running commit, or the last queued one (tests and the app wait on it).
     public private(set) var commitTask: Task<Void, Never>?
     private var commitGeneration = 0
@@ -439,7 +442,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             // A later commit may be queued: leave its task in place.
             if self.commitGeneration == generation { self.commitTask = nil }
             if let failure {
-                if reopenOnError { self.showWindow(nil) }
+                if reopenOnError {
+                    // Another app in front (the user switched): show the editor without
+                    // taking the keyboard from that app (#195).
+                    if self.mayTakeKeyboard?() == false { self.window?.orderFront(nil) } else { self.showWindow(nil) }
+                }
                 self.onCommitError?(self, failure)
             } else {
                 done(self)

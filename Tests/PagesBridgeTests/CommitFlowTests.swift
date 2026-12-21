@@ -1539,3 +1539,28 @@ final class FakeDialogs: DialogReading {
     hold.noteFront(42) // Pages in front
     #expect(hold.decide(.keyDown, key) == .keep)
 }
+
+/// #195: a failed commit's alert activated our app and took the front from TextEdit, which
+/// the user had switched to: keys typed there were lost. The alert waits until Pages or our
+/// app is in front again.
+@Test func theCommitAlertWaitsWhileAnotherAppIsInFront() {
+    let me: pid_t = 10, pages: pid_t = 20, textEdit: pid_t = 30
+    #expect(!CommitAlert.showNow(front: textEdit, pages: pages, me: me))
+    #expect(!CommitAlert.showNow(front: nil, pages: pages, me: me))
+    #expect(CommitAlert.showNow(front: pages, pages: pages, me: me))
+    #expect(CommitAlert.showNow(front: me, pages: pages, me: me))
+}
+
+/// #196: the native Pages equation fallback sent Cmd+Option+E, Cmd+A and Cmd+V to whatever
+/// app was in front. With Pages not in front it now sends nothing and says so.
+@MainActor
+@Test func theNativeEquationFallbackSendsNoKeyToAnotherApp() async throws {
+    let keys = FakeKeys()
+    var dialog = PagesEquationDialog()
+    dialog.keys = keys
+    dialog.isFront = { _ in false }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) {
+        try await dialog.insert(latex: "x^2", pid: 1)
+    }
+    #expect(keys.sent.isEmpty)
+}

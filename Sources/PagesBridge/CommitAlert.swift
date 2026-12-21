@@ -37,6 +37,13 @@ public struct CommitAlert: Equatable, Sendable {
         return a
     }
 
+    /// Show the alert now only while Pages or our app is in front. With another app in front
+    /// the user chose it: taking the front for the alert lost the keys typed there (#195).
+    public static func showNow(front: pid_t?, pages: pid_t?, me: pid_t) -> Bool {
+        guard let front else { return false }
+        return front == me || front == pages
+    }
+
     /// The paste was sent but its result is not known (#188, #191).
     static func resultUnknown(_ error: Error) -> Bool {
         switch error as? PagesBridgeError {

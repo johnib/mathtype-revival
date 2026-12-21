@@ -25,7 +25,10 @@ public struct PagesEquationDialog: NativeEquationDialog {
     public static let equationMenuTitle = "Equation\u{2026}"
     public static let openKey = KeySender.Key(kVK_ANSI_E, [.maskCommand, .maskAlternate])
 
-    public var keys = KeySender()
+    public var keys: any KeySending = KeySender()
+    /// Pages (`pid`) is the front app (tests replace it). Each key goes only while it is:
+    /// with another app in front the key would go there (#196).
+    public var isFront: @MainActor (pid_t) -> Bool = { NSWorkspace.shared.frontmostApplication?.processIdentifier == $0 }
     public var timeout: TimeInterval = 3.0
     public var log: (@MainActor (String) -> Void)?
 
@@ -33,9 +36,10 @@ public struct PagesEquationDialog: NativeEquationDialog {
 
     /// Pages must be in front with a text caret (or selection) in a document.
     public func insert(latex: String, pid: pid_t) async throws {
+        guard isFront(pid) else { throw PagesBridgeError.pagesLostFront(pasted: false) }
         guard AccessibilityPermission.isGranted else { throw PagesBridgeError.noAccessibilityPermission }
         let app = AXElement.application(pid: pid, messagingTimeout: Float(timeout))
-        try keys.send(Self.openKey)
+        try send(Self.openKey, to: pid)
         var dialog = try? await wait("equation dialog", timeout: timeout) { Self.findDialog(in: app) }
         if dialog == nil {
             // The shortcut can be changed by the user: use the menu.
@@ -44,7 +48,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
             dialog = try await wait("equation dialog", timeout: timeout) { Self.findDialog(in: app) }
         }
         guard let dialog else { throw PagesBridgeError.axElementNotFound("Insert > Equation dialog") }
-        try await fill(dialog.text, with: latex)
+        try await fill(dialog.text, with: latex, pid: pid)
         // Pages renders the preview and enables Insert once the LaTeX parses.
         let insert = try await wait("Insert button enabled", timeout: timeout) { () -> AXElement? in
             let b = Self.findDialog(in: app)?.insert
@@ -78,7 +82,16 @@ public struct PagesEquationDialog: NativeEquationDialog {
 
     /// Puts the text in the dialog's text box: AX value first; if Pages does not take it,
     /// a paste (the user's clipboard is put back).
-    private func fill(_ text: AXElement, with latex: String) async throws {
+    /// Sends `key` only while Pages is in front; else stops (nothing goes into another app).
+    private func send(_ key: KeySender.Key, to pid: pid_t) throws {
+        guard isFront(pid) else {
+            log?("Pages is no longer in front: stop")
+            throw PagesBridgeError.pagesLostFront(pasted: false)
+        }
+        try keys.send(key)
+    }
+
+    private func fill(_ text: AXElement, with latex: String, pid: pid_t) async throws {
         try? text.set(kAXFocusedAttribute, kCFBooleanTrue, "equation text focus")
         try? text.set(kAXValueAttribute, latex as CFString, "equation text")
         try await Task.sleep(for: .milliseconds(150))
@@ -88,8 +101,8 @@ public struct PagesEquationDialog: NativeEquationDialog {
         defer { saved.restore() }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(latex, forType: .string)
-        try keys.send(KeySender.Key(kVK_ANSI_A, .maskCommand))
-        try keys.send(.paste)
+        try send(KeySender.Key(kVK_ANSI_A, .maskCommand), to: pid)
+        try send(.paste, to: pid)
         try await Task.sleep(for: .milliseconds(250))
         guard text.string(kAXValueAttribute) == latex else {
             throw PagesBridgeError.valueMismatch(expected: latex, actual: text.string(kAXValueAttribute))
