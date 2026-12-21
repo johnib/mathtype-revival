@@ -1,7 +1,7 @@
 import MathCore
 
 /// LaTeX for Pages' Insert > Equation dialog (the native-equation fallback, #130). Pages
-/// takes only part of LaTeX (measured on screen, docs/phase3-results.md, #130): rejected
+/// takes only part of LaTeX (measured on screen, docs/archive/phase3-results.md, #130): rejected
 /// constructs are rewritten to ones Pages takes where an exact rewrite exists; the rest are
 /// named, so the fallback refuses with a clear message instead of failing in the dialog.
 /// Copy as LaTeX keeps the full commands.

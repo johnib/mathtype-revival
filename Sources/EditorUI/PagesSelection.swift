@@ -6,7 +6,7 @@ import MathExport
 /// Pages makes a new PDF for `com.adobe.pdf` (our metadata is lost), but it also writes the
 /// original PDF byte for byte: as `com.apple.apps.content-language.resource-<sha1>` when the
 /// picture is selected as an object, and as one of `com.apple.iWork.TSPData.*` when it is
-/// selected as text (docs/phase1-results.md). Only those types count: a `com.adobe.pdf` with
+/// selected as text (docs/archive/phase1-results.md). Only those types count: a `com.adobe.pdf` with
 /// our payload did not come from Pages (another app, or our own Edit > Copy, #35).
 /// Lives in EditorUI so Edit > Paste can read it too (#70); PagesBridge uses it for edit again.
 public enum PagesSelection {

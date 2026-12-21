@@ -44,7 +44,7 @@ A port of the old binary is not possible. It is a 32-bit Carbon app, and the sou
 | Double-click to edit in Pages | Pages controls the double-click. Cmd+E on a selected equation replaces it. |
 | Original icons and fonts | The original artwork and the "MT Extra" font belong to WIRIS. Draw new icons with the same layout and symbols. Do not copy files from the MathType DMG. |
 | The "MathType" name | Use a different app name. |
-| Baseline alignment | An inline picture can sit too high or too low in the line. See [phase1-results.md](phase1-results.md). |
+| Baseline alignment | An inline picture can sit too high or too low in the line. See [phase1-results.md](archive/phase1-results.md). |
 
 ## UI specification (mostly MathType 7 Mac data, 6.7h not verified)
 Mac rule: use Cmd where Windows uses Ctrl. In Cmd+T sequences, Control replaces the Windows Alt (example: slash fraction = Cmd+T, then Control+/). See [reference/mathtype6-mac-ui.md](reference/mathtype6-mac-ui.md).
@@ -97,7 +97,7 @@ Not done: access to it.
 ## Plan
 | Phase | Result | Status |
 |---|---|---|
-| 1. Test | Paste a PDF equation inline in Pages. Check baseline, size, wrap and metadata. | Done. See [phase1-results.md](phase1-results.md). |
+| 1. Test | Paste a PDF equation inline in Pages. Check baseline, size, wrap and metadata. | Done. See [phase1-results.md](archive/phase1-results.md). |
 | 2. Editor | Build the structure editor, palettes, shortcuts, styles and sizes. | Not started. |
 | 3. Pages flow | Connect Cmd+E, the insert on close, and the edit again. | Not started. |
 | 4. Compare | Compare each screen with the reference machine and correct the differences. | Not started. |
