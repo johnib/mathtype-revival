@@ -11,8 +11,9 @@ permissions:
   contents: write
   pull-requests: write
 
+# One release at a time for the whole repository, so two tags never push to the tap together.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -25,6 +26,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
+      # SHA-1 of the "MathType Revival Local Signing" certificate (signing level b). macOS ties the
+      # Gatekeeper and Accessibility approval of each user to this certificate. A change of it
+      # resets the Accessibility permission of every user: never change it (docs/releasing.md).
+      LOCAL_SIGNING_SHA1: 55CA574DC094603EDECFA279965CA789D50E7574
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +67,10 @@ jobs:
             echo "::error::CHANGELOG.md has no \"## [$VERSION]\" section"
             exit 1
           fi
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/changelog.md"; then
+            echo "::error::the \"## [$VERSION]\" section of CHANGELOG.md is empty"
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
           echo "version $VERSION, pre-release suffix: $suffix"
@@ -77,6 +86,7 @@ jobs:
           NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
           LOCAL_SIGNING_P12_BASE64: ${{ secrets.LOCAL_SIGNING_P12_BASE64 }}
           LOCAL_SIGNING_P12_PASSWORD: ${{ secrets.LOCAL_SIGNING_P12_PASSWORD }}
+          SUFFIX: ${{ steps.check.outputs.suffix }}
         run: |
           set -euo pipefail
           # Count the set secrets of each level. Only the names are printed, never a value.
@@ -99,9 +109,14 @@ jobs:
             level=developer-id
           elif [ "$b" -eq ${#b_names[@]} ]; then
             level=local
-          else
+          elif [ "$SUFFIX" = true ]; then
+            # Ad-hoc only for a tag with a pre-release suffix. It never goes to the tap.
             level=ad-hoc
             echo "::warning::no signing secrets: the build is signed ad-hoc and goes out as a pre-release"
+          else
+            # An ad-hoc build must never reach users: stop before the build.
+            echo "::error::tag $TAG is a full release, but the release environment has no signing secrets. Set ${b_names[*]} (level b), or ${a_names[*]} (level a). See docs/releasing.md."
+            exit 1
           fi
           echo "level=$level" >> "$GITHUB_OUTPUT"
           echo "signing level: $level"
@@ -148,7 +163,8 @@ jobs:
             line=${line#\"}
             old_list+=("${line%\"}")
           done < <(security list-keychains -d user)
-          security list-keychains -d user -s "$KEYCHAIN" "${old_list[@]}"
+          # ${old_list[@]+...}: an empty list is not an error under set -u (bash 3.2).
+          security list-keychains -d user -s "$KEYCHAIN" ${old_list[@]+"${old_list[@]}"}
           if [ "$LEVEL" = developer-id ]; then
             KEY_P8="$RUNNER_TEMP/notary-key.p8"
             printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 -D > "$KEY_P8"
@@ -158,6 +174,12 @@ jobs:
             DEVELOPER_ID="$DEVELOPER_ID" scripts/signing-identity.sh > /dev/null
             echo "Developer ID identity and notary profile mtr-notary are in the temporary keychain"
           else
+            # The keychain must hold exactly the pinned certificate, not only one with that name.
+            found=$(security find-identity -p codesigning "$KEYCHAIN" | grep -oE '[0-9A-F]{40}' | sort -u | tr '\n' ' ')
+            if [ "$found" != "$LOCAL_SIGNING_SHA1 " ]; then
+              echo "::error::the p12 in LOCAL_SIGNING_P12_BASE64 must hold only the certificate $LOCAL_SIGNING_SHA1; it holds: ${found:-none}"
+              exit 1
+            fi
             identity=$(scripts/signing-identity.sh)
             if [ "$identity" != "MathType Revival Local Signing" ]; then
               echo "::error::the p12 in LOCAL_SIGNING_P12_BASE64 has no \"MathType Revival Local Signing\" identity"
@@ -183,6 +205,16 @@ jobs:
               NOTARY_KEYCHAIN="$KEYCHAIN" scripts/release.sh "v$VERSION"
           else
             scripts/release.sh "v$VERSION"
+          fi
+          if [ "$LEVEL" = local ]; then
+            # The app must carry the pinned certificate in its designated requirement.
+            requirement=$(codesign -d -r- build/MathTypeRevival.app 2>&1 | tr '[:upper:]' '[:lower:]')
+            grep '^designated' <<< "$requirement" || true
+            expected="certificate leaf = h\"$(tr '[:upper:]' '[:lower:]' <<< "$LOCAL_SIGNING_SHA1")\""
+            if ! grep -qF "$expected" <<< "$requirement"; then
+              echo "::error::the designated requirement of the app does not contain $expected"
+              exit 1
+            fi
           fi
           ls -l build/MathTypeRevival-"$VERSION".zip build/MathTypeRevival-"$VERSION".dSYM.zip build/SHA256SUMS
 
@@ -227,8 +259,8 @@ jobs:
           gh release view "$TAG" --json url,isPrerelease,assets --jq '.url, .isPrerelease, (.assets[].name)'
 
       - name: Update the cask in johnib/homebrew-tap
-        # A tag with a pre-release suffix does not go to Homebrew users.
-        if: steps.check.outputs.suffix == 'false'
+        # A tag with a pre-release suffix, or an ad-hoc build, does not go to Homebrew users.
+        if: steps.check.outputs.suffix == 'false' && steps.signing.outputs.level != 'ad-hoc'
         env:
           VERSION: ${{ steps.check.outputs.version }}
           TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
@@ -260,7 +292,7 @@ jobs:
           git log -1 --format='tap commit %H %s'
 
       - name: Open a PR with the same cask in this repository
-        if: steps.check.outputs.suffix == 'false'
+        if: steps.check.outputs.suffix == 'false' && steps.signing.outputs.level != 'ad-hoc'
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
