@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // Without STIX Two Math no template can be laid out: say so and stop, do not crash (#294).
         if let problem = MathFont.problem() {
-            note("math font missing")
+            Diag.log(.app, .error, "math font missing")
             NSApp.activate()
             let alert = AppAlert.make()
             alert.messageText = "\(AppInfo.name) cannot start"
