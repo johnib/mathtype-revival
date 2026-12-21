@@ -372,3 +372,16 @@ private func allowed(_ s: String, for key: String, layer: Layer, events: Set<Str
     }
     #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
 }
+
+// MARK: 7. What users read (#327)
+
+/// PRIVACY.md names each event of the layer, and the README links PRIVACY.md.
+@Test func privacyNamesEveryEventAndTheReadmeLinksIt() throws {
+    let privacy = try String(contentsOf: Layer.root.appending(path: "PRIVACY.md"), encoding: .utf8)
+    for e in try Layer.load().events {
+        #expect(privacy.contains("`\(e.name)`"), "PRIVACY.md does not name \(e.name)")
+    }
+    let readme = try String(contentsOf: Layer.root.appending(path: "README.md"), encoding: .utf8)
+    #expect(readme.contains("](PRIVACY.md"))
+    #expect(readme.contains("## Telemetry"))
+}
