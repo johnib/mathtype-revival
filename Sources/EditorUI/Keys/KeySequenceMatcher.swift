@@ -78,10 +78,21 @@ public struct KeySequenceMatcher: Sendable {
         if prefix == table.greekPrefix {
             return greekLetter(input).map { .command(.greekCharacter($0)) } ?? .cancelled
         }
+        if let style = table.oneShots[prefix] {
+            return typedCharacter(input).map { .command(.styledCharacter($0, style)) } ?? .cancelled
+        }
         for stroke in input.strokes {
             if let c = double[[prefix, stroke]] { return .command(c) }
         }
         return .cancelled
+    }
+
+    /// The one character a key types with no Cmd or Control (Shift and Option allowed), for one-shots.
+    private func typedCharacter(_ input: KeyInput) -> Character? {
+        guard input.modifiers.isSubset(of: [.shift, .option]), input.characters.count == 1,
+              let c = input.characters.first, let s = c.unicodeScalars.first,
+              s.properties.generalCategory != .control, !(0xF700...0xF8FF).contains(s.value) else { return nil }
+        return c
     }
 
     /// The Latin letter typed (Shift gives the capital), mapped to Greek.

@@ -53,6 +53,10 @@ public enum EditorCommand: Hashable, Sendable {
     // Styles and one-character Greek
     case style(StyleName)
     case greekCharacter(Character)
+    /// One symbol with the style its palette item has (Cmd+K, Cmd+Shift+K, Cmd+D shortcuts).
+    case symbol(Unicode.Scalar, style: Style?)
+    /// One character in a one-shot style (Cmd+B Vector-Matrix, Cmd+U User 1, Cmd+Option+U User 2).
+    case styledCharacter(Character, Style)
 
     // Sizes
     case smaller

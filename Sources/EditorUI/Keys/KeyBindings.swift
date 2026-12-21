@@ -1,3 +1,5 @@
+import MathCore
+
 /// The editor's keyboard shortcuts, as data. Change shortcuts here only.
 ///
 /// Sources: docs/spec.md (shortcut table) and
@@ -20,15 +22,19 @@ public struct KeyBindingTable: Sendable {
     public var bindings: [KeyBinding]
     /// Prefix for one Greek character: the next letter becomes Greek (see GreekKeyMap).
     public var greekPrefix: KeyStroke
+    /// One-shot styles: the next typed character gets the style, then typing goes on as before.
+    public var oneShots: [KeyStroke: Style]
 
-    public init(bindings: [KeyBinding], greekPrefix: KeyStroke) {
+    public init(bindings: [KeyBinding], greekPrefix: KeyStroke, oneShots: [KeyStroke: Style] = [:]) {
         self.bindings = bindings
         self.greekPrefix = greekPrefix
+        self.oneShots = oneShots
     }
 
-    /// All prefix strokes: first strokes of two-stroke bindings, plus the Greek prefix.
+    /// All prefix strokes: first strokes of two-stroke bindings, the Greek prefix and the one-shots.
     public var prefixes: Set<KeyStroke> {
         Set(bindings.filter { $0.sequence.count > 1 }.map { $0.sequence[0] }).union([greekPrefix])
+            .union(oneShots.keys)
     }
 }
 
@@ -49,8 +55,68 @@ public extension KeyBindingTable {
     static let thickSpaceStroke = KeyStroke.code(KeyCodes.space, [.control, .shift]) // ⌃⇧Space
     static let zeroSpaceStroke = KeyStroke.code(KeyCodes.space, .shift)                  // ⇧Space
     static let onePointSpaceStroke = KeyStroke.code(KeyCodes.space, [.control, .option]) // ⌃⌥Space
-    /// Cmd+K, then a key: symbols in MathType; here only the spaces 0-4 (M5 p.103).
+    /// Cmd+K, then a key: symbols and the spaces 0-4 (M5 p.103, K7).
     static let symbolPrefix = KeyStroke.letter("k", .command)                            // ⌘K
+    /// Cmd+Shift+K, then a key: operators, logic, angles (K7).
+    static let symbolPrefix2 = KeyStroke.letter("k", [.command, .shift])                 // ⌘⇧K
+    /// Cmd+D, then a capital: blackboard bold ℝ ℤ ℂ ℚ ℕ (K7).
+    static let doubleStruckPrefix = KeyStroke.letter("d", .command)                      // ⌘D
+
+    /// A symbol with its palette item's style (PaletteCatalog; a test checks they agree).
+    private static func sym(_ prefix: KeyStroke, _ key: KeyStroke, _ s: Unicode.Scalar, _ style: Style? = nil) -> KeyBinding {
+        KeyBinding([prefix, key], .symbol(s, style: style))
+    }
+
+    /// The MathType 7 symbol shortcuts (K7, docs.wiris.com "MathType 7 keyboard shortcuts"):
+    /// Windows Ctrl -> Cmd, Alt -> Option. Inferred for 6.7h.
+    static let symbolBindings: [KeyBinding] = {
+        let k = symbolPrefix, K = symbolPrefix2, d = doubleStruckPrefix
+        let left = KeyCodes.leftArrow, right = KeyCodes.rightArrow, up = KeyCodes.upArrow, down = KeyCodes.downArrow
+        return [
+            // Relations
+            sym(k, .char(","), "\u{2264}"), sym(k, .char("."), "\u{2265}"), sym(k, .char("~", .option), "\u{223C}"),
+            sym(k, .char("~"), "\u{2248}"), sym(k, .char("+"), "\u{2260}"), sym(k, .char("="), "\u{2261}"),
+            sym(k, .letter("p"), "\u{221D}"),
+            // Operators and sets
+            sym(k, .letter("t"), "\u{00D7}"),
+            sym(k, .letter("e"), "\u{2208}"), sym(k, .letter("e", .shift), "\u{2209}"),
+            sym(k, .letter("u"), "\u{222A}"), sym(k, .letter("x"), "\u{2229}"),
+            sym(k, .letter("u", .shift), "\u{222A}", .extraMath), sym(k, .letter("x", .shift), "\u{2229}", .extraMath),
+            sym(k, .letter("c"), "\u{2282}"), sym(k, .letter("s"), "\u{2283}"), sym(k, .letter("c", .shift), "\u{2284}"),
+            sym(k, .letter("o"), "\u{2205}"),
+            // Miscellaneous
+            sym(k, .letter("d"), "\u{2202}", .symbol), sym(k, .letter("a"), "\u{2135}", .symbol),
+            sym(k, .letter("i", .shift), "\u{2111}", .symbol), sym(k, .letter("r", .shift), "\u{211C}", .symbol),
+            sym(k, .letter("i"), "\u{221E}", .symbol), sym(k, .letter("h"), "\u{210F}", .extraMath),
+            sym(k, .letter("l"), "\u{019B}", .extraMath),
+            // Arrows: Shift = double, Option = both ways.
+            sym(k, .code(left, .option), "\u{2194}"), sym(k, .code(right), "\u{2192}"), sym(k, .code(left), "\u{2190}"),
+            sym(k, .code(up, .option), "\u{2195}"), sym(k, .code(up), "\u{2191}"), sym(k, .code(down), "\u{2193}"),
+            sym(k, .code(left, [.option, .shift]), "\u{21D4}"), sym(k, .code(right, .shift), "\u{21D2}"),
+            sym(k, .code(left, .shift), "\u{21D0}"), sym(k, .code(up, [.option, .shift]), "\u{21D5}"),
+            sym(k, .code(up, .shift), "\u{21D1}"), sym(k, .code(down, .shift), "\u{21D3}"),
+            sym(k, .code(KeyCodes.tab), "\u{21A6}"), sym(k, .code(KeyCodes.returnKey), "\u{21B5}"),
+
+            // Cmd+Shift+K: operators, brackets, logic, angles
+            sym(K, .char("="), "\u{00B1}"), sym(K, .char("+"), "\u{2213}"), sym(K, .char("*"), "\u{2217}"),
+            sym(K, .char("/"), "\u{00F7}"), sym(K, .char("."), "\u{22C5}"), sym(K, .digit("8"), "\u{2022}"),
+            sym(K, .char("<"), "\u{27E8}"), sym(K, .char(">"), "\u{27E9}"), sym(K, .char("["), "\u{27E6}"),
+            sym(K, .char("]"), "\u{27E7}"),
+            sym(K, .letter("t"), "\u{2234}"), sym(K, .letter("b"), "\u{2235}"), sym(K, .letter("e"), "\u{2203}"),
+            sym(K, .letter("a"), "\u{2200}"), sym(K, .letter("n"), "\u{00AC}"), sym(K, .digit("7"), "\u{2227}"),
+            sym(K, .char("\\"), "\u{2228}"),
+            sym(K, .letter("o"), "\u{03A9}", .symbol), sym(K, .letter("o", .shift), "\u{2127}", .extraMath),
+            sym(K, .letter("l"), "\u{2113}", .extraMath), sym(K, .letter("d"), "\u{00B0}", .symbol),
+            sym(K, .letter("a", .shift), "\u{2220}", .symbol), sym(K, .letter("a", .option), "\u{2221}", .extraMath),
+            sym(K, .letter("a", [.option, .shift]), "\u{2222}", .extraMath),
+            sym(K, .letter("p"), "\u{22A5}", .symbol), sym(K, .char("|"), "\u{2225}", .extraMath),
+
+            // Cmd+D: blackboard bold (Extra Math, like the Miscellaneous palette)
+            sym(d, .letter("r", .shift), "\u{211D}", .extraMath), sym(d, .letter("z", .shift), "\u{2124}", .extraMath),
+            sym(d, .letter("c", .shift), "\u{2102}", .extraMath), sym(d, .letter("q", .shift), "\u{211A}", .extraMath),
+            sym(d, .letter("n", .shift), "\u{2115}", .extraMath),
+        ]
+    }()
 
     static let standard = KeyBindingTable(
         bindings: [
@@ -223,7 +289,13 @@ public extension KeyBindingTable {
             KeyBinding([symbolPrefix, .digit("2")], .thinSpace),
             KeyBinding([symbolPrefix, .digit("3")], .thickSpace),
             KeyBinding([symbolPrefix, .digit("4")], .emSpace),
-        ],
-        greekPrefix: greekPrefixStroke
+        ] + symbolBindings,
+        greekPrefix: greekPrefixStroke,
+        // One-shots (M5 p.98): Cmd+B Vector-Matrix, Cmd+U User 1, Cmd+Option+U User 2 (#117).
+        oneShots: [
+            .letter("b", .command): .vectorMatrix,
+            .letter("u", .command): .user1,
+            .letter("u", [.command, .option]): .user2,
+        ]
     )
 }

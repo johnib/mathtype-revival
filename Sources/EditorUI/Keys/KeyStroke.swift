@@ -91,12 +91,13 @@ public enum KeyCodes {
     public static let rightArrow = UInt16(kVK_RightArrow)
     public static let upArrow = UInt16(kVK_UpArrow)
     public static let downArrow = UInt16(kVK_DownArrow)
+    public static let returnKey = UInt16(kVK_Return)
 
     private static let names: [UInt16: String] = {
         var n: [UInt16: String] = [:]
         for (c, code) in letters { n[code] = c.uppercased() }
         for (c, code) in digits { n[code] = String(c) }
-        n[space] = "Space"; n[tab] = "Tab"; n[escape] = "Esc"
+        n[space] = "Space"; n[tab] = "Tab"; n[escape] = "Esc"; n[returnKey] = "Return"
         n[leftArrow] = "←"; n[rightArrow] = "→"; n[upArrow] = "↑"; n[downArrow] = "↓"
         return n
     }()
