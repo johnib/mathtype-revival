@@ -101,7 +101,6 @@ extension PrivacyConsentTests {
     while d.viewer == nil { await Task.yield() }
     let v = try #require(d.viewer)
     for body in backend.sent + backend.queued { #expect(v.text.contains(String(decoding: body, as: UTF8.self))) }
-    #expect(Data(v.textView.string.utf8) == Data(v.text.utf8))
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
     v.pasteboard = pb
@@ -109,6 +108,25 @@ extension PrivacyConsentTests {
     #expect(pb.string(forType: .string) == v.text)
     #expect(named([v.textView, v.copyButton]))
     #expect(DataSentViewer.text(sent: [], queued: []) == "Nothing has been sent.\n\nNothing waits to be sent.")
+}
+
+/// #420: the viewer shows each body pretty-printed (indented, keys sorted) to read; Copy still
+/// gives the bodies byte for byte. A body that is not JSON is shown as it is.
+@MainActor
+@Test func theViewerIsReadableAndCopyKeepsTheExactBytes() {
+    let body = #"{"resourceLogs":[{"scopeLogs":[],"resource":{"attributes":[]}}]}"#
+    let v = DataSentViewer(sent: [Data(body.utf8), Data("not json".utf8)], queued: [])
+    #expect(v.textView.string.contains("""
+    {
+      "resourceLogs" : [
+    """), "indented")
+    #expect(v.textView.string.contains("not json"))
+    #expect(!v.textView.string.contains(body), "the one-line form is not what the user reads")
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    v.pasteboard = pb
+    v.copyPressed(nil)
+    #expect(pb.string(forType: .string)?.contains(body) == true, "Copy gives the exact bytes")
 }
 
 /// None of the Privacy windows hides when the app is not active: the screen check found the

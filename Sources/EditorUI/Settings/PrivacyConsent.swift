@@ -205,17 +205,22 @@ public final class PrivacyDialog: NSObject {
     @objc func openPrivacy(_ sender: Any?) { openURL(PrivacyLinks.privacy) }
 }
 
-/// Show Data Sent: the last request bodies exactly as sent, then what waits, with Copy.
+/// Show Data Sent: the last request bodies, then what waits. Shown pretty-printed to read;
+/// Copy gives them exactly as sent (#420).
 @MainActor
 public final class DataSentViewer: NSObject {
     public let window: NSPanel
+    /// The bodies byte for byte: what Copy puts on the clipboard.
     public let text: String
+    /// What the window shows: each JSON body indented, keys sorted.
+    public let displayText: String
     public private(set) var textView: NSTextView!
     public private(set) var copyButton: NSButton!
     public var pasteboard: NSPasteboard = .general
 
     public init(sent: [Data], queued: [Data]) {
         text = Self.text(sent: sent, queued: queued)
+        displayText = Self.text(sent: sent.map(Self.pretty), queued: queued.map(Self.pretty))
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 460),
                          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
         super.init()
@@ -229,7 +234,7 @@ public final class DataSentViewer: NSObject {
         textView = scroll.documentView as? NSTextView
         textView.isEditable = false
         textView.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        textView.string = text
+        textView.string = displayText
         textView.setAccessibilityLabel("The data sent")
         copyButton = NSButton(title: "Copy", target: self, action: #selector(copyPressed(_:)))
         copyButton.frame = NSRect(x: 520, y: 16, width: 100, height: 32)
@@ -246,6 +251,15 @@ public final class DataSentViewer: NSObject {
     @objc public func copyPressed(_ sender: Any?) {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+    }
+
+    /// `body` indented with sorted keys, or as it is when it is not JSON.
+    static func pretty(_ body: Data) -> Data {
+        guard let object = try? JSONSerialization.jsonObject(with: body),
+              let out = try? JSONSerialization.data(withJSONObject: object,
+                                                     options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        else { return body }
+        return out
     }
 
     /// Each body as it went (the JSON the endpoint got), newest last.
