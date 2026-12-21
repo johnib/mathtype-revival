@@ -21,6 +21,8 @@ let package = Package(
         // Golden PNGs are read by path (#filePath), not as bundle resources.
         .testTarget(name: "MathExportTests", dependencies: ["MathExport"], exclude: ["Golden"]),
         .testTarget(name: "EditorUITests", dependencies: ["EditorUI"]),
+        // Seeded property and fuzz tests over the model, layout and export.
+        .testTarget(name: "PropertyTests", dependencies: ["MathCore", "MathLayout", "MathExport"]),
         .testTarget(name: "PagesBridgeTests", dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI"]),
     ]
 )
