@@ -252,7 +252,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         alert.informativeText = String(describing: error)
         if let c, c.window?.isVisible == true {
-            alert.informativeText += "\n\nThe equation is still in the editor. Close it again to put it in."
+            if case PagesBridgeError.insertedButNotFinished = error {
+                alert.informativeText += "\n\nThe equation is still in the editor. Close it again to replace it."
+            } else {
+                alert.informativeText += "\n\nThe equation is still in the editor. Close it again to put it in."
+            }
         }
         present(alert, on: c)
     }

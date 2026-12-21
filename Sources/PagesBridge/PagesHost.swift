@@ -42,6 +42,8 @@ public final class PagesHost: EquationHost {
     public let original: Equation?
     public var keys: any KeySending = KeySender()
     public var shifter: any BaselineShifting = BaselineShifter()
+    /// Holds the user's keys while we type into Pages; they go in after (#96).
+    public var keyboardHold: any KeyboardHolding = KeyboardHold()
     /// The pasteboard used for the paste (the user's clipboard is put back on it).
     public var pasteboard: NSPasteboard = .general
     public var isTrusted: @MainActor () -> Bool = { AccessibilityPermission.isGranted }
@@ -76,6 +78,10 @@ public final class PagesHost: EquationHost {
     public func commit(_ pdf: EquationPDF) async throws {
         guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        // Keys typed during the commit go in after it, at the caret after the picture (#96).
+        // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
+        keyboardHold.hold()
+        defer { keyboardHold.release() }
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
@@ -121,6 +127,8 @@ public final class PagesHost: EquationHost {
         guard target != .caret else { return }
         guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        keyboardHold.hold()
+        defer { keyboardHold.release() }
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }

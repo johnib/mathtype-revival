@@ -151,6 +151,9 @@ extension PagesHost {
                                      dialog: any NativeEquationDialog = PagesEquationDialog()) async throws {
         guard isRunning(app) else { throw PagesBridgeError.pagesNotRunning }
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        // The user's keys would go into the dialog's LaTeX (#96).
+        keyboardHold.hold()
+        defer { keyboardHold.release() }
         try await bringPagesToFront()
         let saved = PasteboardSnapshot(pasteboard)
         defer { saved.restore(to: pasteboard) }

@@ -66,6 +66,7 @@ private final class Fake {
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     var lastPasted: Data?
     var caretMoved = false
+    let hold = FakeHold()
     /// What Cmd+C copies, when set (else the picture before the caret).
     var onCopy: (() -> Void)?
 
@@ -73,6 +74,8 @@ private final class Fake {
         host = PagesHost(app: .current, editing: target == nil ? nil : Equation(root: Slot(text: "a")), target: target)
         host.keys = keys
         host.shifter = FakeShifter()
+        host.keyboardHold = hold
+        hold.keys = keys
         host.pasteboard = pasteboard
         host.isTrusted = { true }
         host.isRunning = { _ in true }
@@ -92,6 +95,15 @@ private final class Fake {
             }
         }
     }
+}
+
+/// Records when the keyboard was held and released, counted in keys sent.
+@MainActor
+final class FakeHold: KeyboardHolding {
+    weak var keys: FakeKeys?
+    var events: [String] = []
+    func hold() { events.append("hold@\(keys?.sent.count ?? -1)") }
+    func release() { events.append("release@\(keys?.sent.count ?? -1)") }
 }
 
 /// What one commit sends when nothing has to be selected or deleted first.
@@ -393,4 +405,64 @@ private struct FailingShifter: BaselineShifting {
         }
         #expect(f.host.target == .lastInsert)
     }
+}
+
+/// #96: keys the user types while a commit runs went in between ours (text too low, or
+/// lost). The keyboard is held from before the first key to after the last one, also when
+/// the commit fails.
+@MainActor
+@Test func commitHoldsTheUsersKeysWhileItTypes() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    try await f.host.commit(pdf("x"))
+    #expect(f.hold.events == ["hold@0", "release@\(commitKeys.count)"])
+    f.hold.events = []
+    f.keys.sent = []
+    f.host.shifter = FailingShifter(failOn: 1, calls: .init())
+    await #expect(throws: PagesBridgeError.self) { try await f.host.commit(pdf("y")) }
+    #expect(f.hold.events.first == "hold@0")
+    #expect(f.hold.events.last == "release@\(f.keys.sent.count)")
+    #expect(f.hold.events.count == 2)
+}
+
+/// #96: the same for the empty-equation removal and the native insert.
+@MainActor
+@Test func removalAndNativeInsertHoldTheUsersKeys() async throws {
+    let f = Fake(target: .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    try await f.host.removeEquation()
+    #expect(f.hold.events == ["hold@0", "release@1"])
+    f.hold.events = []
+    await #expect(throws: PagesBridgeError.self) {
+        try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
+    }
+    #expect(f.hold.events.count == 2)
+}
+
+/// The tap's choice per event: ours pass; the user's key presses are kept; their key-ups
+/// and modifier changes are dropped; other events pass.
+@Test func keyboardHoldKeepsOnlyTheUsersKeyPresses() {
+    #expect(holdDecision(type: .keyDown, ours: true) == .pass)
+    #expect(holdDecision(type: .keyUp, ours: true) == .pass)
+    #expect(holdDecision(type: .keyDown, ours: false) == .keep)
+    #expect(holdDecision(type: .keyUp, ours: false) == .drop)
+    #expect(holdDecision(type: .flagsChanged, ours: false) == .drop)
+    #expect(holdDecision(type: .leftMouseDown, ours: false) == .pass)
+}
+
+/// A held key is kept as its characters (exact, with Shift as typed), a shortcut or arrow
+/// as its key and modifiers.
+@Test func heldKeysKeepTheirCharacters() throws {
+    let src = CGEventSource(stateID: .privateState)
+    let a = try #require(CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true))
+    a.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("A".utf16))
+    a.flags = .maskShift
+    #expect(HeldKey(a).text == "A")
+    let cmdV = try #require(CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: true))
+    cmdV.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("v".utf16))
+    cmdV.flags = .maskCommand
+    #expect(HeldKey(cmdV) == HeldKey(text: nil, keyCode: 9, flags: CGEventFlags.maskCommand.rawValue))
+    let left = try #require(CGEvent(keyboardEventSource: src, virtualKey: 123, keyDown: true))
+    left.keyboardSetUnicodeString(stringLength: 1, unicodeString: [0xF702])
+    #expect(HeldKey(left).text == nil)
 }
