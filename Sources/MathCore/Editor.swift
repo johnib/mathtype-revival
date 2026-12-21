@@ -7,7 +7,7 @@ public enum EditCommand: Equatable, Sendable {
     case insertTemplate(TemplateKind)
     case deleteBackward, deleteForward
     /// Left / Right walk every insertion point in depth-first order: into a
-    /// template's slots and out again.
+    /// template's slots (left to right on screen, `TemplateKind.arrowOrder`) and out again.
     case moveLeft, moveRight, moveHome, moveEnd
     /// Up / Down between numerator and denominator, sub and sup, radicand and index.
     case moveUp, moveDown
@@ -542,34 +542,38 @@ public struct EditorState: Equatable, Sendable {
         return false
     }
 
-    /// One step of Left / Right through all insertion points, depth-first.
+    /// One step of Left / Right through all insertion points, depth-first, each template's
+    /// slots in `TemplateKind.arrowOrder` (left to right on screen).
     func step(from c: Cursor, forward: Bool) -> Cursor? {
         guard let slot = equation.slot(at: c.path) else { return nil }
         if forward {
             if c.index < slot.items.count {
-                if slot.items[c.index].template != nil {
-                    return Cursor(path: c.path.appending(item: c.index, slot: 0), index: 0)
+                if let t = slot.items[c.index].template {
+                    let first = t.kind.arrowOrder(count: t.slots.count)[0]
+                    return Cursor(path: c.path.appending(item: c.index, slot: first), index: 0)
                 }
                 return Cursor(path: c.path, index: c.index + 1)
             }
             guard let p = c.path.parent, let t = equation.template(holding: c.path) else { return nil }
-            if p.slot + 1 < t.slots.count {
-                return Cursor(path: p.path.appending(item: p.item, slot: p.slot + 1), index: 0)
+            let order = t.kind.arrowOrder(count: t.slots.count)
+            if let k = order.firstIndex(of: p.slot), k + 1 < order.count {
+                return Cursor(path: p.path.appending(item: p.item, slot: order[k + 1]), index: 0)
             }
             return Cursor(path: p.path, index: p.item + 1)
         } else {
             if c.index > 0 {
                 if let t = slot.items[c.index - 1].template {
-                    let last = t.slots.count - 1
+                    let last = t.kind.arrowOrder(count: t.slots.count).last!
                     return Cursor(path: c.path.appending(item: c.index - 1, slot: last),
                                   index: t.slots[last].items.count)
                 }
                 return Cursor(path: c.path, index: c.index - 1)
             }
             guard let p = c.path.parent, let t = equation.template(holding: c.path) else { return nil }
-            if p.slot > 0 {
-                return Cursor(path: p.path.appending(item: p.item, slot: p.slot - 1),
-                              index: t.slots[p.slot - 1].items.count)
+            let order = t.kind.arrowOrder(count: t.slots.count)
+            if let k = order.firstIndex(of: p.slot), k > 0 {
+                let prev = order[k - 1]
+                return Cursor(path: p.path.appending(item: p.item, slot: prev), index: t.slots[prev].items.count)
             }
             return Cursor(path: p.path, index: p.item)
         }
