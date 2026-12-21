@@ -76,7 +76,8 @@ public enum DiagnosticsReport {
     /// How many log lines go in.
     public static let logLineLimit = 400
 
-    public static func make(_ i: Inputs, logLines: [String], redactor: Redactor = Redactor()) -> String {
+    public static func make(_ i: Inputs, logLines: [String], history: DiagnosticsHistory = DiagnosticsHistory(flows: [], errors: []),
+                            redactor: Redactor = Redactor()) -> String {
         var out = ["## \(AppInfo.name) diagnostics", ""]
         out += [
             "- App: \(i.appVersion) (build \(i.build), commit \(i.commit), \(i.buildKind))",
@@ -88,7 +89,20 @@ public enum DiagnosticsReport {
             "- Last error: \(i.lastErrorReference ?? "none")",
             "- Fast insert: \(i.fastInsert ? "on" : "off")",
             "- Telemetry: not built in",
-            "- Flow records and error history: not kept yet (#312)",
+            "",
+            "### Last \(history.flows.count) flows",
+            "```",
+        ]
+        out += history.flows.isEmpty ? ["none recorded"] : history.flows
+        out += [
+            "```",
+            "",
+            "### Last \(history.errors.count) errors",
+            "```",
+        ]
+        out += history.errors.isEmpty ? ["none recorded"] : history.errors
+        out += [
+            "```",
             "",
             "### Last \(min(logLines.count, logLineLimit)) log lines",
             "```",
@@ -108,7 +122,7 @@ public enum DiagnosticsReport {
         var i = extra
         i.fastInsert = i.fastInsert || defaults.bool(forKey: "MTRFastInsert")
         let inputs = i
-        return await Task.detached(priority: .userInitiated) { make(inputs, logLines: recentLogLines()) }.value
+        return await Task.detached(priority: .userInitiated) { make(inputs, logLines: recentLogLines(), history: DiagnosticsHistory.read(Diag.file)) }.value
     }
 }
 
@@ -237,7 +251,9 @@ public final class SupportActions: NSObject {
 
     func text() async -> String {
         let i = inputs(), lines = logLines
-        return await Task.detached(priority: .userInitiated) { DiagnosticsReport.make(i, logLines: lines()) }.value
+        return await Task.detached(priority: .userInitiated) {
+            DiagnosticsReport.make(i, logLines: lines(), history: DiagnosticsHistory.read(Diag.file))
+        }.value
     }
 
     @objc public func openHelp(_ sender: Any?) { environment.open(SupportLinks.helpURL) }
