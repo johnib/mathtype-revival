@@ -42,20 +42,24 @@ public enum LaTeXWriter {
 
     public static func latex(_ equation: Equation) -> String { latex(equation.root) }
 
-    public static func latex(_ slot: Slot) -> String {
+    /// `pages`: the variant for Pages' equation dialog (PagesLaTeX, #130): piles as `aligned`,
+    /// matrices without column alignment, labeled arrows from \overset and \underset.
+    public static func latex(_ slot: Slot, pages: Bool = false) -> String {
         var out = TokenString()
         let resolved = slot.resolved()
         var i = 0
         while i < slot.items.count {
             switch slot.items[i] {
             case .template(let t):
-                let slots = t.slots.map { latex($0) }
+                let slots = t.slots.map { latex($0, pages: pages) }
                 if t.kind.isScript {
                     // A script needs a base: none at the start or after another script.
                     let prev = i == 0 ? nil : slot.items[i - 1].template
                     if i == 0 || prev?.kind.isScript == true { out.append("{}") }
                 }
-                out.append(alignedArray(t, slots) ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined())
+                let pagesForm = pages ? PagesLaTeX.template(t, slots) : nil
+                out.append(pagesForm ?? (pages ? nil : alignedArray(t, slots)) ?? templates[t.kind]?(slots)
+                           ?? "{}" + slots.map { "{\($0)}" }.joined())
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
