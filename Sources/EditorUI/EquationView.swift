@@ -1,3 +1,4 @@
+import Diagnostics
 import AppKit
 import MathCore
 import MathExport
@@ -43,6 +44,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var onChange: ((EquationView) -> Void)?
     /// Called by Edit > Copy and Cut.
     public var onCopy: ((EquationPDF, Equation) -> Void)?
+    /// A shortcut ran, an undo happened (#322: counted, never which keys).
+    public var onShortcut: (() -> Void)?
+    public var onUndo: (() -> Void)?
     /// Edit > Paste reads here (the editor sets the host's copy pasteboard).
     public var pasteboard: NSPasteboard = .general
     /// What `pasted` last read, and from which pasteboard change.
@@ -323,6 +327,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         onChange?(self) // shows or clears the pending prefix
         switch result {
         case .command(let c):
+            onShortcut?()
             // A toolbar part that does not show takes no keyboard (#354).
             if !perform(c), case .focusToolbar = c { NSSound.beep() }
             return true
@@ -549,6 +554,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         var s = state
         guard s.undo() else { NSSound.beep(); return }
         state = s
+        onUndo?()
     }
 
     @objc public func redo(_ sender: Any?) {
@@ -566,6 +572,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             return
         }
         onCopy?(pdf, state.equation)
+        FeatureUse.exportCopied(.picture)
     }
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {

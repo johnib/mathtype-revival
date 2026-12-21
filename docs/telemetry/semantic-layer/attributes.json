@@ -414,10 +414,8 @@
     "type": "token",
     "description": "A size as a class (xs, s, m, l).",
     "source": "Sources/Diagnostics/Telemetry.swift",
-    "on": [
-      "mtr.feature.use"
-    ],
-    "absent": "Not emitted yet (#322).",
+    "on": [],
+    "absent": "Not emitted: no event uses it yet.",
     "privacy": "closed-token",
     "status": "planned",
     "values": [
@@ -789,16 +787,391 @@
     "token_type": "FrontApp"
   },
   {
-    "name": "mtr.feature",
+    "name": "mtr.editor.outcome",
     "type": "token",
-    "description": "An editor feature that was used.",
-    "source": "Sources/Diagnostics/Telemetry.swift",
+    "description": "How the editor window ended.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
     "on": [
-      "mtr.feature.use"
+      "mtr.editor.closed"
     ],
-    "absent": "Not emitted yet (#322); its token type comes with #322.",
+    "absent": "Never absent on mtr.editor.closed.",
     "privacy": "closed-token",
-    "status": "planned"
+    "status": "emitted",
+    "values": [
+      "commit",
+      "empty_remove",
+      "no_commit",
+      "standalone"
+    ],
+    "token_type": "EditorOutcome"
+  },
+  {
+    "name": "mtr.editor.open_seconds",
+    "type": "token",
+    "description": "How long the editor window was open, as a range of seconds.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "lt_10",
+      "10_60",
+      "60_300",
+      "300_1800",
+      "ge_1800"
+    ],
+    "token_type": "SecondsBucket"
+  },
+  {
+    "name": "mtr.editor.shortcut_count",
+    "type": "int",
+    "description": "Keyboard shortcuts used in the window (count, capped at 50; never which).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.undo_count",
+    "type": "int",
+    "description": "Undos in the window (count, capped at 50).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.export.format",
+    "type": "token",
+    "description": "What Edit > Copy put on the clipboard.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.export.copied"
+    ],
+    "absent": "Never absent on mtr.export.copied.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "latex",
+      "mathml",
+      "picture"
+    ],
+    "token_type": "ExportFormat"
+  },
+  {
+    "name": "mtr.prefs.key",
+    "type": "token",
+    "description": "Which counted preference changed (an allowlist).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.prefs.changed"
+    ],
+    "absent": "Never absent on mtr.prefs.changed.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "fast_insert",
+      "toolbar_part",
+      "toolbar",
+      "ruler",
+      "show_all",
+      "show_nesting",
+      "zoom",
+      "define_styles",
+      "define_sizes",
+      "define_spacing",
+      "functions_recognized",
+      "customize_keyboard",
+      "cut_copy",
+      "workspace",
+      "edit_color_menu"
+    ],
+    "token_type": "PrefsKey"
+  },
+  {
+    "name": "mtr.prefs.value",
+    "type": "bool",
+    "description": "The new value of an on/off preference.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.prefs.changed"
+    ],
+    "absent": "For a dialog (only that it changed), never for Functions Recognized or Customize Keyboard.",
+    "privacy": "flag",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.relational",
+    "type": "int",
+    "description": "Picks from the Relational symbols palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.spaces",
+    "type": "int",
+    "description": "Picks from the Spaces and ellipses palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.embellishments",
+    "type": "int",
+    "description": "Picks from the Embellishments palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.operators",
+    "type": "int",
+    "description": "Picks from the Operator symbols palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.arrows",
+    "type": "int",
+    "description": "Picks from the Arrow symbols palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.logical",
+    "type": "int",
+    "description": "Picks from the Logical symbols palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.setTheory",
+    "type": "int",
+    "description": "Picks from the Set theory symbols palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.miscellaneous",
+    "type": "int",
+    "description": "Picks from the Miscellaneous symbols palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.greekLower",
+    "type": "int",
+    "description": "Picks from the lowercase Greek palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.greekUpper",
+    "type": "int",
+    "description": "Picks from the uppercase Greek palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.fences",
+    "type": "int",
+    "description": "Picks from the Fence templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.fractions",
+    "type": "int",
+    "description": "Picks from the Fraction and radical templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.scripts",
+    "type": "int",
+    "description": "Picks from the Subscript and superscript templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.sums",
+    "type": "int",
+    "description": "Picks from the Summation templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.integrals",
+    "type": "int",
+    "description": "Picks from the Integral templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.bars",
+    "type": "int",
+    "description": "Picks from the Underbar and overbar templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.labeledArrows",
+    "type": "int",
+    "description": "Picks from the Labeled arrow templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.products",
+    "type": "int",
+    "description": "Picks from the Product and set theory templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.matrices",
+    "type": "int",
+    "description": "Picks from the Matrix templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.boxes",
+    "type": "int",
+    "description": "Picks from the Box templates palette in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.small_bar",
+    "type": "int",
+    "description": "Picks from the small bar in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.palette.picks.tabbed_bar",
+    "type": "int",
+    "description": "Picks from the tabbed bars in the window (count, capped at 50; never which item or in which order).",
+    "source": "Sources/EditorUI/Palettes/PaletteInstall.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick from it in the window.",
+    "privacy": "number",
+    "status": "emitted"
   },
   {
     "name": "mtr.update.from_version",

@@ -530,6 +530,9 @@ public enum ToolbarPart: String, CaseIterable, Codable, Sendable {
 public final class PaletteToolbarView: NSView {
     /// A pick from any palette or bar.
     public var onPick: ((PaletteItem) -> Void)?
+    /// Where a pick came from: a palette ID, `small_bar` or `tabbed_bar` (#322: counted per
+    /// source, never which item). Called before `onPick`.
+    public var onPickSource: ((String) -> Void)?
     /// The item under the mouse (nil when the mouse leaves), for the status bar.
     public var onHover: ((PaletteItem?) -> Void)?
 
@@ -662,7 +665,7 @@ public final class PaletteToolbarView: NSView {
         if parts.contains(.smallBar) {
             for (i, item) in PaletteCatalog.smallBar.enumerated() {
                 let c = cell(item, NSRect(x: m.margin + CGFloat(i) * (m.smallCell.width - 1), y: y,
-                                          width: m.smallCell.width, height: m.smallCell.height))
+                                          width: m.smallCell.width, height: m.smallCell.height), source: "small_bar")
                 barCells.append(c)
             }
             y += m.smallCell.height + m.sectionGap
@@ -678,9 +681,13 @@ public final class PaletteToolbarView: NSView {
         showTab(selectedTabIndex)
     }
 
-    private func cell(_ item: PaletteItem, _ frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize) -> PaletteCellView {
+    private func cell(_ item: PaletteItem, _ frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize,
+                      source: String = "tabbed_bar") -> PaletteCellView {
         let c = PaletteCellView(item: item, look: .bar, frame: frame, pointSize: pointSize)
-        c.onPick = { [weak self] in self?.onPick?($0) }
+        c.onPick = { [weak self] in
+            self?.onPickSource?(source)
+            self?.onPick?($0)
+        }
         c.onHover = { [weak self] in self?.onHover?($0) }
         addSubview(c)
         return c
@@ -732,8 +739,12 @@ public final class PaletteToolbarView: NSView {
         let wasOpen = openPopup?.palette == button.palette
         openPopup?.dismiss()
         guard !wasOpen, let window else { return }
+        let id = button.palette.id
         let popup = PalettePopup(palette: button.palette,
-                                 onPick: { [weak self] in self?.onPick?($0) },
+                                 onPick: { [weak self] in
+                                     self?.onPickSource?(id)
+                                     self?.onPick?($0)
+                                 },
                                  onHover: { [weak self] in self?.onHover?($0) })
         popup.onClose = { [weak self, weak button, weak popup] in
             button?.isOpen = false

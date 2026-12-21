@@ -106,6 +106,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         super.init(window: window)
 
         equationView.onChange = { [weak self] _ in self?.updateStatus() }
+        equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
+        equationView.onUndo = { [weak self] in self?.usage.undo() }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
         equationView.onCopy = { [weak self] pdf, equation in
@@ -156,7 +158,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// False for a close by `closeWithoutCommit`.
     private var commitsOnClose = true
 
+    /// This window's feature use, as counts (#322): reported when it closes.
+    public private(set) var usage = EditorUsage()
+
     public override func showWindow(_ sender: Any?) {
+        if !isOpen { usage = EditorUsage() } // a new open, not a parked editor coming back
         isOpen = true
         isParked = false
         commitsOnClose = true
@@ -337,7 +343,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     /// View > Zoom > 100%, 200%, 400%, 800% (the item tag is the percent).
-    @objc public func setZoomFromMenu(_ sender: NSMenuItem) { setZoom(CGFloat(sender.tag) / 100) }
+    @objc public func setZoomFromMenu(_ sender: NSMenuItem) {
+        setZoom(CGFloat(sender.tag) / 100)
+        FeatureUse.prefsChanged(.zoom)
+    }
 
     /// View > Zoom > Other…
     @objc public func otherZoom(_ sender: Any?) {
@@ -355,6 +364,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         if w.parts.contains(part) { w.parts.remove(part) } else { w.parts.insert(part) }
         setWorkspace(w)
+        FeatureUse.prefsChanged(.toolbarPart, value: w.parts.contains(part))
     }
 
     /// View > Toolbar: the whole toolbar.
@@ -362,6 +372,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         w.toolbar.toggle()
         setWorkspace(w)
+        FeatureUse.prefsChanged(.toolbar, value: w.toolbar)
     }
 
     /// View > Ruler.
@@ -369,6 +380,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         w.ruler.toggle()
         setWorkspace(w)
+        FeatureUse.prefsChanged(.ruler, value: w.ruler)
     }
 
     /// View > Show All (Shift+Cmd+Y): MathType spaces in gray, in the editor only (#220).
@@ -376,6 +388,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         w.showAll.toggle()
         setWorkspace(w)
+        FeatureUse.prefsChanged(.showAll, value: w.showAll)
     }
 
     /// View > Show Nesting (Shift+Cmd+N): gray, recessed slot backgrounds, in the editor only (#220).
@@ -383,6 +396,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         w.showNesting.toggle()
         setWorkspace(w)
+        FeatureUse.prefsChanged(.showNesting, value: w.showNesting)
     }
 
     /// Shows the toolbar parts, the ruler and the Show modes of `workspace` and keeps it for the
@@ -484,6 +498,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     private func present(_ dialog: DefineDialog) {
         openDialog = dialog
+        // OK or Apply in a preference dialog (#322): only which one, never what it holds.
+        if let key = Self.prefsKey(of: dialog) { dialog.onApplied = { FeatureUse.prefsChanged(key) } }
         dialog.onClose = { [weak self, weak dialog] in
             guard let self else { return }
             if self.openDialog === dialog { self.openDialog = nil }
@@ -731,6 +747,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         if case .failed = picture { sendsToHost = false }
         if sendsToHost { host.willCommit(closing: true) }
         onClose?(self)
+        usage.closed(Self.outcome(standalone: host is StandaloneHost, commits: commitsOnClose, picture: picture))
         guard commitsOnClose else { return }
         switch picture {
         case .made(let pdf): startCommit(pdf, reopenOnError: true) { _ in }
@@ -769,4 +786,35 @@ public struct PictureNotMade: Error, Equatable, CustomStringConvertible, Diagnos
 
     public var code: DiagCode { .pdfBuildFailed }
     public var outcome: FlowOutcome { .nothingInserted }
+}
+
+// MARK: Feature use (#322)
+
+extension EditorWindowController {
+    /// How the window ended, for `mtr.editor.closed`.
+    static func outcome(standalone: Bool, commits: Bool, picture: Picture) -> EditorOutcome {
+        if standalone { return .standalone }
+        guard commits else { return .noCommit }
+        switch picture {
+        case .made: return .commit
+        case .empty: return .emptyRemove
+        case .failed: return .noCommit
+        }
+    }
+
+    /// The counted preference a dialog changes; nil for the others (Other Style, Other Size...).
+    static func prefsKey(of dialog: DefineDialog) -> PrefsKey? {
+        switch dialog {
+        case is DefineStylesDialog: .defineStyles
+        case is DefineSizesDialog: .defineSizes
+        case is DefineSpacingDialog: .defineSpacing
+        case is FunctionsRecognizedDialog: .functionsRecognized
+        case is CustomizeKeyboardDialog: .customizeKeyboard
+        case is CutCopyPreferencesDialog: .cutCopy
+        case is WorkspacePreferencesDialog: .workspace
+        case is EditColorMenuDialog: .editColorMenu
+        case is OtherZoomDialog: .zoom
+        default: nil
+        }
+    }
 }

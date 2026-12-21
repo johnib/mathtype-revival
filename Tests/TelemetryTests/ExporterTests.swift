@@ -105,7 +105,7 @@ private struct Rig {
     }
 }
 
-private func event(_ n: Int, _ e: TelemetryEvent = .featureUse) -> ExportItem {
+private func event(_ n: Int, _ e: TelemetryEvent = .exportCopied) -> ExportItem {
     ExportItem(event: TelemetryRecord(event: e, attributes: [.count: .int(n)], time: Date(timeIntervalSince1970: 1_800_000_000)))
 }
 
@@ -136,7 +136,7 @@ private func names(in body: Data) -> [String] {
     rig.stub.answer(503)
     do {
         let a = rig.exporter()
-        await a.add([event(1, .appLaunch), event(2, .hotkeyRegisterFailed), event(3, .featureUse)])
+        await a.add([event(1, .appLaunch), event(2, .hotkeyRegisterFailed), event(3, .exportCopied)])
         #expect(await a.flush() == .retryLater)
     }
     rig.stub.answer(200)
@@ -147,7 +147,7 @@ private func names(in body: Data) -> [String] {
     #expect(await b.buffer.isEmpty)
     let last = rig.stub.requests.last
     #expect(last?.url.path.hasSuffix("/v1/logs") == true)
-    #expect(names(in: last?.body ?? Data()) == ["mtr.app.launch", "mtr.hotkey.register_failed", "mtr.feature.use"])
+    #expect(names(in: last?.body ?? Data()) == ["mtr.app.launch", "mtr.hotkey.register_failed", "mtr.export.copied"])
     // Sent: the queue on disk is empty, a third start has nothing to send.
     let c = rig.exporter()
     await c.load()

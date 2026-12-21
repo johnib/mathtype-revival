@@ -78,15 +78,60 @@
     "note": ""
   },
   {
-    "name": "mtr.feature.use",
-    "description": "An editor feature was used.",
+    "name": "mtr.editor.closed",
+    "description": "An editor window closed: its outcome, open time and feature counts.",
     "attributes": [
-      "mtr.feature",
-      "mtr.size.class"
+      "mtr.editor.outcome",
+      "mtr.editor.open_seconds",
+      "mtr.editor.shortcut_count",
+      "mtr.editor.undo_count",
+      "mtr.palette.picks.relational",
+      "mtr.palette.picks.spaces",
+      "mtr.palette.picks.embellishments",
+      "mtr.palette.picks.operators",
+      "mtr.palette.picks.arrows",
+      "mtr.palette.picks.logical",
+      "mtr.palette.picks.setTheory",
+      "mtr.palette.picks.miscellaneous",
+      "mtr.palette.picks.greekLower",
+      "mtr.palette.picks.greekUpper",
+      "mtr.palette.picks.fences",
+      "mtr.palette.picks.fractions",
+      "mtr.palette.picks.scripts",
+      "mtr.palette.picks.sums",
+      "mtr.palette.picks.integrals",
+      "mtr.palette.picks.bars",
+      "mtr.palette.picks.labeledArrows",
+      "mtr.palette.picks.products",
+      "mtr.palette.picks.matrices",
+      "mtr.palette.picks.boxes",
+      "mtr.palette.picks.small_bar",
+      "mtr.palette.picks.tabbed_bar"
     ],
-    "status": "planned",
-    "source": "Sources/Diagnostics/Telemetry.swift",
-    "note": "not sent yet (#322)"
+    "status": "emitted",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.export.copied",
+    "description": "Edit > Copy or Copy as LaTeX / MathML.",
+    "attributes": [
+      "mtr.export.format"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.prefs.changed",
+    "description": "A counted preference changed (fast insert, the View toggles, zoom, the preference dialogs).",
+    "attributes": [
+      "mtr.prefs.key",
+      "mtr.prefs.value"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "note": ""
   },
   {
     "name": "mtr.error",
