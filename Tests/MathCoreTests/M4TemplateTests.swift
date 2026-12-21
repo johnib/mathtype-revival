@@ -276,7 +276,7 @@ private let everyM4Kind: [TemplateKind] = [
     let data = try EquationCodec.encode(eq)
     #expect(try EquationCodec.decode(data) == eq)
     let json = String(decoding: data, as: UTF8.self)
-    #expect(json.contains(#""formatVersion":5"#))
+    #expect(json.contains(#""formatVersion":6"#))
     #expect(json.contains(#"{"close":"‖","kind":"fence""#), "a missing side is not written")
     #expect(json.contains(#""emb":["rightArrow","prime"]"#))
 }

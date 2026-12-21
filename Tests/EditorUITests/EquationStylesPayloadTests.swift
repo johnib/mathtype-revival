@@ -1,0 +1,57 @@
+import AppKit
+import Testing
+import MathCore
+import MathExport
+@testable import EditorUI
+
+// #429: Style > Define with "Use for new equations" off is the equation's own: it goes into
+// the picture's payload and comes back when the equation is opened again.
+
+private final class LoadHost: EquationHost {
+    let equation: Equation?
+    init(_ equation: Equation?) { self.equation = equation }
+    var returnTitle: String { "Close and Return to Test" }
+    let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    func load() -> Equation? { equation }
+    func commit(_ pdf: EquationPDF) async throws {}
+    func removeEquation() async throws {}
+    func willCommit(closing: Bool) {}
+    var documentName: String? { nil }
+}
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func equationOnlyStylesGoIntoThePayloadAndComeBack() throws {
+    let settings = EditorSettings(defaults: testDefaults("styles429"))
+    let first = EditorWindowController(host: LoadHost(nil), settings: settings)
+    first.equationView.insertText("ab", replacementRange: NSRange(location: NSNotFound, length: 0))
+    var own = settings.styles
+    own[.text]?.italic = true
+    own[.function]?.bold = true
+    settings.setStyles(own, forNewEquations: false)
+    guard case .made(let pdf) = first.currentPicture() else { Issue.record("no picture"); return }
+    let saved = try #require(PDFReader.read(pdf.data)?.equation)
+    #expect(saved.styles?["text"]?.italic == true)
+    #expect(saved.styles?["function"]?.bold == true)
+
+    // Opened again: the equation's styles, not the ones for new equations.
+    _ = EditorWindowController(host: LoadHost(saved), settings: settings)
+    #expect(settings.styles[.text]?.italic == true)
+    #expect(settings.styles[.function]?.bold == true)
+
+    // A new equation starts from the styles for new equations.
+    _ = EditorWindowController(host: LoadHost(nil), settings: settings)
+    #expect(settings.styles[.text]?.italic == false)
+}
+
+/// Styles that are the ones for new equations are not written into the payload.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func stylesForNewEquationsAreNotWrittenIntoThePayload() throws {
+    let settings = EditorSettings(defaults: testDefaults("styles429b"))
+    let c = EditorWindowController(host: LoadHost(nil), settings: settings)
+    c.equationView.insertText("ab", replacementRange: NSRange(location: NSNotFound, length: 0))
+    var own = settings.styles
+    own[.text]?.italic = true
+    settings.setStyles(own, forNewEquations: true)
+    guard case .made(let pdf) = c.currentPicture() else { Issue.record("no picture"); return }
+    #expect(try #require(PDFReader.read(pdf.data)?.equation).styles == nil)
+}
