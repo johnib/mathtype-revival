@@ -4,7 +4,7 @@ import Testing
 
 // #294: without STIX Two Math the app says so and stops, instead of crashing.
 
-@Test func aMissingMathFontIsAProblemNotACrash() {
+@Test(.timeLimit(.minutes(1))) func aMissingMathFontIsAProblemNotACrash() {
     let missing = URL(fileURLWithPath: "/nonexistent/STIXTwoMath.otf")
     let problem = MathFont.problem(at: [missing])
     #expect(problem != nil)
@@ -12,13 +12,13 @@ import Testing
     #expect(problem?.contains("https://github.com/stipub/stixfonts") == true, "says how to get it")
 }
 
-@Test func theSystemMathFontIsFoundAndHasNoProblem() {
+@Test(.timeLimit(.minutes(1))) func theSystemMathFontIsFoundAndHasNoProblem() {
     #expect(MathFont.problem() == nil, "this Mac has STIX Two Math")
     #expect(MathFont.fontURL() != nil)
 }
 
 /// A copy the user installed (not the system one) is used when the system file is gone.
-@Test func theFirstLoadableCandidateWins() throws {
+@Test(.timeLimit(.minutes(1))) func theFirstLoadableCandidateWins() throws {
     let missing = URL(fileURLWithPath: "/nonexistent/STIXTwoMath.otf")
     let system = URL(fileURLWithPath: MathFont.systemFontPath)
     #expect(MathFont.firstLoadable([missing, system]) == system)
