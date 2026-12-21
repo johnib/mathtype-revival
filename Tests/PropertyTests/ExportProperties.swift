@@ -23,8 +23,9 @@ func jsonRoundTrip(chunk: Int) {
     }
 }
 
-/// Layout and PDF run one case at a time: parallel first-time CoreText font lookups
-/// stalled on the font server in local runs (every thread waiting in XTCopyFontWithName).
+/// Layout and PDF run one case at a time, like the app (main thread only). Ten threads of
+/// font lookups once stalled on the font server (#108); fonts are cached and warmed now, and
+/// `parallelLayoutDoesNotStall` checks the parallel case. Serial is as fast here (no contention).
 @Suite(.serialized) struct LayoutProperties {
     /// Property 2: PDF export -> reader gives the same equation; the descent is the layout
     /// descent (deepest of advance box and ink) rounded up to whole points (PDFExport.swift, #34).

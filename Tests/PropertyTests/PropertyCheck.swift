@@ -92,6 +92,7 @@ func isFinite(_ r: CGRect) -> Bool {
 /// server (seen locally: every chunk waiting in XTCopyFontWithName).
 enum FontWarmup {
     static let done: Bool = {
+        FontTable.warmUp()
         var items: [Item] = Style.allCases.map { .char(Char("x", style: $0)) }
         for family in EquationGenerator.fontFamilies {
             for (b, i) in [(false, false), (true, false), (false, true), (true, true)] {

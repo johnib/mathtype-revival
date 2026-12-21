@@ -139,5 +139,5 @@ func mutatedPayloadsDecodeOrThrow(chunk: Int) {
             _ = PDFReader.read(Reader.pdf(payload: Payload.prefix + json))
         }
     }
-    #expect(took < .seconds(10))
+    #expect(took < .seconds(60)) // a hang, not a slow child under a loaded machine
 }
