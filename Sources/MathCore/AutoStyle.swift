@@ -31,9 +31,9 @@ public enum AutoStyle {
         (1...15).contains(s.count) && s.allSatisfy(\.isLetter)
     }
 
-    /// The minus sign. Typed "-" in the Math style becomes this (#82): "since hyphens are very
-    /// uncommon in mathematics, MathType replaces them with minus signs for you (when the Math
-    /// style is in effect)" (MathType 5 Mac manual, Tutorial 1, p.24).
+    /// The minus sign. Typed "-" in the Math style becomes this (#82): in the Math style MathType
+    /// turns a typed hyphen into a minus sign, because math rarely needs a hyphen (MathType 5
+    /// Mac manual, Tutorial 1, p.24).
     public static let minus: Unicode.Scalar = "\u{2212}"
 
     /// The character to draw for `c`: a Math-style hyphen (from equations saved before #82)
