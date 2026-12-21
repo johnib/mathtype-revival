@@ -240,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // The bundle has no icon file, so the Dock shows a blank icon unless we set one
             // after each switch to .regular; a value set at launch is not used (#10).
             NSApp.applicationIconImage = appIcon
-            Activation.activateSelf()
+            Activation.activateSelf { [weak controller] in controller?.window?.isVisible == true }
         }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
@@ -413,9 +413,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func editorWillClose(_ c: EditorWindowController) {
         hotKey?.suspended = false
-        // Pages got no click or key while the editor was open: its selection is the one the
-        // editor opened from (#170).
-        (c.host as? PagesHost)?.selectionUnchanged = editorKeptKeyboard
+        // Fast insert, and Pages got no click or key while the editor was open: its selection
+        // is the one the editor opened from (#170). Without fast insert the check stays: the
+        // Pages stall after the activation change costs that time anyway, and the check keeps
+        // a changed selection safe (#175).
+        (c.host as? PagesHost)?.selectionUnchanged = c.keepsHostInFront && editorKeptKeyboard
         if c.keepsHostInFront, returnApp.map({ NSWorkspace.shared.frontmostApplication == $0 }) == true {
             // Fast insert: Pages never left the front; nothing to hand back.
             note("return to \(returnApp?.bundleIdentifier ?? "?") (kept in front)")
@@ -428,6 +430,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let app = returnApp, !app.isTerminated {
             Activation.yieldAndActivate(app)
             note("return to \(app.bundleIdentifier ?? "?")")
+            // A close right after the open (a held Cmd+W, #176) can lose the race with the
+            // open's activation: we would stay in front with no window, keys going nowhere.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard NSWorkspace.shared.frontmostApplication == .current,
+                      self?.editor?.window?.isVisible != true, !app.isTerminated else { return }
+                note("still in front with no editor: return to \(app.bundleIdentifier ?? "?") again")
+                Activation.yieldAndActivate(app)
+            }
         }
         returnApp = nil
     }
