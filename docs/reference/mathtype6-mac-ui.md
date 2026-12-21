@@ -413,6 +413,7 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 30 | Ruler units (#234) | Inches / centimeters / points / picas; labels every inch, every cm, every 72 pt, every 6 pi; tab stops stay in inches (`RulerUnit`) | DL7 lists the units, not the label steps for pt and pi |
 | 31 | Edit Color Menu (#234) | Up, Down, New… (a copy of the selected color, after it), Edit… (name and color), Remove, Set as default… (new equations type in it; a check mark in the list), Default Settings; no "Other colors in use" list | DL7 names the controls; the app keeps no list of colors in open windows |
 | 32 | Customize Keyboard (#234) | A category popup over the command list stands for the command tree; changes are kept at once (Close, no Cancel, as DL7); it covers the editor's keys, not the menu keys; the toolbar tooltips show the standard keys | DL7 / DM picture show a tree and the buttons |
+| 33 | Toolbar size (#249) | Medium and Large draw the Small toolbar 68/50 and 85/50 times bigger (`ToolbarSize`); the palette popups keep their size | M5 p.13 names the sizes; the factors are our rough measures of the DM toolbar-sizes picture |
 
 ### Screenshots to take on the 6.7h machine
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.
