@@ -2,7 +2,9 @@
 
 MathType Revival installs as a Homebrew cask from the private tap `johnib/homebrew-tap`.
 Needs: Apple silicon, macOS 15 (Sequoia) or later, Homebrew 6 or later, and read access to
-`johnib/mathtype-revival` and `johnib/homebrew-tap` on GitHub.
+`johnib/mathtype-revival` and `johnib/homebrew-tap` on GitHub. The layout needs the STIX Two Math
+font, which comes with macOS (`/System/Library/Fonts/Supplemental/STIXTwoMath.otf`); if it is missing,
+the app says so and quits: install it again from https://github.com/stipub/stixfonts.
 
 ## Install
 

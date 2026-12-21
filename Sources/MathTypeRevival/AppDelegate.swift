@@ -35,6 +35,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return
         }
+        // Without STIX Two Math no template can be laid out: say so and stop, do not crash (#294).
+        if let problem = MathFont.problem() {
+            note("math font missing")
+            NSApp.activate()
+            let alert = AppAlert.make()
+            alert.messageText = "\(AppInfo.name) cannot start"
+            alert.informativeText = problem
+            alert.addButton(withTitle: "Quit")
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         // Font lookups go to the font server; do them once now, not on the first keystroke (#108).
         FontTable.warmUp()
         BaselineShifter.trace = { note($0) }

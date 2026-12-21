@@ -740,8 +740,10 @@ enum MathFontCache {
             fonts[size] = f
             return f
         } catch {
-            // STIX Two Math ships with macOS (docs/archive/phase2-plan.md); without it no template can be laid out.
-            fatalError("STIX Two Math not loadable: \(error)")
+            // STIX Two Math ships with macOS (docs/archive/phase2-plan.md); without it no template can
+            // be laid out. The app and mtr check `MathFont.problem()` first and stop with a message
+            // (#294), so this is reached only if the font goes away while the app runs.
+            fatalError(MathFont.problem() ?? "STIX Two Math not loadable: \(error)")
         }
     }
 }

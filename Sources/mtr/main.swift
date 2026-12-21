@@ -1,6 +1,7 @@
 import Foundation
 import MathCore
 import MathExport
+import MathLayout
 
 let usage = """
 usage: mtr render <eq.json> <out.pdf|out.png>
@@ -30,6 +31,8 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
+// Rendering needs STIX Two Math; without it, say so instead of crashing (#294).
+if args.first == "render", let problem = MathFont.problem() { fail(problem) }
 switch args.first {
 case "-h", "--help":
     print(usage)

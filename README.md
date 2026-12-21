@@ -19,6 +19,8 @@ as Pages Equation (LaTeX) makes a native Pages equation instead. Full guide:
 
 ## Build
 
+Needs the STIX Two Math font, which comes with macOS (see [docs/install.md](docs/install.md)).
+
 ```
 swift build
 swift test
