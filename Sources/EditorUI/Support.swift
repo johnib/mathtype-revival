@@ -1,0 +1,243 @@
+import AppKit
+import Foundation
+import Diagnostics
+
+// Help, Report a Bug and Copy Diagnostics (#282, #328). Nothing is sent anywhere: Copy
+// Diagnostics puts text on the clipboard after the user sees it, and Report a Bug opens the
+// GitHub issue form in the browser. Both only run when the user chooses them.
+
+/// The project's links.
+public enum SupportLinks {
+    public static let repository = "https://github.com/johnib/mathtype-revival"
+    public static let helpURL = URL(string: repository + "/blob/main/docs/user-guide.md")!
+
+    /// The bug form (`.github/ISSUE_TEMPLATE/bug_report.yml`) with the versions and the last
+    /// error reference filled in. Under 2,000 characters; no user content.
+    public static func bugReportURL(_ i: DiagnosticsReport.Inputs) -> URL? {
+        var c = URLComponents(string: repository + "/issues/new")
+        var extra = "The diagnostics are on the clipboard (Help > Copy Diagnostics): paste them here."
+        if let ref = i.lastErrorReference { extra = "Last error: \(ref).\n" + extra }
+        c?.queryItems = [
+            URLQueryItem(name: "template", value: "bug_report.yml"),
+            URLQueryItem(name: "app-version", value: "\(i.appVersion) (\(i.build))"),
+            URLQueryItem(name: "macos-version", value: i.macOS),
+            URLQueryItem(name: "pages-version", value: i.pagesVersion.map { "\($0), \(i.pagesLanguage ?? "?")" }),
+            URLQueryItem(name: "extra", value: extra),
+        ].filter { $0.value != nil }
+        guard let url = c?.url, url.absoluteString.count < 2000 else { return nil }
+        return url
+    }
+}
+
+/// Takes the user's home folder, user name, host name, keys and secret headers out of text.
+public struct Redactor: Sendable {
+    let home: String
+    let user: String
+    let host: String
+
+    public init(home: String = NSHomeDirectory(), user: String = NSUserName(),
+                host: String = ProcessInfo.processInfo.hostName) {
+        self.home = home
+        self.user = user
+        self.host = host
+    }
+
+    /// Key-like tokens and secret headers.
+    static let patterns: [NSRegularExpression] = [
+        #"(?i)\b(authorization|x-honeycomb-team|x-api-key|api[-_]?key|token|password|secret)\s*[:=]\s*\S+(\s+\S+)?"#,
+        #"\bsk-[A-Za-z0-9_-]{8,}"#,
+        #"\bgh[pousr]_[A-Za-z0-9]{16,}"#,
+        #"\b[A-Za-z0-9+/_-]{32,}={0,2}"#,
+    ].map { try! NSRegularExpression(pattern: $0) }
+
+    public func redact(_ text: String) -> String {
+        var s = text
+        if !home.isEmpty { s = s.replacingOccurrences(of: home, with: "~") }
+        if !host.isEmpty { s = s.replacingOccurrences(of: host, with: "<host>") }
+        let shortHost = host.split(separator: ".").first.map(String.init) ?? ""
+        if shortHost.count > 2 { s = s.replacingOccurrences(of: shortHost, with: "<host>") }
+        if user.count > 1 { s = s.replacingOccurrences(of: user, with: "<user>") }
+        for p in Self.patterns {
+            s = p.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "<redacted>")
+        }
+        return s
+    }
+}
+
+/// The text Copy Diagnostics makes: versions, states and the last log lines. It reads none of
+/// the user's equations, documents, clipboard or settings values.
+public enum DiagnosticsReport {
+    public struct Inputs: Sendable {
+        public var appVersion, build, commit, bundleID, signature, buildKind: String
+        public var macOS, arch: String
+        public var pagesVersion: String?
+        public var pagesLanguage: String?
+        public var pagesRunning: Bool
+        public var accessibility: Bool
+        public var hotKey: String
+        public var lastErrorReference: String?
+        public var fastInsert: Bool
+
+        public init(appVersion: String, build: String, commit: String, bundleID: String, signature: String,
+                    buildKind: String, macOS: String, arch: String, pagesVersion: String?, pagesLanguage: String?,
+                    pagesRunning: Bool, accessibility: Bool, hotKey: String, lastErrorReference: String?,
+                    fastInsert: Bool) {
+            self.appVersion = appVersion; self.build = build; self.commit = commit; self.bundleID = bundleID
+            self.signature = signature; self.buildKind = buildKind; self.macOS = macOS; self.arch = arch
+            self.pagesVersion = pagesVersion; self.pagesLanguage = pagesLanguage; self.pagesRunning = pagesRunning
+            self.accessibility = accessibility; self.hotKey = hotKey; self.lastErrorReference = lastErrorReference
+            self.fastInsert = fastInsert
+        }
+    }
+
+    /// How many log lines go in.
+    public static let logLineLimit = 400
+
+    public static func make(_ i: Inputs, logLines: [String], redactor: Redactor = Redactor()) -> String {
+        var out = ["## \(AppInfo.name) diagnostics", ""]
+        out += [
+            "- App: \(i.appVersion) (build \(i.build), commit \(i.commit), \(i.buildKind))",
+            "- Bundle ID: \(i.bundleID), signature: \(i.signature)",
+            "- macOS: \(i.macOS) (\(i.arch))",
+            "- Pages: " + (i.pagesVersion.map { "\($0), language \(i.pagesLanguage ?? "?"), \(i.pagesRunning ? "running" : "not running")" } ?? "not installed"),
+            "- Accessibility: \(i.accessibility ? "allowed" : "not allowed")",
+            "- Cmd+E: \(i.hotKey)",
+            "- Last error: \(i.lastErrorReference ?? "none")",
+            "- Fast insert: \(i.fastInsert ? "on" : "off")",
+            "- Telemetry: not built in",
+            "- Flow records and error history: not kept yet (#312)",
+            "",
+            "### Last \(min(logLines.count, logLineLimit)) log lines",
+            "```",
+        ]
+        out += logLines.suffix(logLineLimit)
+        out.append("```")
+        return redactor.redact(out.joined(separator: "\n"))
+    }
+
+    /// This process's last log lines (`Diag.recent`), oldest first.
+    public static func recentLogLines(limit: Int = logLineLimit) -> [String] {
+        Array(Diag.recent.all.suffix(limit))
+    }
+
+    /// The whole text, built off the main thread. `defaults` gives only the fast insert flag.
+    public static func collect(defaults: UserDefaults, extra: Inputs) async -> String {
+        var i = extra
+        i.fastInsert = i.fastInsert || defaults.bool(forKey: "MTRFastInsert")
+        let inputs = i
+        return await Task.detached(priority: .userInitiated) { make(inputs, logLines: recentLogLines()) }.value
+    }
+}
+
+/// What the support items need from the system (tests replace it).
+@MainActor
+public protocol SupportEnvironment: AnyObject {
+    func open(_ url: URL)
+    func copy(_ text: String)
+    /// Shows the text in an editable sheet; nil: cancelled.
+    func preview(_ text: String) -> String?
+}
+
+/// The real one: the browser, the general pasteboard and an alert with an editable text view.
+@MainActor
+public final class SystemSupportEnvironment: SupportEnvironment {
+    public init() {}
+    public func open(_ url: URL) { NSWorkspace.shared.open(url) }
+    public func copy(_ text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+    }
+    public func preview(_ text: String) -> String? {
+        let alert = AppAlert.make()
+        alert.messageText = "Copy Diagnostics"
+        alert.informativeText = "This text goes on the clipboard. It has the versions, states and the app's "
+            + "last log lines, and no equation, document or clipboard content. You can change it first."
+        alert.addButton(withTitle: "Copy")
+        alert.addButton(withTitle: "Cancel")
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 280))
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        let view = NSTextView(frame: scroll.bounds)
+        view.isEditable = true
+        view.isRichText = false
+        view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        view.string = text
+        view.autoresizingMask = [.width]
+        view.setAccessibilityLabel("Diagnostics text")
+        scroll.documentView = view
+        alert.accessoryView = scroll
+        guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
+        return view.string
+    }
+}
+
+/// Help, Report a Bug and Copy Diagnostics, for the Help menu and the status item menu (they
+/// work with the editor closed).
+@MainActor
+public final class SupportActions: NSObject {
+    let environment: SupportEnvironment
+    let inputs: @MainActor () -> DiagnosticsReport.Inputs
+    let logLines: @Sendable () -> [String]
+
+    public init(environment: SupportEnvironment = SystemSupportEnvironment(),
+                inputs: @escaping @MainActor () -> DiagnosticsReport.Inputs,
+                logLines: @escaping @Sendable () -> [String] = { DiagnosticsReport.recentLogLines() }) {
+        self.environment = environment
+        self.inputs = inputs
+        self.logLines = logLines
+    }
+
+    func text() async -> String {
+        let i = inputs(), lines = logLines
+        return await Task.detached(priority: .userInitiated) { DiagnosticsReport.make(i, logLines: lines()) }.value
+    }
+
+    @objc public func openHelp(_ sender: Any?) { environment.open(SupportLinks.helpURL) }
+
+    @objc public func copyDiagnosticsFromMenu(_ sender: Any?) { Task { await copyDiagnostics() } }
+    @objc public func reportBugFromMenu(_ sender: Any?) { Task { await reportBug() } }
+
+    /// The text in an editable preview, then on the clipboard.
+    public func copyDiagnostics() async {
+        let t = await text()
+        guard let edited = environment.preview(t) else { return }
+        environment.copy(edited)
+        Diag.log(.diagnostics, .notice, "diagnostics copied")
+    }
+
+    /// The diagnostics on the clipboard, then the bug form in the browser.
+    public func reportBug() async {
+        let i = inputs()
+        environment.copy(await text())
+        if let url = SupportLinks.bugReportURL(i) { environment.open(url) }
+        Diag.log(.diagnostics, .notice, "bug form opened")
+    }
+
+    public static let reportBugTitle = "Report a Bug…"
+    public static let copyDiagnosticsTitle = "Copy Diagnostics…"
+}
+
+/// The app's signature kind and the CPU, for Copy Diagnostics.
+public enum SigningInfo {
+    public static var arch: String {
+        #if arch(arm64)
+        "arm64"
+        #else
+        "x86_64"
+        #endif
+    }
+
+    /// "developer-id (TEAMID)", "local identity", "ad-hoc" or "unsigned".
+    public static func kind(url: URL = Bundle.main.bundleURL) -> String {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return "unsigned" }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let dict = info as? [String: Any] else { return "unsigned" }
+        if let team = dict[kSecCodeInfoTeamIdentifier as String] as? String { return "developer-id (\(team))" }
+        let flags = (dict[kSecCodeInfoFlags as String] as? UInt32) ?? 0
+        if flags & 0x2 != 0 { return "ad-hoc" } // kSecCodeSignatureAdhoc
+        return dict[kSecCodeInfoIdentifier as String] == nil ? "unsigned" : "local identity"
+    }
+}

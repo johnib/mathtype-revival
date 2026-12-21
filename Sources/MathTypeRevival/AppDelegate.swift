@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private lazy var appIcon = StatusIcon.appIcon()
     /// Cmd+E, registered only while Pages is the front app.
     private var hotKey: AppGatedHotKey?
+    /// The reference of the last failure the user saw (MTR-###), for Copy Diagnostics (#328).
+    private var lastErrorReference: String?
+    /// Help, Report a Bug, Copy Diagnostics (#282, #328).
+    private lazy var support = SupportActions(inputs: { [weak self] in self?.diagnosticsInputs() ?? Self.emptyInputs })
     /// The app that was in front when the editor opened; Close and Return goes back to it.
     private var returnApp: NSRunningApplication?
     /// The edit-again read of a Cmd+E; a second Cmd+E during it is ignored.
@@ -62,6 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             file.insertItem(withTitle: PagesEquationDialog.menuTitle, action: #selector(insertAsPagesEquation(_:)),
                             keyEquivalent: "", at: at + 1).target = self
         }
+        if let help = mainMenu.item(withTitle: "Help")?.submenu {
+            for item in help.items { item.target = support }
+        }
         NSApp.mainMenu = mainMenu
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -79,6 +86,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menu.addItem(withTitle: "Debug", action: nil, keyEquivalent: "").submenu = debug
             menu.addItem(.separator())
         }
+        // Help and support, with the editor closed too (#328).
+        for item in [NSMenuItem(title: "\(AppInfo.name) Help", action: #selector(SupportActions.openHelp(_:)), keyEquivalent: ""),
+                     NSMenuItem(title: SupportActions.reportBugTitle, action: #selector(SupportActions.reportBugFromMenu(_:)),
+                                keyEquivalent: ""),
+                     NSMenuItem(title: SupportActions.copyDiagnosticsTitle,
+                                action: #selector(SupportActions.copyDiagnosticsFromMenu(_:)), keyEquivalent: "")] {
+            item.target = support
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "")
         for i in menu.items + debug.items
@@ -336,6 +353,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Diag.log(.app, .notice, "fast insert \(Self.fastInsert ? "on" : "off") (from the next open)")
     }
 
+    // MARK: Diagnostics (#328)
+
+    static let emptyInputs = DiagnosticsReport.Inputs(
+        appVersion: "?", build: "?", commit: "?", bundleID: "?", signature: "?", buildKind: "?", macOS: "?",
+        arch: "?", pagesVersion: nil, pagesLanguage: nil, pagesRunning: false, accessibility: false,
+        hotKey: "?", lastErrorReference: nil, fastInsert: false)
+
+    /// Versions and states only: no equation, document, clipboard or settings values.
+    private func diagnosticsInputs() -> DiagnosticsReport.Inputs {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let pagesURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Pages.bundleID)
+        let pages = pagesURL.flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
+        let pagesLanguage = (UserDefaults(suiteName: Pages.bundleID)?.array(forKey: "AppleLanguages")?.first as? String)
+            ?? Locale.preferredLanguages.first
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        var hot = "not set up"
+        if let gate = hotKey {
+            if let e = gate.lastError as? PagesBridgeError { hot = "failed (\(e.code.reference))" }
+            else { hot = gate.hotKey.isRegistered ? "registered (Pages in front)" : "waiting for Pages" }
+        }
+        return DiagnosticsReport.Inputs(
+            appVersion: info["CFBundleShortVersionString"] as? String ?? "dev",
+            build: info["CFBundleVersion"] as? String ?? "dev",
+            commit: info["MTRGitCommit"] as? String ?? "unknown",
+            bundleID: Bundle.main.bundleIdentifier ?? "none",
+            signature: SigningInfo.kind(),
+            buildKind: DebugMenu.isDebugBuild ? "debug" : "release",
+            macOS: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
+            arch: SigningInfo.arch,
+            pagesVersion: pages, pagesLanguage: pages == nil ? nil : pagesLanguage,
+            pagesRunning: !NSRunningApplication.runningApplications(withBundleIdentifier: Pages.bundleID).isEmpty,
+            accessibility: AccessibilityPermission.isGranted, hotKey: hot,
+            lastErrorReference: lastErrorReference, fastInsert: Self.fastInsert)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleFastInsert(_:)) {
             item.state = Self.fastInsert ? .on : .off
@@ -424,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func showCommitAlert(_ error: Error, editor c: EditorWindowController?) {
+        if let e = error as? PagesBridgeError { lastErrorReference = e.code.reference }
         if let c, c.window?.isVisible == true, NSApp.activationPolicy() != .regular {
             // A failed Close and Return: the editor is back with the equation (#75). Menu bar
             // and Dock icon as at open; the next close returns to Pages again.

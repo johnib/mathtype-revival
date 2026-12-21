@@ -264,3 +264,17 @@ the editor draws it as a minus and the exports write it as one.
   During the insert, the app takes a moment to handle the key. When another app comes to the
   front first, the app turns Cmd+E back over to the other apps, and the press still waiting is
   dropped. If it did open, the editor would take the front from the app you chose (#236).
+
+## Help and bug reports
+
+Help (in the editor's menu bar and in the menu-bar icon's menu, also with the editor closed):
+
+| Item | What it does |
+|---|---|
+| MathType Revival Help | Opens this guide on GitHub. |
+| Report a Bug… | Puts the diagnostics on the clipboard and opens the GitHub bug form with the app, macOS and Pages versions and the last error reference (MTR-###) filled in. Paste the diagnostics into the form. Nothing is sent until you submit the form yourself. |
+| Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
+
+The app's log: Console app, filter `subsystem:com.example.mathtyperevival`, or in Terminal
+`log stream --predicate 'subsystem == "com.example.mathtyperevival"'`. Crash reports are in
+`~/Library/Logs/DiagnosticReports/` (files that start with `MathTypeRevival`).
