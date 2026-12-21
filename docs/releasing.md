@@ -8,8 +8,12 @@ How a new version gets to Homebrew users. User install steps: [install.md](insta
    `[Unreleased]` notes in `CHANGELOG.md` under the new version; commit.
 2. `scripts/release.sh v<version>` (stops when the tag does not agree with the version; builds
    the app with `mtr` inside, signs, checks that `mtr --version` agrees, zips to
-   `build/MathTypeRevival-<version>.zip` and writes `build/SHA256SUMS`).
-3. `gh release create v<version> --prerelease --target <commit> build/MathTypeRevival-<version>.zip build/SHA256SUMS`
+   `build/MathTypeRevival-<version>.zip`, zips the dSYMs of the shipped binaries to
+   `build/MathTypeRevival-<version>.dSYM.zip`, and writes `build/SHA256SUMS` and the dSYM UUIDs
+   to `build/MathTypeRevival-<version>.dSYM-UUIDS.txt`).
+3. `gh release create v<version> --prerelease --target <commit> --notes-file <notes> build/MathTypeRevival-<version>.zip build/MathTypeRevival-<version>.dSYM.zip build/SHA256SUMS`.
+   Put the lines of `build/MathTypeRevival-<version>.dSYM-UUIDS.txt` in the notes. Keep the dSYM
+   zip: without it, crash frames of that build cannot be read.
 4. `scripts/cask.sh v<version>`: writes `version`, `sha256` and `asset_id` into
    `Casks/mathtype-revival.rb` from the uploaded asset. Commit it.
 5. Copy `Casks/mathtype-revival.rb` to `Casks/` in `johnib/homebrew-tap`, commit, push.
@@ -43,3 +47,17 @@ url "https://github.com/johnib/mathtype-revival/releases/download/v#{version}/Ma
 Make `johnib/homebrew-tap` public too, and `brew tap johnib/tap` works without the URL. The app is
 still not notarized, so the Gatekeeper step stays until it is signed with a Developer ID and
 notarized (the official `homebrew/cask` repository accepts only notarized apps).
+
+## Read a crash or hang report (#325)
+
+`scripts/symbolicate.sh <frames> <dsym>` turns frames of a release build into function, file
+and line. `<frames>` is a MetricKit diagnostic payload, a Honeycomb event or a saved payload with
+`mtr.stack.top_frames` (frames as `<image>+0x<offset>`), or a text file with one frame per line.
+`<dsym>` is the release tag (it downloads the dSYM zip with `gh`), the dSYM zip, or a `.dSYM`:
+
+```sh
+scripts/symbolicate.sh crash.json v0.2.0
+```
+
+A frame whose binary UUID is not the dSYM's says "UUID mismatch": the dSYM is from another
+build. `scripts/tests/symbolicate-test.sh` checks the script against a release-built fixture.
