@@ -20,7 +20,51 @@ public final class MathFont: @unchecked Sendable {
     public var scale: Double { size / Double(unitsPerEm) }
 
     public convenience init(size: Double) throws {
-        try self.init(url: URL(fileURLWithPath: Self.systemFontPath), size: size)
+        guard let url = Self.fontURL() else { throw MathTableError.fontNotFound(path: Self.systemFontPath) }
+        try self.init(url: url, size: size)
+    }
+
+    // MARK: Finding the font (#294)
+
+    /// Where to get STIX Two Math when it is missing.
+    public static let downloadURL = "https://github.com/stipub/stixfonts"
+
+    /// The places to look: the macOS copy, then a copy the user installed (found by its name).
+    static var candidates: [URL] {
+        var out = [URL(fileURLWithPath: systemFontPath)]
+        let font = CTFontCreateWithName("STIXTwoMath-Regular" as CFString, 12, nil)
+        if CTFontCopyPostScriptName(font) as String == "STIXTwoMath-Regular",
+           let url = CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL, !out.contains(url) {
+            out.append(url)
+        }
+        return out
+    }
+
+    /// The first candidate that loads with its MATH table, or nil.
+    static func firstLoadable(_ urls: [URL]) -> URL? {
+        urls.first { (try? MathFont(url: $0, size: 12)) != nil }
+    }
+
+    private static let urlLock = NSLock()
+    nonisolated(unsafe) private static var cachedURL: URL??
+
+    /// The STIX Two Math file the layout uses, or nil when there is none.
+    public static func fontURL() -> URL? {
+        urlLock.lock()
+        defer { urlLock.unlock() }
+        if let c = cachedURL { return c }
+        let url = firstLoadable(candidates)
+        cachedURL = .some(url)
+        return url
+    }
+
+    /// What to tell the user when STIX Two Math cannot be loaded from any of `urls`; nil when
+    /// it can. The layout needs it for every template, so the app stops with this message.
+    public static func problem(at urls: [URL]? = nil) -> String? {
+        let found = urls.map(firstLoadable) ?? fontURL()
+        guard found == nil else { return nil }
+        return "The STIX Two Math font is missing. It comes with macOS (\(systemFontPath)); "
+            + "if it was removed, install it again from \(downloadURL) and open the app again."
     }
 
     public init(url: URL, size: Double) throws {
