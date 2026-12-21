@@ -136,8 +136,39 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         updateStatus()
         installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
         window.center()
+        restorePosition()
+        tracksPosition = true
         bindMenuTargets()
     }
+
+    // MARK: Window position (#430)
+
+    /// The top-left corner of the last editor window, as `NSStringFromPoint`.
+    static let positionKey = "MTREditorWindowTopLeft"
+    /// The screens' visible frames (tests replace it).
+    nonisolated(unsafe) static var visibleFrames: () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) }
+
+    /// Opens where the last editor was (its top-left corner; the size follows the toolbar), if
+    /// that place is on a screen now: its title bar must be reachable. Else it stays centered.
+    func restorePosition() {
+        guard let window, let s = settings.defaults.string(forKey: Self.positionKey) else { return }
+        let topLeft = NSPointFromString(s)
+        // The middle of the title bar, 10 pt below the top edge.
+        let grip = NSPoint(x: topLeft.x + min(window.frame.width / 2, 100), y: topLeft.y - 10)
+        guard Self.visibleFrames().contains(where: { $0.contains(grip) }) else { return }
+        window.setFrameTopLeftPoint(topLeft)
+    }
+
+    /// Off while the window is placed at open: its own centering must not be kept.
+    private var tracksPosition = false
+
+    /// Keeps the window's top-left corner for the next open.
+    func savePosition() {
+        guard tracksPosition, let frame = window?.frame else { return }
+        settings.defaults.set(NSStringFromPoint(NSPoint(x: frame.minX, y: frame.maxY)), forKey: Self.positionKey)
+    }
+
+    public func windowDidMove(_ notification: Notification) { savePosition() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -737,6 +768,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func windowWillClose(_ notification: Notification) {
+        savePosition()
         isOpen = false
         isParked = false
         unbindMenuTargets()
