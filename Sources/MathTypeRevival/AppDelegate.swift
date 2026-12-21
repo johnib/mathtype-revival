@@ -72,8 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 alert.messageText = "\(AppInfo.name) cannot start"
                 alert.informativeText = problem
                 alert.addButton(withTitle: "Quit")
-                alert.runModal()
-                NSApp.terminate(nil)
+                ModalQueue.run { // not inside this main-queue block (#417)
+                    alert.runModal()
+                    NSApp.terminate(nil)
+                }
             case .timedOut:
                 // Go on: a missing font then stops at the first layout, with the same message.
                 Diag.log(.app, .error, "math font check timed out (\(DiagCode.fontCheckTimeout.reference))",
@@ -718,7 +720,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         NSApp.activate()
-        done(alert.runModal())
+        // From a run loop block, in order (#417): present is often called inside a main-queue job
+        // (a commit's task, the first-run block), where runModal held up all main-actor work.
+        ModalQueue.run { done(alert.runModal()) }
     }
 
     /// PagesHost needs Accessibility (key events and the Baseline Shift field). macOS does not
