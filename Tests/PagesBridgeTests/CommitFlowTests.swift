@@ -33,7 +33,7 @@ private final class TimeoutShifter: BaselineShifting {
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         calls.append(points)
         if points == 0 { return ("0 pt", "0 pt") }
-        throw PagesBridgeError.axTimeout("More Text Options popover")
+        throw PagesBridgeError.axTimeout(.moreTextOptionsPopover)
     }
 }
 
@@ -41,7 +41,7 @@ private final class TimeoutShifter: BaselineShifting {
 private final class FailingDialog: NativeEquationDialog {
     var cancels = 0
     func insert(latex: String, pid: pid_t) async throws {
-        throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
+        throw PagesBridgeError.axElementNotFound(.closedEquationDialog)
     }
     func cancel(pid: pid_t) { cancels += 1 }
 }
@@ -531,7 +531,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     let shifter = TimeoutShifter()
     f.host.shifter = shifter
     let p = try pdf("x")
-    await #expect(throws: PagesBridgeError.insertedButNotFinished("its baseline could not be set (timeout waiting for More Text Options popover)")) {
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: .axTimeout(.moreTextOptionsPopover))) {
         try await f.host.commit(p)
     }
     #expect(f.keys.sent == commitKeys)
@@ -571,7 +571,7 @@ private struct FailingShifter: BaselineShifting {
     final class Counter { var n = 0 }
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         calls.n += 1
-        if calls.n == failOn { throw PagesBridgeError.axTimeout("More Text Options popover") }
+        if calls.n == failOn { throw PagesBridgeError.axTimeout(.moreTextOptionsPopover) }
         return ("0 pt", "0 pt")
     }
 }

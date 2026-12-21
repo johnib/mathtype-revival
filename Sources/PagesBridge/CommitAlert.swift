@@ -1,3 +1,4 @@
+import Diagnostics
 import Foundation
 
 /// What the alert for a failed commit says, and what it offers (the app shows it).
@@ -47,9 +48,6 @@ public struct CommitAlert: Equatable, Sendable {
 
     /// The paste was sent but its result is not known (#188, #191).
     static func resultUnknown(_ error: Error) -> Bool {
-        switch error as? PagesBridgeError {
-        case .insertNotConfirmed?, .pagesShowedDialogDuringInsert?, .pagesLostFront(pasted: true)?: true
-        default: false
-        }
+        (error as? PagesBridgeError)?.outcome == .resultUnknown
     }
 }
