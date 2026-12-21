@@ -7,7 +7,7 @@ import MathCore
 // #108: font lookups go to the font server over synchronous XPC. Many threads making new
 // CTFonts at once stalled there; fonts are now made once per process and warmed at launch.
 
-@Test func styleFontsAreMadeOncePerSize() {
+@Test(.timeLimit(.minutes(1))) func styleFontsAreMadeOncePerSize() {
     let t = FontTable.standard
     let a = t.font(for: .variable, points: 12), b = t.font(for: .variable, points: 12)
     #expect(a === b)
@@ -16,7 +16,7 @@ import MathCore
     #expect(slanted === t.font(for: .lcGreek, points: 12))
 }
 
-@Test func otherFontsAreMadeOncePerChoiceAndSize() {
+@Test(.timeLimit(.minutes(1))) func otherFontsAreMadeOncePerChoiceAndSize() {
     let c = FontChoice(family: "Helvetica Neue", bold: true, italic: true)
     let a = FontTable.font(c, points: 12)
     #expect(a === FontTable.font(c, points: 12))
@@ -24,7 +24,7 @@ import MathCore
     #expect(CTFontGetSymbolicTraits(a).contains(.traitBold))
 }
 
-@Test func cacheStartsOverPastItsLimit() {
+@Test(.timeLimit(.minutes(1))) func cacheStartsOverPastItsLimit() {
     let cache = FontCache()
     let f = CTFontCreateWithName("Times-Roman" as CFString, 12, nil)
     for i in 0..<(FontCache.limit + 10) { _ = cache.font("k\(i)") { f } }
@@ -40,10 +40,71 @@ func parallelLayoutDoesNotStall() async {
     items += TemplateKind.allCases.map { .template(Template($0)) }
     let slot = Slot(items: items)
     let clock = ContinuousClock()
+    // Eight threads of its own, not the test runner's cooperative threads (#381): a font server
+    // call that blocks then holds up only this test, and the runner can still end it.
     let took = await clock.measure {
-        await withTaskGroup(of: Void.self) { g in
-            for _ in 0..<8 { g.addTask { for _ in 0..<3 { _ = LinearLayout().layout(slot) } } }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            Thread {
+                DispatchQueue.concurrentPerform(iterations: 8) { _ in
+                    for _ in 0..<3 { _ = LinearLayout().layout(slot) }
+                }
+                done.resume()
+            }.start()
         }
     }
     #expect(took < .seconds(30))
+}
+
+// #381: a full `swift test` hung for 42 minutes. One thread was in a synchronous font server
+// call (fontd) that never answered, inside `MathFont.fontURL()`'s lock, which it reached inside
+// `MathFontCache`'s lock: every other layout thread waited for that lock, so the whole run
+// stopped. A slow font for one size must not hold up the others, and finding the system
+// STIX Two Math file must not ask the font server at all.
+
+/// Waits for `semaphore` at most `seconds` (false: it timed out).
+private func waits(_ semaphore: DispatchSemaphore, _ seconds: Double = 10) -> Bool {
+    semaphore.wait(timeout: .now() + seconds) == .success
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aStuckMathFontDoesNotBlockOtherSizes() {
+    let stuckSize = 381.25, other = 12.0
+    _ = MathFontCache.font(size: other) // made and kept
+    let inside = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+    let standard = MathFontCache.make
+    MathFontCache.make = { size in
+        if size == stuckSize { inside.signal(); _ = release.wait(timeout: .now() + 30) } // fontd not answering
+        return try MathFont(size: size)
+    }
+    defer { MathFontCache.make = standard }
+    Thread { _ = MathFontCache.font(size: stuckSize) }.start()
+    #expect(waits(inside))
+    let done = DispatchSemaphore(value: 0)
+    Thread {
+        _ = MathFontCache.font(size: other)
+        _ = MathFontCache.font(size: 381.5) // a new size too
+        done.signal()
+    }.start()
+    let otherSizesWereServed = waits(done, 5)
+    release.signal()
+    #expect(otherSizesWereServed, "another size waited for the stuck one")
+}
+
+@Test(.timeLimit(.minutes(1)))
+func theSystemMathFontIsFoundWithoutAskingTheFontServer() {
+    let lookups = Lookups()
+    let standard = MathFont.installedCopy
+    MathFont.installedCopy = { lookups.add(); return standard() }
+    defer { MathFont.installedCopy = standard; MathFont.forgetFontURL() }
+    MathFont.forgetFontURL()
+    #expect(MathFont.fontURL()?.path == MathFont.systemFontPath)
+    #expect(lookups.count == 0, "looked STIX Two Math up by name although the system file loads")
+}
+
+/// A thread-safe counter.
+private final class Lookups: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func add() { lock.withLock { n += 1 } }
+    var count: Int { lock.withLock { n } }
 }

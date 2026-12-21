@@ -730,20 +730,32 @@ struct Piece {
 enum MathFontCache {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var fonts: [Double: MathFont] = [:]
+    nonisolated(unsafe) private static var maker: @Sendable (Double) throws -> MathFont = { try MathFont(size: $0) }
+    /// Makes the font of one size. Tests replace it.
+    static var make: @Sendable (Double) throws -> MathFont {
+        get { lock.withLock { maker } }
+        set { lock.withLock { maker = newValue } }
+    }
 
     static func font(size: Double) -> MathFont {
-        lock.lock()
-        defer { lock.unlock() }
-        if let f = fonts[size] { return f }
+        let (cached, maker) = lock.withLock { (fonts[size], maker) }
+        if let cached { return cached }
+        // Made outside the lock (#381): making a font asks the font server over synchronous XPC,
+        // and a call that never came back held every other size behind this lock. Two threads
+        // may both make the same size; the first one stored wins.
+        let made: MathFont
         do {
-            let f = try MathFont(size: size)
-            fonts[size] = f
-            return f
+            made = try maker(size)
         } catch {
             // STIX Two Math ships with macOS (docs/archive/phase2-plan.md); without it no template can
             // be laid out. The app and mtr check `MathFont.problem()` first and stop with a message
             // (#294), so this is reached only if the font goes away while the app runs.
             fatalError(MathFont.problem() ?? "STIX Two Math not loadable: \(error)")
+        }
+        return lock.withLock {
+            if let first = fonts[size] { return first }
+            fonts[size] = made
+            return made
         }
     }
 }
