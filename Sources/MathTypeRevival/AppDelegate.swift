@@ -389,6 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // keyboard to Pages before.
             editorKeptKeyboard = true
             controller.onClose = { [weak self] c in self?.editorWillClose(c) }
+            controller.activateApp = { Activation.activateSelf() }
             controller.onUpdated = { c in
                 // File > Update gave the focus to Pages; take it back to keep editing.
                 if !c.keepsHostInFront { Activation.activateSelf() }

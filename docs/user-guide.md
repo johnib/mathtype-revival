@@ -100,8 +100,8 @@ With only a caret, Cmd+E always opens a new, empty equation, even right after an
 File > Update (Cmd+S) puts the equation into Pages and keeps the editor open. The next Update or
 Cmd+W replaces that equation. Do not move the caret in Pages between the two.
 
-With Fast Insert on, Pages gets the keyboard while the equation goes in, and the editor gets it
-back after that. The app keeps the keys you type in that time and puts them into the editor.
+Pages gets the keyboard while the equation goes in, and the editor gets it back after that. The
+app keeps the keys you type in that time and puts them into the editor.
 
 ## Zoom
 

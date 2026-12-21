@@ -117,7 +117,7 @@ public final class PagesHost: EquationHost {
     public var pagesIsFront: @MainActor () -> Bool = { true }
     /// Our own app has the keyboard now (tests replace it).
     public var ourAppHasKeyboard: @MainActor () -> Bool = { KeyboardFocus.pid() == getpid() }
-    /// How long to wait for the keyboard to go from the Fast Insert panel to Pages, or back.
+    /// How long to wait for the keyboard to go from the Fast Insert panel to Pages.
     public var keyboardTimeout: TimeInterval = 1.0
     public var editorTakesKeyboardBack: (@MainActor () -> Bool)?
     /// The commit's moves (written as arrows in this file: Left is back, Right is forward in
@@ -222,18 +222,19 @@ public final class PagesHost: EquationHost {
         }
     }
 
-    /// After a File > Update with Fast Insert the editor takes the keyboard back; true: the held
-    /// keys are for it. Not with another app in front: that app keeps the keyboard (#195).
+    /// After a File > Update the editor takes the keyboard back; true: the held keys are for it.
+    /// Not with another app in front: that app keeps the keyboard (#195).
     private func giveKeyboardBack() async -> Bool {
         guard let editorTakesKeyboardBack, pagesIsFront(), editorTakesKeyboardBack() else { return false }
-        await waitForKeyboard { ourAppHasKeyboard() }
+        // Fast Insert off: our app has to become the active one, which takes longer.
+        await waitForKeyboard(activationTimeout) { ourAppHasKeyboard() }
         return true
     }
 
-    /// The window server moves the keyboard between the Fast Insert panel and Pages a moment
-    /// after we ask for it.
-    private func waitForKeyboard(_ there: () -> Bool) async {
-        let end = ContinuousClock.now + .seconds(keyboardTimeout)
+    /// The window server moves the keyboard between the editor and Pages a moment after we ask
+    /// for it.
+    private func waitForKeyboard(_ timeout: TimeInterval, _ there: () -> Bool) async {
+        let end = ContinuousClock.now + .seconds(timeout)
         while !there(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
@@ -872,7 +873,7 @@ public final class PagesHost: EquationHost {
         if let activator { try await activator() } else { try await activatePages() }
         // Fast insert: our panel may still have the keyboard for a moment, with Pages the active
         // app. A third app is not waited for: `sendToPages` stops.
-        await waitForKeyboard { pagesIsFront() || !ourAppHasKeyboard() }
+        await waitForKeyboard(keyboardTimeout) { pagesIsFront() || !ourAppHasKeyboard() }
     }
 
     /// Activates Pages and waits until it is the front app.

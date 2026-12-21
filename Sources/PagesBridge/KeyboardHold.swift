@@ -20,7 +20,7 @@ public protocol KeyboardHolding {
     func hold(keepAppKeys: Bool)
     func release()
     /// `toEditor`: the held keys are for our open editor, which has the keyboard again (File >
-    /// Update with Fast Insert). They go only to it, shortcuts too.
+    /// Update). They go only to it, shortcuts too.
     func release(toEditor: Bool)
     /// The counts of the last hold that ended (#320); a default gives nil.
     var lastCounts: (kept: Int, droppedShortcuts: Int)? { get }

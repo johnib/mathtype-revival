@@ -25,10 +25,9 @@ public protocol EquationHost: AnyObject {
     /// `closing`: the editor is closing (Close and Return); every key the app gets until the
     /// commit is done belongs to the other app.
     func willCommit(closing: Bool)
-    /// File > Update with Fast Insert: the editor gave the keyboard to the host's app for the
-    /// commit. The host calls this after the commit, before it types the keys it held. The
-    /// editor takes the keyboard back and answers true: those keys are for the editor. False:
-    /// it did not give the keyboard away, or it is closed.
+    /// File > Update: the host's app has the keyboard for the commit. The host calls this after
+    /// the commit, before it types the keys it held. The editor takes the keyboard back and
+    /// answers true: those keys are for the editor. False: no Update, or the editor is closed.
     var editorTakesKeyboardBack: (@MainActor () -> Bool)? { get set }
     /// Name of the document the equation goes to, for the window title (nil: none).
     var documentName: String? { get }

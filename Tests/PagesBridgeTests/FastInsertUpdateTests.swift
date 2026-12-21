@@ -14,7 +14,7 @@ import Testing
 
 /// A Fast Insert editor over a fake Pages. Who has the keyboard follows the panel, as on
 /// screen: an open panel that can be key has it (a click also gives it back), else the app in
-/// front has it.
+/// front has it. With Fast Insert off, an open editor has it while our app is the active one.
 @MainActor
 private final class FastInsertFake {
     let host = PagesHost(app: .current)
@@ -27,12 +27,18 @@ private final class FastInsertFake {
     var errors: [Error] = []
     var updated = 0
     private var picture: Data?
+    /// Fast Insert off: the commit makes Pages the active app.
+    private var ourAppIsActive = true
+    /// Text the user typed went into Pages, after the picture.
+    var typedIntoPages = ""
 
-    var panelHasKeyboard: Bool { editor.isOpen && editor.window?.canBecomeKey == true && !thirdAppInFront }
+    var panelHasKeyboard: Bool {
+        editor.isOpen && editor.window?.canBecomeKey == true && !thirdAppInFront && ourAppIsActive
+    }
     var pastes: Int { keys.sent.filter { $0 == .paste }.count }
     var backspaces: Int { keys.sent.filter { $0 == .backspace }.count }
 
-    init() {
+    init(fastInsert: Bool = true) {
         host.keys = keys
         host.shifter = RecordingShifter(selection)
         host.selection = selection
@@ -47,7 +53,9 @@ private final class FastInsertFake {
         host.keysTimeout = 0.2
         host.copyTimeout = 0.2
         host.objectCopyTimeout = 0.3
-        editor = EditorWindowController(host: host, keepsHostInFront: true)
+        editor = EditorWindowController(host: host, keepsHostInFront: fastInsert)
+        if !fastInsert { host.activator = { [unowned self] in ourAppIsActive = false } }
+        editor.activateApp = { [unowned self] in ourAppIsActive = true }
         editor.mayTakeKeyboard = { [unowned self] in !thirdAppInFront }
         editor.onUpdated = { [unowned self] _ in updated += 1 }
         editor.onCommitError = { [unowned self] _, e in errors.append(e) }
@@ -58,6 +66,11 @@ private final class FastInsertFake {
             if key == .paste { picture = pasteboard.data(forType: .pdf) }
             if key == .copy {
                 pasteboard.clearContents()
+                // Shift+Left selects what is before the caret: the typed text, if any.
+                guard typedIntoPages.isEmpty else {
+                    pasteboard.setString(typedIntoPages, forType: .string)
+                    return
+                }
                 pasteboard.setData(picture ?? Data(), forType: NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12"))
             }
         }
@@ -167,7 +180,7 @@ extension FastInsertUpdateTests {
 @Test func keysTypedDuringAFastInsertUpdateGoToTheEditor() async throws {
     let f = FastInsertFake()
     defer { f.end() }
-    let hold = KeyboardHold()
+    let hold = holdForThisProcess()
     var typed: [(key: HeldKey, toPanel: Bool, sent: Int)] = []
     var beeps = 0
     hold.beep = { beeps += 1 }
@@ -184,6 +197,61 @@ extension FastInsertUpdateTests {
     #expect(typed.map(\.key.text) == ["a", nil, "b"])
     #expect(typed.allSatisfy { $0.toPanel && $0.sent == f.keys.sent.count })
     #expect(beeps == 0)
+}
+
+/// Fast Insert off: Pages is the active app during the Update, and the keys typed then went into
+/// Pages after it. The editor stays open, so they are for it. In Pages they also moved the caret
+/// away from the picture, and the close added a second equation.
+@MainActor
+@Test(arguments: [true, false])
+func keysTypedDuringAnUpdateDoNotMakeASecondEquation(fastInsert: Bool) async throws {
+    let f = FastInsertFake(fastInsert: fastInsert)
+    defer { f.end() }
+    let hold = holdForThisProcess()
+    hold.editorHasKeyboard = { [unowned f] in f.panelHasKeyboard }
+    hold.replay = { [unowned f] in
+        let text = $0.compactMap(\.text).joined()
+        if f.panelHasKeyboard { f.type(text) } else { f.typedIntoPages += text }
+    }
+    f.host.keyboardHold = hold
+    f.type("x")
+    f.editor.updateHost(nil)
+    hold.take(try keyPress(kVK_ANSI_A, "a"))
+    hold.take(try keyPress(kVK_ANSI_B, "b"))
+    await f.editor.commitTask?.value
+    #expect(f.typedIntoPages == "")
+    #expect(f.editor.equationView.state.equation == Equation(root: Slot(text: "xab")))
+    #expect(f.panelHasKeyboard)
+    f.editor.window?.performClose(nil)
+    await f.editor.commitTask?.value
+    #expect(f.errors.isEmpty, "\(f.errors)")
+    #expect(f.pastes == 2)
+    #expect(f.backspaces == 2) // the close replaces the Update's picture and its U+200B
+}
+
+/// Fast Insert off: Cmd+W during the Update. The keys typed after it are for Pages, and our app
+/// does not come back to the front.
+@MainActor
+@Test func keysTypedAfterACloseDuringAnUpdateGoIntoPages() async throws {
+    let f = FastInsertFake(fastInsert: false)
+    defer { f.end() }
+    let hold = holdForThisProcess()
+    var typed: [(text: String?, sent: Int)] = []
+    hold.editorHasKeyboard = { [unowned f] in f.panelHasKeyboard }
+    hold.replay = { [unowned f] in typed += $0.map { ($0.text, f.keys.sent.count) } }
+    f.host.keyboardHold = hold
+    var activated = 0
+    f.editor.activateApp = { activated += 1 }
+    f.type("x")
+    f.editor.updateHost(nil)
+    await Task.yield()
+    f.editor.window?.performClose(nil)
+    hold.take(try keyPress(kVK_ANSI_A, "a"))
+    await f.editor.commitTask?.value
+    #expect(f.pastes == 2)
+    #expect(typed.map(\.text) == ["a"])
+    #expect(typed.first?.sent == f.keys.sent.count)
+    #expect(activated == 0)
 }
 
 /// The user switched to a third app during the Update: the panel does not take the keyboard
@@ -234,6 +302,15 @@ extension FastInsertUpdateTests {
     hold.release(toEditor: true)
     #expect(typed == 0)
     #expect(beeps == 1)
+}
+
+/// A hold whose event tap lets the real keys of other apps pass (a test machine in use).
+@MainActor
+private func holdForThisProcess() -> KeyboardHold {
+    let hold = KeyboardHold()
+    hold.frontmost = { getpid() }
+    hold.allowedFront = { $0 == getpid() }
+    return hold
 }
 
 @MainActor
