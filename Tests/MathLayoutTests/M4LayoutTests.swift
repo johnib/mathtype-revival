@@ -229,3 +229,21 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     let aloneGap = alone.caretX[1] - alone.frame(for: SlotPath([.init(item: 0, slot: 0)]))!.rect.maxX
     #expect(abs(aloneGap - gapWithout) < 0.01)
 }
+
+// #120: 1/(2πi)∮ — the fraction ran into the integral sign.
+@Test func bigOperatorAfterAnOperandGetsAThinSpace() throws {
+    for op in [BigOperator.contourIntegral, .integral, .sum] {
+        let r = engine.layout(eq(tpl(.fraction, Slot(text: "1"), Slot(text: "2i")),
+                                 tpl(.bigOperator(op, .sub), Slot(text: "f"), Slot(text: "γ"))))
+        let bar = try #require(r.rules.first).rect
+        let sign = try #require(r.glyphs.first { $0.construction.glyphs.count >= 1 && $0.bounds.minX > bar.minX }).bounds
+        let gap = Double(sign.minX - bar.maxX)
+        #expect(gap > 1, "\(op): fraction to operator gap \(gap)")
+    }
+    // After a letter too; none at the start or after a relation's own space.
+    let x = engine.layout(eq(.char(Char("x")), tpl(.bigOperator(.integral, .none), Slot(text: "f"))))
+    let start = engine.layout(eq(tpl(.bigOperator(.integral, .none), Slot(text: "f"))))
+    #expect(close(x.glyphs[0].origin.x - x.runs[0].advance, start.glyphs[0].origin.x + engine.spacing.beforeBigOperator * 12 / 100))
+    let rel = engine.layout(eq(.char(Char("=")), tpl(.bigOperator(.integral, .none), Slot(text: "f"))))
+    #expect(close(rel.glyphs[0].origin.x - rel.runs[0].advance, start.glyphs[0].origin.x + engine.spacing.relation * 12 / 100))
+}

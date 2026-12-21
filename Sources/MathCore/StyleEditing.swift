@@ -156,10 +156,13 @@ private let inheritedStyles: Set<Style> = [.text, .function, .variable, .vectorM
 extension EditorState {
     /// Style and size for the next typed character: the menu choice since the
     /// last move, else the style of the character left of the insertion point.
+    /// MathType spaces (thin, thick, ...) are not a style context: they are Text so the
+    /// Math style keeps them, and the character before them gives the style (#116).
     public var typingAttributes: TypingAttributes {
         if let typingOverride { return typingOverride }
-        let i = cursor.index
-        guard i > 0, let left = currentSlot.items[i - 1].char else { return TypingAttributes() }
+        let items = currentSlot.items[..<cursor.index]
+        guard let item = items.last(where: { !($0.char.map { MathSpace.isSpace($0.scalar) } ?? false) }),
+              let left = item.char else { return TypingAttributes() }
         var a = TypingAttributes(size: left.sizeChoice, sizeSteps: left.sizeSteps)
         if left.font != nil {
             a.style = left.styleChoice

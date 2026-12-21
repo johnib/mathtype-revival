@@ -153,6 +153,9 @@ public struct Spacing: Equatable, Sendable {
     /// least this height at the Symbol size (Sub-symbol in a script slot), so 100 keeps the
     /// nominal glyph of the 150% Symbol size.
     public var bigOperatorMinHeight: Double = 100
+    /// Space before a big operator after an operand (1/2 ∫), % of the Full size: a thin space,
+    /// as TeX puts between an ordinary atom and a big operator (#120).
+    public var beforeBigOperator: Double = 17
     /// Space between a big operator (with its limits) and its operand.
     public var bigOperatorGap: Double = 8
     /// Baseline to baseline of pile lines (Define Spacing 1, Line spacing 150%).

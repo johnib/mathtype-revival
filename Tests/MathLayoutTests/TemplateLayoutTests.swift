@@ -204,3 +204,27 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     for g in r.glyphs { #expect(r.descent >= -Double(g.bounds.minY) - 1e-9) }
     #expect(r.descent >= -Double(r.inkBounds.minY) - 1e-9)
 }
+
+// #119: f(x) — the italic f's hook ran into the "(".
+private func runInk(_ r: GlyphRun) -> CGRect {
+    CTLineGetBoundsWithOptions(r.line, .useGlyphPathBounds).offsetBy(dx: r.x, dy: r.y)
+}
+
+@Test func italicLetterStaysClearOfAFollowingOpenFence() throws {
+    for letter in ["f", "x", "a", "z", "\u{3BE}"] as [Unicode.Scalar] {
+        // A typed "(" character.
+        let r = engine.layout(Equation(root: Slot(items: [.char(Char(letter))] + chars("(x)"))))
+        let gap = Double(runInk(r.runs[1]).minX - runInk(r.runs[0]).maxX)
+        #expect(gap > 0.1, "\(letter)( gap \(gap)")
+        // A parentheses template (Cmd+9).
+        let t = engine.layout(eq(.char(Char(letter)), tpl(.parentheses, Slot(text: "x"))))
+        let open = try #require(t.glyphs.first)
+        let tgap = Double(open.bounds.minX - runInk(t.runs[0]).maxX)
+        #expect(tgap > 0.1, "\(letter)(▫) gap \(tgap)")
+    }
+    // An upright letter and a letter before a non-fence get no extra space.
+    let n = engine.layout(Equation(root: Slot(items: chars("2(x)"))))
+    #expect(close(n.runs[1].x, n.runs[0].advance))
+    let fx = engine.layout(Equation(root: Slot(items: chars("fx"))))
+    #expect(close(fx.runs[1].x, fx.runs[0].advance))
+}

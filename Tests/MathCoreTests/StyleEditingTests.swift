@@ -216,3 +216,33 @@ private func chars(_ s: EditorState) -> [Char] { s.currentSlot.items.compactMap(
     #expect(AutoStyle.displayScalar(Char("-")) == "\u{2212}")
     #expect(AutoStyle.displayScalar(Char("-", style: .text)) == "-")
 }
+
+// #116: a MathType space is not a style context.
+@Test(arguments: MathSpace.all)
+func lettersAfterAMathSpaceKeepTheMathStyle(space: Unicode.Scalar) {
+    var s = typed("e")
+    s.apply(.insertChar(Char(space, style: .text))) // Ctrl+Space, Cmd+K 2, Spaces palette
+    #expect(s.typingAttributes.style == .math)
+    s.insert(text: "dx")
+    #expect(chars(s).suffix(2) == [Char("d"), Char("x")])
+    // After a move too.
+    s.apply(.moveLeft)
+    s.apply(.moveRight)
+    s.apply(.insertChar(Char(space, style: .text)))
+    s.insert(text: "q")
+    #expect(chars(s).last == Char("q"))
+    // At the start of a slot.
+    var t = EditorState()
+    t.apply(.insertChar(Char(space, style: .text)))
+    t.insert(text: "a")
+    #expect(chars(t).last == Char("a"))
+}
+
+@Test func lettersAfterAMathSpaceKeepATextStyle() {
+    var s = EditorState()
+    s.applyStyle(.style(.text))
+    s.insert(text: "ab")
+    s.apply(.insertChar(Char(MathSpace.thin, style: .text)))
+    s.insert(text: "c")
+    #expect(chars(s).last?.style == .text)
+}

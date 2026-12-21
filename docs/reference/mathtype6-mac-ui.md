@@ -276,6 +276,8 @@ Automatic spacing between items (not a Define Spacing row; "Operator spacing 100
 | None in Subscript / Sub-subscript slots | 0 | M5 p.103 (Inferred, strong) |
 | Function name and argument (sin x) | 17% (thin space, 1/6 em) | M5 p.97, p.103 (Inferred, strong) |
 | After , and ; | 17% | best guess, not verified on 6.7h |
+| Before a big operator (∫ ∮ ∑) after an operand: 1/(2πi)∮ | 17% (thin space) | TeX Ord-Op thin space; the issue screenshot shows MathType 6 leaves a gap (#120). Best guess, not verified on 6.7h |
+| Italic letter before an opening fence: f( | its italics correction | TeX italic correction; MathType 6 output keeps the f hook clear of "(" (#119) |
 
 ### Define Styles (Style > Define)
 Mac 5.x picture (M5 p.42-43): Simple / Advanced radio buttons. Buttons: OK, Cancel, Help, Apply, Reset; check box "Use for new equations" (on).
