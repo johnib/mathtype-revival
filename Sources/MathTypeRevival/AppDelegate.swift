@@ -4,6 +4,7 @@ import Diagnostics
 import EditorUI
 import MathLayout
 import PagesBridge
+import Telemetry
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
@@ -32,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return
         }
+        // The send gate (#314): with no key, no consent or any off switch, nothing is sent.
+        Telemetry.install()
         // Without STIX Two Math no template can be laid out: say so and stop, do not crash (#294).
         if let problem = MathFont.problem() {
             Diag.log(.app, .error, "math font missing")

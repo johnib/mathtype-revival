@@ -9,7 +9,8 @@ import Testing
 @Test func logCallsDoNotInterpolateUserContent() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
-    let dirs = ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics"]
+    let dirs = ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics",
+                "Sources/Telemetry"]
     // Names whose value is user content, as they appear inside \( ... ) in a log call. Another
     // app's bundle ID is not ours to log (#309): the front app is logged as pages, self or
     // other (`FrontApp`). Pages' own (`Pages.bundleID`) does not match.
@@ -52,7 +53,7 @@ import Testing
     let others = ["note(", "log?(", "trace?(", "Logger(", "NSLog(", "os_log(", "print(",
                   "FileHandle.standardError"]
     var bad: [String] = []
-    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival"] {
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Telemetry"] {
         let url = root.appendingPathComponent(dir)
         guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { continue }
         for case let file as URL in files where file.pathExtension == "swift" {
