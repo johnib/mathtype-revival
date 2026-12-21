@@ -327,10 +327,25 @@ public final class SupportActions: NSObject {
         Task { await reportBug() }
     }
 
+    /// Runs a modal form from a main run loop block that this task awaits, not inside the
+    /// task's own main-queue job (#415): `runModal` there kept the main queue busy, so no other
+    /// main-actor job (commits, Cmd+E, the relay retry) and no main-queue block ran until the
+    /// form closed. From a run loop block, the modal loop drains the main queue.
+    func modal<T>(_ body: @escaping @MainActor () -> T) async -> T {
+        await withCheckedContinuation { (done: CheckedContinuation<T, Never>) in
+            let main = CFRunLoopGetMain()
+            CFRunLoopPerformBlock(main, CFRunLoopMode.commonModes.rawValue) {
+                MainActor.assumeIsolated { done.resume(returning: body()) }
+            }
+            CFRunLoopWakeUp(main)
+        }
+    }
+
     /// The text in an editable preview, then on the clipboard.
     public func copyDiagnostics() async {
         let t = await text()
-        guard let edited = environment.preview(t) else { return }
+        let env = environment
+        guard let edited = await modal({ env.preview(t) }) else { return }
         environment.copy(edited)
         Diag.log(.diagnostics, .notice, "diagnostics copied")
     }
@@ -339,15 +354,17 @@ public final class SupportActions: NSObject {
     /// queue when the relay cannot be reached. The user hears which.
     public func reportBug() async {
         let i = inputs()
-        guard let form = environment.reportForm(diagnostics: await text()) else { return }
+        let diagnostics = await text()
+        let env = environment
+        guard let form = await modal({ env.reportForm(diagnostics: diagnostics) }) else { return }
         let report = BugReport.make(whatHappened: form.whatHappened, email: form.email,
                                     diagnostics: form.diagnostics, inputs: i, installID: installID())
         switch await outbox.submit(report) {
         case .sent(let n):
-            environment.tell(ReportMessages.sent(n))
+            await modal { env.tell(ReportMessages.sent(n)) }
             await outbox.flush()
-        case .queued: environment.tell(ReportMessages.queued)
-        case .refused: environment.tell(ReportMessages.refused)
+        case .queued: await modal { env.tell(ReportMessages.queued) }
+        case .refused: await modal { env.tell(ReportMessages.refused) }
         }
     }
 
