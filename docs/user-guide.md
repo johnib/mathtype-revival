@@ -15,6 +15,18 @@ With Homebrew: see [install.md](install.md). By hand:
 To build the zip yourself: `scripts/release.sh`. It writes `build/MathTypeRevival-<version>.zip`
 and prints its SHA-256.
 
+## Tested versions
+
+The app needs an Apple silicon Mac, macOS 15 or later, and Pages in English (it finds the Pages
+controls by their English names). These are the setups the project has tested:
+
+| macOS | Pages | Pages language | Mac | Result |
+|---|---|---|---|---|
+| 27.3 | 16.0 (Creator Studio) | English | Apple silicon | Works |
+
+Other versions may work, but nobody has tested them. If you use another version, a report of
+what works and what does not is welcome (open an issue).
+
 ## Accessibility permission (once)
 
 The app types Cmd+C and Cmd+V in Pages for you and sets the baseline of the equation. macOS must
