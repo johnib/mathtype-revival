@@ -361,12 +361,14 @@ public final class OtherColorDialog: NSObject {
 }
 
 /// An alert with the app icon (#239, #253): the bundle's icon (#374), or the code-drawn one when
-/// there is no icon file.
+/// there is no icon file. Light in Dark Mode (#444).
 @MainActor
 public enum AppAlert {
     public static func make() -> NSAlert {
         let a = NSAlert()
         a.icon = StatusIcon.bundleAppIcon()
+        // Light in Dark Mode, like the editor window and the Define dialogs (#444).
+        a.window.appearance = NSAppearance(named: .aqua)
         // One Cmd+Z undoes one edit in the alert's fields (#382).
         ModalUndo.install()
         return a
