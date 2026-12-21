@@ -25,6 +25,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 ### Changed
 
 - `CFBundleVersion` is a build number that only goes up (the commit count), not the version.
+- `scripts/release.sh` stops when the tag does not agree with the version, writes `SHA256SUMS`,
+  and signs, notarizes and staples when a Developer ID is set.
 
 ### Fixed
 

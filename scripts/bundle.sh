@@ -2,9 +2,10 @@
 # Release build -> build/MathTypeRevival.app (menu bar app), with the mtr CLI in
 # Contents/MacOS/mtr and its man page and completions in Contents/Resources (the cask links
 # them).
-# Signing: the identity "MathType Revival Local Signing" if the keychain has it (see CONTRIBUTING.md),
-# else ad-hoc. Accessibility permission follows a stable signature, so with the local identity
-# the permission stays across rebuilds; an ad-hoc build must be allowed again each time (#26).
+# Signing: DEVELOPER_ID if set (a public release, see scripts/release.sh); else the identity
+# "MathType Revival Local Signing" if the keychain has it (see CONTRIBUTING.md); else ad-hoc.
+# Accessibility permission follows a stable signature, so with the local identity the
+# permission stays across rebuilds; an ad-hoc build must be allowed again each time (#26).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -21,6 +22,9 @@ APP_NAME=$(sed -n 's/.*static let name = "\(.*\)".*/\1/p' Sources/EditorUI/AppIn
 # The copyright line lives in one place: LICENSE.
 COPYRIGHT=$(sed -n 's/^\(Copyright (c) .*\)$/\1/p' LICENSE | head -1)
 [ -n "$COPYRIGHT" ] || { echo "bundle.sh: cannot read the copyright line from LICENSE" >&2; exit 1; }
+
+# Before the build, so a missing Developer ID stops at once.
+SIGN_IDENTITY=$(scripts/signing-identity.sh)
 
 swift build -c release --product "$PRODUCT"
 swift build -c release --product mtr
@@ -60,16 +64,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-SIGN_IDENTITY="MathType Revival Local Signing"
 # The nested mtr is signed first, then the app around it.
-if security find-identity -p codesigning | grep -qF "\"$SIGN_IDENTITY\""; then
-    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP/Contents/MacOS/mtr"
-    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
+sign() { codesign --force "$@" "$APP/Contents/MacOS/mtr" && codesign --force "$@" "$APP"; }
+if [ -n "${DEVELOPER_ID:-}" ]; then
+    # A public release (scripts/release.sh): Developer ID, hardened runtime, secure timestamp.
+    sign --sign "$SIGN_IDENTITY" --options runtime --timestamp
+    echo "signed with \"$SIGN_IDENTITY\" (hardened runtime)"
+elif [ "$SIGN_IDENTITY" != "-" ]; then
+    sign --sign "$SIGN_IDENTITY" --timestamp=none
     echo "signed with \"$SIGN_IDENTITY\""
 else
-    codesign --force --sign - --timestamp=none "$APP/Contents/MacOS/mtr"
-    codesign --force --sign - --timestamp=none "$APP"
-    echo "signed ad-hoc (no \"$SIGN_IDENTITY\" identity; Accessibility must be allowed again after each build)"
+    sign --sign - --timestamp=none
+    echo "signed ad-hoc (no local signing identity; Accessibility must be allowed again after each build)"
 fi
 codesign --verify --strict --deep "$APP"
 echo "built $APP ($APP_NAME $VERSION, build $BUILD_NUMBER)"
