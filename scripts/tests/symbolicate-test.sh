@@ -51,6 +51,11 @@ OUT=$("$ROOT/scripts/symbolicate.sh" "$WORK/event.json" "$WORK/MathTypeRevival.d
 expect "event attribute: file and line" "crash.swift:" "$OUT"
 expect "event attribute: other images as they are" "libsystem_c.dylib +16" "$OUT"
 
+# As the app sends them (#323): the image is the binary's UUID.
+printf '{"mtr.stack.top_frames": ["%s+0x%x"]}\n' "$UUID" "$OFFSET" > "$WORK/event-uuid.json"
+OUT=$("$ROOT/scripts/symbolicate.sh" "$WORK/event-uuid.json" "$WORK/MathTypeRevival.dSYM")
+expect "event attribute with the image UUID: file and line" "crash.swift:" "$OUT"
+
 # The same frames as plain lines.
 printf 'MathTypeRevival+0x%x\n' "$OFFSET" > "$WORK/frames.txt"
 OUT=$("$ROOT/scripts/symbolicate.sh" "$WORK/frames.txt" "$WORK/MathTypeRevival.dSYM")

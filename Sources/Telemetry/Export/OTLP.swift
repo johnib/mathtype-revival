@@ -32,6 +32,7 @@ struct ExportItem: Codable, Equatable, Sendable {
         parentID = s.parentID?.hex
         error = s.outcome != .ok
         var a: [String: Value] = ["mtr.outcome": .string(s.outcome.rawValue)]
+        for (k, v) in s.attributes { a[k.rawValue] = Value(v) }
         if let code = s.error {
             a["mtr.error.code"] = .string(code.rawValue)
             a["mtr.error.number"] = .int(code.number)

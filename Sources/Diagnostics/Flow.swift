@@ -31,12 +31,18 @@ public enum SpanName: String, CaseIterable, Sendable, DiagToken {
     case nativeInsert = "mtr.native_insert"
     case testInsert = "mtr.test_insert"
     case baselineShift = "mtr.baseline_shift"
+    // The native insert's dialog steps (#321).
+    case nativeOpenDialog = "mtr.native.open_dialog"
+    case nativeFillText = "mtr.native.fill_text"
+    case nativePressInsert = "mtr.native.press_insert"
+    /// The alert for a failed flow, in that flow's trace (#321).
+    case alert = "mtr.alert"
 
     var category: Diag.Category {
         switch self {
         case .open, .editAgainRead, .documentName: .open
-        case .commit, .remove, .testInsert: .commit
-        case .nativeInsert: .native
+        case .commit, .remove, .testInsert, .alert: .commit
+        case .nativeInsert, .nativeOpenDialog, .nativeFillText, .nativePressInsert: .native
         case .baselineShift: .baseline
         }
     }
@@ -67,6 +73,8 @@ public struct SpanRecord: Sendable, Equatable {
     public let duration: Duration
     public let outcome: FlowOutcome
     public let error: DiagCode?
+    /// The span's attributes (#319-#321): closed keys and values only, like events.
+    public var attributes: [TelemetryAttribute: TelemetryValue] = [:]
 }
 
 /// Receives each ended span (telemetry, the local file). The default does nothing.
@@ -103,8 +111,11 @@ public final class Span: @unchecked Sendable {
     private let signpostName: StaticString
     private let lock = NSLock()
     private var currentStep: (step: FlowStep, span: Span)?
+    /// A root flow's name: its phase is what the stall watchdog reports (#324).
+    var rootName: SpanName?
     private var steps: [(String, Int)] = []
     private var ended = false
+    private var attributes: [TelemetryAttribute: TelemetryValue] = [:]
 
     init(name: String, field: DiagValue, signpostName: StaticString, category: Diag.Category, traceID: TraceID,
          parent: SpanID?, sink: any FlowSink) {
@@ -123,6 +134,18 @@ public final class Span: @unchecked Sendable {
     public var context: FlowContext {
         FlowContext(traceID: traceID, spanID: spanID, phase: lock.withLock { currentStep?.step.rawValue })
     }
+
+    /// Sets an attribute; it goes out with the span when it ends. A set after the end is
+    /// ignored.
+    public func set(_ key: TelemetryAttribute, _ value: TelemetryValue) {
+        lock.withLock { if !ended { attributes[key] = value } }
+    }
+
+    /// The attributes set so far (tests, the alert reference).
+    public var currentAttributes: [TelemetryAttribute: TelemetryValue] { lock.withLock { attributes } }
+
+    /// Time since the span began.
+    public var elapsed: Duration { ContinuousClock.now - start }
 
     /// A child span in this trace.
     public func child(_ name: SpanName) -> Span {
@@ -147,8 +170,25 @@ public final class Span: @unchecked Sendable {
         let s = Span(name: next.rawValue, field: .token(next), signpostName: next.signpostName,
                      category: category, traceID: traceID, parent: spanID, sink: sink)
         lock.withLock { currentStep = (next, s) }
+        if let rootName { Flow.setPhase(of: spanID, FlowPhase(rootName, next)) }
         Diag.log(category, .info, "flow step",
                  fields: ["span": field, "step": .token(next), "n": .int(at + 1), "trace": .trace(traceID)])
+    }
+
+    /// Ends the current step with the outcome and code of `error`: the step that failed
+    /// carries its own outcome (#320). The next `step` or `end` starts from no step.
+    public func failStep(_ error: Error) {
+        let done = lock.withLock { () -> Span? in
+            let d = currentStep?.span
+            if let c = currentStep {
+                steps.append((c.step.rawValue, Int((ContinuousClock.now - c.span.start) / .milliseconds(1))))
+            }
+            currentStep = nil
+            return d
+        }
+        let e = error as? DiagnosableError
+        done?.finish(outcome: e?.outcome ?? (error is CancellationError ? .cancelled : .nothingInserted),
+                     error: e?.code ?? .unknown)
     }
 
     /// The step times, as the commit's log line has them: "front 40, select 120, ..., total 900".
@@ -161,6 +201,7 @@ public final class Span: @unchecked Sendable {
     public func end(outcome: FlowOutcome = .ok, error: DiagCode? = nil) {
         step(nil)
         guard finish(outcome: outcome, error: error) else { return }
+        if rootName != nil { Flow.setPhase(of: spanID, nil) }
         Diag.log(category, outcome == .ok ? .notice : .error, "flow end",
                  fields: ["span": field, "outcome": .token(outcome), "trace": .trace(traceID)])
     }
@@ -175,14 +216,15 @@ public final class Span: @unchecked Sendable {
 
     @discardableResult
     private func finish(outcome: FlowOutcome, error: DiagCode?) -> Bool {
-        let first = lock.withLock { () -> Bool in
+        let (first, attrs) = lock.withLock { () -> (Bool, [TelemetryAttribute: TelemetryValue]) in
             defer { ended = true }
-            return !ended
+            return (!ended, attributes)
         }
         guard first else { return false }
         Flow.signposter.endInterval(signpostName, signpost)
         let record = SpanRecord(name: name, traceID: traceID, spanID: spanID, parentID: parentID, start: startDate,
-                                duration: ContinuousClock.now - start, outcome: outcome, error: error)
+                                duration: ContinuousClock.now - start, outcome: outcome, error: error,
+                                attributes: attrs)
         sink.record(record)
         file?.record(record)
         return true
@@ -207,8 +249,42 @@ public enum Flow {
         let trace = TraceID()
         let s = Span(name: name.rawValue, field: .token(name), signpostName: name.signpostName,
                      category: name.category, traceID: trace, parent: nil, sink: sinkOverride ?? sink)
+        s.rootName = name
+        setPhase(of: s.spanID, FlowPhase(name, nil))
         Diag.log(name.category, .notice, "flow begin", fields: ["span": .token(name), "trace": .trace(trace)])
         return s
+    }
+
+    /// The same for async work.
+    public static func child<T>(_ name: SpanName, isolation: isolated (any Actor)? = #isolation,
+                                _ body: () async throws -> T) async rethrows -> T {
+        guard let span = current?.child(name) else { return try await body() }
+        do {
+            let v = try await $current.withValue(span, operation: body, isolation: isolation)
+            span.end()
+            return v
+        } catch {
+            span.end(error: error)
+            throw error
+        }
+    }
+
+    /// The phases of the root flows that run, oldest first (#324).
+    private static let phases = OSAllocatedUnfairLock<[(SpanID, FlowPhase)]>(initialState: [])
+
+    /// The phase of the newest root flow that runs, or `idle`: what the main thread is doing,
+    /// for the stall watchdog, which reads it from its own thread.
+    public static var activePhase: FlowPhase { phases.withLock { $0.last?.1 ?? .idle } }
+
+    /// Sets (nil: removes) the phase of root flow `id`.
+    static func setPhase(of id: SpanID, _ phase: FlowPhase?) {
+        phases.withLock { list in
+            if let i = list.firstIndex(where: { $0.0 == id }) {
+                if let phase { list[i].1 = phase } else { list.remove(at: i) }
+            } else if let phase {
+                list.append((id, phase))
+            }
+        }
     }
 
     /// Runs `body` in a child span of the current one (none: just runs it).
@@ -236,6 +312,10 @@ extension SpanName {
         case .nativeInsert: "mtr.native_insert"
         case .testInsert: "mtr.test_insert"
         case .baselineShift: "mtr.baseline_shift"
+        case .nativeOpenDialog: "mtr.native.open_dialog"
+        case .nativeFillText: "mtr.native.fill_text"
+        case .nativePressInsert: "mtr.native.press_insert"
+        case .alert: "mtr.alert"
         }
     }
 }

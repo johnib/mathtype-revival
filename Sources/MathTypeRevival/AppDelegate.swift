@@ -41,6 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // The send gate (#314): with no key, no consent or any off switch, nothing is sent.
         Telemetry.install()
+        // Main-thread stalls over 1 s, with the flow phase (#324): the log and the local file,
+        // and telemetry only through the gate.
+        StallWatchdog.shared.start()
         // What waited while the Mac slept goes out after the wake (#315).
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
                                                           queue: nil) { _ in Telemetry.flushAfterWake() }
@@ -141,6 +144,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         item.menu = menu
         statusItem = item
 
+        // Crash and hang reports from MetricKit (#323): kept locally; sent only through the gate.
+        CrashReporter.shared.start()
+        // MTRDebugCrash (dev builds only, once): crash on purpose to test the report.
+        if CrashReports.takeDebugCrash(channel: BuildInfo.current.channel, defaults: .standard) {
+            Diag.log(.app, .notice, "debug crash in 2 s (MTRDebugCrash)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { fatalError("MTRDebugCrash") }
+        }
+
         let key = HotKey(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey)) { [weak self] in
             self?.hotKeyPressed()
         }
@@ -182,14 +193,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         // Test hook: `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at once,
         // for scripted checks when the status item cannot be reached (#25).
-        if UserDefaults.standard.bool(forKey: "MTROpenEditorAtLaunch") { newEquation(nil) }
+        if UserDefaults.standard.bool(forKey: "MTROpenEditorAtLaunch") { openNew(source: .launchHook) }
     }
 
     /// `open` on the running app (Finder, Dock, Spotlight, `open -a`): a new equation. This is
     /// the way in when the status item is hidden in a full menu bar (#25).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         Diag.log(.app, .info, "reopen")
-        newEquation(nil)
+        openNew(source: .reopen)
         return false
     }
 
@@ -205,8 +216,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Diag.log(.hotkey, .notice, "hot key Cmd+E",
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
         let flow = Flow.begin(.open)
+        flow.setOpen(source: .hotKey, appActive: NSApp.isActive)
+        if let front, front.bundleIdentifier == Pages.bundleID {
+            flow.setPages(version: Pages.version(at: front.bundleURL), variant: Pages.variant(at: front.bundleURL))
+        }
         if let editor, editor.window?.isVisible == true || editor.isParked {
             Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
+            flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
             openKeys.cancel()
             openEditor(returnTo: front, host: editor.host)
             flow.end()
@@ -214,16 +230,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         guard let front, front.bundleIdentifier == Pages.bundleID else {
             openKeys.cancel()
-            flow.end(outcome: .refused)
+            flow.refuseOpen(.notPages)
             return
         }
         // While Pages is in front it answers at once (#135).
         readDocumentName(of: front, in: flow)
         guard AccessibilityPermission.isGranted else {
             openKeys.cancel()
-            flow.end(outcome: .refused, error: .noAccessibilityPermission)
+            flow.refuseOpen(.noAX, error: .noAccessibilityPermission)
             Activation.activateSelf()
-            showAccessibilityAlert()
+            showAccessibilityAlert(flow: flow)
             return
         }
         // Keys typed before the editor window is key would go into the document (#168).
@@ -236,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             await self.editor?.commitTask?.value
             if let editor = self.editor, editor.window?.isVisible == true || editor.isParked {
                 // That commit failed and the editor came back (#75).
+                flow.set(.openMode, .token(OpenMode.resumeParked))
                 self.openEditor(returnTo: front, host: editor.host)
                 return
             }
@@ -244,6 +261,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 let found = try await Flow.$current.withValue(read) { try await PagesHost.editSelection(in: front) }
                 read.end()
+                flow.set(.openMode, .token(found == nil ? OpenMode.new
+                                           : found?.original == nil ? .selectionUnreadable : .editAgain))
                 if let found {
                     host = found
                     Diag.log(.open, .notice, found.original == nil
@@ -254,14 +273,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
             } catch PagesBridgeError.selectionNotOnlyEquation {
                 read.end(error: PagesBridgeError.selectionNotOnlyEquation)
-                flow.end(error: PagesBridgeError.selectionNotOnlyEquation)
+                flow.refuseOpen(.selectionHasText, error: PagesBridgeError.selectionNotOnlyEquation.code)
                 // The close would paste over the text in the selection too.
                 Diag.log(.open, .notice, "edit again: the selection has text besides the equation; select only the equation")
                 NSSound.beep()
                 self.releaseOpenHold() // no editor: the keys go to Pages as typed
                 return
             } catch {
+                // The read failed: a new equation all the same (the read's span has the code).
                 read.end(error: error)
+                flow.set(.openMode, .token(OpenMode.new))
                 Diag.log(.open, .error, "edit again: \(error)")
             }
             self.openEditor(returnTo: front, host: host)
@@ -270,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             openFlow?.end(outcome: .cancelled)
             openFlow = flow
         } else {
-            flow.end(outcome: .cancelled)
+            flow.refuseOpen(.busy)
             Diag.log(.open, .info, "edit again already running: Cmd+E ignored")
         }
     }
@@ -288,21 +309,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         openKeys.begin()
     }
 
-    private func releaseOpenHold() {
+    /// Returns how many keys were typed again.
+    @discardableResult
+    private func releaseOpenHold() -> Int {
         let keptCount = openHold.kept.count
         openKeys.end()
         if keptCount > 0 { Diag.log(.open, .info, "keys typed during the open: \(keptCount), typed again") }
+        return keptCount
     }
 
     @objc func newEquation(_ sender: Any?) {
+        openNew(source: .statusMenu)
+    }
+
+    /// A new equation from the menu bar, a reopen or the launch hook.
+    private func openNew(source: OpenSource) {
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = NSWorkspace.shared.frontmostApplication
         let flow = Flow.begin(.open)
+        flow.setOpen(source: source, appActive: NSApp.isActive)
         if let editor, editor.window?.isVisible == true || editor.isParked {
+            flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
             openEditor(returnTo: nil, host: editor.host)
             flow.end()
             return
         }
+        flow.set(.openMode, .token(OpenMode.new))
         openFlow?.end(outcome: .cancelled)
         openFlow = flow
         openEditor(returnTo: front == .current ? nil : front, host: StandaloneHost())
@@ -326,7 +358,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if !c.keepsHostInFront { Activation.activateSelf() }
                 c.window?.makeKeyAndOrderFront(nil)
             }
-            controller.onCommitError = { [weak self] c, error in self?.commitFailed(error, editor: c) }
+            controller.onCommitError = { [weak self] c, error in
+                self?.commitFailed(error, editor: c, flow: c.failedFlow)
+            }
             controller.mayTakeKeyboard = { [weak controller] in
                 let pages = (controller?.host as? PagesHost)?.app.processIdentifier
                 return CommitAlert.showNow(front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
@@ -522,8 +556,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 flow.end()
                 Diag.log(.native, .notice, "native equation inserted")
             } catch {
+                flow.setFailedAXStep(of: error)
                 flow.end(error: error)
-                commitFailed(error)
+                commitFailed(error, flow: flow)
             }
         }
     }
@@ -536,6 +571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             editor.closeWithoutCommit()
         }
         let flow = Flow.begin(.testInsert)
+        flow.set(.channel, .token(BuildChannel.current))
         Task { @MainActor in
             do {
                 let host = try PagesHost()
@@ -543,25 +579,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 flow.end()
                 Diag.log(.native, .notice, "test equation inserted")
             } catch {
+                flow.setFailedAXStep(of: error)
                 flow.end(error: error)
-                commitFailed(error)
+                commitFailed(error, flow: flow)
             }
         }
     }
 
     /// A commit alert waiting for the user to come back to Pages or our app (#195).
-    private var pendingAlert: (error: Error, editor: EditorWindowController?)?
+    private var pendingAlert: (error: Error, editor: EditorWindowController?, alert: Span?)?
     private var pendingAlertObserver: NSObjectProtocol?
 
-    private func commitFailed(_ error: Error, editor c: EditorWindowController? = nil) {
+    /// `flow`: the failed flow. Its alert is a child span in that trace (#321): shown or
+    /// deferred, and what the user chose.
+    private func commitFailed(_ error: Error, editor c: EditorWindowController? = nil, flow: Span? = nil) {
         Diag.log(.commit, .error, "commit failed: \(error)")
+        let alertSpan = flow?.child(.alert)
         let pages = (c?.host as? PagesHost)?.app.processIdentifier ?? Pages.running?.processIdentifier
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard CommitAlert.showNow(front: front, pages: pages, me: getpid()) else {
             // Another app is in front, chosen by the user: do not take the front from it. The
             // equation stays in the editor; the alert comes when Pages or we are in front.
             Diag.log(.commit, .notice, "commit failed with another app in front: the alert waits for Pages or the editor")
-            pendingAlert = (error, c)
+            alertSpan?.set(.alertDeferred, .bool(true))
+            pendingAlert = (error, c, alertSpan)
             if pendingAlertObserver == nil {
                 pendingAlertObserver = NSWorkspace.shared.notificationCenter.addObserver(
                     forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -572,7 +613,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return
         }
-        showCommitAlert(error, editor: c)
+        alertSpan?.set(.alertDeferred, .bool(false))
+        showCommitAlert(error, editor: c, alert: alertSpan)
     }
 
     private func showPendingAlert(front: pid_t?) {
@@ -582,10 +624,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         pendingAlert = nil
         if let o = pendingAlertObserver { NSWorkspace.shared.notificationCenter.removeObserver(o) }
         pendingAlertObserver = nil
-        showCommitAlert(p.error, editor: p.editor)
+        showCommitAlert(p.error, editor: p.editor, alert: p.alert)
     }
 
-    private func showCommitAlert(_ error: Error, editor c: EditorWindowController?) {
+    private func showCommitAlert(_ error: Error, editor c: EditorWindowController?, alert span: Span?) {
         if let e = error as? PagesBridgeError { lastErrorReference = e.code.reference }
         if let c, c.window?.isVisible == true, NSApp.activationPolicy() != .regular {
             // A failed Close and Return: the editor is back with the equation (#75). Menu bar
@@ -596,16 +638,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         Activation.activateSelf()
         if case PagesBridgeError.noAccessibilityPermission = error {
-            showAccessibilityAlert()
+            showAccessibilityAlert(trace: span?.traceID, alert: span)
             return
         }
-        let spec = CommitAlert.make(for: error, editorOpen: c?.window?.isVisible == true)
+        let spec = CommitAlert.make(for: error, editorOpen: c?.window?.isVisible == true, trace: span?.traceID)
+        span?.set(.alertShown, .bool(true))
+        // The reference the user sees goes to the local file too, with no consent needed.
+        Diag.log(.commit, .notice, "alert shown: " + ErrorReference.line(code: (error as? DiagnosableError)?.code ?? .unknown,
+                                                                         trace: span?.traceID))
         let alert = AppAlert.make()
         alert.messageText = spec.message
         alert.informativeText = spec.info
         for b in spec.buttons { alert.addButton(withTitle: b) }
         let pages = (c?.host as? PagesHost)?.app
         present(alert, on: c) { r in
+            let showsPages = spec.firstButtonShowsPages && r == .alertFirstButtonReturn
+            span?.set(.alertAction, .token(showsPages ? AlertAction.showPages : .ok))
+            span?.end()
             // Pages' dialog can be behind the editor (#190): Pages to the front shows it.
             if spec.firstButtonShowsPages, r == .alertFirstButtonReturn, let pages, !pages.isTerminated {
                 // Out of the way, with its equation; Cmd+E brings it back (#192).
@@ -632,32 +681,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// PagesHost needs Accessibility (key events and the Baseline Shift field). macOS does not
     /// always show its own prompt (#26), so say what to turn on and open the right pane.
-    private func showAccessibilityAlert() {
+    /// `flow`: a refused open (the alert is a child of it); `trace`/`alert`: a failed commit's.
+    private func showAccessibilityAlert(flow: Span? = nil, trace: TraceID? = nil, alert span: Span? = nil) {
+        let span = span ?? flow?.child(.alert)
+        let line = ErrorReference.line(code: .noAccessibilityPermission, trace: trace ?? flow?.traceID)
+        span?.set(.alertShown, .bool(true))
+        Diag.log(.app, .notice, "alert shown: " + line)
         let alert = AppAlert.make()
         alert.messageText = "\(AppInfo.name) needs Accessibility permission"
         alert.informativeText = """
         To put equations into Pages, \(AppInfo.name) types Cmd+V and sets the baseline for you. \
         Turn on \(AppInfo.name) in System Settings > Privacy & Security > Accessibility \
         (on macOS 27: System & App Protection Override), then try again.
+
+        \(line)
         """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")
         present(alert, on: editor) { r in
+            span?.set(.alertAction, .token(r == .alertFirstButtonReturn ? AlertAction.openSettings : .cancel))
+            span?.end()
             if r == .alertFirstButtonReturn { AccessibilityPermission.openSettings() }
         }
     }
 
     private func windowDidBecomeKey(_ window: NSWindow?) {
         if let editor, window === editor.window, editor.keepsHostInFront { hotKey?.suspended = true }
+        // From the open's start (Cmd+E or the menu) to the key window: the same time as the
+        // open span's duration (#319).
+        var ms: Double?
         if let editor, window === editor.window {
-            releaseOpenHold()
-            openFlow?.end()
+            let replayed = releaseOpenHold()
+            if let flow = openFlow {
+                ms = flow.elapsed / .milliseconds(1)
+                flow.endOpen(keysReplayed: replayed)
+            }
             openFlow = nil
         }
         guard let start = openStart, window === editor?.window else { return }
         openStart = nil
-        let ms = (ContinuousClock.now - start) / .milliseconds(1)
-        Diag.log(.open, .info, String(format: "editor key after %.1f ms (app active: %@)", ms, NSApp.isActive ? "yes" : "no"))
+        let msOpen = ms ?? (ContinuousClock.now - start) / .milliseconds(1)
+        Diag.log(.open, .info, String(format: "editor key after %.1f ms (app active: %@)", msOpen, NSApp.isActive ? "yes" : "no"))
     }
 
     private func editorWillClose(_ c: EditorWindowController) {

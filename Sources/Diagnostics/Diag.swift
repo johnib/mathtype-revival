@@ -85,7 +85,7 @@ public struct DiagValue: Sendable, Equatable {
 }
 
 /// The front app, as the log names it: never another app's bundle ID (#309).
-public enum FrontApp: String, DiagToken, Sendable {
+public enum FrontApp: String, CaseIterable, DiagToken, Sendable {
     case pages, `self`, other, none
 
     public static func of(bundleID: String?, pages: String,

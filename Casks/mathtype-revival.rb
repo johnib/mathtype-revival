@@ -28,9 +28,10 @@ cask "mathtype-revival" do
   uninstall quit: "com.example.mathtyperevival"
 
   zap trash: [
+    "~/Library/Application Support/com.example.mathtyperevival",
     "~/Library/Caches/com.example.mathtyperevival",
-    "~/Library/Logs/MathType Revival",
     "~/Library/HTTPStorages/com.example.mathtyperevival",
+    "~/Library/Logs/MathType Revival",
     "~/Library/Preferences/com.example.mathtyperevival.plist",
     "~/Library/Saved Application State/com.example.mathtyperevival.savedState",
   ]
@@ -46,5 +47,8 @@ cask "mathtype-revival" do
 
     The mtr command line tool is linked into the PATH. While the build is not notarized,
     macOS can stop its first run ("killed"): allow it under Privacy & Security too.
+
+    The app sends no usage data or crash reports unless you turn telemetry on.
+    Details: #{homepage}/blob/main/PRIVACY.md
   EOS
 end
