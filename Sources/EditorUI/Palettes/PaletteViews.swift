@@ -444,6 +444,21 @@ final class TabStripView: NSView {
     }
 }
 
+/// Workspace Preferences > Toolbar size (#249): Small (default), Medium, Large (M5 p.13). The
+/// scale comes from the DM toolbar-sizes picture: palette buttons about 50, 68 and 85 px wide.
+public enum ToolbarSize: String, Codable, CaseIterable, Sendable {
+    case small, medium, large
+
+    public var title: String { rawValue.capitalized }
+    public var scale: CGFloat {
+        switch self {
+        case .small: 1
+        case .medium: 68.0 / 50
+        case .large: 85.0 / 50
+        }
+    }
+}
+
 /// The five parts of the toolbar that View shows or hides (docs/reference/mathtype6-mac-ui.md
 /// sections 1 and 4), in toolbar order.
 public enum ToolbarPart: String, CaseIterable, Codable, Sendable {
@@ -502,6 +517,17 @@ public final class PaletteToolbarView: NSView {
 
     public override var isFlipped: Bool { true }
 
+    /// Toolbar size (#249): the toolbar draws its Small layout this many times bigger. Its
+    /// bounds stay in Small points, so the layout code is the same for every size.
+    public var scale: CGFloat = 1 {
+        didSet { if scale != oldValue { setFrameSize(frame.size) } }
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        setBoundsSize(NSSize(width: newSize.width / scale, height: newSize.height / scale))
+    }
+
     public init(width: CGFloat = 520) {
         tabs = PaletteCatalog.tabs
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
@@ -537,8 +563,8 @@ public final class PaletteToolbarView: NSView {
         return h + m.margin + 1
     }
 
-    /// Height for the parts that show now.
-    public var preferredHeight: CGFloat { Self.height(for: parts) }
+    /// Height for the parts that show now, at the toolbar size.
+    public var preferredHeight: CGFloat { Self.height(for: parts) * scale }
 
     /// Width the rows need.
     static var minimumWidth: CGFloat {
