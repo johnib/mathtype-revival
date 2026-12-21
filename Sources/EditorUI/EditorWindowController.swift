@@ -226,18 +226,39 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     /// Who does a view action: what the responder chain finds (a text field in an open dialog
-    /// keeps Cmd+C and Cmd+Z), else the equation view when no window of ours is key.
-    private func routeTarget(_ action: Selector, from sender: Any?) -> AnyObject {
+    /// keeps Cmd+C and Cmd+Z), else the equation view when no window of ours is key. While a
+    /// modal dialog is up, only its own responder chain, never the equation (#265); nil: none.
+    private func routeTarget(_ action: Selector, from sender: Any?) -> AnyObject? {
+        if let modal = NSApp?.modalWindow {
+            var r: NSResponder? = modal.firstResponder
+            while let responder = r {
+                if responder.responds(to: action) { return responder }
+                r = responder.nextResponder
+            }
+            return modal.responds(to: action) ? modal : nil
+        }
         if let t = NSApp?.target(forAction: action, to: nil, from: sender) as AnyObject?, t !== self { return t }
         return equationView
     }
 
     private func route(_ action: Selector, _ sender: Any?) {
-        NSApp?.sendAction(action, to: routeTarget(action, from: sender), from: sender)
+        guard let target = routeTarget(action, from: sender) else { NSSound.beep(); return }
+        // In a modal session the app does not send to the dialog's field editor (tested): ask it.
+        if NSApp?.modalWindow != nil, let r = target as? NSResponder {
+            if !r.tryToPerform(action, with: sender) { NSSound.beep() }
+            return
+        }
+        NSApp?.sendAction(action, to: target, from: sender)
     }
 
+    /// The main menu's items have this controller as their target (#57). AppKit turns such items
+    /// off while a modal dialog runs unless the target works when modal, so Cmd+A, Cmd+C… did
+    /// not reach a dialog's text field (#265). `validateMenuItem` keeps every item that the
+    /// dialog cannot take off.
+    @objc public var worksWhenModal: Bool { true }
+
     private func validateRouted(_ item: NSMenuItem, action: Selector) -> Bool {
-        let t = routeTarget(action, from: item)
+        guard let t = routeTarget(action, from: item) else { return false }
         if let v = t as? NSMenuItemValidation { return v.validateMenuItem(item) }
         if let v = t as? NSUserInterfaceValidations { return v.validateUserInterfaceItem(item) }
         return true
@@ -492,6 +513,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // A modal dialog is up: only the actions its fields take (Edit menu), nothing for the equation.
+        if NSApp?.modalWindow != nil {
+            guard let a = item.action, Self.viewActions.contains(a) else { return false }
+            return validateRouted(item, action: a)
+        }
         if item.action == #selector(updateHost(_:)) {
             return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
         }
@@ -528,16 +554,33 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The zoom in whole percent, as the status bar shows it.
     var zoomPercent: Int { Int((equationView.zoom * 100).rounded()) }
 
-    /// The picture of the current equation, or nil when it is empty.
-    public func currentPDF() -> EquationPDF? {
+    /// Makes the picture of an equation; tests make it fail (#308).
+    var makePDF: (Equation, LinearLayout) throws -> EquationPDF = { try PDFWriter.make($0, layout: $1) }
+
+    /// The current equation's picture: none for an empty equation, or it could not be made.
+    public enum Picture {
+        case empty
+        case made(EquationPDF)
+        /// Not an empty equation: nothing may be removed for it (#308).
+        case failed
+    }
+
+    public func currentPicture() -> Picture {
         let eq = equationView.state.equation
-        guard !eq.root.items.isEmpty else { return nil }
-        return try? PDFWriter.make(eq, layout: equationView.layoutEngine)
+        guard !eq.root.items.isEmpty else { return .empty }
+        guard let pdf = try? makePDF(eq, equationView.layoutEngine) else { return .failed }
+        return .made(pdf)
     }
 
     /// File > Update: commit and keep editing.
     @objc public func updateHost(_ sender: Any?) {
-        guard commitTask == nil, let pdf = currentPDF() else { NSSound.beep(); return }
+        guard commitTask == nil else { NSSound.beep(); return }
+        let pdf: EquationPDF
+        switch currentPicture() {
+        case .empty: NSSound.beep(); return
+        case .failed: onCommitError?(self, PictureNotMade()); return
+        case .made(let p): pdf = p
+        }
         host.willCommit(closing: false)
         startCommit(pdf, reopenOnError: false) { c in
             // A close while the commit ran: the window stays closed.
@@ -567,6 +610,27 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             }
             if let self, self.commitGeneration == generation { self.commitTask = nil }
         }
+    }
+
+    /// The picture could not be made on close (#308): nothing goes to the host, and the
+    /// editor comes back with the equation, after any running commit, as for a failed commit.
+    private func startPictureNotMade() {
+        let previous = commitTask
+        commitGeneration += 1
+        let generation = commitGeneration
+        commitTask = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            if self.commitGeneration == generation { self.commitTask = nil }
+            self.reopen()
+            self.onCommitError?(self, PictureNotMade())
+        }
+    }
+
+    /// Shows the editor again after a failed close. Another app in front (the user switched):
+    /// without taking the keyboard from that app (#195).
+    private func reopen() {
+        if mayTakeKeyboard?() == false { window?.orderFront(nil) } else { showWindow(nil) }
     }
 
     /// Runs `work` as the running commit, after any before it: Cmd+E's edit-again, File >
@@ -611,11 +675,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             // A later commit may be queued: leave its task in place.
             if self.commitGeneration == generation { self.commitTask = nil }
             if let failure {
-                if reopenOnError {
-                    // Another app in front (the user switched): show the editor without
-                    // taking the keyboard from that app (#195).
-                    if self.mayTakeKeyboard?() == false { self.window?.orderFront(nil) } else { self.showWindow(nil) }
-                }
+                if reopenOnError { self.reopen() }
                 self.onCommitError?(self, failure)
             } else {
                 done(self)
@@ -638,13 +698,21 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         isOpen = false
         isParked = false
         unbindMenuTargets()
-        let pdf = currentPDF()
+        let picture = currentPicture()
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).
-        if commitsOnClose { host.willCommit(closing: true) }
+        // Not when nothing goes to the host: no commit would release the hold.
+        var sendsToHost = commitsOnClose
+        if case .failed = picture { sendsToHost = false }
+        if sendsToHost { host.willCommit(closing: true) }
         onClose?(self)
         guard commitsOnClose else { return }
+        switch picture {
+        case .made(let pdf): startCommit(pdf, reopenOnError: true) { _ in }
         // An empty equation inserts nothing and removes the host's picture (#85).
-        if let pdf { startCommit(pdf, reopenOnError: true) { _ in } } else { startRemove() }
+        case .empty: startRemove()
+        // Not empty: the old picture stays (#308).
+        case .failed: startPictureNotMade()
+        }
     }
 }
 
@@ -663,4 +731,13 @@ public final class EditorPanel: NSPanel {
 
     override public var canBecomeKey: Bool { true }
     override public var canBecomeMain: Bool { true }
+}
+
+/// The picture of a non-empty equation could not be made (#308). A fixed text: it goes to the
+/// log and the alert, and never says anything about the equation.
+public struct PictureNotMade: Error, Equatable, CustomStringConvertible {
+    public init() {}
+    public var description: String {
+        "the picture of the equation could not be made; nothing in the document was changed"
+    }
 }

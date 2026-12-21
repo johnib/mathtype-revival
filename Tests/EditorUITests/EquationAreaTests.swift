@@ -5,15 +5,13 @@ import Testing
 
 /// #155: the equation area scrolls and keeps the insertion point in view.
 /// #156: drawing stays inside the equation area (not over the status bar).
-@Suite(.noVisibleWindows) struct EquationAreaTests {}
+@Suite(.noVisibleWindows, .ownDefaults) struct EquationAreaTests {}
 
 extension EquationAreaTests {
 
 @MainActor
 private func areaSettings(_ name: String) -> EditorSettings {
-    let suite = "MTRTests.area.\(name)"
-    UserDefaults().removePersistentDomain(forName: suite)
-    return EditorSettings(defaults: UserDefaults(suiteName: suite)!)
+    EditorSettings(defaults: testDefaults("area.\(name)"))
 }
 
 @MainActor

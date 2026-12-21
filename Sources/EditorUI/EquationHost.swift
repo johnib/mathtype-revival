@@ -2,7 +2,7 @@ import AppKit
 import MathCore
 import MathExport
 
-/// Where an equation comes from and goes to (docs/phase2-plan.md, section 1).
+/// Where an equation comes from and goes to (docs/archive/phase2-plan.md, section 1).
 /// `StandaloneHost` has no document; `PagesHost` (PagesBridge) inserts into Pages.
 @MainActor
 public protocol EquationHost: AnyObject {
@@ -54,7 +54,7 @@ public final class StandaloneHost: EquationHost {
 
 /// Pasteboard form of an equation: RTFD with the PDF as an inline text attachment
 /// plus a trailing U+200B (so Pages leaves a text caret after the paste, see
-/// spikes/phase2-ax/rtfd-zw.swift), and the plain PDF.
+/// docs/archive/spikes/phase2-ax/rtfd-zw.swift), and the plain PDF.
 public enum EquationClipboard {
     public static let filename = "equation.pdf"
     public static let zeroWidthSpace = "\u{200B}"

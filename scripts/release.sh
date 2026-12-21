@@ -1,6 +1,7 @@
 #!/bin/bash
 # Release package: build/MathTypeRevival.app with mtr inside (scripts/bundle.sh), zipped into
-# build/MathTypeRevival-<version>.zip, with build/SHA256SUMS. Installs and uploads nothing.
+# build/MathTypeRevival-<version>.zip with LICENSE and NOTICE beside the app, and
+# build/SHA256SUMS. Installs and uploads nothing.
 #
 # Usage: scripts/release.sh [tag]
 #   tag             v<version>; the script stops when it does not agree with
@@ -42,8 +43,17 @@ MTR_VERSION=$("$APP/Contents/MacOS/mtr" --version)
 [ "$MTR_VERSION" = "mtr $VERSION" ] || stop "mtr says \"$MTR_VERSION\", expected mtr $VERSION"
 
 ZIP="build/$PRODUCT-$VERSION.zip"
+# The zip's top level: the app (the cask's `app` stanza needs it there), LICENSE and NOTICE.
 # ditto keeps the bundle's symlinks, extended attributes and signature intact.
-zip_app() { rm -f "$ZIP"; ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"; }
+zip_app() {
+    local stage="build/zip-stage"
+    rm -rf "$stage" "$ZIP"
+    mkdir -p "$stage"
+    ditto "$APP" "$stage/$PRODUCT.app"
+    cp LICENSE NOTICE "$stage/"
+    ditto -c -k --sequesterRsrc "$stage" "$ZIP"
+    rm -rf "$stage"
+}
 zip_app
 
 if [ -n "${DEVELOPER_ID:-}" ]; then

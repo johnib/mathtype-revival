@@ -496,7 +496,7 @@ extension SizeRole {
     }
 
     /// The size of a big operator in a slot of this size: Symbol in a Full slot,
-    /// Sub-symbol in smaller slots (docs/phase2-plan.md, M4 decisions).
+    /// Sub-symbol in smaller slots (docs/archive/phase2-plan.md, M4 decisions).
     public var operatorSize: SizeRole { self == .full ? .symbol : .subSymbol }
 }
 

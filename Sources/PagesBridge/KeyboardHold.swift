@@ -2,6 +2,7 @@ import Carbon.HIToolbox
 import AppKit
 import CoreGraphics
 import Foundation
+import Diagnostics
 
 /// Holds back the user's keys while a commit types into Pages (#96).
 ///
@@ -145,8 +146,6 @@ public final class KeyboardHold: @unchecked Sendable {
     public var unclaimedAfter: TimeInterval = 1
     /// The clock for that count (tests move it to stand for a blocked main thread).
     @MainActor var now: () -> ContinuousClock.Instant = { .now }
-    /// Key log (the app writes it to its log). Set once at launch.
-    nonisolated(unsafe) public static var trace: (@Sendable (String) -> Void)?
     private var keepAppKeys = false
     /// After a close's hold: keys our app still gets with no window of ours key go on to Pages
     /// at once (they were typed for it; our app handled them late, #181).
@@ -207,7 +206,7 @@ public final class KeyboardHold: @unchecked Sendable {
 
     @MainActor
     private func keptOut(_ n: Int) {
-        Self.trace?("key hold: \(n) keys not typed: another app is in front")
+        Diag.log(.keyhold, .notice, "key hold: \(n) keys not typed: another app is in front")
         beep()
     }
     /// Says that held shortcuts were dropped (tests replace it).
@@ -243,7 +242,7 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         watchFront()
         let fromClose = keepAppKeys
-        Self.trace?("key hold: on (for a close: \(fromClose))")
+        Diag.log(.keyhold, .info, "key hold: on (for a close: \(fromClose))")
         // A key typed with Cmd+W can already be on its way to our app when the tap starts: it
         // would be lost there (#181). Keep it like the others.
         lock.withLock { forwarding = false }
@@ -352,7 +351,7 @@ public final class KeyboardHold: @unchecked Sendable {
         // Armed: the Cmd+E press goes on to the hot key and starts the hold; until then every
         // event passes.
         if type == .keyDown, !OwnEvents.isOurs(event), Self.isHotKey(event), let n = startAtHotKey() {
-            DispatchQueue.main.async { Self.trace?("key hold: on at the Cmd+E press") }
+            DispatchQueue.main.async { Diag.log(.keyhold, .info, "key hold: on at the Cmd+E press") }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated { self?.endUnclaimed(n, free: 0) }
             }
@@ -391,7 +390,7 @@ public final class KeyboardHold: @unchecked Sendable {
     private func endUnclaimed(_ n: Int, free: TimeInterval) {
         guard lock.withLock({ holding && depth == 0 && hotKeyHolds == n }) else { return }
         if free >= unclaimedAfter {
-            Self.trace?("key hold: Cmd+E hold not taken by the hot key")
+            Diag.log(.keyhold, .notice, "key hold: Cmd+E hold not taken by the hot key")
             release()
             return
         }
@@ -533,7 +532,7 @@ public final class KeyboardHold: @unchecked Sendable {
         if !held && forward {
             guard e.modifierFlags.intersection([.command, .control]).isEmpty else { return e }
             let chars = e.characters ?? ""
-            Self.trace?("key hold: a late key typed into Pages")
+            Diag.log(.keyhold, .info, "key hold: a late key typed into Pages")
             let key = HeldKey(text: HeldKey.isPrintable(chars) ? chars : nil, keyCode: e.keyCode,
                               flags: UInt64(e.modifierFlags.rawValue))
             MainActor.assumeIsolated { deliver([key]) }
@@ -594,7 +593,7 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         if !keepTap { stopTap() }
         // Counts only: the keys themselves are the user's text.
-        Self.trace?("key hold: off, \(keys.count) keys typed again, \(dropped) shortcuts dropped")
+        Diag.log(.keyhold, .info, "key hold: off, \(keys.count) keys typed again, \(dropped) shortcuts dropped")
         deliver(keys)
         if dropped > 0 { beep() }
     }

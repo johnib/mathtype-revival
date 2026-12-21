@@ -1,0 +1,79 @@
+import Foundation
+import os
+
+/// The app's log (#309): one subsystem, a category for each area, levels by what a line is.
+/// The message is ours (`LogPrivacyTests` reads every call: no user content in it, #189).
+/// Fields are typed: numbers, flags and our own enum tokens, never free text.
+public enum Diag {
+    /// From the bundle at run time, so a new bundle ID needs no change here (#229).
+    public static let subsystem = Bundle.main.bundleIdentifier ?? "dev.local.mathtyperevival"
+
+    public enum Category: String, CaseIterable, Sendable {
+        case app, hotkey, open, commit, native, keyhold, ax, baseline, editor, diagnostics, telemetry
+    }
+
+    /// `.debug` each key and poll; `.info` a step in a flow; `.notice` the start or end of a
+    /// flow; `.error` a failed flow; `.fault` a broken invariant.
+    public enum Level: String, Sendable {
+        case debug, info, notice, error, fault
+    }
+
+    /// Sees each line as it is logged (tests).
+    nonisolated(unsafe) public static var observer: (@Sendable (Category, Level, String) -> Void)?
+
+    private static let loggers: [Category: Logger] = Dictionary(
+        uniqueKeysWithValues: Category.allCases.map { ($0, Logger(subsystem: subsystem, category: $0.rawValue)) })
+
+    /// A copy on stderr only for a terminal, or with the `MTRLogToStderr` default: an app
+    /// opened from Finder or by Homebrew has nobody reading it.
+    static let toStderr = writesToStderr(isTTY: isatty(STDERR_FILENO) != 0,
+                                         asked: UserDefaults.standard.bool(forKey: "MTRLogToStderr"))
+
+    static func writesToStderr(isTTY: Bool, asked: Bool) -> Bool { isTTY || asked }
+
+    public static func log(_ category: Category, _ level: Level, _ message: String,
+                           fields: KeyValuePairs<String, DiagValue> = [:]) {
+        let line = render(message, fields: fields)
+        let logger = loggers[category]!
+        switch level {
+        case .debug: logger.debug("\(line, privacy: .public)")
+        case .info: logger.info("\(line, privacy: .public)")
+        case .notice: logger.notice("\(line, privacy: .public)")
+        case .error: logger.error("\(line, privacy: .public)")
+        case .fault: logger.fault("\(line, privacy: .public)")
+        }
+        if toStderr { FileHandle.standardError.write(Data("[\(category.rawValue)] \(line)\n".utf8)) }
+        observer?(category, level, line)
+    }
+
+    /// "message k=v k=v".
+    static func render(_ message: String, fields: KeyValuePairs<String, DiagValue>) -> String {
+        fields.isEmpty ? message : message + " " + fields.map { "\($0.key)=\($0.value.text)" }.joined(separator: " ")
+    }
+}
+
+/// An enum whose cases may go into a log field as their raw value: ours, so no user content.
+public protocol DiagToken: RawRepresentable where RawValue == String {}
+
+/// A log field value: a number, a flag or one of our tokens. No free text.
+public struct DiagValue: Sendable, Equatable {
+    let text: String
+    private init(_ text: String) { self.text = text }
+    public static func int(_ v: Int) -> DiagValue { DiagValue(String(v)) }
+    public static func double(_ v: Double) -> DiagValue { DiagValue(String(format: "%.1f", v)) }
+    public static func bool(_ v: Bool) -> DiagValue { DiagValue(v ? "true" : "false") }
+    public static func token<T: DiagToken>(_ t: T) -> DiagValue { DiagValue(t.rawValue) }
+}
+
+/// The front app, as the log names it: never another app's bundle ID (#309).
+public enum FrontApp: String, DiagToken, Sendable {
+    case pages, `self`, other, none
+
+    public static func of(bundleID: String?, pages: String,
+                          me: String? = Bundle.main.bundleIdentifier) -> FrontApp {
+        guard let bundleID else { return .none }
+        if bundleID == pages { return .pages }
+        if let me, bundleID == me { return .`self` }
+        return .other
+    }
+}
