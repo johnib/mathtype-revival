@@ -97,10 +97,12 @@ import Testing
             // Only a construction with arguments: `.case(` right after the name.
             guard call[..<open].allSatisfy({ $0.isLetter || $0.isNumber }) else { continue }
             seen += 1
-            // A count of it is fine.
+            // A count of it is fine. So is a case of one of our closed enums written as
+            // `.name` (`AXStep`, `FinishStage`, #310): a name, never a value (`x.text` stays).
             let code = codeOutsideLiterals(line[line.index(after: open)...])
                 .replacingOccurrences(of: #"[A-Za-z_][\w.]*(\([^()]*\))?\.count\b"#, with: "",
                                       options: .regularExpression)
+                .replacingOccurrences(of: #"(?<![\w)\]])\.[A-Za-z_]\w*"#, with: "", options: .regularExpression)
             for hit in forbidden where code.lowercased().contains(hit.lowercased()) {
                 let site = "\(file.lastPathComponent): \(call)"
                 if allowed.contains(where: { code.contains($0) || site.contains($0) }) { continue }

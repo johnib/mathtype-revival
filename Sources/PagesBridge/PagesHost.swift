@@ -232,9 +232,7 @@ public final class PagesHost: EquationHost {
             // with Cmd+C from where the keys stopped (`lastInsertSelect`).
             pasteNotConfirmed(pdf)
             guard pictureIn else { throw e }
-            throw PagesBridgeError.insertedButNotFinished(e.isLostFront
-                ? "another app came to the front before its baseline was set: it may still be selected in Pages"
-                : "Pages did not answer in time before its baseline was set: it may still be selected in Pages")
+            throw PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: e)
         } catch {
             // The picture is in; do not leave it selected (the next key would replace it). Right
             // until the caret is after its U+200B.
@@ -242,7 +240,7 @@ public final class PagesHost: EquationHost {
             if lastInsertSelect != Self.selectFromAfter { try? sendAfterThePicture(.right, leaves: Self.selectFromAfter) }
             target = .lastInsert
             lastInsertPDF = pdf.data
-            throw PagesBridgeError.insertedButNotFinished("its baseline could not be set (\(error))")
+            throw PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: error as? PagesBridgeError)
         }
         // The picture is in, on the baseline. Another app in front now: stop (#191), but it is
         // in, and the next close replaces it from where the keys stopped (#218).
@@ -254,8 +252,7 @@ public final class PagesHost: EquationHost {
         } catch let e as PagesBridgeError where e.isLostFront {
             target = .lastInsert
             lastInsertPDF = pdf.data
-            throw PagesBridgeError.insertedButNotFinished(
-                "another app came to the front before its last step: it may still be selected in Pages")
+            throw PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: e)
         }
     }
 
@@ -270,7 +267,7 @@ public final class PagesHost: EquationHost {
             try sendAfterThePicture(.shiftRight, leaves: [.left, .shiftLeft])
             do {
                 guard try await waitForSelection(true) != false else {
-                    throw PagesBridgeError.axTimeout("Pages to select the U+200B (Shift+Right)")
+                    throw PagesBridgeError.axTimeout(.zeroWidthSpaceSelect)
                 }
                 let r = try shifter.apply(points: 0, pid: app.processIdentifier)
                 Diag.log(.baseline, .info, "baseline shift on the U+200B: \(r.before) -> \(r.after)")
@@ -278,8 +275,8 @@ public final class PagesHost: EquationHost {
                 throw e
             } catch {
                 try? sendAfterThePicture(.right, leaves: Self.selectFromAfter)
-                throw PagesBridgeError.insertedButNotFinished(
-                    "the shift after it could not be reset; text typed next may sit too low (\(error))")
+                throw PagesBridgeError.insertedButNotFinished(stage: .zeroWidthSpaceShift,
+                                                              cause: error as? PagesBridgeError)
             }
         }
         try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
