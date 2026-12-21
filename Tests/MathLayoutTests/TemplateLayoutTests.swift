@@ -13,7 +13,7 @@ private func eq(_ items: Item...) -> Equation { Equation(root: Slot(items: items
 private func chars(_ s: String) -> [Item] { Slot(text: s).items }
 private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs(a - b) <= tol }
 
-@Test func fractionBarIsCenteredOnTheMathAxis() throws {
+@Test(.timeLimit(.minutes(1))) func fractionBarIsCenteredOnTheMathAxis() throws {
     let r = engine.layout(eq(tpl(.fraction, Slot(text: "1"), Slot(text: "22"))))
     let bar = try #require(r.rules.first).rect
     #expect(close(Double(bar.midY), c12.axisHeight))
@@ -31,7 +31,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(numInk - Double(bar.maxY) >= c12.fractionNumDisplayStyleGapMin - 1e-9)
 }
 
-@Test func reducedFractionIsOneSizeSmallerWithTextStyleShifts() throws {
+@Test(.timeLimit(.minutes(1))) func reducedFractionIsOneSizeSmallerWithTextStyleShifts() throws {
     let r = engine.layout(eq(tpl(.reducedFraction, Slot(text: "1"), Slot(text: "2"))))
     #expect(r.runs.allSatisfy { close(Double(CTFontGetSize($0.font)), 6.96) })
     let num = try #require(r.frame(for: path((0, 0))))
@@ -39,7 +39,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(num.origin.y < c12.fractionNumeratorDisplayStyleShiftUp)
 }
 
-@Test func superscriptIsRaisedByTheMathConstant() throws {
+@Test(.timeLimit(.minutes(1))) func superscriptIsRaisedByTheMathConstant() throws {
     let r = engine.layout(eq(chars("x")[0], tpl(.superscript, Slot(text: "2"))))
     let sup = try #require(r.frame(for: path((1, 0))))
     #expect(close(sup.origin.y, c12.superscriptShiftUp))
@@ -52,7 +52,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(close(r.width, r.runs[0].advance + ic + r.runs[1].advance + c12.spaceAfterScript))
 }
 
-@Test func superscriptAfterAnItalicLetterTakesTheItalicsCorrection() throws {
+@Test(.timeLimit(.minutes(1))) func superscriptAfterAnItalicLetterTakesTheItalicsCorrection() throws {
     // #87: k², i², f² sat on the base. The superscript moves right by the MATH table italics
     // correction of the math-italic letter, or by the drawn glyph's overhang if larger.
     let mf = MathFontCache.font(size: 12)
@@ -72,7 +72,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(close(try #require(s.frame(for: path((1, 0)))).origin.x, s.runs[0].advance))
 }
 
-@Test func superscriptOnATallBaseRisesWithTheBase() throws {
+@Test(.timeLimit(.minutes(1))) func superscriptOnATallBaseRisesWithTheBase() throws {
     // The base ink top minus superscriptBaselineDropMax wins over the plain shift.
     let r = engine.layout(eq(tpl(.fraction, Slot(text: "1"), Slot(text: "2")), tpl(.superscript, Slot(text: "2"))))
     let sup = try #require(r.frame(for: path((1, 0))))
@@ -81,13 +81,13 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(sup.origin.y >= Double(baseTop) - c12.superscriptBaselineDropMax - 8)
 }
 
-@Test func subscriptIsLoweredByTheMathConstant() throws {
+@Test(.timeLimit(.minutes(1))) func subscriptIsLoweredByTheMathConstant() throws {
     let r = engine.layout(eq(chars("x")[0], tpl(.subscript, Slot(text: "i"))))
     let sub = try #require(r.frame(for: path((1, 0))))
     #expect(close(-sub.origin.y, c12.subscriptShiftDown))
 }
 
-@Test func subAndSuperscriptKeepTheirGap() throws {
+@Test(.timeLimit(.minutes(1))) func subAndSuperscriptKeepTheirGap() throws {
     let r = engine.layout(eq(chars("x")[0], tpl(.subSuperscript, Slot(text: "i"), Slot(text: "2"))))
     let sub = try #require(r.frame(for: path((1, 0)))), sup = try #require(r.frame(for: path((1, 1))))
     #expect(sup.origin.y >= c12.superscriptShiftUp - 1e-9)
@@ -99,14 +99,14 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(close(sup.origin.x - sub.origin.x, engine.italicCorrection(Char("x"), style: .variable, in: .full)))
 }
 
-@Test func nestedScriptsGoDownToSubSubAndStop() {
+@Test(.timeLimit(.minutes(1))) func nestedScriptsGoDownToSubSubAndStop() {
     let inner = Template(.superscript, [Slot(text: "z")], in: .sub)
     let mid = Template(.superscript, [Slot(items: chars("y") + [.template(inner)])], in: .full)
     let r = engine.layout(eq(chars("x")[0], .template(mid)))
     #expect(r.runs.map { CTFontGetSize($0.font) } == [12, 6.96, 5.04])
 }
 
-@Test func squareRootCoversTheRadicand() throws {
+@Test(.timeLimit(.minutes(1))) func squareRootCoversTheRadicand() throws {
     for radicand in [Slot(text: "y"), Slot(items: [tpl(.fraction, Slot(text: "a"), Slot(text: "b"))])] {
         let r = engine.layout(eq(tpl(.squareRoot, radicand)))
         let sign = try #require(r.glyphs.first).bounds
@@ -130,7 +130,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(tall > small * 1.5)
 }
 
-@Test func nthRootIndexSitsLeftAndAboveAtSubSize() throws {
+@Test(.timeLimit(.minutes(1))) func nthRootIndexSitsLeftAndAboveAtSubSize() throws {
     let r = engine.layout(eq(tpl(.nthRoot, Slot(text: "x"), Slot(text: "3"))))
     let sign = try #require(r.glyphs.first).bounds
     let index = try #require(r.frame(for: path((0, 1))))
@@ -139,7 +139,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(index.origin.y > Double(sign.minY) + 0.3 * Double(sign.height))
 }
 
-@Test func fencesStretchAroundTheContentAndCenterOnTheAxis() throws {
+@Test(.timeLimit(.minutes(1))) func fencesStretchAroundTheContentAndCenterOnTheAxis() throws {
     let plain = engine.layout(eq(tpl(.parentheses, Slot(text: "x"))))
     let tall = engine.layout(eq(tpl(.parentheses, Slot(items: [tpl(.fraction, Slot(text: "a"), Slot(text: "b"))]))))
     #expect(tall.glyphs.count == 2)
@@ -160,7 +160,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     }
 }
 
-@Test func slashAndDiagonalFractions() throws {
+@Test(.timeLimit(.minutes(1))) func slashAndDiagonalFractions() throws {
     let slash = engine.layout(eq(tpl(.slashFraction, Slot(text: "a"), Slot(text: "b"))))
     #expect(slash.runs.count == 3)
     #expect(slash.runs.allSatisfy { $0.y == 0 }, "slash fraction stays on the baseline")
@@ -171,7 +171,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(diag.strokes.count == 1)
 }
 
-@Test func slotFramesAreInTabOrderAndHitTestFindsTheInnermostSlot() throws {
+@Test(.timeLimit(.minutes(1))) func slotFramesAreInTabOrderAndHitTestFindsTheInnermostSlot() throws {
     let e = eq(chars("x")[0], tpl(.superscript, Slot(text: "2")), chars("+")[0],
                tpl(.fraction, Slot(text: "1"), Slot(items: [tpl(.squareRoot, Slot(text: "y"))])))
     let r = engine.layout(e)
@@ -185,7 +185,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(r.hitTest(CGPoint(x: 1000, y: 0)) == Cursor(path: .root, index: 4))
 }
 
-@Test func emptySlotsHaveDottedBoxesAndTheTemplateStillLaysOut() throws {
+@Test(.timeLimit(.minutes(1))) func emptySlotsHaveDottedBoxesAndTheTemplateStillLaysOut() throws {
     let r = engine.layout(eq(tpl(.fraction, Slot(), Slot())))
     let boxes = r.slots.compactMap(\.emptyBox)
     #expect(boxes.count == 2)
@@ -193,7 +193,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(r.slots[0].emptyBox == nil)
 }
 
-@Test func rowBoxHoldsEveryNestedPart() {
+@Test(.timeLimit(.minutes(1))) func rowBoxHoldsEveryNestedPart() {
     let e = eq(tpl(.parentheses, Slot(items: [tpl(.fraction, Slot(items: [tpl(.squareRoot, Slot(text: "x"))]),
                                                   Slot(items: chars("y") + [tpl(.subscript, Slot(text: "j"))]))])))
     let r = engine.layout(e)
@@ -210,7 +210,7 @@ private func runInk(_ r: GlyphRun) -> CGRect {
     CTLineGetBoundsWithOptions(r.line, .useGlyphPathBounds).offsetBy(dx: r.x, dy: r.y)
 }
 
-@Test func italicLetterStaysClearOfAFollowingOpenFence() throws {
+@Test(.timeLimit(.minutes(1))) func italicLetterStaysClearOfAFollowingOpenFence() throws {
     for letter in ["f", "x", "a", "z", "\u{3BE}"] as [Unicode.Scalar] {
         // A typed "(" character.
         let r = engine.layout(Equation(root: Slot(items: [.char(Char(letter))] + chars("(x)"))))
@@ -231,7 +231,7 @@ private func runInk(_ r: GlyphRun) -> CGRect {
 
 // #171: δ= was tighter than =x (the slanted δ leans into the relation space), and the tail of
 // f ran into the bar in |f(x)|.
-@Test func italicLetterTakesItsCorrectionBeforeARelation() {
+@Test(.timeLimit(.minutes(1))) func italicLetterTakesItsCorrectionBeforeARelation() {
     let rel = Spacing.standard.relation * 12 / 100
     for (letter, relation) in [("\u{3B4}", "="), ("\u{3B4}", "\u{21D2}"), ("\u{3B4}", ">"), ("f", "=")] as [(Unicode.Scalar, Unicode.Scalar)] {
         let r = engine.layout(Slot(items: [.char(Char(letter)), .char(Char(relation)), .char(Char("x"))]))
@@ -244,7 +244,7 @@ private func runInk(_ r: GlyphRun) -> CGRect {
     }
 }
 
-@Test func italicTailStaysClearOfABarOnItsLeft() throws {
+@Test(.timeLimit(.minutes(1))) func italicTailStaysClearOfABarOnItsLeft() throws {
     // Absolute value template |f|.
     let t = engine.layout(eq(tpl(.absoluteValue, Slot(text: "f"))))
     let bars = t.glyphs.sorted { $0.bounds.minX < $1.bounds.minX }

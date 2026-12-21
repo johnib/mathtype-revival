@@ -32,12 +32,21 @@ public final class MathFont: @unchecked Sendable {
     /// The places to look: the macOS copy, then a copy the user installed (found by its name).
     static var candidates: [URL] {
         var out = [URL(fileURLWithPath: systemFontPath)]
-        let font = CTFontCreateWithName("STIXTwoMath-Regular" as CFString, 12, nil)
-        if CTFontCopyPostScriptName(font) as String == "STIXTwoMath-Regular",
-           let url = CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL, !out.contains(url) {
-            out.append(url)
-        }
+        if let url = installedCopy(), !out.contains(url) { out.append(url) }
         return out
+    }
+
+    /// A copy of STIX Two Math found by its name. The lookup is a synchronous call to the font
+    /// server (fontd). Tests replace it.
+    static var installedCopy: @Sendable () -> URL? {
+        get { lookupLock.withLock { installedCopyLookup } }
+        set { lookupLock.withLock { installedCopyLookup = newValue } }
+    }
+    private static let lookupLock = NSLock()
+    nonisolated(unsafe) private static var installedCopyLookup: @Sendable () -> URL? = {
+        let font = CTFontCreateWithName("STIXTwoMath-Regular" as CFString, 12, nil)
+        guard CTFontCopyPostScriptName(font) as String == "STIXTwoMath-Regular" else { return nil }
+        return CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL
     }
 
     /// The first candidate that loads with its MATH table, or nil.
@@ -48,14 +57,22 @@ public final class MathFont: @unchecked Sendable {
     private static let urlLock = NSLock()
     nonisolated(unsafe) private static var cachedURL: URL??
 
+    /// Forgets the found file, so the next `fontURL()` looks again (tests).
+    static func forgetFontURL() { urlLock.lock(); cachedURL = nil; urlLock.unlock() }
+
     /// The STIX Two Math file the layout uses, or nil when there is none.
     public static func fontURL() -> URL? {
-        urlLock.lock()
-        defer { urlLock.unlock() }
-        if let c = cachedURL { return c }
-        let url = firstLoadable(candidates)
-        cachedURL = .some(url)
-        return url
+        if let c = urlLock.withLock({ cachedURL }) { return c }
+        // Looked for outside the lock (#381), so a font server call that does not come back holds
+        // up only this thread. The system file first: when it loads, no lookup by name (a
+        // synchronous call to fontd) is needed.
+        let system = URL(fileURLWithPath: systemFontPath)
+        let url = firstLoadable([system]) ?? firstLoadable(candidates)
+        return urlLock.withLock {
+            if let first = cachedURL { return first }
+            cachedURL = .some(url)
+            return url
+        }
     }
 
     /// What to tell the user when STIX Two Math cannot be loaded from any of `urls`; nil when
@@ -206,13 +223,15 @@ private final class TableCache: @unchecked Sendable {
     private var tables: [String: MathTable] = [:]
 
     func table(for path: String, font: CTFont) throws -> MathTable {
-        lock.lock()
-        defer { lock.unlock() }
-        if let t = tables[path] { return t }
+        if let t = lock.withLock({ tables[path] }) { return t }
+        // Read and parsed outside the lock (#381): CoreText may ask the font server.
         let tag = CTFontTableTag(0x4D41_5448) // 'MATH'
         guard let data = CTFontCopyTable(font, tag, []) as Data? else { throw MathTableError.noMathTable }
         let t = try MathTable(data: [UInt8](data))
-        tables[path] = t
-        return t
+        return lock.withLock {
+            if let first = tables[path] { return first }
+            tables[path] = t
+            return t
+        }
     }
 }
