@@ -11,11 +11,18 @@ public protocol SelectionReading {
 
 /// Reads Edit > Copy in Pages' menu bar: Pages enables it only for a non-empty selection, and
 /// AX reports the state as it is now, without opening the menu (checked on screen).
-public struct MenuSelectionReader: SelectionReading {
+public final class MenuSelectionReader: SelectionReading {
+    /// The Copy menu item found last (one AX call per read after the first, #137).
+    private var cached: (pid: pid_t, copy: AXElement)?
+
     public init() {}
 
     public func hasSelection(pid: pid_t) -> Bool? {
         guard AXIsProcessTrusted() else { return nil }
+        if let c = cached, c.pid == pid, let enabled = c.copy.value(kAXEnabledAttribute) as? Bool {
+            return enabled
+        }
+        cached = nil
         let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
         guard let bar = app.element(kAXMenuBarAttribute),
               let edit = bar.children.first(where: { $0.string(kAXTitleAttribute) == "Edit" }),
@@ -23,6 +30,8 @@ public struct MenuSelectionReader: SelectionReading {
               let copy = menu.children.first(where: { $0.string(kAXTitleAttribute) == "Copy" }),
               let enabled = copy.value(kAXEnabledAttribute) as? Bool
         else { return nil }
+        AXUIElementSetMessagingTimeout(copy.ref, 0.5)
+        cached = (pid, copy)
         return enabled
     }
 }

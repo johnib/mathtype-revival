@@ -105,3 +105,15 @@ import MathExport
     #expect(!KeyboardHold.isHotKey(try key(kVK_ANSI_E, [])))
     #expect(!KeyboardHold.isHotKey(try key(kVK_ANSI_Z, .maskCommand)))
 }
+
+/// #137: the commit and Baseline Shift logs give the time of each step.
+@Test func stepTimesListEachStepAndTheTotal() {
+    var t = StepTimes()
+    t.mark("front")
+    t.mark("select")
+    #expect(t.steps.map(\.0) == ["front", "select"])
+    let d = t.description
+    #expect(d.hasPrefix("front "))
+    #expect(d.contains(", select "))
+    #expect(d.contains(", total "))
+}

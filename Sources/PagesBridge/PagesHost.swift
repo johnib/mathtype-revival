@@ -73,8 +73,10 @@ public final class PagesHost: EquationHost {
     /// after Pages comes back to the front it took 1.2-1.3 s to answer (#132).
     public var objectCopyTimeout: TimeInterval = 3.0
     public var activationTimeout: TimeInterval = 2.0
-    /// Time for Pages to finish the paste before the next keys.
-    public var pasteSettle: TimeInterval = 0.25
+    /// Time for Pages to finish the paste before the next keys. 0: Pages handles keys in
+    /// order, and the steps after the paste wait for the selection state (#137, checked on
+    /// screen: 6 commits in a row, all on the baseline).
+    public var pasteSettle: TimeInterval = 0
     /// Step log (the app writes it to its log).
     public var log: (@MainActor (String) -> Void)?
 
@@ -102,32 +104,41 @@ public final class PagesHost: EquationHost {
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
         keyboardHold.hold()
         defer { keyboardHold.release() }
+        var t = StepTimes()
+        defer { log?("commit times (ms): \(t)") }
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
         try await bringPagesToFront()
+        t.mark("front")
         try await selectTarget()
+        t.mark("select")
         try await deleteSelection()
         // A caret: the old picture is gone, or there was none.
         _ = try await waitForSelection(false)
         // The paste takes the caret's attributes: a shift there (text after another equation)
         // would go on the picture and on the U+200B, and from it on the text typed next (#133).
-        let r0 = try shifter.apply(points: 0, pid: app.processIdentifier)
-        log?("baseline shift at the caret: \(r0.before) -> \(r0.after)")
+        let r0 = try shifter.reset(pid: app.processIdentifier)
+        log?("baseline shift at the caret: \(r0)")
+        t.mark("caretShift")
         EquationClipboard.write(pdf, to: pb)
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
         // The caret is after the U+200B: Left, then Shift+Left selects the picture.
         _ = try await waitForSelection(false)
+        t.mark("paste")
         try keys.send(.left)
         try keys.send(.shiftLeft)
-        try await Task.sleep(for: .milliseconds(100))
         do {
             // The shift must go on the picture, not on the caret before Shift+Left is handled.
-            guard try await waitForSelection(true) != false else {
-                throw PagesBridgeError.axTimeout("Pages to select the picture (Shift+Left)")
+            switch try await waitForSelection(true) {
+            case false: throw PagesBridgeError.axTimeout("Pages to select the picture (Shift+Left)")
+            case nil: try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
+            case true: break
             }
+            t.mark("selectPicture")
             let r = try shifter.apply(points: -pdf.descent, pid: app.processIdentifier)
+            t.mark("shift")
             log?("baseline shift on the picture: \(r.before) -> \(r.after)")
         } catch {
             // The picture is in; do not leave it selected (the next key would replace it).
@@ -388,5 +399,23 @@ public final class PagesHost: EquationHost {
         let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
             .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
         return max(rich?.length ?? 1, 1)
+    }
+}
+
+/// Time of each commit step, for the log (#137): "front 40, select 120, ..." in ms.
+struct StepTimes: CustomStringConvertible {
+    private var last = ContinuousClock.now
+    private let start = ContinuousClock.now
+    private(set) var steps: [(String, Int)] = []
+
+    mutating func mark(_ name: String) {
+        let now = ContinuousClock.now
+        steps.append((name, Int((now - last) / .milliseconds(1))))
+        last = now
+    }
+
+    var description: String {
+        let total = Int((ContinuousClock.now - start) / .milliseconds(1))
+        return (steps.map { "\($0.0) \($0.1)" } + ["total \(total)"]).joined(separator: ", ")
     }
 }
