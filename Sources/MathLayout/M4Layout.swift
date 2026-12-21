@@ -350,7 +350,7 @@ extension LinearLayout {
             x += w - p.runs[last].advance
             p.runs[last].advance = w
         }
-        guard let mf else { p.width = x; return p }
+        guard let mf else { p.width = x; p.inkOnBaselineIfNone(); return p }
         for e in marks where e.placement == .after { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
 
         let base = charInk.isNull ? CGRect(x: 0, y: 0, width: x, height: 0) : charInk
@@ -388,6 +388,7 @@ extension LinearLayout {
             }
         }
         p.width = x
+        p.inkOnBaselineIfNone()
         return p
     }
 }

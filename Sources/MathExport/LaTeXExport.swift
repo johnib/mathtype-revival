@@ -76,12 +76,13 @@ public enum LaTeXWriter {
                 } else if c.style == .text || c.style == .vectorMatrix {
                     // Explicit Text or Vector-Matrix: one group for the run.
                     let s = c.style!
-                    var run = ""
+                    // TokenString: a space after a control word before a letter (\alpha x, #105).
+                    var run = TokenString()
                     while i < slot.items.count, let d = slot.items[i].char, d.style == s, spaces[d.scalar] == nil {
-                        run += s == .text ? escapeText(String(Character(d.scalar))) : token(for: d.scalar)
+                        run.append(s == .text ? escapeText(String(Character(d.scalar))) : token(for: d.scalar))
                         i += 1
                     }
-                    out.append(s == .text ? "\\text{\(run)}" : "\\mathbf{\(run)}")
+                    out.append(s == .text ? "\\text{\(run.value)}" : "\\mathbf{\(run.value)}")
                 } else {
                     out.append(embellished(token(for: c.scalar), c.embellishments))
                     i += 1
