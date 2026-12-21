@@ -42,6 +42,10 @@ public final class PagesHost: EquationHost {
     public let original: Equation?
     public var keys: any KeySending = KeySender()
     public var shifter: any BaselineShifting = BaselineShifter()
+    /// Tells when Pages has handled the keys before a Baseline Shift step (#114).
+    public var selection: any SelectionReading = MenuSelectionReader()
+    /// How long to wait for Pages to handle those keys.
+    public var keysTimeout: TimeInterval = 2.0
     /// Holds the user's keys while we type into Pages; they go in after (#96).
     public var keyboardHold: any KeyboardHolding = KeyboardHold()
     /// The pasteboard used for the paste (the user's clipboard is put back on it).
@@ -91,9 +95,16 @@ public final class PagesHost: EquationHost {
         try keys.send(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
         try keys.send(.backspace)
+        // A caret: the paste and Backspace are done (so the selection seen next is the
+        // picture's, not the one the paste replaced).
+        _ = try await waitForSelection(false)
         try keys.send(.shiftLeft)
         try await Task.sleep(for: .milliseconds(100))
         do {
+            // The shift must go on the picture, not on the caret before Shift+Left is handled.
+            guard try await waitForSelection(true) != false else {
+                throw PagesBridgeError.axTimeout("Pages to select the picture (Shift+Left)")
+            }
             let r = try shifter.apply(points: -pdf.descent, pid: app.processIdentifier)
             log?("baseline shift on the picture: \(r.before) -> \(r.after)")
         } catch {
@@ -110,11 +121,33 @@ public final class PagesHost: EquationHost {
         // for the text typed next (#31).
         try await Task.sleep(for: .milliseconds(50))
         do {
+            // Only at a caret: before Pages handles Right, the picture is still selected and
+            // the reset would take its shift away (#114).
+            guard try await waitForSelection(false) != false else {
+                throw PagesBridgeError.axTimeout("Pages to put the caret after the picture (Right)")
+            }
             let r = try shifter.apply(points: 0, pid: app.processIdentifier)
             log?("baseline shift at the caret: \(r.before) -> \(r.after)")
         } catch {
             throw PagesBridgeError.insertedButNotFinished(
                 "the baseline after it could not be reset; text typed next may sit too low (\(error))")
+        }
+    }
+
+    /// Waits until Pages has a selection (`want` true) or a caret (false): the keys sent
+    /// before are handled. nil when the state cannot be read (the step goes on as before),
+    /// false on timeout.
+    func waitForSelection(_ want: Bool) async throws -> Bool? {
+        let pid = app.processIdentifier
+        let end = ContinuousClock.now + .seconds(keysTimeout)
+        while true {
+            guard let now = selection.hasSelection(pid: pid) else { return nil }
+            if now == want { return true }
+            guard ContinuousClock.now < end else {
+                log?("Pages did not handle the keys in time (selection: \(now), expected \(want))")
+                return false
+            }
+            try await Task.sleep(for: .milliseconds(10))
         }
     }
 
