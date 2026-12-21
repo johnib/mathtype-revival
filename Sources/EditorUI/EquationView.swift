@@ -283,7 +283,16 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         guard let tex = texEntry else { return }
         texEntry = nil
         let items = TeXReader.items(tex)
-        if !items.isEmpty, !insert(items: items) { NSSound.beep() }
+        guard !items.isEmpty else { return }
+        guard insert(items: items) else { NSSound.beep(); return }
+        // TeX that ends with a sum, integral or product: the insertion point goes to the end of
+        // its operand, as when the template is inserted, so a superscript typed next belongs to
+        // the operand (#305; best guess for the 6.x flow).
+        if case .template(let t)? = items.last, case .bigOperator = t.kind, state.cursor.index > 0 {
+            var s = state
+            let path = s.cursor.path.appending(item: s.cursor.index - 1, slot: 0)
+            if s.setCursor(Cursor(path: path, index: t.slots[0].items.count)) { state = s }
+        }
     }
 
     /// Handles a text-input command during TeX entry. False: not in TeX entry.

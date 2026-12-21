@@ -2,7 +2,7 @@
 # Release build -> build/MathTypeRevival.app (menu bar app), with the mtr CLI in
 # Contents/MacOS/mtr and its man page and completions in Contents/Resources (the cask links
 # them).
-# Signing: the identity "MathType Revival Local Signing" if the keychain has it (see README),
+# Signing: the identity "MathType Revival Local Signing" if the keychain has it (see CONTRIBUTING.md),
 # else ad-hoc. Accessibility permission follows a stable signature, so with the local identity
 # the permission stays across rebuilds; an ad-hoc build must be allowed again each time (#26).
 set -euo pipefail
@@ -18,6 +18,9 @@ BUILD_NUMBER=${BUILD_NUMBER:-$(git rev-list --count HEAD)}
 # The display name lives in one place: AppInfo.name in Sources/EditorUI/AppInfo.swift.
 APP_NAME=$(sed -n 's/.*static let name = "\(.*\)".*/\1/p' Sources/EditorUI/AppInfo.swift)
 [ -n "$APP_NAME" ] || { echo "bundle.sh: cannot read AppInfo.name" >&2; exit 1; }
+# The copyright line lives in one place: LICENSE.
+COPYRIGHT=$(sed -n 's/^\(Copyright (c) .*\)$/\1/p' LICENSE | head -1)
+[ -n "$COPYRIGHT" ] || { echo "bundle.sh: cannot read the copyright line from LICENSE" >&2; exit 1; }
 
 swift build -c release --product "$PRODUCT"
 swift build -c release --product mtr
@@ -28,6 +31,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$PRODUCT" "$APP/Contents/MacOS/$PRODUCT"
 cp "$BIN_DIR/mtr" "$APP/Contents/MacOS/mtr"
+cp LICENSE NOTICE "$APP/Contents/Resources/"
 # mtr's man page and shell completions (the cask links them; see share/).
 cp share/man/man1/mtr.1 share/completions/_mtr share/completions/mtr.bash "$APP/Contents/Resources/"
 
@@ -45,9 +49,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>$COPYRIGHT</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

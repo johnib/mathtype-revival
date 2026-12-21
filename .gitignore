@@ -5,6 +5,14 @@ xcuserdata/
 *.xcuserstate
 .claude/
 *.pdf
-spikes/**/clip
-spikes/**/back.pdf
+docs/archive/spikes/**/clip
+docs/archive/spikes/**/back.pdf
 build/
+
+# Signing keys, certificates and secrets: never commit them.
+*.p12
+*.cer
+*.pem
+*.keychain*
+*.mobileprovision
+.env*
