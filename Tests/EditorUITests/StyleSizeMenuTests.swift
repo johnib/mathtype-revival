@@ -198,6 +198,25 @@ extension StyleSizeMenuTests {
     #expect(status().hasPrefix("Style: Greek "))
 }
 
+/// #428: with a selection, the status bar shows the selection's style and size, not those of
+/// the item before it.
+@MainActor
+@Test func statusBarShowsTheSelectionsStyleAndSize() {
+    let v = view("a+g")
+    func status() -> String { StatusText.make(state: v.state, zoom: 2, sizes: SizeTable()) }
+    v.perform(EditCommand.selectLeft) // g
+    #expect(status().hasPrefix("Style: Variable    Size: Full = 12 "), "\(status())")
+    v.applySize(.role(.sub))
+    // As in the issue: Right, then Shift+Left selects g again.
+    v.perform(EditCommand.moveRight); v.perform(EditCommand.selectLeft)
+    #expect(v.state.selection == 2..<3)
+    #expect(status().hasPrefix("Style: Variable    Size: Subscript = 7 "), "\(status())")
+    // The + before g, selected: Symbol at Full.
+    v.perform(EditCommand.moveRight); v.perform(EditCommand.moveLeft)
+    v.perform(EditCommand.selectLeft)
+    #expect(status().hasPrefix("Style: Symbol    Size: Full = 12 "), "\(status())")
+}
+
 @MainActor
 @Test func windowStatusUsesTheDefinedFullSize() {
     let settings = freshSettings()
