@@ -44,6 +44,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var onChange: ((EquationView) -> Void)?
     /// Called by Edit > Copy and Cut.
     public var onCopy: ((EquationPDF, Equation) -> Void)?
+    /// Adds what goes with an exported equation but is not in the editor state: its own style,
+    /// size and spacing definitions (#437). The window controller sets it.
+    public var withDefinitions: (Equation) -> Equation = { $0 }
     /// A shortcut ran, an undo happened (#322: counted, never which keys).
     public var onShortcut: (() -> Void)?
     public var onUndo: (() -> Void)?
@@ -566,12 +569,13 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     // MARK: Edit menu
 
     @objc public func copy(_ sender: Any?) {
-        guard !state.equation.root.items.isEmpty,
-              let pdf = try? PDFWriter.make(state.equation, layout: layoutEngine) else {
+        let equation = withDefinitions(state.equation)
+        guard !equation.root.items.isEmpty,
+              let pdf = try? PDFWriter.make(equation, layout: layoutEngine) else {
             NSSound.beep()
             return
         }
-        onCopy?(pdf, state.equation)
+        onCopy?(pdf, equation)
         FeatureUse.exportCopied(.picture)
     }
 
