@@ -429,9 +429,9 @@ public enum TemplateKind: Hashable, Sendable {
     /// The order Left / Right walk the slots: left to right on screen, then top to bottom
     /// (#101). It differs from the slot (Tab) order where a slot is drawn left of slot 0:
     /// the index of a root, and the limits of a big operator (drawn at the operator, left of
-    /// the operand). "If there are no more characters in a template slot to move over, the
-    /// insertion point will move out of the template" (MathType 5 Mac manual p.17): Right
-    /// at the end of the last slot here leaves the template.
+    /// the operand). In MathType an arrow key at the end of a slot's characters moves the
+    /// insertion point out of the template (MathType 5 Mac manual p.17): Right at the end of
+    /// the last slot here leaves the template.
     public func arrowOrder(count: Int) -> [Int] {
         switch self {
         case .nthRoot: return [1, 0]

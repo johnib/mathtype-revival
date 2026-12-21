@@ -160,7 +160,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func everySpecShortcutGivesItsCommand() {
+@Test(.noVisibleWindows) func everySpecShortcutGivesItsCommand() {
     for (name, events, command) in specShortcuts {
         let results = run(events)
         let expected = Array(repeating: Handling.prefixPending, count: events.count - 1) + [.command(command)]
@@ -169,7 +169,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func specCoversEveryCommandInTheTable() {
+@Test(.noVisibleWindows) func specCoversEveryCommandInTheTable() {
     let specCommands = Set(specShortcuts.map(\.2))
     // Symbols have their own hand-written tables (SymbolShortcutTests).
     for binding in KeyBindingTable.standard.bindings {
@@ -179,7 +179,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func everyBindingResolvesFromItsOwnStrokes() {
+@Test(.noVisibleWindows) func everyBindingResolvesFromItsOwnStrokes() {
     for binding in KeyBindingTable.standard.bindings {
         let results = run(binding.sequence.map(Keys.event(for:)))
         #expect(results.last == .command(binding.command), "\(binding.sequence)")
@@ -187,7 +187,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func nearMissesDoNotMatch() {
+@Test(.noVisibleWindows) func nearMissesDoNotMatch() {
     // Shift matters for letters; missing Shift or Control after Cmd+T is not the shortcut.
     #expect(run([Keys.punct(",", .command)]) == [.passThrough])          // ⌘, is not ⌘<
     #expect(run([Keys.punct(".", .command)]) == [.passThrough])          // ⌘. is not ⌘>
@@ -205,7 +205,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func shiftedPunctuationMatchesOnTheCharacter() {
+@Test(.noVisibleWindows) func shiftedPunctuationMatchesOnTheCharacter() {
     // Real US events carry Shift for these characters; the character decides.
     for (ch, cmd) in [("{", EditorCommand.braces), ("<", .smaller), (">", .larger), ("+", .style(.math))] {
         let e = Keys.punct(ch, .command)
@@ -219,14 +219,14 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func lettersMatchOnKeyCodeOnAnyLayout() {
+@Test(.noVisibleWindows) func lettersMatchOnKeyCodeOnAnyLayout() {
     // Hebrew layout: the F key types "כ", Cmd+F must still be a fraction.
     let hebrewF = Keys.event(code: KeyCodes.letters["f"]!, .command, chars: "כ", ignoring: "כ")
     #expect(EditorKeyHandler().handle(hebrewF) == .command(.fraction))
 }
 
 @MainActor
-@Test func prefixShowsInStatusBarUntilTheSequenceEnds() {
+@Test(.noVisibleWindows) func prefixShowsInStatusBarUntilTheSequenceEnds() {
     let h = EditorKeyHandler()
     #expect(h.pendingPrefixDescription == nil)
     #expect(h.handle(Keys.letter("t", .command)) == .prefixPending)
@@ -244,7 +244,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func escapeCancelsAPrefix() {
+@Test(.noVisibleWindows) func escapeCancelsAPrefix() {
     let h = EditorKeyHandler()
     #expect(run([Keys.letter("t", .command), Keys.escape(), Keys.letter("n")], h)
             == [.prefixPending, .cancelled, .passThrough])
@@ -253,7 +253,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func unknownKeyCancelsAPrefixAndIsConsumed() {
+@Test(.noVisibleWindows) func unknownKeyCancelsAPrefixAndIsConsumed() {
     let h = EditorKeyHandler()
     #expect(run([Keys.letter("t", .command), Keys.letter("z"), Keys.letter("n")], h)
             == [.prefixPending, .cancelled, .passThrough])
@@ -265,7 +265,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func greekOneCharacterForEveryLetter() {
+@Test(.noVisibleWindows) func greekOneCharacterForEveryLetter() {
     for (latin, greek) in GreekKeyMap.map {
         let lower = Character(latin.lowercased())
         let second = Keys.letter(lower, latin.isUppercase ? .shift : [])
@@ -275,7 +275,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func greekUsesThePhysicalKeyOnNonLatinLayouts() {
+@Test(.noVisibleWindows) func greekUsesThePhysicalKeyOnNonLatinLayouts() {
     let hebrewA = Keys.event(code: KeyCodes.letters["a"]!, [], chars: "ש", ignoring: "ש")
     #expect(run([Keys.letter("g", .command), hebrewA]).last == .command(.greekCharacter("α")))
     let hebrewShiftQ = Keys.event(code: KeyCodes.letters["q"]!, .shift, chars: "/", ignoring: "/")
@@ -283,7 +283,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
 }
 
 @MainActor
-@Test func keyUpIsIgnored() {
+@Test(.noVisibleWindows) func keyUpIsIgnored() {
     let up = Keys.event(code: KeyCodes.letters["f"]!, .command, chars: "f", ignoring: "f", type: .keyUp)
     #expect(EditorKeyHandler().handle(up) == .passThrough)
 }

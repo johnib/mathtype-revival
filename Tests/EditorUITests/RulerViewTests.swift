@@ -14,7 +14,7 @@ private func scalePoint(_ r: RulerView, _ inches: Double) -> CGPoint {
 }
 
 @MainActor
-@Test func rulerHeightAndDefaults() {
+@Test(.noVisibleWindows) func rulerHeightAndDefaults() {
     let r = ruler()
     #expect(RulerView.height == 34)
     #expect(r.selectedKind == .left)
@@ -25,7 +25,7 @@ private func scalePoint(_ r: RulerView, _ inches: Double) -> CGPoint {
 }
 
 @MainActor
-@Test func clickingAKindButtonSelectsIt() {
+@Test(.noVisibleWindows) func clickingAKindButtonSelectsIt() {
     let r = ruler()
     let b = r.buttonRect(.relational)
     r.click(at: CGPoint(x: b.midX, y: b.midY))
@@ -40,7 +40,7 @@ private func scalePoint(_ r: RulerView, _ inches: Double) -> CGPoint {
 }
 
 @MainActor
-@Test func clickOnTheScaleAddsAStopInInchesAtTheZoom() {
+@Test(.noVisibleWindows) func clickOnTheScaleAddsAStopInInchesAtTheZoom() {
     let r = ruler()
     r.selectKind(.center)
     // Zoom 200%: 1 inch = 144 points from the margin.
@@ -53,7 +53,7 @@ private func scalePoint(_ r: RulerView, _ inches: Double) -> CGPoint {
 }
 
 @MainActor
-@Test func newStopsSnapToASixteenthInch() {
+@Test(.noVisibleWindows) func newStopsSnapToASixteenthInch() {
     let r = ruler()
     // 0.53 inch -> 0.5 (8/16); 0.56 -> 0.5625 (9/16).
     r.click(at: scalePoint(r, 0.53))
@@ -62,7 +62,7 @@ private func scalePoint(_ r: RulerView, _ inches: Double) -> CGPoint {
 }
 
 @MainActor
-@Test func clickOnAStopRemovesIt() {
+@Test(.noVisibleWindows) func clickOnAStopRemovesIt() {
     let r = ruler()
     r.click(at: scalePoint(r, 1))
     r.click(at: scalePoint(r, 2))
@@ -79,7 +79,7 @@ private func scalePoint(_ r: RulerView, _ inches: Double) -> CGPoint {
 }
 
 @MainActor
-@Test func clicksLeftOfZeroAddNothing() {
+@Test(.noVisibleWindows) func clicksLeftOfZeroAddNothing() {
     let r = ruler()
     r.click(at: CGPoint(x: 2, y: RulerView.height - 8))
     #expect(r.tabStops.isEmpty)

@@ -98,7 +98,7 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
 }
 
 @Test func tabInTheTopSlotCyclesToTheFirstSlot() {
-    // Issue case 6: at the end of the main line Tab "cycles through every slot" (M5 p.16):
+    // Issue case 6: at the end of the main line Tab goes around through all the slots (M5 p.16):
     // to the end of the first slot of the equation, not to a later nested slot.
     var s = run([.type("x"), .tpl(.subscript), .type("i"), .cmd(.moveRight), .type("+"),
                  .tpl(.fraction), .type("1"), .cmd(.nextSlot), .type("2"), .cmd(.nextSlot), .type("y")])

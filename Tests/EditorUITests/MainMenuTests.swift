@@ -3,14 +3,14 @@ import Testing
 @testable import EditorUI
 
 @MainActor
-@Test func mainMenuHasSpecMenusInOrder() {
+@Test(.noVisibleWindows) func mainMenuHasSpecMenusInOrder() {
     let menu = MainMenu.make(appName: "Test App")
     let titles = menu.items.map(\.title)
     #expect(titles == ["Test App", "File", "Edit", "View", "Format", "Style", "Size", "Preferences", "Window", "Help"])
 }
 
 @MainActor
-@Test func closeAndReturnIsCommandW() throws {
+@Test(.noVisibleWindows) func closeAndReturnIsCommandW() throws {
     let file = try #require(MainMenu.make().item(withTitle: "File")?.submenu)
     let item = try #require(file.item(withTitle: MainMenu.closeAndReturnTitle))
     #expect(item.keyEquivalent == "w")
@@ -19,7 +19,7 @@ import Testing
 }
 
 @MainActor
-@Test func noDuplicateKeyEquivalents() {
+@Test(.noVisibleWindows) func noDuplicateKeyEquivalents() {
     var seen = Set<String>()
     for top in MainMenu.make().items {
         for item in top.submenu?.items ?? [] where !item.keyEquivalent.isEmpty {
@@ -30,19 +30,19 @@ import Testing
 }
 
 @MainActor
-@Test func editorWindowIsTitledEquation() {
+@Test(.noVisibleWindows) func editorWindowIsTitledEquation() {
     let c = EditorWindowController()
     #expect(c.window?.title == "Equation")
     #expect(c.window?.isReleasedWhenClosed == false)
 }
 
-@Test func statusIconIsTemplate() {
+@Test(.noVisibleWindows) func statusIconIsTemplate() {
     let image = StatusIcon.make()
     #expect(image.isTemplate)
     #expect(image.size == NSSize(width: 18, height: 18))
 }
 
-@Test func appIconHasInk() throws {
+@Test(.noVisibleWindows) func appIconHasInk() throws {
     let image = StatusIcon.appIcon(pointSize: 64)
     #expect(!image.isTemplate)
     let tiff = try #require(image.tiffRepresentation)
@@ -58,7 +58,7 @@ import Testing
 }
 
 @MainActor
-@Test func editorWindowIsLightInDarkMode() {
+@Test(.noVisibleWindows) func editorWindowIsLightInDarkMode() {
     let c = EditorWindowController()
     #expect(c.window?.appearance?.name == .aqua)
     // The status label must be dark on the white window.

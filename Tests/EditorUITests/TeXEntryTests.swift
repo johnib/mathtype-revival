@@ -17,7 +17,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func texEntryStartsWithBackslashAndEndsWithReturn() throws {
+@Test(.noVisibleWindows, .ownDefaults) func texEntryStartsWithBackslashAndEndsWithReturn() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let v = c.equationView
@@ -51,7 +51,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func pastedTeXIsReadWhenTeXEntryIsOn() throws {
+@Test(.noVisibleWindows, .ownDefaults) func pastedTeXIsReadWhenTeXEntryIsOn() throws {
     let settings = fresh()
     _ = NSApplication.shared
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
@@ -77,7 +77,7 @@ private func type(_ v: EquationView, _ s: String) {
 /// its operand, as inserting the template does; Cmd+E (superscript) then raises the operand's
 /// last character, not the whole operator.
 @MainActor
-@Test(.ownDefaults) func texEntryEndingWithABigOperatorLeavesTheCaretInItsOperand() throws {
+@Test(.noVisibleWindows, .ownDefaults) func texEntryEndingWithABigOperatorLeavesTheCaretInItsOperand() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let v = c.equationView

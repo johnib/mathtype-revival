@@ -9,7 +9,8 @@ import Testing
 @Test func logCallsDoNotInterpolateUserContent() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
-    let dirs = ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics"]
+    let dirs = ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics",
+                "Sources/Telemetry"]
     // Names whose value is user content, as they appear inside \( ... ) in a log call. Another
     // app's bundle ID is not ours to log (#309): the front app is logged as pages, self or
     // other (`FrontApp`). Pages' own (`Pages.bundleID`) does not match.
@@ -52,7 +53,7 @@ import Testing
     let others = ["note(", "log?(", "trace?(", "Logger(", "NSLog(", "os_log(", "print(",
                   "FileHandle.standardError"]
     var bad: [String] = []
-    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival"] {
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Telemetry"] {
         let url = root.appendingPathComponent(dir)
         guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { continue }
         for case let file as URL in files where file.pathExtension == "swift" {
@@ -66,6 +67,26 @@ import Testing
         }
     }
     #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
+}
+
+/// #312: the local diagnostics file gets only what `Diag.log` (its message, checked above)
+/// and the flows (closed names, IDs, codes) give it: nothing else in the sources writes to it.
+@Test func onlyTheLogAndTheFlowsWriteTheDiagnosticsFile() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    var writers: [String] = []
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics"] {
+        guard let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir),
+                                                         includingPropertiesForKeys: nil) else { continue }
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for line in text.components(separatedBy: "\n")
+            where line.contains("file?.record(") || line.contains("currentFile?.record(") || line.contains("File.record(") {
+                writers.append(file.lastPathComponent)
+            }
+        }
+    }
+    #expect(Set(writers) == ["Diag.swift", "Flow.swift"], "\(writers)")
 }
 
 /// #206: a failed commit logs its error (`note("commit failed: \(error)")`, public), so no error

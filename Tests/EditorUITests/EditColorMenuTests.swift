@@ -13,7 +13,7 @@ private func fresh(_ name: String = #function) -> EditorSettings {
 }
 
 @MainActor
-@Test(.ownDefaults) func colorMenuIsBuiltFromTheStoredList() throws {
+@Test(.noVisibleWindows, .ownDefaults) func colorMenuIsBuiltFromTheStoredList() throws {
     let settings = fresh()
     #expect(settings.menuColors.map(\.name) == ColorMenu.colors.map(\.name))
     let d = EditColorMenuDialog(settings: settings)

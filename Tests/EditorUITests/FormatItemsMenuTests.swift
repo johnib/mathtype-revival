@@ -18,7 +18,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func formatMenuHasTheItemsInThe6xOrder() throws {
+@Test(.noVisibleWindows, .ownDefaults) func formatMenuHasTheItemsInThe6xOrder() throws {
     let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
     let titles = format.items.map { $0.isSeparatorItem ? "-" : $0.title }
     let i = try #require(titles.firstIndex(of: "Color"))
@@ -28,7 +28,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func commandArrowsNudgeOnePixelAtTheZoom() {
+@Test(.noVisibleWindows, .ownDefaults) func commandArrowsNudgeOnePixelAtTheZoom() {
     let c = EditorWindowController(settings: fresh())
     let v = c.equationView
     c.window?.makeFirstResponder(v)
@@ -45,7 +45,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func lineSpacingDialogSetsTheLineAndConvertsUnits() throws {
+@Test(.noVisibleWindows, .ownDefaults) func lineSpacingDialogSetsTheLineAndConvertsUnits() throws {
     let d = LineSpacingDialog(percent: 150, fullPoints: 12)
     #expect(d.unitPopup.itemTitles == ["in", "cm", "pt", "pi", "%"])
     #expect(d.percent == 150)
@@ -72,7 +72,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func fenceAlignmentDialogSetsTheFenceAndTheDefaults() throws {
+@Test(.noVisibleWindows, .ownDefaults) func fenceAlignmentDialogSetsTheFenceAndTheDefaults() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let v = c.equationView
@@ -99,7 +99,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func inlineEquationIsACheckItem() {
+@Test(.noVisibleWindows, .ownDefaults) func inlineEquationIsACheckItem() {
     let v = EquationView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
     let item = NSMenuItem(title: "Inline Equation", action: #selector(EquationView.toggleInlineEquation(_:)), keyEquivalent: "")
     #expect(v.validateMenuItem(item) && item.state == .on)
@@ -110,7 +110,7 @@ private func type(_ v: EquationView, _ s: String) {
 
 /// #238: the default popups were cut off at the alert's edge; they use short names that fit.
 @MainActor
-@Test(.ownDefaults) func fenceAlignmentDefaultPopupsFitTheAlert() {
+@Test(.noVisibleWindows, .ownDefaults) func fenceAlignmentDefaultPopupsFitTheAlert() {
     let d = FenceAlignmentDialog(current: .axis, defaults: FenceDefaults())
     d.pointyPopup.sizeToFit()
     #expect(d.pointyPopup.frame.width < 200, "\(d.pointyPopup.frame.width)")
@@ -119,7 +119,7 @@ private func type(_ v: EquationView, _ s: String) {
 
 /// #239: both alerts carry the app icon, like the Matrix dialog.
 @MainActor
-@Test(.ownDefaults) func formatAlertsCarryTheAppIcon() {
+@Test(.noVisibleWindows, .ownDefaults) func formatAlertsCarryTheAppIcon() {
     let icon = StatusIcon.appIcon(pointSize: 64).tiffRepresentation
     #expect(FenceAlignmentDialog(current: nil, defaults: FenceDefaults()).alert.icon?.tiffRepresentation == icon)
     #expect(LineSpacingDialog(percent: 150, fullPoints: 12).alert.icon?.tiffRepresentation == icon)

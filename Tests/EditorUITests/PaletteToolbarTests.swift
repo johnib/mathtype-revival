@@ -4,7 +4,7 @@ import Testing
 @testable import EditorUI
 
 @MainActor
-@Test func toolbarHasTenAndTenButtonsAndEighteenBarCells() {
+@Test(.noVisibleWindows) func toolbarHasTenAndTenButtonsAndEighteenBarCells() {
     let t = PaletteToolbarView()
     #expect(t.buttons.count == 20)
     #expect(t.buttons.prefix(10).map(\.palette.id) == PaletteCatalog.symbolPalettes.map(\.id))
@@ -18,7 +18,7 @@ import Testing
 }
 
 @MainActor
-@Test func selectingATabShowsItsBars() {
+@Test(.noVisibleWindows) func selectingATabShowsItsBars() {
     let t = PaletteToolbarView()
     #expect(t.selectedTab == 0)
     #expect(t.tabCells.count == PaletteCatalog.tabs[0].large.count + PaletteCatalog.tabs[0].small.count)
@@ -30,7 +30,7 @@ import Testing
 }
 
 @MainActor
-@Test func editorWindowHasToolbarAboveTheEquation() throws {
+@Test(.noVisibleWindows) func editorWindowHasToolbarAboveTheEquation() throws {
     let c = EditorWindowController()
     let toolbar = try #require(c.paletteToolbar)
     #expect(toolbar.frame.minY >= c.equationScrollView.frame.maxY)
@@ -40,7 +40,7 @@ import Testing
 }
 
 @MainActor
-@Test func symbolPickInsertsTheCharacter() throws {
+@Test(.noVisibleWindows) func symbolPickInsertsTheCharacter() throws {
     let c = EditorWindowController()
     let toolbar = try #require(c.paletteToolbar)
     let le = PaletteCatalog.symbolPalettes[0].items[0]
@@ -54,7 +54,7 @@ import Testing
 }
 
 @MainActor
-@Test func pendingAndUnhandledPicksAreNoOps() {
+@Test(.noVisibleWindows) func pendingAndUnhandledPicksAreNoOps() {
     let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
     let before = view.state
     #expect(!PaletteRouter.perform(.pending("example.pending"), on: view))
@@ -71,7 +71,7 @@ import Testing
 }
 
 @MainActor
-@Test func hoverShowsNameAndShortcutInTheStatusBar() throws {
+@Test(.noVisibleWindows) func hoverShowsNameAndShortcutInTheStatusBar() throws {
     let c = EditorWindowController()
     let toolbar = try #require(c.paletteToolbar)
     let normal = c.statusLabel.stringValue
@@ -82,7 +82,7 @@ import Testing
 }
 
 @MainActor
-@Test func popupGridHasEveryItemInReadingOrder() {
+@Test(.noVisibleWindows) func popupGridHasEveryItemInReadingOrder() {
     let p = PaletteCatalog.symbolPalettes[3]
     let popup = PalettePopup(palette: p, onPick: { _ in }, onHover: { _ in })
     #expect(popup.cells.map(\.item) == p.items)
@@ -94,7 +94,7 @@ import Testing
 
 /// Issue #36: a palette symbol keeps its MathType style instead of the automatic one.
 @MainActor
-@Test func paletteSymbolsInsertWithTheirOwnStyle() throws {
+@Test(.noVisibleWindows) func paletteSymbolsInsertWithTheirOwnStyle() throws {
     let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
     let items = PaletteCatalog.symbolPalettes.flatMap(\.items)
     let reals = try #require(items.first { $0.name == "Real numbers" })
@@ -112,7 +112,7 @@ import Testing
 
 /// The M2 template palette items insert their templates.
 @MainActor
-@Test func paletteTemplateItemsInsertM2Templates() {
+@Test(.noVisibleWindows) func paletteTemplateItemsInsertM2Templates() {
     let byCommand = Dictionary(EquationView.templates.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
     let items = PaletteCatalog.templatePalettes.flatMap(\.items).filter { $0.action.command.map { byCommand[$0] != nil } ?? false }
     #expect(Set(items.compactMap { $0.action.command }).count == TemplateKind.simpleKinds.count)
@@ -125,7 +125,7 @@ import Testing
 
 /// #160: each tab is an AXRadioButton with its name that AXPress brings to the front.
 @MainActor
-@Test func tabsAreRadioButtonsForAccessibility() throws {
+@Test(.noVisibleWindows) func tabsAreRadioButtonsForAccessibility() throws {
     let t = PaletteToolbarView()
     let strip = try #require(t.tabStrip)
     #expect(strip.accessibilityRole() == .tabGroup)
@@ -145,7 +145,7 @@ import Testing
 /// #237: one Color area in the status bar, the "Color: ■ <name>" of the status text. A second
 /// swatch view at the right edge stayed black.
 @MainActor
-@Test func statusBarHasOneColorArea() throws {
+@Test(.noVisibleWindows) func statusBarHasOneColorArea() throws {
     let c = EditorWindowController()
     let content = try #require(c.window?.contentView)
     let statusViews = content.subviews.filter { $0.frame.maxY <= EditorWindowController.statusHeight && $0 !== c.statusLabel }

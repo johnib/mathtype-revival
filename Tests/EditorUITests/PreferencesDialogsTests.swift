@@ -27,7 +27,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func preferencesMenuHasTheDialogsAndTheFileItems() throws {
+@Test(.noVisibleWindows, .ownDefaults) func preferencesMenuHasTheDialogsAndTheFileItems() throws {
     let prefs = try #require(MainMenu.make().item(withTitle: "Preferences")?.submenu)
     #expect(prefs.items.map(\.title) == ["Cut and Copy Preferences…", "Functions Recognized…", "Workspace Preferences…",
                                          "Customize Keyboard…", "Equation Preferences"])
@@ -37,7 +37,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func functionsRecognizedChangesTheListTheLayoutUses() throws {
+@Test(.noVisibleWindows, .ownDefaults) func functionsRecognizedChangesTheListTheLayoutUses() throws {
     let settings = fresh()
     let (c, pb) = controller(settings)
     defer { pb.releaseGlobally() }
@@ -68,7 +68,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func cutAndCopyPreferencesPutATranslationOnTheClipboardThatPastesBack() throws {
+@Test(.noVisibleWindows, .ownDefaults) func cutAndCopyPreferencesPutATranslationOnTheClipboardThatPastesBack() throws {
     let settings = fresh()
     let (c, pb) = controller(settings)
     defer { pb.releaseGlobally() }
@@ -104,7 +104,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func workspacePreferencesChangeTheCaretAndColors() throws {
+@Test(.noVisibleWindows, .ownDefaults) func workspacePreferencesChangeTheCaretAndColors() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let v = c.equationView
@@ -123,7 +123,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func equationPreferencesSaveToAndLoadFromAFile() throws {
+@Test(.noVisibleWindows, .ownDefaults) func equationPreferencesSaveToAndLoadFromAFile() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     var sizes = settings.sizes

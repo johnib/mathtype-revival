@@ -16,7 +16,7 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
         fastInsert: false)
 }
 
-@Test func theReportHasTheVersionsAndStatesAndSaysWhatIsNotThereYet() {
+@Test(.noVisibleWindows) func theReportHasTheVersionsAndStatesAndSaysWhatIsNotThereYet() {
     let text = DiagnosticsReport.make(inputs(), logLines: ["[app] started"])
     for needle in ["0.1.0", "396", "abc1234", "com.example.mathtyperevival", "27.3.0", "arm64", "16.0",
                    "Accessibility: allowed", "Cmd+E: registered", "MTR-401", "Fast insert: off", "[app] started"] {
@@ -27,7 +27,7 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
 }
 
 /// #328: a home path, a user name, a host name and key patterns in the log lines do not come out.
-@Test func theReportIsRedacted() {
+@Test(.noVisibleWindows) func theReportIsRedacted() {
     let lines = [
         "[open] read /Users/jdoe/Documents/thesis.pages",
         "[app] user jdoe on host jdoe-mbp.local",
@@ -45,7 +45,7 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
 }
 
 /// #328: no value of the user's own settings (recent files, function names, keys).
-@Test(.ownDefaults) func theReportHasNoUserSettingsValues() async throws {
+@Test(.ownDefaults, .noVisibleWindows) func theReportHasNoUserSettingsValues() async throws {
     let d = testDefaults("support")
     d.set(["/Users/x/secret-prefs.mtrprefs"], forKey: "MTRRecentPreferenceFiles")
     d.set(["mysecretfunction"], forKey: "MTRFunctionsRecognized")
@@ -55,14 +55,14 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
 }
 
 /// #328: the text builds off the main thread in less than 2 s.
-@Test func theReportBuildsQuickly() async {
+@Test(.noVisibleWindows) func theReportBuildsQuickly() async {
     let start = ContinuousClock.now
     let text = await DiagnosticsReport.collect(defaults: .standard, extra: inputs())
     #expect(ContinuousClock.now - start < .seconds(2))
     #expect(!text.isEmpty)
 }
 
-@Test func theBugReportURLIsTheTemplateWithTheVersions() throws {
+@Test(.noVisibleWindows) func theBugReportURLIsTheTemplateWithTheVersions() throws {
     let url = try #require(SupportLinks.bugReportURL(inputs()))
     let s = url.absoluteString
     #expect(s.hasPrefix(SupportLinks.repository + "/issues/new?"))
@@ -90,7 +90,7 @@ final class FakeSupportEnv: SupportEnvironment {
 }
 
 @MainActor
-@Test func helpItemsDoTheirOneThingOnlyWhenChosen() async {
+@Test(.noVisibleWindows) func helpItemsDoTheirOneThingOnlyWhenChosen() async {
     let env = FakeSupportEnv()
     let support = SupportActions(environment: env, inputs: { inputs() }, logLines: { ["[app] x"] })
     #expect(env.opened.isEmpty && env.clipboard == nil, "nothing happens on its own")
@@ -112,7 +112,7 @@ final class FakeSupportEnv: SupportEnvironment {
 }
 
 @MainActor
-@Test func theHelpMenuHasTheSupportItems() throws {
+@Test(.noVisibleWindows) func theHelpMenuHasTheSupportItems() throws {
     let help = try #require(MainMenu.make().item(withTitle: "Help")?.submenu)
     #expect(help.items.map(\.title) == ["\(AppInfo.name) Help", "Report a Bug…", "Copy Diagnostics…"])
     #expect(help.items.allSatisfy { $0.action != nil })

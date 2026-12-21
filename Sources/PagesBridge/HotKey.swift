@@ -84,6 +84,9 @@ public final class AppGatedHotKey {
     public private(set) var lastError: Error?
     /// After each update: whether the hot key is registered (Cmd+E is ours).
     public var onUpdate: (@MainActor (Bool) -> Void)?
+    /// A registration failed (another app holds the keys): once until a registration works again,
+    /// so the app can say so (#293).
+    public var onError: (@MainActor (Error) -> Void)?
 
     /// Off while our editor panel has the keyboard with Pages still in front (fast insert,
     /// #144): Cmd+E there is the editor's own shortcut, not "open the editor".
@@ -122,7 +125,14 @@ public final class AppGatedHotKey {
 
     func update(frontmost: String?) {
         if Self.shouldRegister(frontmost: frontmost, bundleIDs: bundleIDs, suspended: suspended) {
-            do { try hotKey.register(); lastError = nil } catch { lastError = error }
+            do {
+                try hotKey.register()
+                lastError = nil
+            } catch {
+                let first = lastError == nil
+                lastError = error
+                if first { onError?(error) }
+            }
         } else {
             hotKey.unregister()
         }

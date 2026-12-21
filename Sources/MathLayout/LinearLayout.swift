@@ -589,9 +589,9 @@ public struct LinearLayout: Sendable {
     }
 
     /// Space before and after item i, in percent of full size.
-    /// Relations and binary operators get their space only in a slot that is not reduced:
-    /// "these spaces are not used when the operator is in a reduced-size slot such as a
-    /// subscript" (MathType 5 Mac manual p.103). So `i=1` under a sum is set tight.
+    /// Relations and binary operators get their space only in a slot that is not reduced: the
+    /// manual says MathType leaves this space out in a smaller slot, for example a subscript
+    /// (MathType 5 Mac manual p.103). So `i=1` under a sum is set tight.
     private func space(around i: Int, _ r: [ResolvedChar], in size: SizeRole) -> (Double, Double) {
         let reduced = size == .sub || size == .subSub
         switch r[i].mathClass {

@@ -113,3 +113,6 @@ public enum FinishStage: String, Sendable, DiagToken {
     /// The reset of the U+200B's shift.
     case zeroWidthSpaceShift = "zero_width_space_shift"
 }
+
+extension AXStep: TelemetryToken {}
+extension FinishStage: TelemetryToken {}
