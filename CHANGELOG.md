@@ -62,6 +62,7 @@ sends the kept reports.
 - A superscript after a big operator's operand, accent widths, pile parentheses, and colors in
   LaTeX and MathML export.
 - Dialogs stay light in Dark Mode, and the status bar shows the style and size of the selection.
+- On a small screen, the Define dialogs keep clear of the editor's toolbar when there is room.
 - Cmd+E in Pages: the key hold, the open, the Update and Insert as Pages Equation are more
   reliable when Pages is slow, loses the front, or is relaunched.
 - Status bar shows one Color area; alerts carry the app icon; dialog controls fit.
