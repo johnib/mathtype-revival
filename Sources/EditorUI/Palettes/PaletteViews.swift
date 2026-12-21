@@ -491,6 +491,9 @@ public final class PaletteToolbarView: NSView {
     private var tabBarTop: CGFloat = 0
     private var selectedTabIndex = 0
 
+    /// Called when a tab comes to the front (a click, AXPress or `selectTab`).
+    public var onSelectTab: ((Int) -> Void)?
+
     /// The parts that show. A change lays the toolbar out again; the caller sets the frame
     /// to `preferredHeight`.
     public var parts: Set<ToolbarPart> = Set(ToolbarPart.allCases) {
@@ -585,7 +588,7 @@ public final class PaletteToolbarView: NSView {
         let strip = TabStripView(names: tabs.map(\.name),
                                  frame: NSRect(x: m.margin + 2, y: y, width: CGFloat(tabs.count) * m.tabWidth, height: m.tabHeight))
         strip.selected = selectedTabIndex
-        strip.onSelect = { [weak self] in self?.showTab($0) }
+        strip.onSelect = { [weak self] in self?.showTab($0); self?.onSelectTab?($0) }
         addSubview(strip)
         tabStrip = strip
         tabBarTop = y + m.tabHeight
@@ -633,7 +636,8 @@ public final class PaletteToolbarView: NSView {
     var selectedTab: Int { selectedTabIndex }
 
     func selectTab(_ i: Int) {
-        if let tabStrip { tabStrip.selected = i } else { selectedTabIndex = i }
+        guard tabs.indices.contains(i) else { return }
+        if let tabStrip { tabStrip.selected = i } else { selectedTabIndex = i; onSelectTab?(i) }
     }
 
     private func toggle(_ button: PaletteButton) {

@@ -54,6 +54,9 @@ public extension EditorWindowController {
         let b = content.bounds
         let toolbar = PaletteToolbarView(width: b.width)
         toolbar.parts = settings.workspace.parts
+        // The tab in front last time (#172).
+        toolbar.selectTab(settings.selectedTab)
+        toolbar.onSelectTab = { [weak self] in self?.settings.setSelectedTab($0) }
         toolbar.autoresizingMask = [.width, .minYMargin]
         let ruler = RulerView(frame: NSRect(x: 0, y: 0, width: b.width, height: RulerView.height))
         ruler.autoresizingMask = [.width, .minYMargin]

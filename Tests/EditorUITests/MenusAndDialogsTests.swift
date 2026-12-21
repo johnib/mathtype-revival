@@ -326,3 +326,26 @@ extension MenusAndDialogsTests {
     #expect(rows.width >= 50)
 }
 }
+
+extension MenusAndDialogsTests {
+/// #172: the next equation opens with the tab chosen last, as MathType does.
+@MainActor
+@Test func theChosenTabIsKeptForTheNextEquation() throws {
+    let settings = prefs(#function)
+    let c = EditorWindowController(settings: settings)
+    let toolbar = try #require(c.paletteToolbar)
+    #expect(toolbar.selectedTab == 0)
+    // A click (the strip's selection) on Trig.
+    let strip = try #require(toolbar.tabStrip)
+    strip.selected = 5
+    let next = EditorWindowController(settings: EditorSettings(defaults: settings.defaults))
+    let t = try #require(next.paletteToolbar)
+    #expect(t.selectedTab == 5)
+    #expect(t.tabCells.map(\.item) == PaletteCatalog.tabs[5].large + PaletteCatalog.tabs[5].small)
+    #expect(t.tabStrip?.accessibilityValue() as? String == PaletteCatalog.tabs[5].name)
+    // AXPress on a tab is kept too.
+    let tabs = try #require(t.tabStrip?.accessibilityChildren() as? [NSAccessibilityElement])
+    #expect(tabs[2].accessibilityPerformPress())
+    #expect(EditorWindowController(settings: EditorSettings(defaults: settings.defaults)).paletteToolbar?.selectedTab == 2)
+}
+}
