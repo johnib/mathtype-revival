@@ -60,6 +60,24 @@ View > Zoom sets how big the equation shows in the editor: 100% (Cmd+1), 200% (C
 400% (Cmd+4), 800% (Cmd+8), or Other… (25% to 800%). The status bar shows it. The app keeps
 the zoom for the next equation. Zoom does not change the size of the equation in Pages.
 
+When the equation is wider or taller than the window, the equation area scrolls and keeps the
+insertion point in view.
+
+## Toolbar, ruler and preferences
+
+View > Symbol Palettes (Cmd+Option+K), Template Palettes (Cmd+Option+T), Small Bar (Cmd+Option+F),
+Large Tabbed Bar (Cmd+Option+L) and Small Tabbed Bar (Cmd+Option+S) show or hide each toolbar row.
+View > Toolbar (Cmd+Option+B) hides the whole toolbar, View > Ruler (Cmd+Option+R) the ruler. The
+app keeps these for the next equation.
+
+Style > Define, Size > Define and Format > Define Spacing open beside the editor, so Apply shows
+its effect on the equation. With "Use for new equations" off, the change is for this equation only.
+Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
+or saves the current ones as the preferences for new equations.
+
+The Matrix dialog (Control+M, N and Format > Matrix > Change Matrix) sets the rows, the columns and
+the column alignment (Left, Center, Right).
+
 ## Cut, Paste and Select All
 
 Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on

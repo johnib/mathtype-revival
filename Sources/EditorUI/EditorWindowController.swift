@@ -18,6 +18,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     public let host: EquationHost
     public let equationView: EquationView
+    /// The equation area: scrolls the equation view (#155).
+    public let equationScrollView: EquationScrollView
     public let statusLabel: NSTextField
     public let settings: EditorSettings
     /// The open Define / Other dialog, if any.
@@ -42,6 +44,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     public init(host: EquationHost = StandaloneHost(), settings: EditorSettings = .shared) {
         self.host = host
         self.settings = settings
+        // A new equation starts from the preferences for new equations (a Define dialog change
+        // with "Use for new equations" off was for the last equation only, #159).
+        settings.reloadSaved()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: Self.defaultWidth, height: 260),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -58,10 +63,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let content = window.contentView!
         let h = Self.statusHeight
         let b = content.bounds
-        equationView = EquationView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h))
-        equationView.autoresizingMask = [.width, .height]
+        equationView = EquationView(frame: NSRect(x: 0, y: 0, width: b.width, height: b.height - h))
         equationView.layoutEngine = settings.layout
         equationView.zoom = settings.zoom
+        equationScrollView = EquationScrollView(frame: NSRect(x: 0, y: h, width: b.width, height: b.height - h),
+                                                equationView: equationView)
+        equationScrollView.autoresizingMask = [.width, .height]
         statusLabel = NSTextField(labelWithString: "")
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.textColor = .secondaryLabelColor
@@ -71,7 +78,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let separator = NSBox(frame: NSRect(x: 0, y: h - 1, width: b.width, height: 1))
         separator.boxType = .separator
         separator.autoresizingMask = [.width]
-        content.addSubview(equationView)
+        content.addSubview(equationScrollView)
         content.addSubview(separator)
         content.addSubview(statusLabel)
         window.initialFirstResponder = equationView
@@ -136,6 +143,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(updateHost(_:)), #selector(otherStyle(_:)), #selector(otherSize(_:)),
         #selector(defineStyles(_:)), #selector(defineSizes(_:)), #selector(defineSpacing(_:)),
         #selector(setZoomFromMenu(_:)), #selector(otherZoom(_:)),
+        #selector(toggleToolbarPart(_:)), #selector(toggleToolbar(_:)), #selector(toggleRuler(_:)),
+        #selector(loadFactoryPreferences(_:)), #selector(loadPreferencesForNewEquations(_:)),
+        #selector(savePreferencesForNewEquations(_:)),
     ])
 
     /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
@@ -235,6 +245,58 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         present(d)
     }
 
+    // MARK: View > toolbar parts and ruler (#159)
+
+    /// View > Symbol Palettes … Small Tabbed Bar (the item tag is the index in `ToolbarPart.allCases`).
+    @objc public func toggleToolbarPart(_ sender: NSMenuItem) {
+        guard ToolbarPart.allCases.indices.contains(sender.tag) else { return }
+        let part = ToolbarPart.allCases[sender.tag]
+        var w = settings.workspace
+        if w.parts.contains(part) { w.parts.remove(part) } else { w.parts.insert(part) }
+        setWorkspace(w)
+    }
+
+    /// View > Toolbar: the whole toolbar.
+    @objc public func toggleToolbar(_ sender: Any?) {
+        var w = settings.workspace
+        w.toolbar.toggle()
+        setWorkspace(w)
+    }
+
+    /// View > Ruler.
+    @objc public func toggleRuler(_ sender: Any?) {
+        var w = settings.workspace
+        w.ruler.toggle()
+        setWorkspace(w)
+    }
+
+    /// Shows the toolbar parts and the ruler of `workspace` and keeps it for the next window.
+    public func setWorkspace(_ workspace: EditorSettings.Workspace) {
+        settings.setWorkspace(workspace)
+        layoutChrome()
+    }
+
+    // MARK: Preferences > Equation Preferences (#159)
+
+    /// Load from Default Settings…: the factory styles, sizes and spacing for this equation,
+    /// after a confirm.
+    @objc public func loadFactoryPreferences(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.messageText = "Load the default settings?"
+        alert.informativeText = "This equation gets the factory styles, sizes and spacing. "
+            + "The preferences for new equations do not change."
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return }
+        settings.loadFactory()
+    }
+
+    /// Load from Preferences for New Equations.
+    @objc public func loadPreferencesForNewEquations(_ sender: Any?) { settings.reloadSaved() }
+
+    /// Save to Preferences for New Equations.
+    @objc public func savePreferencesForNewEquations(_ sender: Any?) { settings.saveForNewEquations() }
+
     // MARK: Define and Other dialogs
 
     private func present(_ dialog: DefineDialog) {
@@ -285,6 +347,14 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             item.state = item.tag == zoomPercent ? .on : .off
         case #selector(otherZoom(_:)):
             item.state = MainMenu.zoomLevels.contains { $0.percent == zoomPercent } ? .off : .on
+        case #selector(toggleToolbarPart(_:)):
+            let part = ToolbarPart.allCases.indices.contains(item.tag) ? ToolbarPart.allCases[item.tag] : nil
+            item.state = part.map(settings.workspace.parts.contains) == true ? .on : .off
+            return openDialog == nil && settings.workspace.toolbar
+        case #selector(toggleToolbar(_:)):
+            item.state = settings.workspace.toolbar ? .on : .off
+        case #selector(toggleRuler(_:)):
+            item.state = settings.workspace.ruler ? .on : .off
         default: break
         }
         return openDialog == nil

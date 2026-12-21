@@ -3,8 +3,10 @@ import MathCore
 
 /// Base for the Define Styles / Sizes / Spacing dialogs: a panel with rows and
 /// the buttons Factory Settings, Apply, Cancel, OK (docs/reference/mathtype6-mac-ui.md
-/// section 6). Shown as a sheet on the editor window. Values go to `EditorSettings`
-/// (user defaults) on Apply and OK.
+/// section 6). Define Styles / Sizes / Spacing open as a panel beside the editor window, so
+/// the equation stays in view to see Apply (#159); the Other dialogs are sheets. Values go to
+/// `EditorSettings` on Apply and OK, and to user defaults (new equations) when the "Use for
+/// new equations" box is on.
 @MainActor
 public class DefineDialog: NSObject {
     public let panel: NSPanel
@@ -15,6 +17,10 @@ public class DefineDialog: NSObject {
     public private(set) var cancelButton: NSButton!
     public private(set) var applyButton: NSButton!
     public private(set) var factoryButton: NSButton!
+    /// "Use for new equations" (Define dialogs only; on by default).
+    public private(set) var forNewEquationsBox: NSButton?
+    /// False: a panel of its own beside the editor window, not a sheet over it.
+    public let presentsAsSheet: Bool
 
     static let rowHeight: CGFloat = 24
     static let buttonBar: CGFloat = 48
@@ -22,10 +28,16 @@ public class DefineDialog: NSObject {
     /// Narrowest panel where Factory Settings does not run into Apply.
     static let minimumWidth: CGFloat = 440
 
-    init(title: String, settings: EditorSettings, contentHeight: CGFloat, width: CGFloat = minimumWidth) {
+    static let checkboxRow: CGFloat = 26
+    static let newEquationsTitle = "Use for new equations"
+
+    /// `defines`: a Define dialog (a panel with "Use for new equations"), else an Other dialog (a sheet).
+    init(title: String, settings: EditorSettings, contentHeight: CGFloat, width: CGFloat = minimumWidth,
+         defines: Bool = false) {
         let width = max(width, Self.minimumWidth)
         self.settings = settings
-        let height = contentHeight + Self.buttonBar + 16
+        presentsAsSheet = !defines
+        let height = contentHeight + Self.buttonBar + 16 + (defines ? Self.checkboxRow : 0)
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                         styleMask: [.titled], backing: .buffered, defer: false)
         panel.title = title
@@ -41,7 +53,18 @@ public class DefineDialog: NSObject {
         cancelButton.keyEquivalent = "\u{1b}"
         applyButton = button("Apply", #selector(applyPressed(_:)), x: right - 252, width: 80)
         [factoryButton, okButton, cancelButton, applyButton].forEach { content.addSubview($0) }
+        if defines {
+            let box = NSButton(checkboxWithTitle: Self.newEquationsTitle, target: nil, action: nil)
+            box.state = .on
+            box.frame = NSRect(x: 18, y: Self.buttonBar + 2, width: 220, height: 18)
+            box.setAccessibilityIdentifier("define.useForNewEquations")
+            content.addSubview(box)
+            forNewEquationsBox = box
+        }
     }
+
+    /// The "Use for new equations" box is on (always true for a dialog without it).
+    public var forNewEquations: Bool { forNewEquationsBox?.state != .off }
 
     private func button(_ title: String, _ action: Selector, x: CGFloat, width: CGFloat) -> NSButton {
         let b = NSButton(title: title, target: self, action: action)
@@ -116,13 +139,29 @@ public class DefineDialog: NSObject {
     public func pressFactorySettings() { factoryPressed(nil) }
     public func pressOK() { okPressed(nil) }
 
-    /// Opens the dialog as a sheet on `window` (or as a panel if there is none).
+    /// Opens the dialog: a sheet on `window`, or for a Define dialog a panel beside it, so the
+    /// equation shows the effect of Apply. With no window, a centered panel.
     public func show(on window: NSWindow?) {
         fill()
-        if let window { Presentation.presenter.beginSheet(panel, on: window) } else {
-            panel.center()
-            Presentation.presenter.show(panel)
+        if let window, presentsAsSheet {
+            Presentation.presenter.beginSheet(panel, on: window)
+            return
         }
+        if let window { panel.setFrameOrigin(Self.origin(for: panel.frame.size, beside: window.frame,
+                                                         in: window.screen?.visibleFrame)) } else { panel.center() }
+        Presentation.presenter.show(panel)
+    }
+
+    /// Where a panel of `size` goes so it does not cover `editor`: to its right, else to its
+    /// left, else below it, else above; top aligned with the editor when beside it.
+    nonisolated static func origin(for size: NSSize, beside editor: NSRect, in screen: NSRect?, gap: CGFloat = 8) -> NSPoint {
+        let s = screen ?? NSRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6)
+        let y = min(max(editor.maxY - size.height, s.minY), s.maxY - size.height)
+        if editor.maxX + gap + size.width <= s.maxX { return NSPoint(x: editor.maxX + gap, y: y) }
+        if editor.minX - gap - size.width >= s.minX { return NSPoint(x: editor.minX - gap - size.width, y: y) }
+        let x = min(max(editor.minX, s.minX), s.maxX - size.width)
+        if editor.minY - gap - size.height >= s.minY { return NSPoint(x: x, y: editor.minY - gap - size.height) }
+        return NSPoint(x: x, y: min(editor.maxY + gap, s.maxY - size.height))
     }
 
     func close() {
@@ -148,7 +187,7 @@ public final class DefineSizesDialog: DefineDialog {
 
     public init(settings: EditorSettings = .shared) {
         super.init(title: "Define Sizes", settings: settings, contentHeight: CGFloat(Self.rows.count) * Self.rowHeight,
-                   width: 380)
+                   width: 380, defines: true)
         for (i, (role, name, unit)) in Self.rows.enumerated() {
             let y = top - CGFloat(i + 1) * Self.rowHeight
             _ = label(name, frame: NSRect(x: 20, y: y + 3, width: 200, height: 18))
@@ -175,7 +214,7 @@ public final class DefineSizesDialog: DefineDialog {
             if role == .full { t.fullPoints = v } else { t.percent[role] = v }
         }
         if let v = Self.number(incrementField), v > 0 { t.increment = v }
-        settings.setSizes(t)
+        settings.setSizes(t, forNewEquations: forNewEquations)
     }
 }
 
@@ -191,7 +230,7 @@ public final class DefineSpacingDialog: DefineDialog {
     public init(settings: EditorSettings = .shared) {
         let rows = SpacingDimension.allCases.count
         super.init(title: "Define Spacing", settings: settings,
-                   contentHeight: CGFloat(Self.visibleRows) * Self.spacingRow + 4, width: 400)
+                   contentHeight: CGFloat(Self.visibleRows) * Self.spacingRow + 4, width: 400, defines: true)
         // A scrolling list of rows: label, value, unit.
         let docHeight = CGFloat(rows) * Self.spacingRow
         let doc = FlippedView(frame: NSRect(x: 0, y: 0, width: 350, height: docHeight))
@@ -228,7 +267,7 @@ public final class DefineSpacingDialog: DefineDialog {
     public override func apply() {
         var v = settings.spacing
         for (dim, f) in fields { if let n = Self.number(f) { v[dim] = n } }
-        settings.setSpacing(v)
+        settings.setSpacing(v, forNewEquations: forNewEquations)
     }
 }
 
@@ -252,7 +291,8 @@ public final class DefineStylesDialog: DefineDialog {
 
     public init(settings: EditorSettings = .shared) {
         let n = EditorSettings.styleOrder.count
-        super.init(title: "Define Styles", settings: settings, contentHeight: CGFloat(n + 1) * Self.rowHeight, width: 460)
+        super.init(title: "Define Styles", settings: settings, contentHeight: CGFloat(n + 1) * Self.rowHeight, width: 460,
+                   defines: true)
         _ = label("Style", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 120, height: 18), bold: true)
         _ = label("Font", frame: NSRect(x: 140, y: top - Self.rowHeight + 3, width: 180, height: 18), bold: true)
         _ = label("Bold", frame: NSRect(x: 340, y: top - Self.rowHeight + 3, width: 40, height: 18), bold: true)
@@ -294,7 +334,7 @@ public final class DefineStylesDialog: DefineDialog {
             guard let family = row.font.titleOfSelectedItem else { continue }
             s[style] = StyleFont(family, bold: row.bold.state == .on, italic: row.italic.state == .on)
         }
-        settings.setStyles(s)
+        settings.setStyles(s, forNewEquations: forNewEquations)
     }
 }
 

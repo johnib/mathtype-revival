@@ -354,7 +354,7 @@ extension StyleSizeMenuTests {
     let ruler = try #require(c.ruler)
     let toolbar = try #require(c.paletteToolbar)
     #expect(abs(ruler.frame.maxY - toolbar.frame.minY) < 0.5)
-    #expect(abs(c.equationView.frame.maxY - ruler.frame.minY) < 0.5)
+    #expect(abs(c.equationScrollView.frame.maxY - ruler.frame.minY) < 0.5)
     #expect(ruler.frame.width == c.window?.contentView?.bounds.width)
     #expect(ruler.zoom == c.equationView.zoom)
     #expect(ruler.originX == c.equationView.margin.x)

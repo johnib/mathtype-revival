@@ -389,10 +389,91 @@ final class TabStripView: NSView {
     }
 
     override func accessibilityValue() -> Any? { names[selected] }
+
+    // MARK: Accessibility (#160)
+
+    /// One radio button per tab, with its name, that AXPress brings to the front.
+    private(set) lazy var tabElements: [TabElement] = names.indices.map { TabElement(strip: self, index: $0) }
+
+    override func accessibilityChildren() -> [Any]? { tabElements }
+    override func accessibilityTabs() -> [Any]? { tabElements }
+    override func accessibilityContents() -> [Any]? { tabElements }
+
+    /// A tab for Accessibility: AXRadioButton with the tab name, value 1 when it is in front.
+    /// Accessibility calls come on the main thread.
+    final class TabElement: NSAccessibilityElement {
+        weak var strip: TabStripView?
+        let index: Int
+
+        @MainActor
+        init(strip: TabStripView, index: Int) {
+            self.strip = strip
+            self.index = index
+            super.init()
+            setAccessibilityRole(.radioButton)
+            setAccessibilityParent(strip)
+            setAccessibilityIdentifier("tab.\(index + 1)")
+            setAccessibilityLabel(strip.names[index])
+            setAccessibilityTitle(strip.names[index])
+        }
+
+        /// Runs `body` with the strip and the tab index on the main actor (where AppKit calls).
+        private func onMain<T: Sendable>(_ body: @MainActor (TabStripView, Int) -> T?) -> T? {
+            guard let strip else { return nil }
+            let i = index
+            return MainActor.assumeIsolated { body(strip, i) }
+        }
+
+        override func accessibilityValue() -> Any? {
+            let v: Int? = onMain { s, i in s.selected == i ? 1 : 0 }
+            return v
+        }
+        override func isAccessibilitySelected() -> Bool { onMain { s, i in s.selected == i } ?? false }
+        override func isAccessibilityEnabled() -> Bool { true }
+
+        override func accessibilityFrame() -> NSRect {
+            onMain { s, i in s.window.map { $0.convertToScreen(s.convert(s.tabRect(i), to: nil)) } } ?? .zero
+        }
+
+        override func accessibilityPerformPress() -> Bool {
+            onMain { s, i in
+                if s.selected != i { s.selected = i }
+                return true
+            } ?? false
+        }
+    }
+}
+
+/// The five parts of the toolbar that View shows or hides (docs/reference/mathtype6-mac-ui.md
+/// sections 1 and 4), in toolbar order.
+public enum ToolbarPart: String, CaseIterable, Codable, Sendable {
+    case symbolPalettes, templatePalettes, smallBar, largeTabbedBar, smallTabbedBar
+
+    /// The View menu item title.
+    public var title: String {
+        switch self {
+        case .symbolPalettes: "Symbol Palettes"
+        case .templatePalettes: "Template Palettes"
+        case .smallBar: "Small Bar"
+        case .largeTabbedBar: "Large Tabbed Bar"
+        case .smallTabbedBar: "Small Tabbed Bar"
+        }
+    }
+
+    /// The View menu key, with Cmd+Option (reference section 4).
+    public var key: String {
+        switch self {
+        case .symbolPalettes: "k"
+        case .templatePalettes: "t"
+        case .smallBar: "f"
+        case .largeTabbedBar: "l"
+        case .smallTabbedBar: "s"
+        }
+    }
 }
 
 /// The whole 6.x toolbar: palette rows 1 and 2, the small bar, the tabs and
-/// the large and small tabbed bars.
+/// the large and small tabbed bars. `parts` says which of them show.
 @MainActor
 public final class PaletteToolbarView: NSView {
     /// A pick from any palette or bar.
@@ -404,9 +485,17 @@ public final class PaletteToolbarView: NSView {
     private(set) var buttons: [PaletteButton] = []
     private(set) var barCells: [PaletteCellView] = []
     private(set) var tabCells: [PaletteCellView] = []
-    private(set) var tabStrip: TabStripView!
+    /// The tab row; nil when both tabbed bars are hidden.
+    private(set) var tabStrip: TabStripView?
     private(set) var openPopup: PalettePopup?
     private var tabBarTop: CGFloat = 0
+    private var selectedTabIndex = 0
+
+    /// The parts that show. A change lays the toolbar out again; the caller sets the frame
+    /// to `preferredHeight`.
+    public var parts: Set<ToolbarPart> = Set(ToolbarPart.allCases) {
+        didSet { if parts != oldValue { rebuild() } }
+    }
 
     public override var isFlipped: Bool { true }
 
@@ -422,11 +511,31 @@ public final class PaletteToolbarView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    static var height: CGFloat {
+    /// Height with every part.
+    static var height: CGFloat { height(for: Set(ToolbarPart.allCases)) }
+
+    /// Height with `parts` showing (0 with none).
+    static func height(for parts: Set<ToolbarPart>) -> CGFloat {
+        guard !parts.isEmpty else { return 0 }
         let m = PaletteMetrics.self
-        return m.margin + 2 * m.buttonSize.height + m.rowGap + m.sectionGap + m.smallCell.height + m.sectionGap
-            + m.tabHeight + m.largeCellHeight + m.rowGap + m.smallCell.height + m.margin + 1
+        var h = m.margin
+        let rows = [ToolbarPart.symbolPalettes, .templatePalettes].filter(parts.contains).count
+        if rows > 0 { h += CGFloat(rows) * m.buttonSize.height + CGFloat(rows - 1) * m.rowGap + m.sectionGap }
+        if parts.contains(.smallBar) { h += m.smallCell.height + m.sectionGap }
+        let large = parts.contains(.largeTabbedBar), small = parts.contains(.smallTabbedBar)
+        if large || small {
+            h += m.tabHeight
+            if large { h += m.largeCellHeight }
+            if large && small { h += m.rowGap }
+            if small { h += m.smallCell.height }
+        } else {
+            h -= m.sectionGap
+        }
+        return h + m.margin + 1
     }
+
+    /// Height for the parts that show now.
+    public var preferredHeight: CGFloat { Self.height(for: parts) }
 
     /// Width the rows need.
     static var minimumWidth: CGFloat {
@@ -436,10 +545,23 @@ public final class PaletteToolbarView: NSView {
 
     public override var acceptsFirstResponder: Bool { false }
 
+    private func rebuild() {
+        closePopup()
+        subviews.forEach { $0.removeFromSuperview() }
+        buttons = []
+        barCells = []
+        tabCells = []
+        tabStrip = nil
+        build()
+        needsDisplay = true
+    }
+
     private func build() {
         let m = PaletteMetrics.self
         var y = m.margin
-        for palettes in [PaletteCatalog.symbolPalettes, PaletteCatalog.templatePalettes] {
+        var rows = 0
+        for (part, palettes) in [(ToolbarPart.symbolPalettes, PaletteCatalog.symbolPalettes),
+                                 (.templatePalettes, PaletteCatalog.templatePalettes)] where parts.contains(part) {
             for (i, p) in palettes.enumerated() {
                 let b = PaletteButton(palette: p, frame: NSRect(x: m.margin + CGFloat(i) * (m.buttonSize.width + m.buttonGap),
                                                                 y: y, width: m.buttonSize.width, height: m.buttonSize.height))
@@ -448,21 +570,26 @@ public final class PaletteToolbarView: NSView {
                 buttons.append(b)
             }
             y += m.buttonSize.height + m.rowGap
+            rows += 1
         }
-        y += m.sectionGap - m.rowGap
-        for (i, item) in PaletteCatalog.smallBar.enumerated() {
-            let c = cell(item, NSRect(x: m.margin + CGFloat(i) * (m.smallCell.width - 1), y: y,
-                                      width: m.smallCell.width, height: m.smallCell.height))
-            barCells.append(c)
+        if rows > 0 { y += m.sectionGap - m.rowGap }
+        if parts.contains(.smallBar) {
+            for (i, item) in PaletteCatalog.smallBar.enumerated() {
+                let c = cell(item, NSRect(x: m.margin + CGFloat(i) * (m.smallCell.width - 1), y: y,
+                                          width: m.smallCell.width, height: m.smallCell.height))
+                barCells.append(c)
+            }
+            y += m.smallCell.height + m.sectionGap
         }
-        y += m.smallCell.height + m.sectionGap
+        guard parts.contains(.largeTabbedBar) || parts.contains(.smallTabbedBar) else { return }
         let strip = TabStripView(names: tabs.map(\.name),
                                  frame: NSRect(x: m.margin + 2, y: y, width: CGFloat(tabs.count) * m.tabWidth, height: m.tabHeight))
+        strip.selected = selectedTabIndex
         strip.onSelect = { [weak self] in self?.showTab($0) }
         addSubview(strip)
         tabStrip = strip
         tabBarTop = y + m.tabHeight
-        showTab(0)
+        showTab(selectedTabIndex)
     }
 
     private func cell(_ item: PaletteItem, _ frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize) -> PaletteCellView {
@@ -473,34 +600,41 @@ public final class PaletteToolbarView: NSView {
         return c
     }
 
-    /// Brings tab `index` to the front: fills the large and small tabbed bars.
+    /// Brings tab `index` to the front: fills the large and small tabbed bars that show.
     func showTab(_ index: Int) {
         let m = PaletteMetrics.self
+        selectedTabIndex = index
         tabCells.forEach { $0.removeFromSuperview() }
         tabCells = []
         let tab = tabs[index]
-        var x = m.margin
-        let y = tabBarTop
-        for item in tab.large {
-            let natural = PaletteIconRenderer.naturalSize(item.icon, pointSize: m.largeIconSize)
-            let w = max(m.largeCellMinWidth, ceil(natural.width) + 8)
-            tabCells.append(cell(item, NSRect(x: x, y: y, width: w, height: m.largeCellHeight), pointSize: m.largeIconSize))
-            x += w - 1
+        var y = tabBarTop
+        if parts.contains(.largeTabbedBar) {
+            var x = m.margin
+            for item in tab.large {
+                let natural = PaletteIconRenderer.naturalSize(item.icon, pointSize: m.largeIconSize)
+                let w = max(m.largeCellMinWidth, ceil(natural.width) + 8)
+                tabCells.append(cell(item, NSRect(x: x, y: y, width: w, height: m.largeCellHeight), pointSize: m.largeIconSize))
+                x += w - 1
+            }
+            y += m.largeCellHeight + m.rowGap
         }
-        let y2 = y + m.largeCellHeight + m.rowGap
-        var x2 = m.margin
-        for item in tab.small {
-            let natural = PaletteIconRenderer.naturalSize(item.icon, pointSize: m.iconSize)
-            let w = max(m.smallCell.width, ceil(natural.width) + 6)
-            tabCells.append(cell(item, NSRect(x: x2, y: y2, width: w, height: m.smallCell.height)))
-            x2 += w - 1
+        if parts.contains(.smallTabbedBar) {
+            var x2 = m.margin
+            for item in tab.small {
+                let natural = PaletteIconRenderer.naturalSize(item.icon, pointSize: m.iconSize)
+                let w = max(m.smallCell.width, ceil(natural.width) + 6)
+                tabCells.append(cell(item, NSRect(x: x2, y: y, width: w, height: m.smallCell.height)))
+                x2 += w - 1
+            }
         }
         needsDisplay = true
     }
 
-    var selectedTab: Int { tabStrip.selected }
+    var selectedTab: Int { selectedTabIndex }
 
-    func selectTab(_ i: Int) { tabStrip.selected = i }
+    func selectTab(_ i: Int) {
+        if let tabStrip { tabStrip.selected = i } else { selectedTabIndex = i }
+    }
 
     private func toggle(_ button: PaletteButton) {
         let wasOpen = openPopup?.palette == button.palette
@@ -523,12 +657,14 @@ public final class PaletteToolbarView: NSView {
 
     public override func draw(_ dirtyRect: NSRect) {
         PaletteMetrics.drawPinstripe(bounds)
-        // The Aqua blue band under the tabs, across the bar (the selected tab runs into it).
-        let band = PaletteMetrics.tabBandHeight
-        PaletteMetrics.tabBand.setFill()
-        NSRect(x: 0, y: tabBarTop - band, width: bounds.width, height: band).fill()
-        PaletteMetrics.aquaBorder.setFill()
-        NSRect(x: 0, y: tabBarTop - 1, width: bounds.width, height: 1).fill()
+        if tabStrip != nil {
+            // The Aqua blue band under the tabs, across the bar (the selected tab runs into it).
+            let band = PaletteMetrics.tabBandHeight
+            PaletteMetrics.tabBand.setFill()
+            NSRect(x: 0, y: tabBarTop - band, width: bounds.width, height: band).fill()
+            PaletteMetrics.aquaBorder.setFill()
+            NSRect(x: 0, y: tabBarTop - 1, width: bounds.width, height: 1).fill()
+        }
         // The bottom edge.
         PaletteMetrics.border.setFill()
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
