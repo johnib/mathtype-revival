@@ -41,6 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // The send gate (#314): with no key, no consent or any off switch, nothing is sent.
         Telemetry.install()
+        // Main-thread stalls over 1 s, with the flow phase (#324): the log and the local file,
+        // and telemetry only through the gate.
+        StallWatchdog.shared.start()
         // What waited while the Mac slept goes out after the wake (#315).
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
                                                           queue: nil) { _ in Telemetry.flushAfterWake() }
@@ -140,6 +143,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         item.menu = menu
         statusItem = item
+
+        // Crash and hang reports from MetricKit (#323): kept locally; sent only through the gate.
+        CrashReporter.shared.start()
+        // MTRDebugCrash (dev builds only, once): crash on purpose to test the report.
+        if CrashReports.takeDebugCrash(channel: BuildInfo.current.channel, defaults: .standard) {
+            Diag.log(.app, .notice, "debug crash in 2 s (MTRDebugCrash)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { fatalError("MTRDebugCrash") }
+        }
 
         let key = HotKey(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey)) { [weak self] in
             self?.hotKeyPressed()

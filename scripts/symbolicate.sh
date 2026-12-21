@@ -5,7 +5,8 @@
 #   frames  a MetricKit diagnostic payload (JSON with callStackTree, anywhere in it), a
 #           Honeycomb event or saved payload (JSON with an mtr.stack.top_frames attribute: an
 #           array, or a string with one frame per line), or a text file with one frame per line.
-#           A frame is "<image>+0x<offset>" (offset into the image's __TEXT segment).
+#           A frame is "<image>+0x<offset>" (offset into the image's __TEXT segment); the
+#           image is a binary name or its UUID (the app sends the UUID, #323).
 #   dsym    a .dSYM, a .dSYM.zip (as release.sh writes it), a directory with .dSYM bundles,
 #           or a release tag (v0.2.0: downloads <App>-<version>.dSYM.zip with gh).
 # Prints one line per frame. Frames of other images (system libraries) are printed as they are.
@@ -66,7 +67,8 @@ fi > "$WORK/frames"
 mismatch=0
 while IFS=$'\t' read -r image uuid offset; do
     offset=$((offset))
-    match=$(awk -F'\t' -v n="$image" '$1 == n' "$WORK/images" | head -1)
+    # The image is a binary name, or its UUID (mtr.stack.top_frames as the app sends it, #323).
+    match=$(awk -F'\t' -v n="$image" '$1 == n || $2 == toupper(n)' "$WORK/images" | head -1)
     if [ -z "$match" ]; then
         echo "$image +$offset"
         continue

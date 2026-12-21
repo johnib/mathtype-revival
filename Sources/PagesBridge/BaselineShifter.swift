@@ -83,7 +83,11 @@ public struct BaselineShifter: Sendable {
             let baseline = item(item(format, "Font"), "Baseline")
             guard let use = item(baseline, "Use Default"), let move = item(baseline, step) else { return nil }
             return (use, move)
-        }) else { return nil }
+        }) else {
+            // Format > Font > Baseline not found by its English titles: the popover is used (#320).
+            Flow.menuLookupFailed(.formatBaseline)
+            return nil
+        }
         t.mark("find")
         AXUIElementSetMessagingTimeout(app.ref, Float(timeout))
         guard items.0.value(kAXEnabledAttribute) as? Bool != false else { return nil }
