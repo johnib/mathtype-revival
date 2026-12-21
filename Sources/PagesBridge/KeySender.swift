@@ -25,6 +25,7 @@ public struct KeySender: Sendable {
         public static let shiftLeft = Key(kVK_LeftArrow, .maskShift)
         public static let right = Key(kVK_RightArrow)
         public static let left = Key(kVK_LeftArrow)
+        public static let shiftRight = Key(kVK_RightArrow, .maskShift)
     }
 
     /// Pause after each key so the target handles it before the next step.
