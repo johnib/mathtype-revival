@@ -15,7 +15,13 @@ extension LinearLayout {
         case .bar(let kind):
             return bar(kind, slots[0], slotSize: slotSize)
         case .accent(let kind):
-            return accent(kind, slots[0], slotSize: slotSize)
+            // One italic letter under the accent: its top accent attachment (#171).
+            var attach: Double?
+            if !kind.isBelow, t.slots[0].items.count == 1, let ch = t.slots[0].items[0].char {
+                let r = t.slots[0].resolved()[0]
+                attach = topAccentAttachment(ch, style: r.style, points: sizes.points(for: ch, in: t.slots[0].size))
+            }
+            return accent(kind, slots[0], slotSize: slotSize, attach: attach)
         case .labeledArrow(let kind, let labels):
             return labeledArrow(kind, labels, slots, slotSize: slotSize)
         case .matrix(let rows, let columns):
@@ -43,7 +49,7 @@ extension LinearLayout {
 
     private func bigOperator(_ op: BigOperator, _ limits: Limits, _ slots: [Piece], slotSize: SizeRole) -> Piece {
         let points = sizes.points(slotSize)
-        let c = mathFont(slotSize).constants
+        let c = constants(slotSize)
         let of = MathFontCache.font(size: sizes.points(Self.operatorRole(in: slotSize)))
         let g = of.glyph(for: Character(op.scalar)) ?? 0
         let cons = of.verticalVariant(for: g, minHeight: spacing.bigOperatorMinHeight * points / 100)
@@ -108,7 +114,7 @@ extension LinearLayout {
     /// Over- and under-scripts centered on a base (lim under a function name),
     /// with the MATH limit gaps.
     func limit(_ p: ScriptPlacement, _ slots: [Piece], slotSize: SizeRole) -> Piece {
-        let c = mathFont(slotSize).constants
+        let c = constants(slotSize)
         var base = slots[0]
         let under: Piece? = p == .over ? nil : slots[1]
         let over: Piece? = p == .over ? slots[1] : (p == .overUnder ? slots[2] : nil)
@@ -137,7 +143,7 @@ extension LinearLayout {
 
     private func bar(_ kind: BarKind, _ content: Piece, slotSize: SizeRole) -> Piece {
         let points = sizes.points(slotSize)
-        let c = mathFont(slotSize).constants
+        let c = constants(slotSize)
         var p = Piece()
         p.width = content.width
         let ink = content.ink.isNull ? CGRect(x: 0, y: 0, width: content.width, height: 0) : content.ink
@@ -174,7 +180,7 @@ extension LinearLayout {
         return p
     }
 
-    private func accent(_ kind: AccentKind, _ content: Piece, slotSize: SizeRole) -> Piece {
+    private func accent(_ kind: AccentKind, _ content: Piece, slotSize: SizeRole, attach: Double? = nil) -> Piece {
         var content = content
         let points = sizes.points(slotSize)
         let mf = mathFont(slotSize)
@@ -187,7 +193,8 @@ extension LinearLayout {
         let ink = ink0.offsetBy(dx: (w - content.width) / 2, dy: 0)
         let gap = spacing.embellishmentGap * points / 100
         let y = kind.isBelow ? min(Double(ink.minY), 0) - gap - Double(b.maxY) : Double(ink.maxY) + gap - Double(b.minY)
-        let origin = CGPoint(x: Double(ink.midX) - Double(b.midX), y: y)
+        let cx = attach.map { $0 + (w - content.width) / 2 } ?? Double(ink.midX)
+        let origin = CGPoint(x: cx - Double(b.midX), y: y)
         var p = Piece()
         p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin,
                                   bounds: b.offsetBy(dx: origin.x, dy: origin.y)))
@@ -313,6 +320,16 @@ extension LinearLayout {
 
     // MARK: Characters and embellishments
 
+    /// The character to ask `font` for, so the drawn shape is the Unicode reference shape of the
+    /// stored code point. The Symbol font maps the two phis the pre-Unicode-3.0 way: U+03D5 gets
+    /// the loopy "phi1" glyph and U+03C6 the stroked "phi". Swap them there, so U+03D5 (Cmd+G, F,
+    /// LaTeX \phi) draws stroked and U+03C6 (Cmd+G, J, \varphi) loopy, as in STIX and the export (#154).
+    static func drawnScalar(_ ch: Char, in font: CTFont) -> Unicode.Scalar {
+        let s = AutoStyle.displayScalar(ch)
+        guard s == "\u{03D5}" || s == "\u{03C6}", CTFontCopyPostScriptName(font) as String == "Symbol" else { return s }
+        return s == "\u{03D5}" ? "\u{03C6}" : "\u{03D5}"
+    }
+
     /// One character at x = 0 with its marks: primes after (back prime before),
     /// marks over and under stacked outward from the ink, strikes across the ink.
     func charPiece(_ ch: Char, style: Style, points: Double) -> Piece {
@@ -321,17 +338,17 @@ extension LinearLayout {
         let mf = ch.embellishments.isEmpty ? nil : MathFontCache.font(size: points)
 
         @discardableResult
-        func run(_ s: String, _ font: CTFont, _ style: Style, inkMetrics: Bool) -> CGRect {
+        func run(_ s: String, _ font: CTFont, _ style: Style, inkMetrics: Bool, dy: Double = 0) -> CGRect {
             let line = Self.line(s, font)
             var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
             let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
             let glyphInk = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-            let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: 0)
+            let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: dy)
             // Primes come from the math font, whose line metrics are much taller than
             // a letter's; they count with their ink only.
             let asc = inkMetrics ? max(0, Double(placed.isNull ? 0 : placed.maxY)) : Double(a)
             let desc = inkMetrics ? max(0, -Double(placed.isNull ? 0 : placed.minY)) : Double(d)
-            p.runs.append(GlyphRun(line: line, font: font, style: style, x: x, advance: advance,
+            p.runs.append(GlyphRun(line: line, font: font, style: style, x: x, y: dy, advance: advance,
                                    ascent: asc, descent: desc))
             p.ink = p.ink.union(placed)
             p.ascent = max(p.ascent, asc)
@@ -344,19 +361,27 @@ extension LinearLayout {
         if let mf {
             for e in marks where e.placement == .before { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
         }
-        let charInk = run(String(Character(AutoStyle.displayScalar(ch))), fonts.font(for: ch, style: style, points: points), style, inkMetrics: false)
+        let font = fonts.font(for: ch, style: style, points: points)
+        let charStart = x
+        let charInk = run(String(Character(Self.drawnScalar(ch, in: font))), font, style, inkMetrics: false)
         // MathType spaces have their own width, whatever the font gives (#90).
         if let w = MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
             x += w - p.runs[last].advance
             p.runs[last].advance = w
         }
         guard let mf else { p.width = x; p.inkOnBaselineIfNone(); return p }
-        for e in marks where e.placement == .after { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
+        // Define Spacing, Prime height: primes move up by the change from the factory value (#157).
+        let primeRaise = spacing.primeRaise * points / 100
+        for e in marks where e.placement == .after {
+            run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true, dy: primeRaise)
+        }
 
         let base = charInk.isNull ? CGRect(x: 0, y: 0, width: x, height: 0) : charInk
         let gap = spacing.embellishmentGap * points / 100
         // Italic letters lean right: marks over them move right, marks under them left.
         let lean = (style == .variable || style == .lcGreek) ? FontTable.slant * Double(base.height) / 2 : 0
+        // Marks over an italic letter center on its top accent attachment (#171).
+        let attach = topAccentAttachment(ch, style: style, points: points).map { $0 + charStart }
         var top = Double(base.maxY), bottom = min(Double(base.minY), 0)
         for e in marks where e.placement == .over || e.placement == .under {
             guard let g = mf.glyph(for: Character(e.scalar!)) else { continue }
@@ -365,7 +390,7 @@ extension LinearLayout {
             let cons = mf.horizontalVariant(for: g, minWidth: e.stretches ? Double(base.width) * spacing.embellishmentStretch / 100 : 0)
             let b = mf.bounds(of: cons)
             let over = e.placement == .over
-            let cx = Double(base.midX) + (over ? lean : -lean)
+            let cx = over ? (attach ?? Double(base.midX) + lean) : Double(base.midX) - lean
             let origin = CGPoint(x: cx - Double(b.midX),
                                  y: over ? top + gap - Double(b.minY) : bottom - gap - Double(b.maxY))
             let placed = b.offsetBy(dx: origin.x, dy: origin.y)

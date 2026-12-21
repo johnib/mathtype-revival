@@ -197,7 +197,8 @@ public final class DefineSpacingDialog: DefineDialog {
         let doc = FlippedView(frame: NSRect(x: 0, y: 0, width: 350, height: docHeight))
         for (i, dim) in SpacingDimension.allCases.enumerated() {
             let y = CGFloat(i) * Self.spacingRow
-            let l = NSTextField(labelWithString: dim.label)
+            // Rows with no layout meaning here say so (#157).
+            let l = NSTextField(labelWithString: EditorSettings.unusedDimensions.contains(dim) ? "\(dim.label) (not used)" : dim.label)
             l.font = .systemFont(ofSize: 12)
             l.frame = NSRect(x: 8, y: y + 2, width: 230, height: 18)
             let f = NSTextField(frame: NSRect(x: 244, y: y, width: 64, height: 21))

@@ -129,6 +129,32 @@ public struct LinearLayout: Sendable {
     /// The MATH-table font at the size of a role. Constants come from it.
     public func mathFont(_ role: SizeRole) -> MathFont { MathFontCache.font(size: sizes.points(role)) }
 
+    /// The MATH constants at the size of a role, scaled by the Define Spacing rows (#157).
+    public func constants(_ role: SizeRole) -> MathConstants {
+        var c = mathFont(role).constants
+        let k = spacing.scale
+        c.superscriptShiftUp *= k(.superscriptHeight)
+        c.subscriptShiftDown *= k(.subscriptDepth)
+        c.subSuperscriptGapMin *= k(.subSupGap)
+        c.upperLimitGapMin *= k(.limitHeight)
+        c.upperLimitBaselineRiseMin *= k(.limitHeight)
+        c.lowerLimitGapMin *= k(.limitDepth)
+        c.lowerLimitBaselineDropMin *= k(.limitDepth)
+        c.fractionNumeratorShiftUp *= k(.numeratorHeight)
+        c.fractionNumeratorDisplayStyleShiftUp *= k(.numeratorHeight)
+        c.fractionDenominatorShiftDown *= k(.denominatorDepth)
+        c.fractionDenominatorDisplayStyleShiftDown *= k(.denominatorDepth)
+        c.fractionRuleThickness *= k(role == .sub || role == .subSub ? .subfractionBarThickness : .fractionBarThickness)
+        c.fractionNumeratorGapMin *= k(.fractionGap)
+        c.fractionNumDisplayStyleGapMin *= k(.fractionGap)
+        c.fractionDenominatorGapMin *= k(.fractionGap)
+        c.fractionDenomDisplayStyleGapMin *= k(.fractionGap)
+        c.radicalVerticalGap *= k(.radicalGapVertical)
+        c.radicalDisplayStyleVerticalGap *= k(.radicalGapVertical)
+        c.radicalRuleThickness *= k(.radicalStrokeThickness)
+        return c
+    }
+
     // MARK: Slots
 
     private func layoutSlot(_ slot: Slot, path: SlotPath) -> Piece {
@@ -141,28 +167,40 @@ public struct LinearLayout: Sendable {
         var children = Piece()
         var itemInk: [CGRect] = []
 
+        let functionSpace = functionSpaces(slot, resolved)
         for (i, item) in slot.items.enumerated() {
             var (before, after) = space(around: i, resolved, in: slot.size)
+            before += functionSpace[i].before
+            after += functionSpace[i].after
             // lim under x→∞, then its argument: the function space, as after sin (#92).
             if case .template(let t) = item, case .limit = t.kind, t.slots[0].resolved().last?.endsFunction == true,
                i + 1 < resolved.count, resolved[i + 1].mathClass == .ordinary || resolved[i + 1].mathClass == .open {
-                after += spacing.functionArgument
+                after += spacing.functionArgument * spacing.scale(.nonOperatorSpacing)
             }
-            // f(x): an italic letter before an opening fence gets its italics correction, so its
-            // top hook stays clear of the fence (#119).
-            if case .char(let ch) = item, i + 1 < slot.items.count, Self.opensFence(slot.items[i + 1], resolved[i + 1]) {
+            // f(x), δ=, x|: an italic letter before a fence, a bar or a relation gets its italics
+            // correction, so its top stays clear of what follows (#119, #171).
+            if case .char(let ch) = item, i + 1 < slot.items.count,
+               Self.isFenceOrBar(slot.items[i + 1], resolved[i + 1]) || resolved[i + 1].mathClass == .relation {
                 after += italicCorrection(ch, style: resolved[i].style, in: slot.size) * 100 / full
             }
             // 1/(2πi)∮: a thin space between an operand and a big operator, as TeX (Ord-Op) (#120).
             if case .template(let t) = item, case .bigOperator = t.kind, i > 0,
                resolved[i - 1].mathClass == .ordinary || resolved[i - 1].mathClass == .close {
-                before += spacing.beforeBigOperator
+                before += spacing.beforeBigOperator * spacing.scale(.operatorSpacing)
             }
+            // Define Spacing, Character width: extra space after each character (#157).
+            if item.char != nil { after += spacing.characterWidth * sizes.points(slot.size) / full }
             x += before * full / 100
             switch item {
             case .char(let ch):
                 let r = resolved[i]
                 var cp = charPiece(ch, style: r.style, points: sizes.points(for: ch, in: slot.size))
+                // |f: an italic letter whose ink reaches left of its box moves clear of a fence or
+                // bar on its left (#171).
+                if i > 0, !cp.ink.isNull, cp.ink.minX < 0, r.style == .variable || r.style == .lcGreek,
+                   Self.isFenceOrBar(slot.items[i - 1], resolved[i - 1]) {
+                    x -= Double(cp.ink.minX)
+                }
                 cp.translate(dx: x, dy: 0)
                 piece.ink = piece.ink.union(cp.ink)
                 itemInk.append(cp.ink)
@@ -239,7 +277,7 @@ public struct LinearLayout: Sendable {
         if let p = layoutMore(t, slots, slotSize: slotSize, nextInk: nextInk ?? .zero) { return p }
         let points = sizes.points(slotSize)
         let mf = mathFont(slotSize)
-        let c = mf.constants
+        let c = constants(slotSize)
         switch t.kind {
         case .fraction, .reducedFraction:
             return fraction(num: slots[0], den: slots[1], c: c, points: points,
@@ -339,12 +377,34 @@ public struct LinearLayout: Sendable {
         return max(0, table, overhang)
     }
 
-    /// True for an opening fence: a "(" "[" "{" character or a fence template with an opening side.
-    static func opensFence(_ item: Item, _ r: ResolvedChar) -> Bool {
+    /// True for a fence or a bar: an open or close character ("(" "]" "⟨" ...), a "|" or "‖", or a
+    /// fence template.
+    static func isFenceOrBar(_ item: Item, _ r: ResolvedChar) -> Bool {
         switch item {
-        case .char: r.mathClass == .open
-        case .template(let t): t.kind.fenceCharacters?.open != nil
+        case .char(let c): r.mathClass == .open || r.mathClass == .close || c.scalar == "|" || c.scalar == "\u{2016}"
+        case .template(let t): t.kind.fenceCharacters != nil
         }
+    }
+
+    /// Where an accent over an italic letter (Variable or L.C. Greek style, no Style > Other font)
+    /// centers, as x from the letter's pen position: the MATH table top accent attachment of the
+    /// matching STIX Two Math italic glyph, moved onto the drawn glyph by mapping the STIX ink box
+    /// onto the drawn ink box. Without an attachment, the italic skew: the advance center plus half
+    /// the italics correction (#171). Nil for other characters.
+    func topAccentAttachment(_ ch: Char, style: Style, points: Double) -> Double? {
+        guard ch.font == nil, style == .variable || style == .lcGreek, let math = Self.mathItalic(ch.scalar) else { return nil }
+        let line = Self.line(String(Character(ch.scalar)), fonts.font(for: ch, style: style, points: points))
+        let advance = Double(CTLineGetTypographicBounds(line, nil, nil, nil))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let mf = MathFontCache.font(size: points)
+        if !ink.isEmpty, var g = mf.glyph(for: Character(math)), let a = mf.topAccentAttachment(for: g) {
+            let stix = CTFontGetBoundingRectsForGlyphs(mf.ctFont, .horizontal, &g, nil, 1)
+            if stix.width > 0 {
+                return Double(ink.minX) + (a - Double(stix.minX)) * Double(ink.width) / Double(stix.width)
+            }
+        }
+        let table = mf.glyph(for: Character(math)).map { mf.italicsCorrection(for: $0) } ?? 0
+        return advance / 2 + table / 2
     }
 
     /// The Mathematical Italic character for a Latin or lower-case Greek letter.
@@ -400,7 +460,7 @@ public struct LinearLayout: Sendable {
 
     private func radical(_ radicand: Piece, index: Piece?, slotSize: SizeRole, font mf: MathFont) -> Piece {
         var rad = radicand
-        let c = mf.constants
+        let c = constants(slotSize)
         let points = sizes.points(slotSize)
         let cap = Double(CTFontGetCapHeight(fonts.font(for: .text, points: points)))
         let rule = c.radicalRuleThickness
@@ -472,9 +532,13 @@ public struct LinearLayout: Sendable {
             return max(advance, Double(placed.maxX) - x)
         }
         let gap = spacing.fenceGap * points / 100
-        let left = open.map { place($0, at: 0) + gap } ?? 0
+        // Italic ink that reaches out of the content box (the tail of f in |f|) stays inside the
+        // fence gap on both sides (#171).
+        let inkLeft = content.ink.isNull ? 0 : max(0, -Double(content.ink.minX))
+        let inkRight = content.ink.isNull ? 0 : max(0, Double(content.ink.maxX) - content.width)
+        let left = open.map { place($0, at: 0) + gap + inkLeft } ?? 0
         content.translate(dx: left, dy: 0)
-        let right = close.map { place($0, at: left + content.width + gap) + gap } ?? 0
+        let right = close.map { place($0, at: left + content.width + inkRight + gap) + gap + inkRight } ?? 0
         p.width = left + content.width + right
         p.merge(content)
         return p
@@ -498,19 +562,46 @@ public struct LinearLayout: Sendable {
     private func space(around i: Int, _ r: [ResolvedChar], in size: SizeRole) -> (Double, Double) {
         let reduced = size == .sub || size == .subSub
         switch r[i].mathClass {
-        case .binary: return reduced ? (0, 0) : (spacing.binary, spacing.binary)
+        case .binary:
+            let b = spacing.binary * spacing.scale(.operatorSpacing)
+            return reduced ? (0, 0) : (b, b)
         case .relation:
             if reduced { return (0, 0) }
-            return (i == 0 ? 0 : spacing.relation, i == r.count - 1 ? 0 : spacing.relation)
-        case .punctuation: return (0, i == r.count - 1 ? 0 : spacing.punctuation)
+            let rel = spacing.relation * spacing.scale(.operatorSpacing)
+            return (i == 0 ? 0 : rel, i == r.count - 1 ? 0 : rel)
+        case .punctuation: return (0, i == r.count - 1 ? 0 : spacing.punctuation * spacing.scale(.nonOperatorSpacing))
         default:
-            // sin x: space after the name when an operand follows.
-            if r[i].endsFunction, i + 1 < r.count,
-               r[i + 1].mathClass == .ordinary || r[i + 1].mathClass == .open {
-                return (0, spacing.functionArgument)
-            }
             return (0, 0)
         }
+    }
+
+    /// The function spaces of each item, in percent of full size:
+    /// - sin x: after the name when an operand follows. With scripts on the name (sin²x),
+    ///   the space goes after the scripts, not between the name and its exponent (#151).
+    /// - 2 sin x, θ cos θ: before a recognized name when an operand comes before it, as TeX puts
+    ///   a thin space between Ord and Op (#152). Not twice: a name right after another name or
+    ///   its scripts already has the space after those.
+    private func functionSpaces(_ slot: Slot, _ r: [ResolvedChar]) -> [(before: Double, after: Double)] {
+        var out = [(before: Double, after: Double)](repeating: (0, 0), count: r.count)
+        let thin = spacing.functionArgument * spacing.scale(.nonOperatorSpacing)
+        func isOperand(_ j: Int) -> Bool { j < r.count && (r[j].mathClass == .ordinary || r[j].mathClass == .open) }
+        func isScripts(_ j: Int) -> Bool {
+            guard j < slot.items.count, case .template(let t) = slot.items[j] else { return false }
+            return t.kind == .superscript || t.kind == .subscript || t.kind == .subSuperscript
+        }
+        // Where each function name (and its scripts) ends, with its space after.
+        var spaced = [Bool](repeating: false, count: r.count)
+        for i in r.indices where r[i].endsFunction {
+            var end = i
+            while isScripts(end + 1) { end += 1 }
+            if isOperand(end + 1) { out[end].after += thin; spaced[end] = true }
+        }
+        for i in r.indices where i > 0 && slot.items[i].char?.style == nil && r[i].style == .function
+            && (r[i - 1].style != .function || r[i - 1].endsFunction) {
+            let prev = r[i - 1].mathClass
+            if (prev == .ordinary || prev == .close) && !spaced[i - 1] { out[i].before += thin }
+        }
+        return out
     }
 }
 

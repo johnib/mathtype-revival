@@ -51,6 +51,9 @@ enum AssemblyLayout {
         var repeats: Int
     }
 
+    /// The least overlap of two parts, in design units, when either side has a connector.
+    static let seamOverlap = 10.0
+
     static func layout(_ assembly: GlyphAssembly, minConnectorOverlap: Int, target: Double) -> Result? {
         guard !assembly.parts.isEmpty else { return nil }
         let extenders = assembly.parts.filter(\.isExtender)
@@ -65,7 +68,13 @@ enum AssemblyLayout {
                 if p.isExtender { seq += Array(repeating: p, count: repeats) } else { seq.append(p) }
             }
             if seq.isEmpty { continue }
-            let maxOv = zip(seq, seq.dropFirst()).map { Double(min($0.endConnectorLength, $1.startConnectorLength)) }
+            // A part with a zero connector (the STIX → head starts with 0) would only touch the
+            // extender, and the antialiased edges leave a hairline at high zoom (#173). Overlap such a
+            // connection by `seamOverlap` units: the extender's end hides under the part's start.
+            let maxOv = zip(seq, seq.dropFirst()).map {
+                max(Double(min($0.endConnectorLength, $1.startConnectorLength)),
+                    min(seamOverlap, Double(max($0.endConnectorLength, $1.startConnectorLength))))
+            }
             let minOv = maxOv.map { min(Double(minConnectorOverlap), $0) }
             let total = seq.reduce(0.0) { $0 + Double($1.fullAdvance) }
             let largest = total - minOv.reduce(0, +)

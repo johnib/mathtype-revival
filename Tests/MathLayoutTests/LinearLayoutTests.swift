@@ -112,7 +112,66 @@ private func psName(_ f: CTFont) -> String { CTFontCopyPostScriptName(f) as Stri
     // ∈ is a relation: the same automatic space as = on each side.
     for rel in ["\u{2208}", "="] {
         let r = row("k\(rel)n")
-        let glyphs = r.runs.map(\.advance).reduce(0, +)
+        // Plus the italics correction of k before the relation (#171).
+        let glyphs = r.runs.map(\.advance).reduce(0, +) + engine.italicCorrection(Char("k"), style: .variable, in: .full)
         #expect(abs(r.width - glyphs - 2 * Spacing.standard.relation * 12 / 100) < 0.01, "\(rel)")
+    }
+}
+
+// #151: sin²x — the exponent sits on the name; the function space goes after the exponent.
+@Test func functionSpaceGoesAfterTheScriptsOfAName() throws {
+    let thin = Spacing.standard.functionArgument * 12 / 100
+    for kind in [TemplateKind.superscript, .subscript] {
+        let slot = Slot(items: Slot(text: "sin").items + [.template(Template(kind, [Slot(text: "2")], in: .full))] + Slot(text: "x").items)
+        let r = engine.layout(slot)
+        let nameEnd = r.runs[0...2].map(\.advance).reduce(0, +)
+        let script = try #require(r.frame(for: SlotPath([.init(item: 3, slot: 0)])))
+        #expect(script.origin.x < nameEnd + thin / 2, "\(kind): no gap between sin and its script")
+        // x starts at least a thin space after the script.
+        #expect(r.runs[3].x - (script.origin.x + script.width) >= thin - 1e-9, "\(kind): space before x")
+    }
+}
+
+// #152: 2 sin x, θ cos θ — a thin space before a recognized name after an operand.
+@Test func functionNameAfterAnOperandGetsAThinSpace() {
+    let thin = Spacing.standard.functionArgument * 12 / 100
+    for text in ["2sinx", "ycosx", "\u{3B8}cos\u{3B8}"] {
+        let r = row(text)
+        #expect(abs(r.runs[1].x - (r.runs[0].advance + thin)) < 1e-9, "\(text)")
+    }
+    // Not at the start, not doubled after another name or after a binary operator's space.
+    #expect(row("sinx").runs[0].x == 0)
+    let sincos = row("sincosx")
+    #expect(abs(sincos.runs[3].x - (sincos.runs[0...2].map(\.advance).reduce(0, +) + thin)) < 1e-9)
+    let plus = row("x+sinx")
+    #expect(abs(plus.runs[2].x - (plus.runs[1].x + plus.runs[1].advance + Spacing.standard.binary * 12 / 100)) < 1e-9)
+}
+
+// #153: ∪ was drawn from a small fallback glyph (Times has none), ∩ full height.
+@Test func unionAndIntersectionMatchAndAreBinary() {
+    let u = row("A\u{222A}B"), n = row("A\u{2229}B")
+    let ink = { (r: RowLayout) in CTLineGetBoundsWithOptions(r.runs[1].line, .useGlyphPathBounds) }
+    #expect(psName(u.runs[1].font) == "Symbol")
+    #expect(abs(ink(u).height - ink(n).height) < 0.2, "∪ \(ink(u)) vs ∩ \(ink(n))")
+    #expect(abs(ink(u).maxY - ink(n).maxY) < 0.2)
+    // Binary operators, like + (TeX \cup \cap): a space each side.
+    let b = Spacing.standard.binary * 12 / 100
+    #expect(abs(u.runs[1].x - (u.runs[0].advance + b)) < 1e-9)
+    #expect(abs(n.runs[1].x - (n.runs[0].advance + b)) < 1e-9)
+}
+
+// #154: U+03D5 (Cmd+G, F; LaTeX \phi) is the stroked phi, U+03C6 (Cmd+G, J; \varphi) the loopy one,
+// as in Unicode 3.0 and STIX. The stroke rises above the loop: compare the ink tops with STIX.
+@Test func phiShapesFollowTheCodePoints() {
+    let stix = CTFontCreateWithName("STIXTwoMath-Regular" as CFString, 12, nil)
+    func top(_ s: String, _ f: CTFont) -> Double {
+        Double(CTLineGetBoundsWithOptions(LinearLayout.line(s, f), .useGlyphPathBounds).maxY)
+    }
+    #expect(top("\u{03D5}", stix) > top("\u{03C6}", stix) + 1, "STIX: U+03D5 is the stroked one")
+    for style in [Style.lcGreek, .symbol] {
+        let r = engine.layout(Slot(items: [.char(Char("\u{03D5}", style: style)), .char(Char("\u{03C6}", style: style))]))
+        let stroked = Double(CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds).maxY)
+        let loopy = Double(CTLineGetBoundsWithOptions(r.runs[1].line, .useGlyphPathBounds).maxY)
+        #expect(stroked > loopy + 1, "\(style): U+03D5 top \(stroked), U+03C6 top \(loopy)")
     }
 }
