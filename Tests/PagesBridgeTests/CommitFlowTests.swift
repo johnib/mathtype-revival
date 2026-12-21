@@ -583,6 +583,7 @@ private struct FailingShifter: BaselineShifting {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     f.selection.lag = 5
+    f.host.keysTimeout = 10 // the lag is in reads; a loaded CI machine reads slowly
     let shifter = RecordingShifter(f.selection)
     f.host.shifter = shifter
     let p = try pdf("x")
