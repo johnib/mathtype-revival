@@ -39,6 +39,13 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The running commit, or the last queued one (tests and the app wait on it).
     public private(set) var commitTask: Task<Void, Never>?
     private var commitGeneration = 0
+    /// The ruler follows the equation area's scroll (`installPalettes`). Removed with the
+    /// controller, not on close: a failed commit opens the same window again (#458).
+    var scrollObserver: NSObjectProtocol?
+
+    isolated deinit {
+        if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+    }
 
     /// "Equation in <document>" when the host names a document, else "Equation" (#41).
     public static func title(document: String?) -> String {
@@ -793,6 +800,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         isOpen = false
         isParked = false
         unbindMenuTargets()
+        paletteToolbar?.closePopup() // Cmd+W with a palette open: its event monitors stayed (#458)
         let picture = currentPicture()
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).
         // Not when nothing goes to the host: no commit would release the hold.
