@@ -1,20 +1,21 @@
+# frozen_string_literal: true
+
 # MathType Revival: Homebrew cask (tap: johnib/homebrew-tap, see docs/install.md).
-# scripts/cask.sh <tag> rewrites version, sha256 and asset_id from the GitHub release.
+# scripts/cask.sh <tag> [zip] sets version and sha256. The release workflow runs it and pushes
+# the result to the tap (docs/releasing.md).
 cask "mathtype-revival" do
   version "0.1.0"
   sha256 "9763d9c852e9bdf53877d391e383b9c334ea89657124ccb98f3247d286561cba"
 
-  # The repository is private: the zip comes from the GitHub API asset endpoint, which
-  # needs a token. HOMEBREW_GITHUB_API_TOKEN if set, else the GitHub CLI login (gh).
-  asset_id = "916295596"
-  token = ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", nil).presence || GitHub::API.credentials
-  headers = ["Accept: application/octet-stream"]
-  headers << "Authorization: Bearer #{token}" if token.present?
-  url "https://api.github.com/repos/johnib/mathtype-revival/releases/assets/#{asset_id}",
-      header: headers
+  url "https://github.com/johnib/mathtype-revival/releases/download/v#{version}/MathTypeRevival-#{version}.zip"
   name "MathType Revival"
   desc "Equation editor for Pages, opened with Cmd+E"
   homepage "https://github.com/johnib/mathtype-revival"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
 
   depends_on arch: :arm64
   depends_on macos: :sequoia
@@ -37,16 +38,16 @@ cask "mathtype-revival" do
   ]
 
   caveats <<~EOS
-    MathType Revival is signed with a local certificate, not notarized by Apple.
-    On first open macOS blocks it: open System Settings > Privacy & Security and
-    click "Open Anyway" next to MathType Revival (once; brew upgrade keeps the
-    approval while new versions are signed with the same certificate).
+    If macOS blocks the first open ("Apple could not verify ..."), open System Settings >
+    Privacy & Security and click "Open Anyway" next to MathType Revival. A release that is
+    not notarized needs this once; brew upgrade keeps the approval while new versions are
+    signed with the same certificate.
 
     Then allow it once in System Settings > Privacy & Security > Accessibility,
     so Cmd+E works in Pages. Details: #{homepage}/blob/main/docs/install.md
 
-    The mtr command line tool is linked into the PATH. While the build is not notarized,
-    macOS can stop its first run ("killed"): allow it under Privacy & Security too.
+    The mtr command line tool is linked into the PATH. If macOS stops its first run
+    ("killed"), allow it under Privacy & Security too.
 
     The app sends no usage data or crash reports unless you turn telemetry on.
     Details: #{homepage}/blob/main/PRIVACY.md
