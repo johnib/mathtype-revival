@@ -92,7 +92,7 @@ func aStuckMathFontDoesNotBlockOtherSizes() {
 
 @Test(.timeLimit(.minutes(1)))
 func theSystemMathFontIsFoundWithoutAskingTheFontServer() {
-    let lookups = Lookups()
+    let lookups = Counter()
     let standard = MathFont.installedCopy
     MathFont.installedCopy = { lookups.add(); return standard() }
     defer { MathFont.installedCopy = standard; MathFont.forgetFontURL() }
@@ -102,7 +102,7 @@ func theSystemMathFontIsFoundWithoutAskingTheFontServer() {
 }
 
 /// A thread-safe counter.
-private final class Lookups: @unchecked Sendable {
+final class Counter: @unchecked Sendable {
     private let lock = NSLock()
     private var n = 0
     func add() { lock.withLock { n += 1 } }
@@ -117,18 +117,18 @@ private final class Lookups: @unchecked Sendable {
 func aStuckLaunchWarmUpLeavesTheMainThreadFree() async {
     let release = DispatchSemaphore(value: 0)
     let finished = DispatchSemaphore(value: 0)
-    let start = ContinuousClock.now
+    let warmedUp = Counter()
     FontTable.warmUpAtLaunch {
-        _ = release.wait(timeout: .now() + 5) // fontd not answering (gives up after 5 s)
+        _ = release.wait(timeout: .now() + 30) // fontd not answering (gives up after 30 s)
+        warmedUp.add()
         finished.signal()
     }
-    let returnedAfter = ContinuousClock.now - start
     // The main thread runs other work while the warm-up is stuck.
     let mainRan = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
         DispatchQueue.main.async { done.resume(returning: true) }
     }
-    #expect(returnedAfter < .seconds(1), "the warm-up held the main thread for \(returnedAfter)")
     #expect(mainRan)
+    #expect(warmedUp.count == 0, "the main thread waited for the warm-up")
     release.signal()
     let ended = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
         DispatchQueue.global().async { done.resume(returning: finished.wait(timeout: .now() + 10) == .success) }
@@ -142,10 +142,12 @@ func aStuckLaunchWarmUpLeavesTheMainThreadFree() async {
 @Test(.timeLimit(.minutes(1)))
 func aLayoutDuringAStuckFontMakeDoesNotWait() async {
     let inside = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+    let ended = Counter()
     DispatchQueue.global().async {
         _ = FontCache.shared.font("test|stuck|386") {
             inside.signal()
-            _ = release.wait(timeout: .now() + 10) // fontd not answering
+            _ = release.wait(timeout: .now() + 30) // fontd not answering
+            ended.add()
             return CTFontCreateWithName("Times-Roman" as CFString, 12, nil)
         }
     }
@@ -153,10 +155,8 @@ func aLayoutDuringAStuckFontMakeDoesNotWait() async {
         DispatchQueue.global().async { done.resume(returning: inside.wait(timeout: .now() + 10) == .success) }
     }
     #expect(entered)
-    let start = ContinuousClock.now
     let box = LinearLayout().layout(Slot(items: [.template(Template(.fraction, [Slot(text: "x"), Slot(text: "2")]))]))
-    let took = ContinuousClock.now - start
+    #expect(ended.count == 0, "the layout waited for the stuck font")
     release.signal()
     #expect(box.width > 0)
-    #expect(took < .seconds(5), "the layout waited \(took) for the stuck font")
 }

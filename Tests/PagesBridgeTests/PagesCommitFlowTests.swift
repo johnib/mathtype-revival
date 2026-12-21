@@ -151,8 +151,12 @@ final class FakeSelection: SelectionReading {
     var selected = false
     var lag = 0
     var stuck: KeySender.Key?
+    /// Each read, and the reads before the paste: a wait for a caret reads again and again.
+    private(set) var reads = 0
+    private(set) var readsBeforePaste: Int?
     private var pending: (value: Bool, reads: Int)?
     func keySent(_ key: KeySender.Key) {
+        if key == .paste, readsBeforePaste == nil { readsBeforePaste = reads }
         let value: Bool
         switch key {
         case .shiftLeft, .shiftRight: value = true
@@ -169,6 +173,7 @@ final class FakeSelection: SelectionReading {
         if p.reads <= 0 { selected = p.value; pending = nil } else { pending = (p.value, p.reads - 1) }
     }
     func hasSelection(pid: pid_t) -> Bool? {
+        reads += 1
         settle()
         return selected
     }
@@ -953,12 +958,12 @@ private struct FixedSelection: SelectionReading {
     let keys = FakeKeys()
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
-    let start = ContinuousClock.now
+    let selection = FakeSelection() // a caret
     let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb,
-                                                 selection: FixedSelection(selected: false), isTrusted: true)
+                                                 selection: selection, isTrusted: true)
     #expect(host == nil)
     #expect(keys.sent.isEmpty)
-    #expect(ContinuousClock.now - start < .milliseconds(300))
+    #expect(selection.reads == 1, "one read is enough: no wait")
 }
 
 /// #137: the reset before the paste goes through `reset` (Use Default in Pages, no popover),
@@ -1770,10 +1775,9 @@ final class FakeCaret: TextCaretReading {
     defer { f.pasteboard.releaseGlobally() }
     f.host.keysTimeout = 3
     f.selection.selected = true // the user's text is selected
-    let start = ContinuousClock.now
     try await f.host.commit(pdf("x"))
     #expect(f.keys.sent == commitKeys)
-    #expect(ContinuousClock.now - start < .seconds(2))
+    #expect(f.selection.readsBeforePaste == 0, "nothing waited for a caret before the paste")
 }
 
 /// #190: the commit refused because of a Pages dialog, but the dialog was behind the editor.
