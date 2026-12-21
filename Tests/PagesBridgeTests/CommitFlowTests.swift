@@ -64,7 +64,18 @@ private let tspType = NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12")
 private func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard) {
     let item = NSPasteboardItem()
     if let pdf { item.setData(pdf, forType: tspType) }
-    let s = NSAttributedString(string: rich)
+    // Each U+FFFC as a real attachment, as in Pages' rich text (a bare U+FFFC does not
+    // survive the RTFD round trip).
+    let s = NSMutableAttributedString()
+    for ch in rich {
+        if ch == "\u{FFFC}" {
+            let w = FileWrapper(regularFileWithContents: pdf ?? Data("%PDF-".utf8))
+            w.preferredFilename = "p.pdf"
+            s.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: w)))
+        } else {
+            s.append(NSAttributedString(string: String(ch)))
+        }
+    }
     if let d = s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:]) {
         item.setData(d, forType: PagesHost.flatRTFD)
     }
@@ -860,4 +871,47 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     }
     try await f.host.removeEquation()
     #expect(f.keys.sent == [.right, .backspace, .shiftRight, .copy, .right, .backspace])
+}
+
+/// Edit > Copy as a fixed answer.
+@MainActor
+private struct FixedSelection: SelectionReading {
+    let selected: Bool?
+    func hasSelection(pid: pid_t) -> Bool? { selected }
+}
+
+/// #143: Cmd+E on picture + U+200B selected (seen on screen) said "no equation selected": the
+/// edit-again Cmd+C waited only 0.3 s while Pages was still busy. With a selection it waits
+/// up to 1 s, and the picture + U+200B counts as our equation (2 characters to replace).
+@MainActor
+@Test func slowCopyOfPictureAndZeroWidthSpaceIsEditedAgain() async throws {
+    let keys = FakeKeys()
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let data = try pdf("a").data
+    keys.onSend = { key in
+        guard key == .copy else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: data, to: pb)
+        }
+    }
+    let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb,
+                                                 selection: FixedSelection(selected: true), isTrusted: true)
+    #expect(host?.target == .selection)
+    #expect(host?.selectedLength == 2)
+}
+
+/// A plain caret (Edit > Copy off): a new equation at once, no Cmd+C and no wait (#136).
+@MainActor
+@Test func cmdEWithACaretSendsNoCopy() async throws {
+    let keys = FakeKeys()
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let start = ContinuousClock.now
+    let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb,
+                                                 selection: FixedSelection(selected: false), isTrusted: true)
+    #expect(host == nil)
+    #expect(keys.sent.isEmpty)
+    #expect(ContinuousClock.now - start < .milliseconds(300))
 }

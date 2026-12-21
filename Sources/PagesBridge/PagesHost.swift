@@ -341,9 +341,14 @@ public final class PagesHost: EquationHost {
     /// `selectionNotOnlyEquation`: the commit would paste over all of it and delete the text.
     public static func editSelection(in app: NSRunningApplication, keys: any KeySending = KeySender(),
                                      pasteboard pb: NSPasteboard = .general,
+                                     selection: any SelectionReading = MenuSelectionReader(),
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
-                                     copyTimeout: TimeInterval = 0.3) async throws -> PagesHost? {
+                                     copyTimeout: TimeInterval = 1.0) async throws -> PagesHost? {
         guard isTrusted else { throw PagesBridgeError.noAccessibilityPermission }
+        // Edit > Copy off: a plain caret, a new equation at once (no Cmd+C, no wait). With a
+        // selection, Cmd+C may take a while if Pages is still busy with the keys that made it
+        // (0.3 s missed a picture + U+200B selection, #143).
+        if selection.hasSelection(pid: app.processIdentifier) == false { return nil }
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
 
