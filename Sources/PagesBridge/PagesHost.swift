@@ -67,6 +67,12 @@ public final class PagesHost: EquationHost {
     public var activator: (@MainActor () async throws -> Void)?
     /// The PDF the last commit put in (for `.lastInsert`).
     private var lastInsertPDF: Data?
+    /// The keys that select that picture from where the last commit stopped: two Shift+Left
+    /// from the caret after its U+200B. A stop on the commit's last keys (another app came to
+    /// the front, #218) leaves the picture selected, or the caret right after it, or its
+    /// U+200B selected.
+    static let selectFromAfter: [KeySender.Key] = [.shiftLeft, .shiftLeft]
+    var lastInsertSelect: [KeySender.Key] = selectFromAfter
     /// Nothing reached Pages since the editor opened (the editor kept the keyboard all the
     /// time): the clicked picture is still the selection, so the Cmd+C check before Backspace
     /// is skipped (it takes about 1.1 s for a picture, #170).
@@ -178,6 +184,7 @@ public final class PagesHost: EquationHost {
         try refuseIfPagesShowsADialog()
         EquationClipboard.write(pdf, to: pb)
         pastedPDF = pdf.data
+        lastInsertSelect = Self.selectFromAfter
         try sendToPages(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
         // The caret is after the U+200B: Left, then Shift+Left selects the picture. The paste
@@ -219,21 +226,37 @@ public final class PagesHost: EquationHost {
             throw e
         } catch {
             // The picture is in; do not leave it selected (the next key would replace it).
-            try? sendToPages(.right)
-            try? sendToPages(.right)
+            lastInsertSelect = []
+            try? sendAfterThePicture(.right, leaves: [.shiftLeft])
+            try? sendAfterThePicture(.right, leaves: Self.selectFromAfter)
             target = .lastInsert
             lastInsertPDF = pdf.data
             throw PagesBridgeError.insertedButNotFinished("its baseline could not be set (\(error))")
         }
-        // Right: the caret after the picture; Right: after the U+200B (its shift is 0).
-        try sendToPages(.right)
+        // The picture is in, on the baseline. Another app in front now: stop (#191), but it is
+        // in, and the next close replaces it from where the keys stopped (#218).
         target = .lastInsert
         lastInsertPDF = pdf.data
+        lastInsertSelect = []
+        do {
+            try await finishAfterTheShift(inherited: inherited)
+        } catch let e as PagesBridgeError where e.isLostFront {
+            target = .lastInsert
+            lastInsertPDF = pdf.data
+            throw PagesBridgeError.insertedButNotFinished(
+                "another app came to the front before its last step: it may still be selected in Pages")
+        }
+    }
+
+    /// The keys after the picture's shift: the caret after the picture and its U+200B.
+    private func finishAfterTheShift(inherited: Bool) async throws {
+        // Right: the caret after the picture; Right: after the U+200B (its shift is 0).
+        try sendAfterThePicture(.right, leaves: [.shiftLeft])
         if inherited {
             // The paste took a shift from the text before (the picture's "before" was not 0): the
             // U+200B has it too, and the text typed after it would take it, then the next
             // equation (#149). Select the U+200B and set 0.
-            try sendToPages(.shiftRight)
+            try sendAfterThePicture(.shiftRight, leaves: [.left, .shiftLeft])
             do {
                 guard try await waitForSelection(true) != false else {
                     throw PagesBridgeError.axTimeout("Pages to select the U+200B (Shift+Right)")
@@ -243,12 +266,19 @@ public final class PagesHost: EquationHost {
             } catch let e as PagesBridgeError where e.isLostFront {
                 throw e
             } catch {
-                try? sendToPages(.right)
+                try? sendAfterThePicture(.right, leaves: Self.selectFromAfter)
                 throw PagesBridgeError.insertedButNotFinished(
                     "the shift after it could not be reset; text typed next may sit too low (\(error))")
             }
         }
-        try sendToPages(.right)
+        try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
+    }
+
+    /// A key after the picture is in; `select` selects the picture from where it leaves the
+    /// caret (#218).
+    private func sendAfterThePicture(_ key: KeySender.Key, leaves select: [KeySender.Key]) throws {
+        try sendToPages(key)
+        lastInsertSelect = select
     }
 
     /// The paste was sent, its result is not known: the next commit checks with Cmd+C whether
@@ -517,11 +547,13 @@ public final class PagesHost: EquationHost {
     func selectTarget() async throws -> Bool {
         switch target {
         case .lastInsert:
-            // The picture and its U+200B.
-            try sendToPages(.shiftLeft)
-            try sendToPages(.shiftLeft)
+            // The picture and its U+200B; or only the picture, from where the last commit
+            // stopped (#218): its U+200B is then deleted after it (`deleteSelection`).
+            let select = lastInsertSelect
+            for key in select { try sendToPages(key) }
+            lastInsertSelect = Self.selectFromAfter
             target = .selection
-            selectedLength = 2
+            selectedLength = select == Self.selectFromAfter ? 2 : 1
             // Nothing selected (the caret is at the start of the text): not our picture.
             if try await waitForSelection(true) == false {
                 log?("the caret moved since the last commit: insert at the caret")
@@ -535,6 +567,9 @@ public final class PagesHost: EquationHost {
                 log?("Pages did not answer Cmd+C: nothing changed")
                 try sendToPages(.right)
                 target = .lastInsert
+                // Right leaves the caret at the selection's end: after the U+200B, or right
+                // after the picture (#218).
+                if select != Self.selectFromAfter { lastInsertSelect = [.shiftLeft] }
                 throw PagesBridgeError.noCopyAnswer
             }
             guard let last = lastInsertPDF.flatMap(PDFReader.read)?.equation,

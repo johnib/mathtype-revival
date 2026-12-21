@@ -49,6 +49,8 @@ public enum EditorCommand: Hashable, Sendable {
 
     /// Format > Align Left / Center / Right: pile lines or the matrix column.
     case align(HAlignment)
+    /// Format > Align At Top / Center / Bottom: the pile or matrix around the insertion point (#164).
+    case verticalAlign(VAlignment)
 
     // Styles and one-character Greek
     case style(StyleName)

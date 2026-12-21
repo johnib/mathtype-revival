@@ -28,9 +28,15 @@ public enum StatusText {
         case .other(let p): probe.pointSize = p; name = "Other"
         }
         let size = "\(name) = \(format(sizes.points(for: probe, in: slot.size)))"
-        let text = "Style: \(style)    Size: \(size)    Zoom: \(Int((zoom * 100).rounded()))%"
+        // Color: the swatch, then the name (Mixed for a selection of more than one color) (#164).
+        let colors = state.currentColors
+        let color = colors.count == 1 ? ColorMenu.name(colors.first!) : "Mixed"
+        let text = "Style: \(style)    Size: \(size)    Zoom: \(Int((zoom * 100).rounded()))%    Color: \(swatch) \(color)"
         return pendingPrefix.map { text + "    \($0)" } ?? text
     }
+
+    /// The Color area's swatch; the window draws it in the color.
+    public static let swatch = "■"
 
     /// Points with at most one decimal: 12, 6.96 -> 7, 10.5.
     static func format(_ points: Double) -> String {

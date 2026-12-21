@@ -25,11 +25,11 @@ extension LinearLayout {
         case .labeledArrow(let kind, let labels):
             return labeledArrow(kind, labels, slots, slotSize: slotSize)
         case .matrix(let rows, let columns):
-            return grid(slots, rows: rows, columns: columns, alignment: { t.alignment(column: $0) },
+            return grid(slots, t, rows: rows, columns: columns, alignment: { t.alignment(column: $0) },
                         rowSpacing: spacing.matrixRowSpacing, columnGap: spacing.matrixColumnSpacing * points / 100,
                         slotSize: slotSize)
         case .pile:
-            return grid(slots, rows: slots.count, columns: 1, alignment: { _ in t.alignment() },
+            return grid(slots, t, rows: slots.count, columns: 1, alignment: { _ in t.alignment() },
                         rowSpacing: spacing.lineSpacing, columnGap: 0, slotSize: slotSize)
         case .box(let sides):
             return box(sides, slots[0], slotSize: slotSize)
@@ -255,23 +255,49 @@ extension LinearLayout {
 
     // MARK: Matrices and piles
 
-    /// Cells row by row, each row on its own baseline, columns aligned; the whole
-    /// grid is centered on the math axis (MathType "Align At Center", the default).
-    private func grid(_ cells: [Piece], rows: Int, columns: Int, alignment: (Int) -> HAlignment,
+    /// Cells row by row, each row on its own baseline, columns aligned. Align At = / Align At .
+    /// line up the cells of a column at their split point (`Slot.alignmentSplit`). Each cell
+    /// sits in its row at the row's top, baseline or bottom (`Template.rowAlignment`). The grid
+    /// is centered on the math axis (MathType "Align At Center", the default), or has the
+    /// baseline of its first (Top) or last (Bottom) row on the baseline (#164).
+    private func grid(_ cells: [Piece], _ t: Template, rows: Int, columns: Int, alignment: (Int) -> HAlignment,
                       rowSpacing: Double, columnGap: Double, slotSize: SizeRole) -> Piece {
         let points = sizes.points(slotSize)
         let axis = mathFont(slotSize).constants.axisHeight
         let minGap = spacing.minimumGap * points / 100
         func cell(_ r: Int, _ c: Int) -> Piece { cells[r * columns + c] }
-        let colW = (0..<columns).map { c in (0..<rows).map { cell($0, c).width }.max() ?? 0 }
-        let rowA = (0..<rows).map { r in (0..<columns).map { cell(r, $0).ascent }.max() ?? 0 }
-        let rowD = (0..<rows).map { r in (0..<columns).map { cell(r, $0).descent }.max() ?? 0 }
+        // Align At = / .: the x of the split point in each cell, from the cell's own frame.
+        func splitX(_ r: Int, _ c: Int) -> Double? {
+            let piece = cell(r, c)
+            guard let k = t.slots[r * columns + c].alignmentSplit(for: alignment(c)),
+                  let frame = piece.slots.first, k < frame.caretX.count else { return nil }
+            return frame.caretX[k] - frame.origin.x
+        }
+        let leftW = (0..<columns).map { c in (0..<rows).map { splitX($0, c) ?? 0 }.max() ?? 0 }
+        var colW = (0..<columns).map { c in
+            alignment(c).splits
+                ? leftW[c] + ((0..<rows).map { cell($0, c).width - (splitX($0, c) ?? 0) }.max() ?? 0)
+                : (0..<rows).map { cell($0, c).width }.max() ?? 0
+        }
+        var rowA = (0..<rows).map { r in (0..<columns).map { cell(r, $0).ascent }.max() ?? 0 }
+        var rowD = (0..<rows).map { r in (0..<columns).map { cell(r, $0).descent }.max() ?? 0 }
+        // Matrix dialog, Equal column widths / Equal row heights (#164): every column as wide
+        // as the widest, every row as tall as the tallest.
+        if t.equalColumnWidths { colW = Array(repeating: colW.max() ?? 0, count: columns) }
+        if t.equalRowHeights {
+            rowA = Array(repeating: rowA.max() ?? 0, count: rows)
+            rowD = Array(repeating: rowD.max() ?? 0, count: rows)
+        }
         var rowY = [0.0]
         for r in 1..<max(rows, 1) {
             rowY.append(rowY[r - 1] - max(rowSpacing * points / 100, rowD[r - 1] + rowA[r] + minGap))
         }
         let top = rowA[0], bottom = rowY[rows - 1] - rowD[rows - 1]
-        let shift = axis - (top + bottom) / 2
+        let shift: Double = switch t.verticalAlignment {
+        case .top: 0
+        case .center: axis - (top + bottom) / 2
+        case .bottom: -rowY[rows - 1]
+        }
         var colX = [0.0]
         for c in 1..<max(columns, 1) { colX.append(colX[c - 1] + colW[c - 1] + columnGap) }
         var p = Piece()
@@ -283,15 +309,59 @@ extension LinearLayout {
                 case .left: 0
                 case .center: free / 2
                 case .right: free
+                case .equals, .decimal: leftW[c] - (splitX(r, c) ?? 0)
                 }
-                piece.translate(dx: colX[c] + dx, dy: rowY[r] + shift)
+                let dy: Double = switch t.rowAlignment(r) {
+                case .baseline: 0
+                case .top: rowA[r] - piece.ascent
+                case .bottom: piece.descent - rowD[r]
+                }
+                piece.translate(dx: colX[c] + dx, dy: rowY[r] + dy + shift)
                 p.merge(piece)
             }
         }
         p.ascent = max(p.ascent, top + shift)
         p.descent = max(p.descent, -(bottom + shift))
         p.width = (colX.last ?? 0) + (colW.last ?? 0)
+        // Partition lines (#164), in the middle of the gap between two columns or two rows,
+        // across the whole grid.
+        let thick = spacing.matrixLineThickness * points / 100
+        for c in 0..<max(columns - 1, 0) where t.columnLine(c) != .none {
+            let x = colX[c] + colW[c] + columnGap / 2 - thick / 2
+            for r in Self.lineRects(t.columnLine(c), along: CGRect(x: x, y: bottom + shift, width: thick, height: top - bottom),
+                                    thickness: thick) { p.addRule(r) }
+        }
+        for r in 0..<max(rows - 1, 0) where t.rowLine(r) != .none {
+            let y = ((rowY[r] - rowD[r]) + (rowY[r + 1] + rowA[r + 1])) / 2 + shift - thick / 2
+            for rect in Self.lineRects(t.rowLine(r), along: CGRect(x: 0, y: y, width: p.width, height: thick),
+                                       thickness: thick) { p.addRule(rect) }
+        }
         return p
+    }
+
+    /// A partition line as filled rectangles: one for solid, dashes of 4 thicknesses with gaps
+    /// of 2 for dashed, squares with gaps of 2 thicknesses for dotted (best guess, not
+    /// verified on 6.7h). `rect` is the whole line; its long side gives the direction.
+    static func lineRects(_ line: MatrixLine, along rect: CGRect, thickness t: Double) -> [CGRect] {
+        let (on, off): (Double, Double)
+        switch line {
+        case .none: return []
+        case .solid: return [rect]
+        case .dashed: (on, off) = (4 * t, 2 * t)
+        case .dotted: (on, off) = (t, 2 * t)
+        }
+        guard on > 0 else { return [rect] }
+        let vertical = rect.height > rect.width
+        let length = Double(vertical ? rect.height : rect.width)
+        var out: [CGRect] = []
+        var s = 0.0
+        while s < length {
+            let l = min(on, length - s)
+            out.append(vertical ? CGRect(x: rect.minX, y: rect.minY + s, width: rect.width, height: l)
+                                : CGRect(x: rect.minX + s, y: rect.minY, width: l, height: rect.height))
+            s += on + off
+        }
+        return out
     }
 
     // MARK: Boxes

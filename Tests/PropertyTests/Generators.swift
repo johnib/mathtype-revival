@@ -84,8 +84,12 @@ struct EquationGenerator {
         if rng.chance(0.2) {
             c.embellishments = (0..<rng.int(1...3)).map { _ in rng.pick(Embellishment.allCases) }
         }
+        if rng.chance(0.1) { c.color = rng.pick(Self.colors) }
         return c
     }
+
+    /// Format > Color samples (#164).
+    static let colors = [EquationColor(red: 255, green: 0, blue: 0), EquationColor(red: 0, green: 128, blue: 255)]
 
     func kind(_ rng: inout SeededRNG) -> TemplateKind {
         switch rng.int(0...11) {
@@ -115,7 +119,24 @@ struct EquationGenerator {
         case .matrix(_, let c) where rng.chance(0.4): alignments = (0..<c).map { _ in rng.pick(HAlignment.allCases) }
         default: break
         }
-        return Template(kind: k, slots: slots, alignments: alignments)
+        // #164: vertical alignment of piles and matrices, matrix row alignment.
+        var vertical = VAlignment.center
+        var rows: [RowAlignment] = []
+        switch k {
+        case .pile, .matrix: if rng.chance(0.3) { vertical = rng.pick(VAlignment.allCases) }
+        default: break
+        }
+        if case .matrix(let r, _) = k, rng.chance(0.3) { rows = (0..<r).map { _ in rng.pick(RowAlignment.allCases) } }
+        var t = Template(kind: k, slots: slots, alignments: alignments, verticalAlignment: vertical, rowAlignments: rows)
+        if rng.chance(0.1) { t.color = rng.pick(Self.colors) }
+        // Matrix dialog: equal sizes and partition lines.
+        if case .matrix(let r, let c) = k, rng.chance(0.3) {
+            t.equalColumnWidths = rng.chance(0.5)
+            t.equalRowHeights = rng.chance(0.5)
+            t.columnLines = Template.normalized((0..<(c - 1)).map { _ in rng.pick(MatrixLine.allCases) }, count: c - 1)
+            t.rowLines = Template.normalized((0..<(r - 1)).map { _ in rng.pick(MatrixLine.allCases) }, count: r - 1)
+        }
+        return t
     }
 }
 
@@ -175,6 +196,12 @@ enum Shrink {
                 }
                 if !tp.alignments.isEmpty {
                     var tp2 = tp; tp2.alignments = []
+                    var t = s; t.items[i] = .template(tp2); out.append(t)
+                }
+                if tp.verticalAlignment != .center || !tp.rowAlignments.isEmpty || !tp.columnLines.isEmpty
+                    || !tp.rowLines.isEmpty || tp.equalColumnWidths || tp.equalRowHeights || tp.color != nil {
+                    var tp2 = tp; tp2.verticalAlignment = .center; tp2.rowAlignments = []; tp2.color = nil
+                    tp2.columnLines = []; tp2.rowLines = []; tp2.equalColumnWidths = false; tp2.equalRowHeights = false
                     var t = s; t.items[i] = .template(tp2); out.append(t)
                 }
                 if case .pile = tp.kind, tp.slots.count > 1 {

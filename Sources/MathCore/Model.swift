@@ -13,10 +13,12 @@ public struct Char: Equatable, Sendable {
     public var font: FontChoice?
     /// Marks on the character (primes, dots, bars...), innermost first.
     public var embellishments: [Embellishment]
+    /// Format > Color (#164). Nil: the default, black.
+    public var color: EquationColor?
 
     public init(_ scalar: Unicode.Scalar, style: Style? = nil, size: SizeRole? = nil,
                 pointSize: Double? = nil, sizeSteps: Int = 0, font: FontChoice? = nil,
-                embellishments: [Embellishment] = []) {
+                embellishments: [Embellishment] = [], color: EquationColor? = nil) {
         self.scalar = scalar
         self.style = style
         self.size = size
@@ -24,6 +26,50 @@ public struct Char: Equatable, Sendable {
         self.sizeSteps = sizeSteps
         self.font = font
         self.embellishments = embellishments
+        self.color = color
+    }
+}
+
+/// A Format > Color color: 8-bit red, green, blue. JSON: "#RRGGBB" (#164).
+public struct EquationColor: Hashable, Sendable {
+    public var red: UInt8
+    public var green: UInt8
+    public var blue: UInt8
+
+    public init(red: UInt8, green: UInt8, blue: UInt8) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+
+    public static let black = EquationColor(red: 0, green: 0, blue: 0)
+
+    /// "#RRGGBB".
+    public var hex: String {
+        "#" + [red, green, blue].map { ($0 < 16 ? "0" : "") + String($0, radix: 16, uppercase: true) }.joined()
+    }
+
+    /// From "#RRGGBB" (case-insensitive), or nil.
+    public init?(hex: String) {
+        let digits = hex.hasPrefix("#") ? hex.dropFirst() : Substring(hex)
+        guard digits.count == 6, digits.allSatisfy(\.isHexDigit), let v = UInt32(digits, radix: 16) else { return nil }
+        self.init(red: UInt8(v >> 16 & 0xFF), green: UInt8(v >> 8 & 0xFF), blue: UInt8(v & 0xFF))
+    }
+}
+
+extension EquationColor: Codable {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        let s = try c.decode(String.self)
+        guard let color = EquationColor(hex: s) else {
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "color must be #RRGGBB")
+        }
+        self = color
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(hex)
     }
 }
 
@@ -41,7 +87,7 @@ public struct FontChoice: Hashable, Codable, Sendable {
 }
 
 extension Char: Codable {
-    private enum CodingKeys: String, CodingKey { case ch, style, size, pointSize, sizeSteps, font, emb }
+    private enum CodingKeys: String, CodingKey { case ch, style, size, pointSize, sizeSteps, font, emb, color }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -57,6 +103,7 @@ extension Char: Codable {
         sizeSteps = try c.decodeIfPresent(Int.self, forKey: .sizeSteps) ?? 0
         font = try c.decodeIfPresent(FontChoice.self, forKey: .font)
         embellishments = try c.decodeIfPresent([Embellishment].self, forKey: .emb) ?? []
+        color = try c.decodeIfPresent(EquationColor.self, forKey: .color)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -68,6 +115,7 @@ extension Char: Codable {
         if sizeSteps != 0 { try c.encode(sizeSteps, forKey: .sizeSteps) }
         try c.encodeIfPresent(font, forKey: .font)
         if !embellishments.isEmpty { try c.encode(embellishments, forKey: .emb) }
+        try c.encodeIfPresent(color, forKey: .color)
     }
 }
 
@@ -133,7 +181,10 @@ public struct Equation: Equatable, Sendable {
     /// 1: characters only (M1). 2: templates (M2). 3: M4 templates (big operators,
     /// matrices, piles, bars, accents, labeled arrows, boxes, fences) and embellishments.
     /// 4: bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator (#69).
-    public static let currentFormatVersion = 4
+    /// 5: Align At = / . (`HAlignment.equals`, `.decimal`), vertical alignment of piles and
+    /// matrices, matrix row alignment, equal column widths / row heights, partition lines,
+    /// Format > Color on characters and templates (#164).
+    public static let currentFormatVersion = 5
 
     public var formatVersion: Int
     public var root: Slot

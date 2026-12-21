@@ -299,3 +299,105 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
         #expect(attach > Double(ink.midX) + 0.2, "\(letter)")
     }
 }
+
+// MARK: #164: Align At = / . / Top / Center / Bottom, row alignment
+
+/// The x of the gap before item `k` of the slot at `p`.
+private func gapX(_ r: RowLayout, _ p: SlotPath, _ k: Int) -> Double { r.frame(for: p)!.caretX[k] }
+
+@Test func pileAlignsAtTheFirstEqualsSign() throws {
+    let t = Template(kind: .pile, slots: [Slot(text: "a=b"), Slot(text: "x+yy=1"), Slot(text: "c")], alignments: [.equals])
+    let r = engine.layout(eq(.template(t)))
+    let eq0 = gapX(r, path((0, 0)), 1), eq1 = gapX(r, path((0, 1)), 4)
+    #expect(close(eq0, eq1), "= under =: \(eq0) vs \(eq1)")
+    // A line without = ends at the alignment point.
+    let c = try #require(r.frame(for: path((0, 2))))
+    #expect(close(c.origin.x + c.width, eq1))
+    // The pile is as wide as the widest left part plus the widest right part.
+    let l1 = try #require(r.frame(for: path((0, 1))))
+    #expect(close(r.width, l1.origin.x + l1.width))
+}
+
+@Test func matrixColumnAlignsAtTheDecimalPoint() throws {
+    let cells = ["3.14", "x", "100.5", "y", "7", "z"].map { Slot(text: $0) }
+    let t = Template(kind: .matrix(rows: 3, columns: 2), slots: cells, alignments: [.decimal, .center])
+    let r = engine.layout(eq(.template(t)))
+    let p0 = gapX(r, path((0, 0)), 1), p1 = gapX(r, path((0, 2)), 3)
+    #expect(close(p0, p1), "point under point")
+    let seven = try #require(r.frame(for: path((0, 4))))
+    #expect(close(seven.origin.x + seven.width, p0), "7 ends at the point")
+    // The second column starts after the widest left part plus the widest right part.
+    let x = try #require(r.frame(for: path((0, 1))))
+    #expect(x.origin.x > gapX(r, path((0, 0)), 4))
+}
+
+@Test func verticalAlignmentPutsTheFirstOrLastLineOnTheBaseline() throws {
+    let lines = [Slot(text: "a"), Slot(text: "b"), Slot(text: "c")]
+    func first(_ v: VAlignment) -> (Double, Double) {
+        let r = engine.layout(eq(.template(Template(kind: .pile, slots: lines, verticalAlignment: v))))
+        return (r.frame(for: path((0, 0)))!.origin.y, r.frame(for: path((0, 2)))!.origin.y)
+    }
+    #expect(close(first(.top).0, 0), "Top: the first line on the baseline")
+    #expect(close(first(.bottom).1, 0), "Bottom: the last line on the baseline")
+    let center = first(.center)
+    #expect(!close(center.0, 0) && !close(center.1, 0))
+    // Matrices too.
+    let m = Template(kind: .matrix(rows: 2, columns: 1), slots: [Slot(text: "1"), Slot(text: "2")], verticalAlignment: .top)
+    #expect(close(engine.layout(eq(.template(m))).frame(for: path((0, 0)))!.origin.y, 0))
+}
+
+@Test func rowAlignmentPlacesCellsAtTheRowTopOrBottom() throws {
+    // Row 0: a tall cell (a fraction) beside a short one.
+    let tall = Slot(items: [.template(Template(.fraction, [Slot(text: "1"), Slot(text: "2")]))])
+    func short(_ a: RowAlignment) -> SlotFrame {
+        let t = Template(kind: .matrix(rows: 1, columns: 2), slots: [tall, Slot(text: "x")], rowAlignments: [a])
+        return engine.layout(eq(.template(t))).frame(for: path((0, 1)))!
+    }
+    let row = engine.layout(eq(.template(Template(kind: .matrix(rows: 1, columns: 2), slots: [tall, Slot(text: "x")]))))
+    let tallFrame = try #require(row.frame(for: path((0, 0))))
+    #expect(close(short(.baseline).origin.y, tallFrame.origin.y))
+    let top = short(.top), bottom = short(.bottom)
+    #expect(close(top.origin.y + top.ascent, tallFrame.origin.y + tallFrame.ascent), "top edges meet")
+    #expect(close(bottom.origin.y - bottom.descent, tallFrame.origin.y - tallFrame.descent), "bottom edges meet")
+}
+
+@Test func equalColumnWidthsAndRowHeights() throws {
+    let tall = Slot(items: [.template(Template(.fraction, [Slot(text: "1"), Slot(text: "2")]))])
+    let cells = [Slot(text: "a"), Slot(text: "wwww"), Slot(text: "b"), tall]
+    var t = Template(kind: .matrix(rows: 2, columns: 2), slots: cells)
+    let plain = engine.layout(eq(.template(t)))
+    t.equalColumnWidths = true
+    t.equalRowHeights = true
+    let equal = engine.layout(eq(.template(t)))
+    let w = try #require(plain.frame(for: path((0, 1)))).width, gap = engine.spacing.matrixColumnSpacing * 12 / 100
+    #expect(close(equal.width, 2 * w + gap), "two columns as wide as the widest")
+    #expect(equal.width > plain.width)
+    // Rows as tall as the tallest: the row gap grows to the fraction's height.
+    let gapPlain = plain.frame(for: path((0, 0)))!.origin.y - plain.frame(for: path((0, 2)))!.origin.y
+    let gapEqual = equal.frame(for: path((0, 0)))!.origin.y - equal.frame(for: path((0, 2)))!.origin.y
+    #expect(gapEqual > gapPlain)
+}
+
+@Test func partitionLinesAreDrawnBetweenCells() throws {
+    var t = Template(kind: .matrix(rows: 2, columns: 2), slots: (0..<4).map { _ in Slot(text: "x") })
+    #expect(engine.layout(eq(.template(t))).rules.isEmpty)
+    t.columnLines = [.solid]
+    t.rowLines = [.solid]
+    let r = engine.layout(eq(.template(t)))
+    #expect(r.rules.count == 2)
+    let thick = engine.spacing.matrixLineThickness * 12 / 100
+    let v = try #require(r.rules.first { $0.rect.height > $0.rect.width }).rect
+    let h = try #require(r.rules.first { $0.rect.width > $0.rect.height }).rect
+    #expect(close(Double(v.width), thick) && close(Double(h.height), thick))
+    // The vertical line is between the columns, the horizontal one between the rows.
+    let c0 = r.frame(for: path((0, 0)))!, c1 = r.frame(for: path((0, 1)))!, c2 = r.frame(for: path((0, 2)))!
+    #expect(Double(v.minX) > c0.origin.x + c0.width && Double(v.maxX) < c1.origin.x)
+    #expect(Double(h.minY) > c2.origin.y + c2.ascent && Double(h.maxY) < c0.origin.y - c0.descent)
+    #expect(close(Double(h.width), r.width), "across the whole matrix")
+    // Dashed and dotted lines are made of segments.
+    t.columnLines = [.dashed]
+    t.rowLines = [.dotted]
+    let d = engine.layout(eq(.template(t)))
+    #expect(d.rules.count > 4)
+    #expect(d.rules.filter { $0.rect.height > $0.rect.width }.allSatisfy { close(Double($0.rect.width), thick) })
+}

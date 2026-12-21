@@ -51,6 +51,13 @@ public enum LaTeXWriter {
         while i < slot.items.count {
             switch slot.items[i] {
             case .template(let t):
+                // Piles and aligned matrices write their cells themselves (split at = or .), so
+                // each slot is written once (#164).
+                if let table = pages ? PagesLaTeX.splitPile(t) : alignedArray(t) {
+                    out.append(pages ? table : colored(table, t.color))
+                    i += 1
+                    continue
+                }
                 let slots = t.slots.map { latex($0, pages: pages) }
                 if t.kind.isScript {
                     // A script needs a base: none at the start or after another script.
@@ -58,8 +65,9 @@ public enum LaTeXWriter {
                     if i == 0 || prev?.kind.isScript == true { out.append("{}") }
                 }
                 let pagesForm = pages ? PagesLaTeX.template(t, slots) : nil
-                out.append(pagesForm ?? (pages ? nil : alignedArray(t, slots)) ?? templates[t.kind]?(slots)
-                           ?? "{}" + slots.map { "{\($0)}" }.joined())
+                let form = pagesForm ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined()
+                // A script attaches to its base: no group around it; its characters keep their colors.
+                out.append(pages || t.kind.isScript ? form : colored(form, t.color))
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
@@ -71,24 +79,39 @@ public enum LaTeXWriter {
                     // A run of function letters: up to the end of a known name, else to the
                     // last Function-style letter.
                     var name = ""
-                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function {
+                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function, d.color == c.color {
                         name.unicodeScalars.append(d.scalar)
                         i += 1
                         if resolved[i - 1].endsFunction { break }
                     }
-                    out.append(AutoStyle.functionNames.contains(name) ? "\\" + name : "\\mathrm{\(escapeText(name))}")
+                    let fn = AutoStyle.functionNames.contains(name) ? "\\" + name : "\\mathrm{\(escapeText(name))}"
+                    // \mathop keeps the function spacing around the colored group.
+                    out.append(pages || c.color == nil ? fn : "\\mathop{" + colored(fn, c.color) + "}")
                 } else if c.style == .text || c.style == .vectorMatrix {
                     // Explicit Text or Vector-Matrix: one group for the run.
                     let s = c.style!
                     // TokenString: a space after a control word before a letter (\alpha x, #105).
                     var run = TokenString()
-                    while i < slot.items.count, let d = slot.items[i].char, d.style == s, spaces[d.scalar] == nil {
+                    while i < slot.items.count, let d = slot.items[i].char, d.style == s, spaces[d.scalar] == nil,
+                          d.color == c.color {
                         run.append(s == .text ? escapeText(String(Character(d.scalar))) : token(for: d.scalar))
                         i += 1
                     }
-                    out.append(s == .text ? "\\text{\(run.value)}" : "\\mathbf{\(run.value)}")
+                    let group = s == .text ? "\\text{\(run.value)}" : "\\mathbf{\(run.value)}"
+                    out.append(pages ? group : colored(group, c.color))
                 } else {
-                    out.append(embellished(token(for: c.scalar), c.embellishments))
+                    let tok = embellished(token(for: c.scalar), c.embellishments)
+                    if pages || c.color == nil {
+                        out.append(tok)
+                    } else {
+                        // The group would make + and = ordinary: \mathbin / \mathrel keep their spacing.
+                        let g = colored(tok, c.color)
+                        switch resolved[i].mathClass {
+                        case .binary: out.append("\\mathbin{" + g + "}")
+                        case .relation: out.append("\\mathrel{" + g + "}")
+                        default: out.append(g)
+                        }
+                    }
                     i += 1
                 }
             }
@@ -96,21 +119,57 @@ public enum LaTeXWriter {
         return out.value
     }
 
-    /// A pile, or a matrix with a column that is not centered, as an `array` with one
-    /// l / c / r per column, so Format > Align survives (#121). Nil: use the table.
-    static func alignedArray(_ t: Template, _ slots: [String]) -> String? {
+    /// Format > Color (#164): `{\color[RGB]{r,g,b}...}` (xcolor). Pages' equation dialog gets
+    /// no color. No color: the LaTeX as it is.
+    static func colored(_ latex: String, _ color: EquationColor?) -> String {
+        guard let c = color else { return latex }
+        return "{\\color[RGB]{\(c.red),\(c.green),\(c.blue)}" + latex + "}"
+    }
+
+    /// A pile, or a matrix with a column that is not centered or a vertical alignment, as an
+    /// `array` with one l / c / r per column, so Format > Align survives (#121). Align At = / .
+    /// is an `r@{}l` column pair split at the line's split point; Align At Top / Bottom is
+    /// `array[t]` / `array[b]`; partition lines are `|` and `\hline` (dashed and dotted too:
+    /// plain LaTeX has no dashed rule) (#164). Matrix row alignment and equal widths / heights
+    /// have no LaTeX form and are lost. Nil: use the table.
+    static func alignedArray(_ t: Template) -> String? {
         let columns: Int, align: [HAlignment]
         switch t.kind {
         case .pile: columns = 1; align = [t.alignment()]
         case .matrix(_, let c):
             columns = c
             align = (0..<c).map { t.alignment(column: $0) }
-            guard align.contains(where: { $0 != .center }) else { return nil }
+            guard align.contains(where: { $0 != .center }) || t.verticalAlignment != .center
+                    || !t.columnLines.isEmpty || !t.rowLines.isEmpty else { return nil }
         default: return nil
         }
-        let spec = String(align.map { $0 == .left ? "l" : $0 == .right ? "r" : "c" })
-        let rows = stride(from: 0, to: slots.count, by: columns).map { slots[$0..<min($0 + columns, slots.count)].joined(separator: "&") }
-        return "\\begin{array}{\(spec)}" + rows.joined(separator: "\\\\") + "\\end{array}"
+        let spec = align.indices.map { c -> String in
+            let column = switch align[c] {
+            case .left: "l"
+            case .center: "c"
+            case .right: "r"
+            case .equals, .decimal: "r@{}l"
+            }
+            return column + (c < columns - 1 && t.columnLine(c) != .none ? "|" : "")
+        }.joined()
+        let cells = t.slots.indices.map { i in splitCell(t.slots[i], align[i % columns]).joined(separator: "&") }
+        let rows = stride(from: 0, to: cells.count, by: columns).map { cells[$0..<min($0 + columns, cells.count)].joined(separator: "&") }
+        let body = rows.indices.map { r in
+            r == 0 ? rows[r] : "\\\\" + (t.rowLine(r - 1) != .none ? "\\hline " : "") + rows[r]
+        }.joined()
+        let position = t.verticalAlignment == .top ? "[t]" : t.verticalAlignment == .bottom ? "[b]" : ""
+        return "\\begin{array}\(position){\(spec)}" + body + "\\end{array}"
+    }
+
+    /// A cell's LaTeX: one part, or for Align At = / . the parts before and after the split
+    /// point. The second part of an equals split starts with `{}`, so the relation keeps its
+    /// space on the left.
+    static func splitCell(_ slot: Slot, _ a: HAlignment, pages: Bool = false) -> [String] {
+        guard let k = slot.alignmentSplit(for: a) else { return [latex(slot, pages: pages)] }
+        let before = Slot(items: Array(slot.items[..<k]), size: slot.size)
+        let after = Slot(items: Array(slot.items[k...]), size: slot.size)
+        let rest = latex(after, pages: pages)
+        return [latex(before, pages: pages), a == .equals && !rest.isEmpty ? "{}" + rest : rest]
     }
 
     /// LaTeX for one math-mode character.
@@ -216,7 +275,8 @@ public enum LaTeXWriter {
     public static var knownCommands: Set<String> {
         var s: Set<String> = ["frac", "tfrac", "sqrt", "left", "right", "text", "mathbf", "mathrm", "circ",
                               "textbackslash", "textasciicircum", "textasciitilde", "textdagger", "hat",
-                              "scriptscriptstyle", "overline", "overset", "langle", "rangle", "middle"]
+                              "scriptscriptstyle", "overline", "overset", "langle", "rangle", "middle",
+                              "color", "mathbin", "mathrel", "mathop"]
         s.formUnion(m4Commands)
         s.formUnion(AutoStyle.functionNames)
         for t in Array(symbols.values) + Array(greek.values) + Array(spaces.values) {

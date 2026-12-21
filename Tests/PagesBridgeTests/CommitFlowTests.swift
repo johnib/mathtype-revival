@@ -1934,3 +1934,82 @@ private func recordSelectionAtPaste(_ f: Fake) -> () -> [Bool] {
         #expect(atPaste() == [false])
     }
 }
+
+/// #218: a shift the paste took from the text before (the picture's "before" is not 0).
+@MainActor
+private final class InheritedShifter: BaselineShifting {
+    var calls: [Double] = []
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        calls.append(points)
+        return ("3 pt", "\(points) pt")
+    }
+}
+
+/// #218: a fake document "r" + our picture + U+200B where Pages' selection follows the keys:
+/// Cmd+C copies what is selected (the picture, or "r" and the picture), or the U+200B after
+/// a Shift+Right.
+@MainActor
+private func copiesFollowTheSelection(_ f: Fake) {
+    f.onCopy = { [unowned f] in
+        let before = f.keys.sent.dropLast() // the Cmd+C itself
+        if before.last == .shiftRight {
+            pagesCopy(rich: "\u{200B}", plain: "\u{200B}", pdf: nil, to: f.pasteboard)
+        } else if Array(before.suffix(2)) == [.shiftLeft, .shiftLeft] {
+            pagesCopy(rich: "r\u{FFFC}", plain: "r ", pdf: f.lastPasted, to: f.pasteboard)
+        } else {
+            pagesCopy(rich: "\u{FFFC}", plain: " ", pdf: f.lastPasted, to: f.pasteboard)
+        }
+    }
+}
+
+/// #218: another app came to the front right after the picture's Baseline Shift: the picture
+/// was in, on the baseline, selected. The alert said it may not be in, and the next close
+/// took two Shift+Left from there ("r" and the picture), found more than the picture and put
+/// in a second copy. Now the alert says it is in, and the next close selects only the picture
+/// (from where the commit stopped) and replaces it.
+@MainActor
+@Test func aSwitchRightAfterTheShiftSaysTheEquationIsInAndTheRetryReplacesIt() async throws {
+    // Lost at the first Right (the picture selected), at the second (the caret between it and
+    // its U+200B).
+    for (rights, select) in [(0, [KeySender.Key]()), (1, [.shiftLeft])] {
+        let f = Fake()
+        defer { f.pasteboard.releaseGlobally() }
+        let shifter = RecordingShifter(f.selection)
+        f.host.shifter = shifter
+        copiesFollowTheSelection(f)
+        let keys = f.keys
+        f.host.pagesIsFront = { shifter.calls.isEmpty || keys.sent.filter { $0 == .right }.count < rights }
+        var failure: Error?
+        do { try await f.host.commit(pdf("x")) } catch { failure = error }
+        #expect(f.keys.sent == [.paste, .left, .shiftLeft] + Array(repeating: .right, count: rights))
+        let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
+        #expect(alert.message == "The equation is in the document, but not finished.")
+        f.keys.sent.removeAll()
+        f.host.pagesIsFront = { true }
+        try await f.host.commit(pdf("y"))
+        #expect(Array(f.keys.sent.prefix(select.count + 8))
+                == select + [.copy, .right, .shiftRight, .copy, .right, .backspace, .backspace, .paste])
+    }
+}
+
+/// #218: the paste took a shift, and another app came to the front after the U+200B's reset,
+/// with the U+200B selected: Left, then Shift+Left selects the picture on the next close.
+@MainActor
+@Test func aSwitchAfterTheZeroWidthSpacesResetLetsTheRetryReplaceThePicture() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let shifter = InheritedShifter()
+    f.host.shifter = shifter
+    copiesFollowTheSelection(f)
+    f.host.pagesIsFront = { shifter.calls.count < 2 }
+    var failure: Error?
+    do { try await f.host.commit(pdf("x")) } catch { failure = error }
+    #expect(f.keys.sent == [.paste, .left, .shiftLeft, .right, .shiftRight])
+    let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
+    #expect(alert.message == "The equation is in the document, but not finished.")
+    f.keys.sent.removeAll()
+    f.host.pagesIsFront = { true }
+    try? await f.host.commit(pdf("y"))
+    #expect(Array(f.keys.sent.prefix(10))
+            == [.left, .shiftLeft, .copy, .right, .shiftRight, .copy, .right, .backspace, .backspace, .paste])
+}

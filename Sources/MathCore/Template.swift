@@ -154,8 +154,62 @@ public enum OperatorLimits: String, Codable, CaseIterable, Sendable {
 }
 
 /// Horizontal alignment of pile lines and matrix columns.
+/// `equals` and `decimal` are Format > Align At = and Align At . (#164): the lines line up at
+/// their split point (`Slot.alignmentSplit`).
 public enum HAlignment: String, Codable, CaseIterable, Sendable {
-    case left, center, right
+    case left, center, right, equals, decimal
+
+    /// True for Align At = and Align At .: the column splits at a point in each line.
+    public var splits: Bool { self == .equals || self == .decimal }
+}
+
+/// Format > Align At Top / Center / Bottom: what part of a pile or matrix sits on the
+/// baseline of the slot around it (#164). Top: the baseline of the first line; Center: the
+/// middle on the math axis (the default, marked in the menu); Bottom: the baseline of the
+/// last line. Inferred from the 6.x Format menu picture and MathType 7 docs.
+public enum VAlignment: String, Codable, CaseIterable, Sendable {
+    case top, center, bottom
+}
+
+/// Matrix dialog, Row alignment: where each cell sits in its row (#164). Baseline is the
+/// default (DL7 picture).
+public enum RowAlignment: String, Codable, CaseIterable, Sendable {
+    case top, baseline, bottom
+}
+
+/// Matrix dialog: a partition line between two rows or two columns (#164). A click in the
+/// dialog's preview cycles solid -> dashed -> dotted -> none (DL7 picture).
+public enum MatrixLine: String, Codable, CaseIterable, Sendable {
+    case none, solid, dashed, dotted
+
+    /// The next style a click gives.
+    public var next: MatrixLine {
+        switch self {
+        case .none: .solid
+        case .solid: .dashed
+        case .dashed: .dotted
+        case .dotted: .none
+        }
+    }
+}
+
+extension Slot {
+    /// Where a line splits for Align At = (`equals`) or Align At . (`decimal`), as an item index
+    /// in this slot (#164). Equals: before the first relation symbol (=, <, ≤, ≈…) that is not
+    /// inside a template, as MathType's "relation align". Decimal: before the first ".".
+    /// A line without one splits at its end, so it ends at the alignment point (best guess,
+    /// not verified on 6.7h). Nil for the other alignments.
+    public func alignmentSplit(for a: HAlignment) -> Int? {
+        switch a {
+        case .equals:
+            let r = resolved()
+            return items.indices.first { items[$0].char != nil && r[$0].mathClass == .relation } ?? items.count
+        case .decimal:
+            return items.firstIndex { $0.char?.scalar == "." } ?? items.count
+        default:
+            return nil
+        }
+    }
 }
 
 /// The templates. Slot order follows MathType's (MTEF) order and is the Tab order.
@@ -417,12 +471,32 @@ public struct Template: Equatable, Sendable {
     public var slots: [Slot]
     /// Pile: one alignment for all lines. Matrix: one per column. Empty: the default.
     public var alignments: [HAlignment] = []
+    /// Pile and matrix: Format > Align At Top / Center / Bottom.
+    public var verticalAlignment: VAlignment = .center
+    /// Matrix: one per row (Matrix dialog, Row alignment). Empty: all Baseline.
+    public var rowAlignments: [RowAlignment] = []
+    /// Matrix dialog: Equal column widths / Equal row heights (#164).
+    public var equalColumnWidths = false
+    public var equalRowHeights = false
+    /// Matrix partition lines: `columnLines[i]` is between columns i and i+1, `rowLines[i]`
+    /// between rows i and i+1. Empty: no lines (#164).
+    public var columnLines: [MatrixLine] = []
+    public var rowLines: [MatrixLine] = []
+    /// Format > Color of the template's own parts: bars, fences, radical signs, lines (#164).
+    /// Nil: black. The characters in its slots have their own color.
+    public var color: EquationColor?
 
-    public init(kind: TemplateKind, slots: [Slot], alignments: [HAlignment] = []) {
+    public init(kind: TemplateKind, slots: [Slot], alignments: [HAlignment] = [],
+                verticalAlignment: VAlignment = .center, rowAlignments: [RowAlignment] = [],
+                columnLines: [MatrixLine] = [], rowLines: [MatrixLine] = []) {
         precondition(kind.accepts(slotCount: slots.count), "\(kind) cannot have \(slots.count) slots")
         self.kind = kind
         self.slots = slots
         self.alignments = alignments
+        self.verticalAlignment = verticalAlignment
+        self.rowAlignments = rowAlignments
+        self.columnLines = columnLines
+        self.rowLines = rowLines
     }
 
     /// A template with empty slots, sized for a parent slot of size `parent`.
@@ -433,8 +507,10 @@ public struct Template: Equatable, Sendable {
 
     /// A template with the given slot contents, sized for `parent`.
     public init(_ kind: TemplateKind, _ contents: [Slot], in parent: SizeRole = .full,
-                alignments: [HAlignment] = []) {
-        self.init(kind: kind, slots: contents, alignments: alignments)
+                alignments: [HAlignment] = [], verticalAlignment: VAlignment = .center,
+                rowAlignments: [RowAlignment] = []) {
+        self.init(kind: kind, slots: contents, alignments: alignments, verticalAlignment: verticalAlignment,
+                  rowAlignments: rowAlignments)
         let sizes = kind.slotSizes(in: parent, count: slots.count)
         for k in slots.indices { slots[k].resize(to: sizes[k]) }
     }
@@ -445,6 +521,22 @@ public struct Template: Equatable, Sendable {
     public static let defaultPileAlignment = HAlignment.left
     /// Default matrix column alignment (Matrix dialog default: Center).
     public static let defaultColumnAlignment = HAlignment.center
+
+    /// The line after matrix column `i` (none when not set).
+    public func columnLine(_ i: Int) -> MatrixLine { i < columnLines.count ? columnLines[i] : .none }
+    /// The line after matrix row `i` (none when not set).
+    public func rowLine(_ i: Int) -> MatrixLine { i < rowLines.count ? rowLines[i] : .none }
+
+    /// Lines for `n` boundaries, stored as none when all are none.
+    public static func normalized(_ lines: [MatrixLine], count n: Int) -> [MatrixLine] {
+        let out = (0..<max(n, 0)).map { $0 < lines.count ? lines[$0] : .none }
+        return out.allSatisfy { $0 == .none } ? [] : out
+    }
+
+    /// Alignment of matrix row `row` (Baseline when not set).
+    public func rowAlignment(_ row: Int) -> RowAlignment {
+        row < rowAlignments.count ? rowAlignments[row] : .baseline
+    }
 
     /// Alignment of a pile's lines, or of matrix column `column`.
     public func alignment(column: Int = 0) -> HAlignment {
@@ -516,6 +608,7 @@ public struct Template: Equatable, Sendable {
 extension Template: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, slots, open, close, `operator`, limits, bar, accent, arrow, labels, rows, columns, sides, align, scripts
+        case valign, rowAlign, equalColumns, equalRows, columnLines, rowLines, color
     }
 
     public init(from decoder: Decoder) throws {
@@ -558,6 +651,13 @@ extension Template: Codable {
         }
         slots = try c.decode([Slot].self, forKey: .slots)
         alignments = try c.decodeIfPresent([HAlignment].self, forKey: .align) ?? []
+        verticalAlignment = try c.decodeIfPresent(VAlignment.self, forKey: .valign) ?? .center
+        rowAlignments = try c.decodeIfPresent([RowAlignment].self, forKey: .rowAlign) ?? []
+        equalColumnWidths = try c.decodeIfPresent(Bool.self, forKey: .equalColumns) ?? false
+        equalRowHeights = try c.decodeIfPresent(Bool.self, forKey: .equalRows) ?? false
+        columnLines = try c.decodeIfPresent([MatrixLine].self, forKey: .columnLines) ?? []
+        rowLines = try c.decodeIfPresent([MatrixLine].self, forKey: .rowLines) ?? []
+        color = try c.decodeIfPresent(EquationColor.self, forKey: .color)
         guard kind.accepts(slotCount: slots.count) else {
             throw DecodingError.dataCorruptedError(forKey: .slots, in: c,
                                                    debugDescription: "\(name) cannot have \(slots.count) slots")
@@ -589,6 +689,13 @@ extension Template: Codable {
         }
         try c.encode(slots, forKey: .slots)
         if !alignments.isEmpty { try c.encode(alignments, forKey: .align) }
+        if verticalAlignment != .center { try c.encode(verticalAlignment, forKey: .valign) }
+        if !rowAlignments.isEmpty { try c.encode(rowAlignments, forKey: .rowAlign) }
+        if equalColumnWidths { try c.encode(true, forKey: .equalColumns) }
+        if equalRowHeights { try c.encode(true, forKey: .equalRows) }
+        if !columnLines.isEmpty { try c.encode(columnLines, forKey: .columnLines) }
+        if !rowLines.isEmpty { try c.encode(rowLines, forKey: .rowLines) }
+        try c.encodeIfPresent(color, forKey: .color)
     }
 }
 

@@ -30,6 +30,10 @@ public enum EditCommand: Equatable, Sendable {
     case resizeMatrix(rows: Int, columns: Int)
     /// Format > Align: the innermost pile's lines, or the column of the matrix cell.
     case align(HAlignment)
+    /// Format > Align At Top / Center / Bottom: the innermost pile or matrix (#164).
+    case verticalAlign(VAlignment)
+    /// Matrix dialog, Row alignment: every row of the innermost matrix (#164).
+    case setRowAlignment(RowAlignment)
 }
 
 /// Format > Matrix commands (docs/reference/mathtype6-mac-ui.md section 4).
@@ -224,6 +228,15 @@ public struct EditorState: Equatable, Sendable {
             return resizeMatrix(rows: r, columns: c)
         case .align(let a):
             return align(a)
+        case .verticalAlign(let v):
+            return verticalAlign(v)
+        case .setRowAlignment(let r):
+            guard let m = cursorMatrixCell, case .matrix(let rows, _) = m.template.kind else { return false }
+            var t = m.template
+            let all = r == .baseline ? [] : Array(repeating: r, count: rows)
+            guard (0..<rows).map({ t.rowAlignment($0) }) != (0..<rows).map({ _ in r }) else { return false }
+            t.rowAlignments = all
+            equation.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
         }
         return true
     }
@@ -338,6 +351,9 @@ public struct EditorState: Equatable, Sendable {
     private mutating func insertTemplate(_ kind: TemplateKind) {
         let size = currentSlot.size
         var t = Template(kind, in: size)
+        // Typing in a color (Format > Color): the template and what is typed in it take it (#164).
+        let color = selection == nil ? typingAttributes.color : nil
+        t.color = color
         let at: Int
         if let r = selection {
             var first = Slot(items: Array(currentSlot.items[r]))
@@ -359,6 +375,7 @@ public struct EditorState: Equatable, Sendable {
         } else {
             cursor = Cursor(path: base.appending(item: at, slot: 0), index: t.slots[0].items.count)
         }
+        if let color { typingOverride = TypingAttributes(color: color) }
     }
 
     // MARK: Piles
@@ -439,6 +456,21 @@ public struct EditorState: Equatable, Sendable {
         return (r, c)
     }
 
+    /// The innermost pile or matrix around the cursor (Format > Align At Top / Center / Bottom).
+    public var currentPileOrMatrix: Template? {
+        var path = cursor.path
+        while let p = path.parent {
+            if let t = equation.slot(at: p.path)?.items[p.item].template {
+                switch t.kind {
+                case .pile, .matrix: return t
+                default: break
+                }
+            }
+            path = p.path
+        }
+        return nil
+    }
+
     /// The innermost matrix around the cursor: its slot path, item, and the cell holding the cursor.
     private var cursorMatrixCell: (path: SlotPath, item: Int, cell: Int, template: Template)? {
         var path = cursor.path
@@ -458,31 +490,44 @@ public struct EditorState: Equatable, Sendable {
         let size = t.slots[m.cell].size
         var cells = (0..<rows).map { r in Array(t.slots[(r * cols)..<((r + 1) * cols)]) }
         var aligns = (0..<cols).map { t.alignment(column: $0) }
+        var rowAligns = (0..<rows).map { t.rowAlignment($0) }
+        // Partition lines: one per boundary; a new row or column brings a boundary with no line.
+        var rowLines = (0..<(rows - 1)).map { t.rowLine($0) }
+        var colLines = (0..<(cols - 1)).map { t.columnLine($0) }
         var target: (row: Int, col: Int)
         switch edit {
         case .addRowAbove, .addRowBelow:
             let at = edit == .addRowAbove ? row : row + 1
             cells.insert(Array(repeating: Slot(size: size), count: cols), at: at)
+            rowAligns.insert(.baseline, at: at)
+            rowLines.insert(.none, at: min(at, rowLines.count))
             target = (at, col)
         case .addColumnLeft, .addColumnRight:
             let at = edit == .addColumnLeft ? col : col + 1
             for r in cells.indices { cells[r].insert(Slot(size: size), at: at) }
             aligns.insert(Template.defaultColumnAlignment, at: at)
+            colLines.insert(.none, at: min(at, colLines.count))
             target = (row, at)
         case .deleteRow:
             guard rows > 1 else { return false }
             cells.remove(at: row)
+            rowAligns.remove(at: row)
+            rowLines.remove(at: min(row, rowLines.count - 1))
             target = (min(row, rows - 2), col)
         case .deleteColumn:
             guard cols > 1 else { return false }
             for r in cells.indices { cells[r].remove(at: col) }
             aligns.remove(at: col)
+            colLines.remove(at: min(col, colLines.count - 1))
             target = (row, min(col, cols - 2))
         }
         let newCols = cells[0].count
         t.kind = .matrix(rows: cells.count, columns: newCols)
         t.slots = cells.flatMap { $0 }
         t.alignments = aligns.allSatisfy { $0 == Template.defaultColumnAlignment } ? [] : aligns
+        t.rowAlignments = rowAligns.allSatisfy { $0 == .baseline } ? [] : rowAligns
+        t.rowLines = Template.normalized(rowLines, count: cells.count - 1)
+        t.columnLines = Template.normalized(colLines, count: newCols - 1)
         equation.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
         let cell = target.row * newCols + target.col
         anchor = nil
@@ -507,6 +552,12 @@ public struct EditorState: Equatable, Sendable {
         if !t.alignments.isEmpty {
             t.alignments = (0..<columns).map { $0 < t.alignments.count ? t.alignments[$0] : Template.defaultColumnAlignment }
         }
+        if !t.rowAlignments.isEmpty {
+            let r = (0..<rows).map { t.rowAlignment($0) }
+            t.rowAlignments = r.allSatisfy { $0 == .baseline } ? [] : r
+        }
+        t.rowLines = Template.normalized(t.rowLines, count: rows - 1)
+        t.columnLines = Template.normalized(t.columnLines, count: columns - 1)
         equation.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
         let oldRow = m.cell / oldCols, oldCol = m.cell % oldCols
         let cell = min(oldRow, rows - 1) * columns + min(oldCol, columns - 1)
@@ -536,6 +587,25 @@ public struct EditorState: Equatable, Sendable {
                 }
                 equation.modifySlot(at: p.path) { $0.items[p.item] = .template(t) }
                 return true
+            }
+            path = p.path
+        }
+        return false
+    }
+
+    /// Sets the vertical alignment of the innermost pile or matrix around the cursor.
+    private mutating func verticalAlign(_ v: VAlignment) -> Bool {
+        var path = cursor.path
+        while let p = path.parent {
+            if case .template(var t)? = equation.slot(at: p.path)?.items[p.item] {
+                switch t.kind {
+                case .pile, .matrix:
+                    guard t.verticalAlignment != v else { return false }
+                    t.verticalAlignment = v
+                    equation.modifySlot(at: p.path) { $0.items[p.item] = .template(t) }
+                    return true
+                default: break
+                }
             }
             path = p.path
         }

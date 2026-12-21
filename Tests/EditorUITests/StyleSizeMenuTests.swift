@@ -187,7 +187,7 @@ extension StyleSizeMenuTests {
     let v = view("x")
     let t = SizeTable()
     func status() -> String { StatusText.make(state: v.state, zoom: 2, sizes: t) }
-    #expect(status() == "Style: Variable    Size: Full = 12    Zoom: 200%")
+    #expect(status() == "Style: Variable    Size: Full = 12    Zoom: 200%    Color: ■ Black")
     v.perform(.style(.text))
     #expect(status().hasPrefix("Style: Text    Size: Full = 12 "))
     v.applySize(.role(.sub))
@@ -500,6 +500,7 @@ extension StyleSizeMenuTests {
         .strikeThroughThickness: (30, eq(.char(Char("x", embellishments: [.strikeThrough])))),
         .radicalStrokeThickness: (30, root),
         .horizontalFenceGap: (60, eq(t(.parentheses, x))),
+        .matrixLineThickness: (30, eq(.template(Template(kind: .matrix(rows: 1, columns: 2), slots: [x, x], columnLines: [.solid])))),
     ]
     // Every row is wired or marked as not used.
     for dim in SpacingDimension.allCases {

@@ -52,7 +52,7 @@ private func makeView() -> EquationView {
 @Test func statusShowsStyleAndSizeLeftOfCaret() {
     var s = EditorState()
     s.insert(text: "sinx2")
-    #expect(StatusText.make(state: s, zoom: 2) == "Style: Number    Size: Full = 12    Zoom: 200%")
+    #expect(StatusText.make(state: s, zoom: 2) == "Style: Number    Size: Full = 12    Zoom: 200%    Color: ■ Black")
     s.apply(.moveLeft)
     #expect(StatusText.make(state: s, zoom: 2).hasPrefix("Style: Variable "))
     s.apply(.moveLeft)

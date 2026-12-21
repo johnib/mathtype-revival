@@ -271,6 +271,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// from the given values. Nil: cancelled. Tests replace it; the default shows `MatrixDialog`.
     public var matrixPrompt: (MatrixSpec) -> MatrixSpec? = { MatrixDialog.run($0) }
 
+    /// Asks for a color (Format > Color > Other…), starting from the given one (nil: black).
+    /// Nil: cancelled. Tests replace it; the default shows `ColorMenu.run`.
+    public var colorPrompt: (EquationColor?) -> EquationColor? = { ColorMenu.run($0) }
+
     /// Asks for the length of a variable-size row or column (true: row), starting from `length`.
     /// Nil: cancelled. Tests replace it; the default shows `MatrixDialog.runVector`.
     public var vectorLengthPrompt: (_ row: Bool, _ length: Int) -> Int? = {
@@ -326,26 +330,24 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .removeEmbellishments: return perform(EditCommand.removeEmbellishments)
         case .matrixEdit(let e): return perform(EditCommand.matrix(e))
         case .align(let a): return perform(EditCommand.align(a))
+        case .verticalAlign(let v): return perform(EditCommand.verticalAlign(v))
         case .matrixDialog:
             guard let spec = matrixPrompt(MatrixSpec(rows: 2, columns: 2)) else { return false }
             guard perform(.insertTemplate(.matrix(rows: spec.rows, columns: spec.columns))) else { return false }
-            if spec.columnAlignment != Template.defaultColumnAlignment { setMatrixColumnAlignment(spec.columnAlignment) }
+            setMatrixFormat(spec)
             return true
         case .vectorDialog(let row):
             guard let n = vectorLengthPrompt(row, 3) else { return false }
             return perform(.insertTemplate(row ? .matrix(rows: 1, columns: n) : .matrix(rows: n, columns: 1)))
         case .changeMatrix:
             guard let current = state.currentMatrixSize else { NSSound.beep(); return false }
-            let start = MatrixSpec(rows: current.rows, columns: current.columns,
-                                   columnAlignment: currentMatrix?.alignment(column: 0) ?? Template.defaultColumnAlignment)
-            guard let spec = matrixPrompt(start) else { return false }
+            guard let t = currentMatrix, let spec = matrixPrompt(MatrixSpec(t)) else { return false }
             var changed = false
             if (spec.rows, spec.columns) != (current.rows, current.columns) {
                 changed = perform(EditCommand.resizeMatrix(rows: spec.rows, columns: spec.columns))
             }
-            if spec.columnAlignment != start.columnAlignment || hasMixedColumnAlignment {
-                if setMatrixColumnAlignment(spec.columnAlignment) { changed = true }
-            }
+            // Mixed column (or row) alignments become the one the dialog shows.
+            if setMatrixFormat(spec) { changed = true }
             return changed
         default:
             return false
@@ -365,21 +367,23 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// The innermost matrix around the insertion point.
     var currentMatrix: Template? { matrixLocation(in: state.equation, cursor: state.cursor)?.template }
 
-    private var hasMixedColumnAlignment: Bool {
-        guard let t = currentMatrix, case .matrix(_, let cols) = t.kind else { return false }
-        return Set((0..<cols).map { t.alignment(column: $0) }).count > 1
-    }
-
-    /// Sets every column of the innermost matrix to `a` (Matrix dialog), as one undo step.
+    /// Sets the innermost matrix from the Matrix dialog, as one undo step: every column to the
+    /// column alignment, every row to the row alignment, equal widths / heights, partition lines.
     @discardableResult
-    func setMatrixColumnAlignment(_ a: HAlignment) -> Bool {
+    func setMatrixFormat(_ spec: MatrixSpec) -> Bool {
         var s = state
         let ok = s.edit { eq, cursor, _ in
-            guard let m = matrixLocation(in: eq, cursor: cursor), case .matrix(_, let cols) = m.template.kind else { return false }
+            guard let m = matrixLocation(in: eq, cursor: cursor),
+                  case .matrix(let rows, let cols) = m.template.kind else { return false }
             var t = m.template
-            let all = Array(repeating: a, count: cols)
-            guard (0..<cols).map({ t.alignment(column: $0) }) != all else { return false }
-            t.alignments = a == Template.defaultColumnAlignment ? [] : all
+            let a = spec.columnAlignment, r = spec.rowAlignment
+            t.alignments = a == Template.defaultColumnAlignment ? [] : Array(repeating: a, count: cols)
+            t.rowAlignments = r == .baseline ? [] : Array(repeating: r, count: rows)
+            t.equalColumnWidths = spec.equalColumnWidths
+            t.equalRowHeights = spec.equalRowHeights
+            t.columnLines = Template.normalized(spec.columnLines, count: cols - 1)
+            t.rowLines = Template.normalized(spec.rowLines, count: rows - 1)
+            guard t != m.template else { return false }
             return eq.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
         }
         guard ok else { return false }
@@ -392,6 +396,11 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     @objc public func alignLeft(_ sender: Any?) { perform(EditorCommand.align(.left)) }
     @objc public func alignCenter(_ sender: Any?) { perform(EditorCommand.align(.center)) }
     @objc public func alignRight(_ sender: Any?) { perform(EditorCommand.align(.right)) }
+    @objc public func alignAtEquals(_ sender: Any?) { perform(EditorCommand.align(.equals)) }
+    @objc public func alignAtDecimal(_ sender: Any?) { perform(EditorCommand.align(.decimal)) }
+    @objc public func alignAtTop(_ sender: Any?) { perform(EditorCommand.verticalAlign(.top)) }
+    @objc public func alignAtCenter(_ sender: Any?) { perform(EditorCommand.verticalAlign(.center)) }
+    @objc public func alignAtBottom(_ sender: Any?) { perform(EditorCommand.verticalAlign(.bottom)) }
     @objc public func addRowAbove(_ sender: Any?) { perform(EditorCommand.matrixEdit(.addRowAbove)) }
     @objc public func addRowBelow(_ sender: Any?) { perform(EditorCommand.matrixEdit(.addRowBelow)) }
     @objc public func addColumnLeft(_ sender: Any?) { perform(EditorCommand.matrixEdit(.addColumnLeft)) }
@@ -448,10 +457,19 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let ok = validateStyleSize(item) { return ok }
+        if let ok = validateColor(item) { return ok }
         if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
         if let ok = validateEditMenu(item) { return ok }
         if item.action == #selector(undo(_:)) { return state.canUndo }
         if item.action == #selector(redo(_:)) { return state.canRedo }
+        // Align At Top / Center / Bottom: a mark on the current one (Center when outside a pile
+        // or matrix: the default, the diamond in the 6.x menu).
+        let vertical: [Selector: VAlignment] = [#selector(alignAtTop(_:)): .top, #selector(alignAtCenter(_:)): .center,
+                                                #selector(alignAtBottom(_:)): .bottom]
+        if let action = item.action, let v = vertical[action] {
+            item.state = (state.currentPileOrMatrix?.verticalAlignment ?? .center) == v ? .on : .off
+            return true
+        }
         let matrixActions: [Selector] = [#selector(addRowAbove(_:)), #selector(addRowBelow(_:)),
                                          #selector(addColumnLeft(_:)), #selector(addColumnRight(_:)),
                                          #selector(deleteRow(_:)), #selector(deleteColumn(_:)), #selector(changeMatrix(_:))]

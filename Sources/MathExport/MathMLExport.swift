@@ -77,6 +77,12 @@ public enum MathMLWriter {
                 i += 1
                 continue
             case .template(let t):
+                // Piles and aligned matrices write their cells themselves, once each (#164).
+                if let table = alignedTable(t) {
+                    out.append(colored(table, t.color))
+                    i += 1
+                    continue
+                }
                 let slots = t.slots.map { row($0) }
                 if t.kind.isScript {
                     // The script takes the element on its left as its base; a function name
@@ -87,40 +93,41 @@ public enum MathMLWriter {
                     out.append(render(t.kind, base, slots))
                     if apply { out.append(applyFunction) }
                 } else {
-                    out.append(alignedTable(t, slots) ?? render(t.kind, nil, slots))
+                    out.append(colored(render(t.kind, nil, slots), t.color))
                 }
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
                 if style == .function {
                     var name = ""
-                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function {
+                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function, d.color == c.color {
                         name.unicodeScalars.append(d.scalar)
                         i += 1
                         if resolved[i - 1].endsFunction { break }
                     }
-                    out.append("<mi>\(escape(name))</mi>")
+                    out.append(colored("<mi>\(escape(name))</mi>", c.color))
                     out.append(applyFunction)
                 } else if style == .number {
                     var run = ""
-                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .number {
+                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .number, d.color == c.color {
                         run.unicodeScalars.append(d.scalar)
                         i += 1
                     }
-                    out.append("<mn>\(escape(run))</mn>")
+                    out.append(colored("<mn>\(escape(run))</mn>", c.color))
                 } else if let width = spaceWidths[c.scalar] {
                     // MathType spaces are Text style; write them as mspace (#90).
                     out.append("<mspace width=\"\(width)\"/>")
                     i += 1
                 } else if c.style == .text {
                     var run = ""
-                    while i < slot.items.count, let d = slot.items[i].char, d.style == .text, spaceWidths[d.scalar] == nil {
+                    while i < slot.items.count, let d = slot.items[i].char, d.style == .text, spaceWidths[d.scalar] == nil,
+                          d.color == c.color {
                         run.unicodeScalars.append(d.scalar)
                         i += 1
                     }
-                    out.append("<mtext>\(escape(run))</mtext>")
+                    out.append(colored("<mtext>\(escape(run))</mtext>", c.color))
                 } else {
-                    out.append(embellished(element(for: c.scalar, style: style), c.embellishments))
+                    out.append(colored(embellished(element(for: c.scalar, style: style), c.embellishments), c.color))
                     i += 1
                 }
             }
@@ -130,22 +137,64 @@ public enum MathMLWriter {
         return out
     }
 
-    /// A pile, or a matrix with a column that is not centered, as an `<mtable>` with
-    /// `columnalign`, so Format > Align survives (#128). Nil: use the table.
-    static func alignedTable(_ t: Template, _ slots: [String]) -> String? {
+    /// A pile, or a matrix with a column that is not centered or another alignment, as an
+    /// `<mtable>` with `columnalign`, so Format > Align survives (#128). Align At = / . is a
+    /// right / left column pair with no space between, split at the line's split point; Align
+    /// At Top / Bottom is `align="baseline 1"` / `"baseline -1"`; row alignment is `rowalign`
+    /// (#164). Nil: use the table.
+    static func alignedTable(_ t: Template) -> String? {
         let columns: Int, align: [HAlignment]
         switch t.kind {
         case .pile: columns = 1; align = [t.alignment()]
-        case .matrix(_, let c):
+        case .matrix(let r, let c):
             columns = c
             align = (0..<c).map { t.alignment(column: $0) }
-            guard align.contains(where: { $0 != .center }) else { return nil }
+            guard align.contains(where: { $0 != .center }) || t.verticalAlignment != .center
+                    || (0..<r).contains(where: { t.rowAlignment($0) != .baseline })
+                    || !t.columnLines.isEmpty || !t.rowLines.isEmpty || t.equalColumnWidths || t.equalRowHeights
+            else { return nil }
         default: return nil
         }
-        let rows = stride(from: 0, to: slots.count, by: columns).map { start in
-            "<mtr>" + slots[start..<min(start + columns, slots.count)].map { "<mtd>\($0)</mtd>" }.joined() + "</mtr>"
+        // MathML has no dotted line: dotted is dashed.
+        func mathMLLine(_ l: MatrixLine) -> String { l == .solid ? "solid" : l == .none ? "none" : "dashed" }
+        var names: [String] = [], gaps: [String] = [], lines: [String] = []
+        for (c, a) in align.enumerated() {
+            if !names.isEmpty { gaps.append("0.8em"); lines.append(mathMLLine(t.columnLine(c - 1))) }
+            if a.splits { names += ["right", "left"]; gaps.append("0em"); lines.append("none") } else { names.append(a.rawValue) }
         }
-        return "<mtable columnalign=\"\(align.map(\.rawValue).joined(separator: " "))\">" + rows.joined() + "</mtable>"
+        var attrs = ""
+        switch t.verticalAlignment {
+        case .top: attrs += " align=\"baseline 1\""
+        case .bottom: attrs += " align=\"baseline -1\""
+        case .center: break
+        }
+        if align.contains(where: \.splits) { attrs += " columnspacing=\"\(gaps.joined(separator: " "))\"" }
+        if case .matrix(let r, _) = t.kind {
+            if !t.rowAlignments.isEmpty {
+                attrs += " rowalign=\"\((0..<r).map { t.rowAlignment($0).rawValue }.joined(separator: " "))\""
+            }
+            if !t.columnLines.isEmpty { attrs += " columnlines=\"\(lines.joined(separator: " "))\"" }
+            if !t.rowLines.isEmpty {
+                attrs += " rowlines=\"\((0..<(r - 1)).map { mathMLLine(t.rowLine($0)) }.joined(separator: " "))\""
+            }
+            if t.equalRowHeights { attrs += " equalrows=\"true\"" }
+            if t.equalColumnWidths { attrs += " equalcolumns=\"true\"" }
+        }
+        let cells = t.slots.indices.map { i -> String in
+            let a = align[i % columns], slot = t.slots[i]
+            guard let k = slot.alignmentSplit(for: a) else { return "<mtd>\(row(slot))</mtd>" }
+            let before = Slot(items: Array(slot.items[..<k]), size: slot.size)
+            let after = Slot(items: Array(slot.items[k...]), size: slot.size)
+            return "<mtd>\(row(before))</mtd><mtd>\(row(after))</mtd>"
+        }
+        let rows = stride(from: 0, to: cells.count, by: columns).map { "<mtr>" + cells[$0..<min($0 + columns, cells.count)].joined() + "</mtr>" }
+        return "<mtable columnalign=\"\(names.joined(separator: " "))\"\(attrs)>" + rows.joined() + "</mtable>"
+    }
+
+    /// Format > Color (#164): `mathcolor` on the element's first tag. No color: as it is.
+    static func colored(_ node: String, _ color: EquationColor?) -> String {
+        guard let color, node.hasPrefix("<"), let end = node.firstIndex(where: { $0 == ">" || $0 == "/" }) else { return node }
+        return String(node[..<end]) + " mathcolor=\"\(color.hex)\"" + String(node[end...])
     }
 
     static func render(_ kind: TemplateKind, _ base: String?, _ slots: [String]) -> String {

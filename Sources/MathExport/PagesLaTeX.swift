@@ -39,6 +39,14 @@ public enum PagesLaTeX {
         ("smallni", "\u{220D}"), ("vysmblkcircle", "\u{2219}"),
     ]
 
+    /// A pile aligned at = or . as `aligned`, split at each line's split point (#164), or nil.
+    /// Pages has no array[t]: Align At Top / Bottom is lost.
+    static func splitPile(_ t: Template) -> String? {
+        guard case .pile = t.kind, t.alignment().splits else { return nil }
+        let lines = t.slots.map { LaTeXWriter.splitCell($0, t.alignment(), pages: true).joined(separator: "&") }
+        return "\\begin{aligned}" + lines.joined(separator: "\\\\") + "\\end{aligned}"
+    }
+
     /// Templates Pages needs in another form, or nil for the normal one.
     static func template(_ t: Template, _ s: [String]) -> String? {
         switch t.kind {
@@ -48,6 +56,7 @@ public enum PagesLaTeX {
             case .left: return "\\begin{aligned}" + s.map { "&" + $0 }.joined(separator: "\\\\") + "\\end{aligned}"
             case .right: return "\\begin{aligned}" + s.map { $0 + "&" }.joined(separator: "\\\\") + "\\end{aligned}"
             case .center: return "\\begin{matrix}" + s.joined(separator: "\\\\") + "\\end{matrix}"
+            case .equals, .decimal: return nil // splitPile
             }
         case .box(let sides):
             // No \boxed, \fbox or array: lines from \overline, \underline and one-sided fences.

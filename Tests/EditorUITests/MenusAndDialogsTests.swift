@@ -266,7 +266,7 @@ private final class MatrixAnswer: WindowPresenter {
 @MainActor
 @Test func matrixDialogHasColumnAlignment() throws {
     let d = MatrixDialog(MatrixSpec(rows: 3, columns: 2))
-    #expect(d.alignmentPopup.itemTitles == ["Left", "Center", "Right"])
+    #expect(d.alignmentPopup.itemTitles == ["Left", "Center", "Right", "At =", "At ."])
     #expect(d.alignmentPopup.titleOfSelectedItem == "Center")
     #expect(d.spec == MatrixSpec(rows: 3, columns: 2, columnAlignment: .center))
     d.alignmentPopup.selectItem(withTitle: "Right")
@@ -348,4 +348,72 @@ extension MenusAndDialogsTests {
     #expect(tabs[2].accessibilityPerformPress())
     #expect(EditorWindowController(settings: EditorSettings(defaults: settings.defaults)).paletteToolbar?.selectedTab == 2)
 }
+}
+
+/// #164: the Matrix dialog's At = / At . column alignment and its row alignment reach the matrix.
+@MainActor
+@Test func matrixDialogHasRowAlignmentAndAlignAt() throws {
+    let d = MatrixDialog(MatrixSpec(rows: 2, columns: 2))
+    #expect(d.rowAlignmentPopup.itemTitles == ["Top", "Baseline", "Bottom"])
+    #expect(d.rowAlignmentPopup.titleOfSelectedItem == "Baseline")
+    d.rowAlignmentPopup.selectItem(withTitle: "Bottom")
+    d.alignmentPopup.selectItem(withTitle: "At .")
+    #expect(d.spec == MatrixSpec(rows: 2, columns: 2, columnAlignment: .decimal, rowAlignment: .bottom))
+    #expect(MatrixDialog(MatrixSpec(rows: 1, columns: 1, rowAlignment: .top)).rowAlignmentPopup.titleOfSelectedItem == "Top")
+
+    let v = EquationView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    v.matrixPrompt = { _ in MatrixSpec(rows: 2, columns: 2, columnAlignment: .equals, rowAlignment: .top) }
+    #expect(v.perform(EditorCommand.matrixDialog))
+    let m = try #require(v.state.equation.root.items.first?.template)
+    #expect(m.alignments == [.equals, .equals] && m.rowAlignments == [.top, .top])
+    // Change Matrix starts from the row alignment; only a row change is a change.
+    var asked: MatrixSpec?
+    v.matrixPrompt = { asked = $0; return MatrixSpec(rows: 2, columns: 2, columnAlignment: .equals, rowAlignment: .bottom) }
+    #expect(v.perform(EditorCommand.changeMatrix))
+    #expect(asked?.rowAlignment == .top)
+    #expect(v.state.equation.root.items.first?.template?.rowAlignments == [.bottom, .bottom])
+    v.matrixPrompt = { _ in MatrixSpec(rows: 2, columns: 2, columnAlignment: .center, rowAlignment: .baseline) }
+    #expect(v.perform(EditorCommand.changeMatrix))
+    #expect(v.state.equation.root.items.first?.template?.rowAlignments == [], "the default is stored as none")
+}
+
+/// #164: Equal column widths / row heights and partition lines in the Matrix dialog.
+@MainActor
+@Test func matrixDialogSetsEqualSizesAndPartitionLines() throws {
+    let d = MatrixDialog(MatrixSpec(rows: 2, columns: 3))
+    #expect(d.equalColumnsCheckbox.title == "Equal column widths" && d.equalRowsCheckbox.title == "Equal row heights")
+    #expect(d.clearLinesButton.title == "Clear all lines")
+    let preview = d.linesPreview
+    preview.frame = NSRect(x: 0, y: 0, width: 120, height: 80)
+    // Columns are 40 wide, rows 40 tall: x = 40 is the first column boundary, y = 40 the row one.
+    #expect(preview.click(at: NSPoint(x: 41, y: 10)))
+    #expect(preview.columnLines == [.solid, .none])
+    preview.click(at: NSPoint(x: 39, y: 70))
+    #expect(preview.columnLines == [.dashed, .none], "a second click: the next style")
+    #expect(preview.click(at: NSPoint(x: 100, y: 41)))
+    #expect(preview.rowLines == [.solid])
+    #expect(!preview.click(at: NSPoint(x: 20, y: 20)), "inside a cell: no boundary")
+    d.equalColumnsCheckbox.state = .on
+    #expect(d.spec == MatrixSpec(rows: 2, columns: 3, equalColumnWidths: true, columnLines: [.dashed, .none], rowLines: [.solid]))
+    // Fewer columns drop the lines that are gone.
+    d.columnsField.stringValue = "2"
+    d.sizeChanged()
+    #expect(d.spec?.columnLines == [.dashed])
+    d.clearLinesButton.performClick(nil)
+    #expect(d.spec?.columnLines == [] && d.spec?.rowLines == [])
+
+    // The view applies them as one undo step; Change Matrix starts from them.
+    let v = EquationView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    let spec = MatrixSpec(rows: 2, columns: 2, equalColumnWidths: true, equalRowHeights: true,
+                          columnLines: [.dotted], rowLines: [.solid])
+    v.matrixPrompt = { _ in spec }
+    #expect(v.perform(EditorCommand.matrixDialog))
+    let m = try #require(v.state.equation.root.items.first?.template)
+    #expect(m.equalColumnWidths && m.equalRowHeights && m.columnLines == [.dotted] && m.rowLines == [.solid])
+    var asked: MatrixSpec?
+    v.matrixPrompt = { asked = $0; return MatrixSpec(rows: 2, columns: 2) }
+    #expect(v.perform(EditorCommand.changeMatrix))
+    #expect(asked == spec)
+    let cleared = try #require(v.state.equation.root.items.first?.template)
+    #expect(!cleared.equalColumnWidths && cleared.columnLines.isEmpty && cleared.rowLines.isEmpty)
 }

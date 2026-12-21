@@ -14,11 +14,15 @@ public struct GlyphRun: @unchecked Sendable {
     public var advance: Double
     public var ascent: Double
     public var descent: Double
+    /// Format > Color (#164). Nil: the drawing color (black).
+    public var color: EquationColor?
 }
 
 /// A filled rectangle: fraction bars and radical overbars.
 public struct Rule: Equatable, Sendable {
     public var rect: CGRect
+    /// Format > Color (#164). Nil: the drawing color (black).
+    public var color: EquationColor?
 }
 
 /// A stretchy glyph from the MATH table (fence, radical), drawn at `origin`.
@@ -29,6 +33,8 @@ public struct StretchedGlyph: @unchecked Sendable {
     public var origin: CGPoint
     /// Ink bounds at `origin`.
     public var bounds: CGRect
+    /// Format > Color (#164). Nil: the drawing color (black).
+    public var color: EquationColor?
 }
 
 /// A straight stroke: the bar of a diagonal fraction.
@@ -36,6 +42,8 @@ public struct Stroke: Equatable, Sendable {
     public var from: CGPoint
     public var to: CGPoint
     public var width: Double
+    /// Format > Color (#164). Nil: the drawing color (black).
+    public var color: EquationColor?
 }
 
 /// Where a slot sits in the layout. All values in layout points, y up.
@@ -195,6 +203,7 @@ public struct LinearLayout: Sendable {
             case .char(let ch):
                 let r = resolved[i]
                 var cp = charPiece(ch, style: r.style, points: sizes.points(for: ch, in: slot.size))
+                cp.colorize(ch.color, runs: true)
                 // |f: an italic letter whose ink reaches left of its box moves clear of a fence or
                 // bar on its left (#171).
                 if i > 0, !cp.ink.isNull, cp.ink.minX < 0, r.style == .variable || r.style == .lcGreek,
@@ -221,6 +230,7 @@ public struct LinearLayout: Sendable {
                     ? inkOfItem(slot.items[i + 1], resolved[i + 1], path: path, item: i + 1, slotSize: slot.size) : nil
                 var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base, nextInk: next,
                                         baseItalic: italic)
+                tp.colorize(t.color, runs: false)
                 tp.translate(dx: x, dy: 0)
                 itemInk.append(tp.ink)
                 piece.ink = piece.ink.union(tp.ink)
@@ -285,7 +295,7 @@ public struct LinearLayout: Sendable {
         case .diagonalFraction, .reducedDiagonalFraction:
             return diagonalFraction(num: slots[0], den: slots[1], c: c)
         case .slashFraction:
-            return slashFraction(num: slots[0], den: slots[1], slotSize: slotSize)
+            return slashFraction(num: slots[0], den: slots[1], slotSize: slotSize, color: t.color)
         case .superscript, .subscript, .subSuperscript:
             return scripts(t.kind, slots, c: c, baseInk: baseInk ?? .zero, italic: baseItalic)
         case .squareRoot:
@@ -339,7 +349,8 @@ public struct LinearLayout: Sendable {
         return p
     }
 
-    private func slashFraction(num: Piece, den: Piece, slotSize: SizeRole) -> Piece {
+    /// `color`: the template's Format > Color, for the slash (a run, which `colorize` leaves to the characters).
+    private func slashFraction(num: Piece, den: Piece, slotSize: SizeRole, color: EquationColor? = nil) -> Piece {
         var num = num, den = den
         let points = sizes.points(slotSize)
         let font = fonts.font(for: .text, points: points)
@@ -350,7 +361,7 @@ public struct LinearLayout: Sendable {
         var p = Piece()
         let slashX = num.width + gap
         p.runs.append(GlyphRun(line: line, font: font, style: .text, x: slashX, advance: advance,
-                               ascent: Double(a), descent: Double(d)))
+                               ascent: Double(a), descent: Double(d), color: color))
         p.ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds).offsetBy(dx: slashX, dy: 0)
         p.ascent = Double(a)
         p.descent = Double(d)
@@ -616,6 +627,16 @@ struct Piece {
     var ascent = 0.0
     var descent = 0.0
     var ink = CGRect.null
+
+    /// Gives `color` to the parts that have none: the runs too when `runs` is true. A colored
+    /// character colors its glyph and its marks; a colored template its own lines and glyphs (#164).
+    mutating func colorize(_ color: EquationColor?, runs colorRuns: Bool) {
+        guard let color else { return }
+        if colorRuns { for i in runs.indices where runs[i].color == nil { runs[i].color = color } }
+        for i in rules.indices where rules[i].color == nil { rules[i].color = color }
+        for i in glyphs.indices where glyphs[i].color == nil { glyphs[i].color = color }
+        for i in strokes.indices where strokes[i].color == nil { strokes[i].color = color }
+    }
 
     mutating func translate(dx: Double, dy: Double) {
         for i in runs.indices { runs[i].x += dx; runs[i].y += dy }

@@ -38,7 +38,7 @@ private func zoomMenu(_ main: NSMenu) throws -> NSMenu {
     c.bindMenuTargets(in: menu)
     c.window?.makeFirstResponder(c.equationView)
     #expect(c.equationView.zoom == 2)
-    #expect(c.statusLabel.stringValue.hasSuffix("Zoom: 200%"))
+    #expect(c.statusLabel.stringValue.contains("Zoom: 200%    Color:"))
     for (key, percent) in [("4", 400), ("1", 100), ("8", 800), ("2", 200)] {
         let e = Keys.digit(Character(key), .command)
         // The equation view leaves Cmd+digit to the menu (only Cmd+9 is a template).
@@ -73,7 +73,7 @@ private func zoomMenu(_ main: NSMenu) throws -> NSMenu {
     let next = EditorWindowController(settings: again)
     #expect(next.equationView.zoom == 4)
     #expect(next.ruler?.zoom == 4)
-    #expect(next.statusLabel.stringValue.hasSuffix("Zoom: 400%"))
+    #expect(next.statusLabel.stringValue.contains("Zoom: 400%    Color:"))
     // A value out of range in the defaults is not used.
     settings.defaults.set(50.0, forKey: EditorSettings.zoomKey)
     #expect(EditorSettings(defaults: settings.defaults).zoom == EditorSettings.defaultZoom)
@@ -97,7 +97,7 @@ private func zoomMenu(_ main: NSMenu) throws -> NSMenu {
     d.pressOK()
     #expect(c.openDialog == nil)
     #expect(c.equationView.zoom == 3)
-    #expect(c.statusLabel.stringValue.hasSuffix("Zoom: 300%"))
+    #expect(c.statusLabel.stringValue.contains("Zoom: 300%    Color:"))
     #expect(c.settings.zoom == 3)
 }
 }

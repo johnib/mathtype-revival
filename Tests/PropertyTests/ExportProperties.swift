@@ -171,7 +171,15 @@ func latexProblems(_ s: String, expectedAmpersands: Int) -> String? {
 }
 
 extension HAlignment {
-    var latexColumn: Character { self == .left ? "l" : self == .right ? "r" : "c" }
+    /// The array column spec: Align At = / . is a split column pair (#164).
+    var latexColumn: String {
+        switch self {
+        case .left: "l"
+        case .center: "c"
+        case .right: "r"
+        case .equals, .decimal: "r@{}l"
+        }
+    }
 }
 
 /// Checks that a string is well-formed XML.
@@ -192,9 +200,13 @@ final class XMLCheck: NSObject, XMLParserDelegate {
 func latexIsBalancedAndEscaped(chunk: Int) {
     checkProperty("LaTeX", seeds: Seeds.chunk(chunk, of: Seeds.chunks.count), known: KnownIssues.latex) { eq in
         let out = LaTeXWriter.latex(eq)
+        // Cell breaks, plus one per line of each Align At = / . column (#164).
         let cells = eq.allTemplates.reduce(0) { n, t in
-            if case .matrix(let r, let c) = t.kind { return n + r * (c - 1) }
-            return n
+            switch t.kind {
+            case .matrix(let r, let c): return n + r * (c - 1) + r * (0..<c).filter { t.alignment(column: $0).splits }.count
+            case .pile: return n + (t.alignment().splits ? t.slots.count : 0)
+            default: return n
+            }
         }
         if let p = latexProblems(out, expectedAmpersands: cells) { return "\(p) in: \(out)" }
         // Column alignments survive (#121): a matrix with a non-centered column and every
@@ -204,12 +216,15 @@ func latexIsBalancedAndEscaped(chunk: Int) {
             switch t.kind {
             case .matrix(_, let c):
                 let a = (0..<c).map { t.alignment(column: $0) }
-                guard a.contains(where: { $0 != .center }) else { continue }
-                spec = String(a.map { $0.latexColumn })
-            case .pile: spec = String(t.alignment().latexColumn)
+                guard a.contains(where: { $0 != .center }) || t.verticalAlignment != .center
+                        || !t.columnLines.isEmpty || !t.rowLines.isEmpty else { continue }
+                spec = a.indices.map { a[$0].latexColumn + ($0 < c - 1 && t.columnLine($0) != .none ? "|" : "") }.joined()
+            case .pile: spec = t.alignment().latexColumn
             default: continue
             }
-            if !out.contains("\\begin{array}{\(spec)}") { return "no \\begin{array}{\(spec)} for \(t.kind) in: \(out)" }
+            let position = t.verticalAlignment == .top ? "[t]" : t.verticalAlignment == .bottom ? "[b]" : ""
+            let begin = "\\begin{array}\(position){\(spec)}"
+            if !out.contains(begin) { return "no \(begin) for \(t.kind) in: \(out)" }
         }
         return nil
     }
@@ -224,13 +239,18 @@ func mathMLIsWellFormedXML(chunk: Int) {
         for t in eq.allTemplates {
             let names: [HAlignment]
             switch t.kind {
-            case .matrix(_, let c):
+            case .matrix(let r, let c):
                 names = (0..<c).map { t.alignment(column: $0) }
-                guard names.contains(where: { $0 != .center }) else { continue }
+                guard names.contains(where: { $0 != .center }) || t.verticalAlignment != .center
+                        || (0..<r).contains(where: { t.rowAlignment($0) != .baseline })
+                        || !t.columnLines.isEmpty || !t.rowLines.isEmpty || t.equalColumnWidths || t.equalRowHeights
+                else { continue }
             case .pile: names = [t.alignment()]
             default: continue
             }
-            let attr = "<mtable columnalign=\"\(names.map(\.rawValue).joined(separator: " "))\">"
+            // Align At = / . is a right / left column pair (#164).
+            let columns = names.flatMap { $0.splits ? ["right", "left"] : [$0.rawValue] }
+            let attr = "<mtable columnalign=\"\(columns.joined(separator: " "))\""
             if !out.contains(attr) { return "no \(attr) for \(t.kind) in: \(out)" }
         }
         return nil

@@ -262,3 +262,81 @@ private func m4Settings(_ name: String = #function) -> EditorSettings {
         #expect(v.state.equation.linearText == text, "\(id)")
     }
 }
+
+/// #164: Format > Align At = / . and Align At Top / Center / Bottom, in the 6.x menu order.
+@MainActor
+@Test func formatMenuHasAlignAtItemsInThe6xOrder() throws {
+    let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
+    let titles = format.items.map { $0.isSeparatorItem ? "-" : $0.title }
+    let expected = ["Align Left", "Align Center", "Align Right", "Align At =", "Align At .", "-",
+                    "Align At Top", "Align At Center", "Align At Bottom", "-", "Color", "Matrix"]
+    #expect(Array(titles.prefix(expected.count)) == expected)
+
+    let (_, v) = editor()
+    type(v, "a=b")
+    v.perform(EditCommand.newLine)
+    type(v, "cc=d")
+    func item(_ title: String) throws -> NSMenuItem { try #require(format.item(withTitle: title)) }
+    // Center has the mark: the default.
+    #expect(v.validateMenuItem(try item("Align At Center")))
+    #expect(try item("Align At Center").state == .on && item("Align At Top").state == .off)
+    v.alignAtEquals(nil)
+    #expect(v.state.equation.root.items[0].template?.alignment() == .equals)
+    v.alignAtDecimal(nil)
+    #expect(v.state.equation.root.items[0].template?.alignment() == .decimal)
+    v.alignAtTop(nil)
+    #expect(v.state.equation.root.items[0].template?.verticalAlignment == .top)
+    _ = v.validateMenuItem(try item("Align At Top"))
+    _ = v.validateMenuItem(try item("Align At Center"))
+    #expect(try item("Align At Top").state == .on && item("Align At Center").state == .off)
+    v.alignAtBottom(nil)
+    #expect(v.state.equation.root.items[0].template?.verticalAlignment == .bottom)
+    v.alignAtCenter(nil)
+    #expect(v.state.equation.root.items[0].template?.verticalAlignment == .center)
+    // The menu items reach the view through the controller when the window is not key (#67).
+    #expect(EditorWindowController.viewActions.contains(#selector(EquationView.alignAtTop(_:))))
+    #expect(EditorWindowController.viewActions.contains(#selector(EquationView.alignAtEquals(_:))))
+}
+
+/// #164: Format > Color: the basic colors and Other…, with a mark on the current color, and
+/// the status bar's Color area.
+@MainActor
+@Test func formatColorMenuColorsTheSelectionAndTheNextCharacters() throws {
+    let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
+    let color = try #require(format.item(withTitle: "Color")?.submenu)
+    #expect(color.items.map { $0.isSeparatorItem ? "-" : $0.title }
+            == ["Black", "Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "-", "Other…"])
+    // Color comes after Align At Bottom and before Matrix, as in the 6.x menu.
+    let titles = format.items.map(\.title)
+    #expect(titles.firstIndex(of: "Color")! > titles.firstIndex(of: "Align At Bottom")!)
+    #expect(titles.firstIndex(of: "Color")! < titles.firstIndex(of: "Matrix")!)
+    #expect(EditorWindowController.viewActions.contains(#selector(EquationView.setColorFromMenu(_:))))
+
+    let (c, v) = editor()
+    func item(_ t: String) -> NSMenuItem { color.item(withTitle: t)! }
+    _ = v.validateMenuItem(item("Black"))
+    #expect(item("Black").state == .on)
+    #expect(c.statusText.hasSuffix("Color: ■ Black"))
+    v.setColorFromMenu(item("Red"))
+    type(v, "x")
+    let red = EquationColor(red: 255, green: 0, blue: 0)
+    #expect(v.state.equation.root.items[0].char?.color == red)
+    _ = v.validateMenuItem(item("Red"))
+    _ = v.validateMenuItem(item("Black"))
+    #expect(item("Red").state == .on && item("Black").state == .off)
+    #expect(c.statusText.hasSuffix("Color: ■ Red"))
+    // Other…: the prompt starts from the current color; its answer colors the selection.
+    var asked: EquationColor??
+    v.colorPrompt = { asked = $0; return EquationColor(red: 1, green: 2, blue: 3) }
+    v.selectAll(nil)
+    v.otherColor(nil)
+    #expect(asked == .some(red))
+    #expect(v.state.equation.root.items[0].char?.color == EquationColor(red: 1, green: 2, blue: 3))
+    #expect(c.statusText.hasSuffix("Color: ■ #010203"))
+    // The swatch is drawn in the color.
+    c.updateStatus()
+    let s = c.statusLabel.attributedStringValue
+    let i = (s.string as NSString).range(of: StatusText.swatch).location
+    let swatch = s.attribute(.foregroundColor, at: i, effectiveRange: nil) as? NSColor
+    #expect(swatch.map { ColorMenu.rgb($0) } == EquationColor(red: 1, green: 2, blue: 3))
+}
