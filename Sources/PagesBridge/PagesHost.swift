@@ -95,7 +95,7 @@ public final class PagesHost: EquationHost {
             try? keys.send(.right)
             target = .lastInsert
             lastInsertPDF = pdf.data
-            throw error
+            throw PagesBridgeError.insertedButNotFinished("its baseline could not be set (\(error))")
         }
         try keys.send(.right)
         target = .lastInsert
@@ -103,8 +103,13 @@ public final class PagesHost: EquationHost {
         // The caret takes the attributes of the picture before it: set the shift back to 0
         // for the text typed next (#31).
         try await Task.sleep(for: .milliseconds(50))
-        let r = try shifter.apply(points: 0, pid: app.processIdentifier)
-        log?("baseline shift at the caret: \(r.before) -> \(r.after)")
+        do {
+            let r = try shifter.apply(points: 0, pid: app.processIdentifier)
+            log?("baseline shift at the caret: \(r.before) -> \(r.after)")
+        } catch {
+            throw PagesBridgeError.insertedButNotFinished(
+                "the baseline after it could not be reset; text typed next may sit too low (\(error))")
+        }
     }
 
     /// The editor closed with an empty equation: delete our picture, as MathType deletes an

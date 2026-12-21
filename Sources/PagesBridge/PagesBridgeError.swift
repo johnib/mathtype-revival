@@ -15,6 +15,8 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
     case valueMismatch(expected: String, actual: String)
     case selectionNotOnlyEquation
     case selectionChanged
+    /// The picture is in the document, but a later step failed (the baseline).
+    case insertedButNotFinished(String)
 
     public var description: String {
         switch self {
@@ -30,6 +32,7 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
         case .axCall(let w, let e): "\(w) -> AXError \(e.rawValue)"
         case .valueMismatch(let e, let a): "field reads \(a), expected \(e)"
         case .selectionNotOnlyEquation: "the selection has more than the equation in it"
+        case .insertedButNotFinished(let w): "the equation is in the document, but \(w)"
         case .selectionChanged:
             "the equation is no longer selected in Pages; nothing was deleted. Close again to put it in at the caret"
         }

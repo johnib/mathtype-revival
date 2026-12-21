@@ -362,3 +362,35 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     try await f.host.removeEquation()
     #expect(f.keys.sent == [.copy])
 }
+
+/// A Baseline Shift that fails on the n-th call.
+private struct FailingShifter: BaselineShifting {
+    let failOn: Int
+    let calls: Counter
+    final class Counter { var n = 0 }
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        calls.n += 1
+        if calls.n == failOn { throw PagesBridgeError.axTimeout("More Text Options popover") }
+        return ("0 pt", "0 pt")
+    }
+}
+
+/// #99: the picture went in, then a Baseline Shift step failed (the user typed and closed the
+/// popover). The error must say the equation is in, not that it could not be put in.
+@MainActor
+@Test func failureAfterThePasteSaysTheEquationIsIn() async throws {
+    for step in [1, 2] {
+        let f = Fake()
+        defer { f.pasteboard.releaseGlobally() }
+        f.host.shifter = FailingShifter(failOn: step, calls: .init())
+        await #expect(throws: PagesBridgeError.self) {
+            do { try await f.host.commit(pdf("x")) } catch {
+                guard case PagesBridgeError.insertedButNotFinished = error else {
+                    Issue.record("step \(step): \(error)"); throw error
+                }
+                throw error
+            }
+        }
+        #expect(f.host.target == .lastInsert)
+    }
+}
