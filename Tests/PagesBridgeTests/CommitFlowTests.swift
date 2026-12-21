@@ -2118,10 +2118,57 @@ private final class MenuShifter: BaselineShifting {
     defer { f.pasteboard.releaseGlobally() }
     let keys = f.keys
     f.host.pagesIsFront = { keys.sent != [.paste, .shiftLeft, .shiftLeft] }
-    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: true)) { try await f.host.commit(pdf("x")) }
+    var failure: Error?
+    do { try await f.host.commit(pdf("x")) } catch { failure = error }
+    // The selection after the paste was seen: the picture is in (#242).
+    #expect(failure.map { if case PagesBridgeError.insertedButNotFinished = $0 { true } else { false } } == true)
     #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft])
     f.keys.sent.removeAll()
     f.host.pagesIsFront = { true }
     try await f.host.commit(pdf("y"))
     #expect(Array(f.keys.sent.prefix(8)) == [.right, .shiftLeft, .shiftLeft, .copy, .right, .backspace, .backspace, .paste])
+}
+
+/// #242: once the selection after the paste is seen, Pages has handled the paste (it handles
+/// keys in order): the picture is in. Another app in front right after the reset (Use
+/// Default) said it may not be in, and that closing again puts it in at the caret; the next
+/// close replaces it.
+@MainActor
+@Test func aSwitchAfterTheResetSaysTheEquationIsIn() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let shifter = RecordingShifter(f.selection)
+    f.host.shifter = shifter
+    f.host.pagesIsFront = { shifter.calls.isEmpty } // lost right after the reset (Use Default)
+    var failure: Error?
+    do { try await f.host.commit(pdf("x")) } catch { failure = error }
+    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft])
+    #expect(shifter.calls.map(\.points) == [0])
+    #expect(f.host.target == .lastInsert)
+    let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
+    #expect(alert.message == "The equation is in the document, but not finished.")
+}
+
+/// #242: Pages did not handle the Shift+Left after the reset in time. The first selection
+/// after the paste was seen, so the picture is in: not "may not be in".
+@MainActor
+@Test func aSlowSelectAfterTheResetSaysTheEquationIsIn() async throws {
+    final class StuckAfterReset: BaselineShifting {
+        let selection: FakeSelection
+        init(_ selection: FakeSelection) { self.selection = selection }
+        func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) { ("0 pt", "0 pt") }
+        func reset(pid: pid_t) throws -> String {
+            MainActor.assumeIsolated { selection.stuck = .shiftLeft }
+            return "Use Default"
+        }
+    }
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.shifter = StuckAfterReset(f.selection)
+    var failure: Error?
+    do { try await f.host.commit(pdf("x")) } catch { failure = error }
+    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft, .right, .left, .shiftLeft])
+    #expect(f.host.target == .lastInsert)
+    let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
+    #expect(alert.message == "The equation is in the document, but not finished.")
 }
