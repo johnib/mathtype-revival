@@ -263,6 +263,12 @@ the editor draws it as a minus and the exports write it as one.
   can see, the third removes it. The app sets the baseline with Format > Font > Baseline: Use
   Default first, to clear any shift the equation took from the text before it, then Lower.
   Pages records each as its own edit, and the app cannot group them.
+- In a right-to-left paragraph (Hebrew, Arabic), a Latin letter typed right after an equation
+  is drawn over the equation; Hebrew text typed there is placed correctly. The text itself is in
+  the right order. Pages draws it so when a zero-width space follows a picture, the same with a
+  picture pasted by hand, without this app. The app needs the zero-width space (see the next
+  item), and no other invisible character avoids it: Pages draws the same overlap with U+200D
+  and U+FEFF, and removes U+2060 and U+200F (#398).
 - An invisible zero-width space follows each equation. It keeps text typed after the equation
   on the line's baseline. Moving past the equation with the arrow keys takes one extra press.
 - Text typed directly after an equation, in the gap before its invisible marker, takes the
