@@ -4,7 +4,7 @@ import Testing
 
 // #283: the Debug menu shows in debug builds, or when the hidden defaults key is set.
 
-@Test(.ownDefaults) func debugMenuShowsOnlyInDebugBuildsOrWithTheKey() {
+@Test(.noVisibleWindows, .ownDefaults) func debugMenuShowsOnlyInDebugBuildsOrWithTheKey() {
     let d = testDefaults("debugMenu")
     #expect(!DebugMenu.isShown(debugBuild: false, defaults: d), "a release build has no Debug menu")
     #expect(DebugMenu.isShown(debugBuild: true, defaults: d))

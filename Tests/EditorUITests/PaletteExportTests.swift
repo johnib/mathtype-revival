@@ -32,7 +32,7 @@ private var toolbarChars: [Char] {
 }
 
 /// #128: every toolbar character exports to ASCII LaTeX (pdfLaTeX takes no raw Unicode).
-@Test func everyToolbarCharacterExportsASCIILaTeX() {
+@Test(.noVisibleWindows) func everyToolbarCharacterExportsASCIILaTeX() {
     var seen = Set<String>()
     for c in toolbarChars {
         let out = LaTeXWriter.latex(Equation(root: Slot(items: [.char(c)])))

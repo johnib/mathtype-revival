@@ -28,7 +28,14 @@ private func withPresenter<T>(_ p: WindowPresenter, _ body: () -> T) -> T {
 /// #248: the Colors panel takes no typing while the alert is modal, so the alert has its own
 /// "#RRGGBB" field; and the Colors panel closes with the alert.
 @MainActor
-@Test func otherColorTakesATypedHexAndClosesTheColorsPanel() throws {
+@Test(.noVisibleWindows) func otherColorTakesATypedHexAndClosesTheColorsPanel() throws {
+    // The test orders the shared Colors panel in, as a click on the well does: keep it off
+    // every screen and invisible, so the test shows nothing (#339).
+    let colors = NSColorPanel.shared
+    let savedFrame = colors.frame, savedAlpha = colors.alphaValue
+    colors.alphaValue = 0
+    colors.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
+    defer { colors.orderOut(nil); colors.setFrame(savedFrame, display: false); colors.alphaValue = savedAlpha }
     var dialog: OtherColorDialog?
     let typed = withPresenter(Answer { alert in
         dialog = OtherColorDialog.current
@@ -56,7 +63,7 @@ private func withPresenter<T>(_ p: WindowPresenter, _ body: () -> T) -> T {
 
 /// #252: "Equal column widths" fits its cell.
 @MainActor
-@Test func matrixDialogCheckboxesAreNotCutOff() throws {
+@Test(.noVisibleWindows) func matrixDialogCheckboxesAreNotCutOff() throws {
     let d = MatrixDialog(MatrixSpec(rows: 2, columns: 2))
     let grid = try #require(d.alert.accessoryView)
     grid.layoutSubtreeIfNeeded()
@@ -68,7 +75,7 @@ private func withPresenter<T>(_ p: WindowPresenter, _ body: () -> T) -> T {
 
 /// #253: the alerts carry the app icon, as the Matrix dialog does.
 @MainActor
-@Test func alertsCarryTheAppIcon() {
+@Test(.noVisibleWindows) func alertsCarryTheAppIcon() {
     let icon = StatusIcon.appIcon(pointSize: 64).tiffRepresentation
     #expect(OtherColorDialog(start: nil).alert.icon?.tiffRepresentation == icon)
     #expect(AppAlert.make().icon?.tiffRepresentation == icon)

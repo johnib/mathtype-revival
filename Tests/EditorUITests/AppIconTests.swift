@@ -7,7 +7,7 @@ import Testing
 // radical over an empty slot, no text (the name is open in #274) and no MathType artwork.
 
 @MainActor
-@Test func iconsetHasEverySizeIconutilNeeds() throws {
+@Test(.noVisibleWindows) func iconsetHasEverySizeIconutilNeeds() throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "AppIcon-\(UUID().uuidString).iconset")
     defer { try? FileManager.default.removeItem(at: dir) }
     try AppIconWriter.writeIconset(to: dir)
@@ -26,7 +26,7 @@ import Testing
 
 /// The icon must be the same drawing as the Dock and alert icon.
 @MainActor
-@Test func iconsetIsTheAppIconDrawing() throws {
+@Test(.noVisibleWindows) func iconsetIsTheAppIconDrawing() throws {
     let png = try #require(AppIconWriter.png(pixels: 64))
     let rep = try #require(NSBitmapImageRep(data: png))
     let directPNG = try #require(AppIconWriter.png(pixels: 64, image: StatusIcon.appIcon(pointSize: 64)))

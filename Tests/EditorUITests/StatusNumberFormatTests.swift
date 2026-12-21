@@ -4,7 +4,7 @@ import Testing
 
 // #297: the status bar writes point sizes in the user's number format.
 
-@Test func statusBarPointSizesFollowTheLocale() {
+@Test(.noVisibleWindows) func statusBarPointSizesFollowTheLocale() {
     let us = Locale(identifier: "en_US"), de = Locale(identifier: "de_DE")
     #expect(StatusText.format(10.5, locale: us) == "10.5")
     #expect(StatusText.format(10.5, locale: de) == "10,5", "German decimal comma")
