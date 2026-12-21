@@ -526,3 +526,56 @@ private struct FailingShifter: BaselineShifting {
     left.keyboardSetUnicodeString(stringLength: 1, unicodeString: [0xF702])
     #expect(HeldKey(left).text == nil)
 }
+
+@MainActor
+private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) throws -> CGEvent {
+    let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
+                                 virtualKey: CGKeyCode(code), keyDown: true))
+    e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
+    e.flags = flags
+    return e
+}
+
+/// #113: Cmd+Z or Cmd+S typed during a commit were typed again into Pages after it (undoing
+/// our insert, or saving). Shortcuts are dropped, with one beep; text keys still go in.
+@MainActor
+@Test func heldShortcutsAreDroppedWithABeep() throws {
+    let hold = KeyboardHold()
+    var beeps = 0
+    var replayed: [HeldKey] = []
+    hold.beep = { beeps += 1 }
+    hold.replay = { replayed = $0 }
+    hold.take(try keyDown(kVK_ANSI_A, "a"))
+    hold.take(try keyDown(kVK_ANSI_Z, "z", .maskCommand))
+    hold.take(try keyDown(kVK_ANSI_S, "s", .maskControl))
+    hold.take(try keyDown(kVK_ANSI_B, "b"))
+    hold.release()
+    #expect(replayed.map(\.text) == ["a", "b"])
+    #expect(beeps == 1)
+    // Nothing dropped: no beep.
+    hold.take(try keyDown(kVK_ANSI_C, "c"))
+    hold.release()
+    #expect(beeps == 1)
+}
+
+/// #113: a dead key (Option+E, then E: é on the US layout) came back without the accent.
+/// The held keys go through the layout's dead-key state, so they come back composed.
+@MainActor
+@Test func heldDeadKeysComeBackComposed() throws {
+    guard let layout = HeldKey.currentLayout() else { return } // no keyboard layout (CI)
+    guard HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: [], layout: layout) == "e" else { return } // not US
+    let hold = KeyboardHold()
+    var replayed: [HeldKey] = []
+    hold.replay = { replayed = $0 }
+    hold.use(layout: layout)
+    hold.take(try keyDown(kVK_ANSI_X, "x"))
+    hold.take(try keyDown(kVK_ANSI_E, "\u{B4}", .maskAlternate)) // dead acute
+    hold.take(try keyDown(kVK_ANSI_E, "e"))
+    hold.release()
+    #expect(replayed.map(\.text) == ["x", "\u{E9}"])
+    // A dead key left at the end comes back as the accent itself.
+    hold.use(layout: layout)
+    hold.take(try keyDown(kVK_ANSI_E, "\u{B4}", .maskAlternate))
+    hold.release()
+    #expect(replayed.map(\.text) == ["\u{B4}"])
+}

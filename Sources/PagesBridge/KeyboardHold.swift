@@ -1,4 +1,5 @@
 import Carbon.HIToolbox
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -25,7 +26,7 @@ public enum OwnEvents {
 /// A key the user pressed while the keyboard was held.
 public struct HeldKey: Equatable, Sendable {
     /// The characters it typed; nil for keys that type none (arrows, Delete, Return) and for
-    /// shortcuts (Cmd or Control), which go in again as the same key and modifiers.
+    /// shortcuts (Cmd or Control), which the hold drops (#113).
     public var text: String?
     public var keyCode: CGKeyCode
     public var flags: UInt64
@@ -49,9 +50,13 @@ public struct HeldKey: Equatable, Sendable {
         let s = layout.flatMap { Self.translate(code, flags: e.flags, layout: $0) }
             ?? String(utf16CodeUnits: chars, count: n)
         let shortcut = !e.flags.intersection([.maskCommand, .maskControl]).isEmpty
-        let printable = !s.isEmpty && s.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }
-        self.init(text: shortcut || !printable ? nil : s,
+        self.init(text: shortcut || !Self.isPrintable(s) ? nil : s,
                   keyCode: code, flags: e.flags.rawValue)
+    }
+
+    /// Text, not a control key (Return, Delete) or a function key (arrows: U+F700...).
+    static func isPrintable(_ s: String) -> Bool {
+        !s.isEmpty && s.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }
     }
 
     /// The current keyboard layout (main thread).
@@ -62,22 +67,31 @@ public struct HeldKey: Equatable, Sendable {
         return Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue() as Data
     }
 
-    /// The characters `code` types on `layout` with `flags`.
+    /// The characters `code` types on `layout` with `flags` (no dead keys).
     static func translate(_ code: CGKeyCode, flags: CGEventFlags, layout: Data) -> String? {
+        var dead: UInt32 = 0
+        return translate(code, flags: flags, layout: layout, deadKeys: false, state: &dead)
+    }
+
+    /// The same with the layout's dead keys: a dead key (Option+E) returns "" and sets
+    /// `state`; the next key gives the composed character (é) and clears it.
+    static func translate(_ code: CGKeyCode, flags: CGEventFlags, layout: Data, deadKeys: Bool,
+                          state dead: inout UInt32) -> String? {
         var mods: UInt32 = 0
         if flags.contains(.maskShift) { mods |= UInt32(shiftKey >> 8) }
         if flags.contains(.maskAlphaShift) { mods |= UInt32(alphaLock >> 8) }
         if flags.contains(.maskAlternate) { mods |= UInt32(optionKey >> 8) }
-        var dead: UInt32 = 0
         var length = 0
         var chars = [UniChar](repeating: 0, count: 8)
+        let options = deadKeys ? OptionBits(0) : OptionBits(kUCKeyTranslateNoDeadKeysBit)
         let status = layout.withUnsafeBytes { raw -> OSStatus in
             guard let base = raw.baseAddress else { return -1 }
             return UCKeyTranslate(base.assumingMemoryBound(to: UCKeyboardLayout.self), code, UInt16(kUCKeyActionDown),
-                                  mods, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                                  mods, UInt32(LMGetKbdType()), options,
                                   &dead, chars.count, &length, &chars)
         }
-        guard status == noErr, length > 0 else { return nil }
+        guard status == noErr else { return nil }
+        if length == 0 { return dead != 0 ? "" : nil }
         return String(utf16CodeUnits: chars, count: length)
     }
 }
@@ -103,8 +117,15 @@ public final class KeyboardHold: @unchecked Sendable {
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
     private var layout: Data?
+    /// A dead key typed while held, waiting for the next key (#113).
+    private var deadKeyState: UInt32 = 0
+    private var deadKeyPending = false
+    /// Shortcuts typed while held: dropped, not typed again (#113).
+    private var droppedShortcuts = 0
     /// Types the held keys again (tests replace it).
     public var replay: @MainActor ([HeldKey]) -> Void = { KeyboardHold.type($0) }
+    /// Says that held shortcuts were dropped (tests replace it).
+    public var beep: @MainActor () -> Void = { NSSound.beep() }
     public private(set) var timeouts = 0
 
     public init() {}
@@ -117,6 +138,9 @@ public final class KeyboardHold: @unchecked Sendable {
         let layout = HeldKey.currentLayout()
         lock.withLock {
             keptKeys = []
+            deadKeyState = 0
+            deadKeyPending = false
+            droppedShortcuts = 0
             self.layout = layout
         }
         let ready = DispatchSemaphore(value: 0)
@@ -158,19 +182,62 @@ public final class KeyboardHold: @unchecked Sendable {
         case .pass: return Unmanaged.passUnretained(event)
         case .drop: return nil
         case .keep:
-            let key = HeldKey(event, layout: lock.withLock { layout })
-            lock.withLock { keptKeys.append(key) }
+            take(event)
             return nil
         }
     }
 
+    /// Keeps one key press of the user's. Cmd and Control shortcuts are dropped: typed again
+    /// after the commit, Cmd+Z would undo our insert and Cmd+S would save (#113). Text goes
+    /// through the layout's dead keys, so Option+E, E comes back as é.
+    func take(_ event: CGEvent) {
+        lock.withLock {
+            if !event.flags.intersection([.maskCommand, .maskControl]).isEmpty {
+                droppedShortcuts += 1
+                return
+            }
+            let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+            guard let layout else {
+                keptKeys.append(HeldKey(event))
+                return
+            }
+            var state = deadKeyState
+            let text = HeldKey.translate(code, flags: event.flags, layout: layout, deadKeys: true, state: &state)
+            deadKeyState = state
+            deadKeyPending = text == ""
+            if deadKeyPending { return } // a dead key: wait for the next key
+            var key = HeldKey(event, layout: layout)
+            if let text, HeldKey.isPrintable(text) { key.text = text }
+            keptKeys.append(key)
+        }
+    }
+
+    /// A dead key left at the end: its accent alone (the layout's dead key + space).
+    private func flushDeadKey() {
+        defer {
+            deadKeyState = 0
+            deadKeyPending = false
+        }
+        guard deadKeyPending, let layout else { return }
+        var state = deadKeyState
+        if let t = HeldKey.translate(CGKeyCode(kVK_Space), flags: [], layout: layout, deadKeys: true, state: &state),
+           !t.isEmpty {
+            keptKeys.append(HeldKey(text: t, keyCode: CGKeyCode(kVK_Space), flags: 0))
+        }
+    }
+
+    /// The keyboard layout for the held keys (hold reads the current one).
+    func use(layout: Data?) { lock.withLock { self.layout = layout } }
+
     @MainActor
     public func release() {
-        let (t, rl, keys) = lock.withLock { () -> (CFMachPort?, CFRunLoop?, [HeldKey]) in
-            let r = (tap, runLoop, keptKeys)
+        let (t, rl, keys, dropped) = lock.withLock { () -> (CFMachPort?, CFRunLoop?, [HeldKey], Int) in
+            flushDeadKey()
+            let r = (tap, runLoop, keptKeys, droppedShortcuts)
             tap = nil
             runLoop = nil
             keptKeys = []
+            droppedShortcuts = 0
             return r
         }
         if let t {
@@ -179,6 +246,7 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         if let rl { CFRunLoopStop(rl) }
         if !keys.isEmpty { replay(keys) }
+        if dropped > 0 { beep() }
     }
 
     /// Text as Unicode strings with no modifiers (exact characters, whatever the modifier
