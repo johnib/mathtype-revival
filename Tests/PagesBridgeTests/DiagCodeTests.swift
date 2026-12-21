@@ -35,6 +35,7 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
     case .equationTextNotTaken: ("equation_text_not_taken", 602)
     case .pdfBuildFailed: ("pdf_build_failed", 701)
     case .payloadDecodeFailed: ("payload_decode_failed", 702)
+    case .fontCheckTimeout: ("font_check_timeout", 801)
     case .unknown: ("unknown", 901)
     }
 }
@@ -54,7 +55,7 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
 /// A code is its name and nothing else: each one comes back from its raw value alone, so no
 /// case carries a value (that could hold user content).
 @Test func noErrorCodeCarriesAValue() {
-    #expect(DiagCode.allCases.count == 27)
+    #expect(DiagCode.allCases.count == 28)
     for c in DiagCode.allCases { #expect(DiagCode(rawValue: c.rawValue) == c) }
     for o in FlowOutcome.allCases { #expect(FlowOutcome(rawValue: o.rawValue) == o) }
     #expect(FlowOutcome.allCases.map(\.rawValue)
@@ -133,7 +134,7 @@ func eachErrorHasItsCodeOutcomeAndTheSameText(_ i: Int) {
 /// Every code a `PagesBridgeError` maps to is in the table, so no case is left out.
 @Test func theTableCoversEveryErrorCode() {
     let pagesCodes: Set<DiagCode> = Set(DiagCode.allCases).subtracting(
-        [.eventTapUnavailable, .pdfBuildFailed, .payloadDecodeFailed, .unknown]) // not PagesBridgeError
+        [.eventTapUnavailable, .pdfBuildFailed, .payloadDecodeFailed, .fontCheckTimeout, .unknown]) // not PagesBridgeError
     #expect(Set(table.map(\.1)) == pagesCodes)
 }
 

@@ -75,6 +75,32 @@ public final class MathFont: @unchecked Sendable {
         }
     }
 
+    /// The launch font check's result (#389).
+    public enum LaunchCheck: Equatable, Sendable {
+        case ok
+        /// STIX Two Math cannot be loaded: what to tell the user.
+        case problem(String)
+        /// No answer within the time limit (the font server did not answer, #381).
+        case timedOut
+    }
+
+    /// The launch font check (#389), off the main thread: loading the font file can ask the font
+    /// server (fontd) over a synchronous call, and one that does not come back (#381) froze the
+    /// launch. `done` runs on the main thread, once: with the check's result, or `.timedOut`
+    /// after `timeLimit` seconds (a late result is then dropped).
+    @MainActor public static func checkAtLaunch(timeLimit: Double = 3,
+                                     check: @escaping @Sendable () -> String? = { problem() },
+                                     done: @escaping @MainActor (LaunchCheck) -> Void) {
+        let once = LaunchCheckOnce(done)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = check().map(LaunchCheck.problem) ?? .ok
+            DispatchQueue.main.async { MainActor.assumeIsolated { once.finish(result) } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeLimit) {
+            MainActor.assumeIsolated { once.finish(.timedOut) }
+        }
+    }
+
     /// What to tell the user when STIX Two Math cannot be loaded from any of `urls`; nil when
     /// it can. The layout needs it for every template, so the app stops with this message.
     public static func problem(at urls: [URL]? = nil) -> String? {
@@ -233,5 +259,17 @@ private final class TableCache: @unchecked Sendable {
             tables[path] = t
             return t
         }
+    }
+}
+
+/// Calls the launch check's `done` the first time only (#389). Used on the main thread.
+@MainActor
+private final class LaunchCheckOnce: Sendable {
+    private var done: ((MathFont.LaunchCheck) -> Void)?
+    init(_ done: @escaping @MainActor (MathFont.LaunchCheck) -> Void) { self.done = done }
+    func finish(_ result: MathFont.LaunchCheck) {
+        guard let done else { return }
+        self.done = nil
+        done(result)
     }
 }
