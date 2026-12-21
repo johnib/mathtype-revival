@@ -228,3 +228,32 @@ private func runInk(_ r: GlyphRun) -> CGRect {
     let fx = engine.layout(Equation(root: Slot(items: chars("fx"))))
     #expect(close(fx.runs[1].x, fx.runs[0].advance))
 }
+
+// #171: δ= was tighter than =x (the slanted δ leans into the relation space), and the tail of
+// f ran into the bar in |f(x)|.
+@Test func italicLetterTakesItsCorrectionBeforeARelation() {
+    let rel = Spacing.standard.relation * 12 / 100
+    for (letter, relation) in [("\u{3B4}", "="), ("\u{3B4}", "\u{21D2}"), ("\u{3B4}", ">"), ("f", "=")] as [(Unicode.Scalar, Unicode.Scalar)] {
+        let r = engine.layout(Slot(items: [.char(Char(letter)), .char(Char(relation)), .char(Char("x"))]))
+        let ic = engine.italicCorrection(Char(letter), style: r.runs[0].style, in: .full)
+        #expect(ic > 0, "\(letter)")
+        #expect(abs(r.runs[1].x - (r.runs[0].advance + ic + rel)) < 1e-9, "\(letter)\(relation)")
+        // The ink gap on the left is at least the relation space, like the ink gap on the right.
+        let leftGap = Double(runInk(r.runs[1]).minX - runInk(r.runs[0]).maxX)
+        #expect(leftGap >= rel - 0.3, "\(letter)\(relation): left ink gap \(leftGap)")
+    }
+}
+
+@Test func italicTailStaysClearOfABarOnItsLeft() throws {
+    // Absolute value template |f|.
+    let t = engine.layout(eq(tpl(.absoluteValue, Slot(text: "f"))))
+    let bars = t.glyphs.sorted { $0.bounds.minX < $1.bounds.minX }
+    let f = runInk(t.runs[0])
+    #expect(Double(f.minX - bars[0].bounds.maxX) > 0.3, "left bar to f \(f.minX - bars[0].bounds.maxX)")
+    #expect(Double(bars[1].bounds.minX - f.maxX) > 0.3, "f to right bar \(bars[1].bounds.minX - f.maxX)")
+    // A typed bar character, and an open fence character, before f.
+    for open in ["|", "("] {
+        let r = engine.layout(Slot(items: Slot(text: open).items + [.char(Char("f"))]))
+        #expect(Double(runInk(r.runs[1]).minX - runInk(r.runs[0]).maxX) > 0.3, "\(open)f")
+    }
+}

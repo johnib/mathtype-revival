@@ -25,7 +25,7 @@ extension LinearLayout {
     /// Scripts before the base, right aligned so they touch it; the shifts are the
     /// right-hand script shifts for the base on the right.
     private func leftScripts(sup: Piece?, sub: Piece?, slotSize: SizeRole, baseInk: CGRect) -> Piece {
-        let c = mathFont(slotSize).constants
+        let c = constants(slotSize)
         let (u, v) = scriptShifts(sup: sup, sub: sub, c: c, baseInk: baseInk)
         let w = max(sup?.width ?? 0, sub?.width ?? 0)
         let lead = c.spaceAfterScript
@@ -43,7 +43,7 @@ extension LinearLayout {
         var dividend = dividend
         let points = sizes.points(slotSize)
         let mf = mathFont(slotSize)
-        let c = mf.constants
+        let c = constants(slotSize)
         let cap = Double(CTFontGetCapHeight(fonts.font(for: .text, points: points)))
         let ink = dividend.ink.isNull ? CGRect(x: 0, y: 0, width: dividend.width, height: cap) : dividend.ink
         let rule = c.radicalRuleThickness
@@ -120,7 +120,7 @@ extension LinearLayout {
     /// the next item, after the big operator gap.
     private func largeOperator(_ l: OperatorLimits, _ slots: [Piece], slotSize: SizeRole) -> Piece {
         let points = sizes.points(slotSize)
-        let c = mathFont(slotSize).constants
+        let c = constants(slotSize)
         var op = slots[0]
         if !op.ink.isNull { op.translate(dx: 0, dy: c.axisHeight - Double(op.ink.midY)) }
         let lower: Piece? = l.hasLower ? slots[1] : nil

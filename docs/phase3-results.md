@@ -11,11 +11,12 @@ Pages, Cmd+E
    └─ no  ─► empty editor
    ▼
 Cmd+W / Cmd+S
-   │  Baseline Shift = 0 at the caret,
    │  RTFD+PDF on the pasteboard, Cmd+V
    │  (picture + U+200B), Left, Shift+Left,
    │  Baseline Shift = -descent,
-   │  Right, Right (after the U+200B)
+   │  Right, Right (after the U+200B);
+   │  if the paste took a shift, the
+   │  U+200B is set to 0 (#149)
    ▼
 picture inline, on the baseline;
 clipboard put back
@@ -43,6 +44,8 @@ clipboard put back
 | Update, caret moved 2 left in Pages, then close (#79) | The new picture went in at the new caret; no letter lost. |
 | Selection: letter + picture, Cmd+E (#78) | Beep, no editor; the text stays. Picture alone: edit again works. |
 | Text typed after an equation later (caret back at the paragraph end), and in the next paragraph (#133) | Was too low: the caret took the picture's shift. Fixed: the U+200B stays after the picture with shift 0 (the caret ends after it), and the caret is reset to 0 before the paste. Checked: " XYZ" after Cmd+Up / Cmd+Down, and "Big: done" in a new paragraph, sit on the baseline. |
+| Text typed between the picture and its U+200B (#147) | Too low: Pages gives typed text the attributes of the character before the caret, and that is the picture with its shift. No structure was found that avoids it. (1) An inline image has no offset: Arrange > Position X/Y is empty and disabled for "Inline with Text". (2) A combining grapheme joiner (U+034F) after the picture makes picture + joiner one character for the caret (no stop between them), but text typed after them still takes the picture's shift, even with the joiner pasted at shift 0. (3) A picture pasted alone stays selected as an object and does not take the caret's shift. (4) Pages ignores a baseline offset in the pasted RTFD (#96). Kept as a known limit (user guide). |
+| A stray shift before the caret spreads into the next equation (#149) | The paste takes the attributes of the character before the caret, not the caret's typing attributes: with text at -7 pt before the caret, the picture came in at -7 pt after Use Default, and also after 0 in the Baseline Shift field. So the reset before the paste did nothing, and the U+200B also came in at -7, then the text after it and the next equation. Changed: no reset before the paste; the picture's shift step reads what the paste brought, and if it is not 0, Right, Shift+Right selects the U+200B and sets 0. Checked with single steps: text typed after then reads 0 pt. No extra step in the common case. |
 | Cmd+Z after an insert (#134) | Was 3 undos (shift, U+200B Backspace, paste). Now 2: undo 1 takes the shift back (the picture moves up), undo 2 removes the picture; Redo twice puts it back on the baseline. The paste and the Baseline Shift are two Pages edits; no way found to group them (Pages ignores a baseline offset in the pasted RTFD: a test picture with NSBaselineOffset -8 sat on the baseline). |
 | Edit again on a clicked picture, Pages just back in front (#132) | Was a floating copy: the Cmd+C check took 1.2-1.3 s and timed out at 1 s. Fixed: up to 3 s, and no paste without an answer. Checked: replaced inline, image count unchanged. The same wait for the check after Update (a second picture went in next to the first before). |
 | Cmd+E in TextEdit | TextEdit keeps it; our editor does not open. |
@@ -114,7 +117,10 @@ result.
 | `\textdagger` | † in `\text{}` |
 | `\begin{array}` (piles, aligned matrix columns) | pile: `aligned` with `&` before (left) or after (right) each line, `matrix` when centered. Matrix: `matrix`, so a column alignment is lost (`\hfill` is rejected) |
 | `\xleftrightarrow` `\xrightleftharpoons` | `\overset{a}{\underset{b}{\longleftrightarrow}}`, same with `\rightleftharpoons` |
-| `\boxed` (and `\fbox`), `\overbracket` `\underbracket`, `\xcancel` `\bcancel` | nothing: the fallback refuses before it touches Pages, and names them (close the editor to insert a picture) |
+| `\boxed` (and `\fbox`) | lines: `\left|\underline{\overline{x}}\right|`, partial boxes with `\left.` / `\right.` (#158, each form measured) |
+| `\hcancel` (horizontal strike, #158) | `\cancel` (in Pages it looks like the up slash) |
+| `\substack` (long arrow over short, #158) | the plain pair `\rightleftarrows` / `\rightleftharpoons` |
+| `\overbracket` `\underbracket`, `\xcancel` `\bcancel` | nothing: the fallback refuses before it touches Pages, and names them (close the editor to insert a picture) |
 
 Taken as is: `\mathbb` `\mathfrak` `\Bbbk` `\oiint` `\ointclockwise` `\cancel` `\xrightarrow`
 `\xleftarrow` `\overset` `\underset` `\mathop` `\begin{matrix}` `\begin{aligned}` `\begin{cases}`
@@ -123,3 +129,6 @@ and the other amssymb symbols.
 Then one equation per palette through the real fallback (`MTR_LIVE_PAGES=1 swift test --filter
 livePagesFallback`): 16 of 19 went in as native equations. Fences, Underbars and overbars, and
 Boxes were refused up front with the message (they hold `\overbracket`, `\xcancel`, `\boxed`).
+
+After #158 (boxes and labeled arrows rewritten, all 20 new forms measured): 17 of 19 palettes go in
+through the fallback; Fences (`\overbracket`) and Underbars and overbars (`\xcancel`, `\bcancel`) are refused.

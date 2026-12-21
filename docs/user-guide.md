@@ -100,7 +100,9 @@ Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for examp
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
 XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column that is not centered, and a
 pile, are written as `\begin{array}{lc}...` (MathML: `<mtable columnalign="left center">`) so
-Format > Align is kept.
+Format > Align is kept. Each palette item has its own LaTeX: a partial box is an array with rules
+(`\begin{array}{|c}\hline x\end{array}`), the horizontal strike is `\hcancel` (hcancel package), ∙
+is `\vysmblkcircle` and • `\bullet`, and a long arrow over a short one is a `\substack`.
 
 On the command line: `mtr latex eq.json` and `mtr mathml eq.json`. Both also read an equation PDF
 made by the app.
@@ -162,3 +164,9 @@ the editor draws it as a minus and the exports write it as one.
   Shift as two edits, and the app cannot group them.
 - An invisible zero-width space follows each equation. It keeps text typed after the equation
   on the line's baseline. Moving past the equation with the arrow keys takes one extra press.
+- Text typed directly after an equation, in the gap before its invisible marker, takes the
+  equation's baseline shift and sits too low. The gap is one Left from after the equation, or
+  where the caret lands after Redo and Right. Move one more step right before you type. Or
+  select the text and choose Format > Font > Baseline > Use Default; if it still sits low, set
+  Baseline Shift to 0 pt in Format > Text > More Text Options. Pages gives typed text the
+  attributes of the character before the caret, and the app cannot change that (#147).
