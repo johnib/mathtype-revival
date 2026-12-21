@@ -1,13 +1,12 @@
 #!/bin/bash
 # Point Casks/mathtype-revival.rb at a GitHub release: sets version, sha256 and asset_id from
-# the release's zip asset (needs gh, logged in). Usage: scripts/cask.sh [tag] (default v<VERSION>
-# from scripts/bundle.sh). Copy the result into the tap repo (docs/install.md, "Releasing").
+# the release's zip asset (needs gh, logged in). Usage: scripts/cask.sh [tag] (default
+# v<version> from scripts/version.sh). Copy the result into the tap repo (docs/install.md, "Releasing").
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-VERSION=$(sed -n 's/^VERSION=\(.*\)$/\1/p' scripts/bundle.sh)
-TAG=${1:-v$VERSION}
+TAG=${1:-v$(scripts/version.sh)}
 VERSION=${TAG#v}
 ZIP="MathTypeRevival-$VERSION.zip"
 CASK=Casks/mathtype-revival.rb
