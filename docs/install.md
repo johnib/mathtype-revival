@@ -76,8 +76,10 @@ The Accessibility entry stays in System Settings; remove it there (the minus but
 
 ## Releasing a new version
 
-1. Set `VERSION` in `scripts/bundle.sh`; commit.
-2. `scripts/release.sh` (builds, signs, zips to `build/MathTypeRevival-<version>.zip` + `.sha256`).
+1. Set `version` in `Sources/MathCore/Version.swift` (the only place), move the
+   `[Unreleased]` notes in `CHANGELOG.md` under the new version; commit.
+2. `scripts/release.sh` (builds the app with `mtr` inside, signs, checks that `mtr --version`
+   agrees, zips to `build/MathTypeRevival-<version>.zip` + `.sha256`).
 3. `gh release create v<version> --prerelease --target <commit> build/MathTypeRevival-<version>.zip build/MathTypeRevival-<version>.zip.sha256`
 4. `scripts/cask.sh v<version>`: writes `version`, `sha256` and `asset_id` into
    `Casks/mathtype-revival.rb` from the uploaded asset. Commit it.
