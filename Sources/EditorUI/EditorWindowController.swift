@@ -118,6 +118,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() { equationView.load(eq) }
+        // Edit Color Menu > Set as default: a new equation types in that color (#234).
+        if equationView.state.equation.root.items.isEmpty, let c = settings.defaultEquationColor { equationView.applyColor(c) }
         settings.onChange = { [weak self] in
             guard let self else { return }
             self.equationView.layoutEngine = self.settings.layout
@@ -193,6 +195,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(savePreferencesForNewEquations(_:)),
         #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)), #selector(loadRecentPreferences(_:)),
         #selector(cutCopyPreferences(_:)), #selector(functionsRecognized(_:)), #selector(workspacePreferences(_:)),
+        #selector(editColorMenu(_:)),
     ])
 
     /// Points the main menu's editor items (Style, Size, Format, Edit, File > Update) at this
@@ -278,7 +281,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The status bar text for the current state.
     public var statusText: String {
         StatusText.make(state: equationView.state, zoom: equationView.zoom, sizes: settings.sizes,
-                        pendingPrefix: equationView.keys.pendingPrefixDescription, functions: settings.functionNames)
+                        pendingPrefix: equationView.keys.pendingPrefixDescription, functions: settings.functionNames,
+                        colorNames: settings.menuColors)
     }
 
     /// The status text, with the Color swatch (■) drawn in the color (#164).
@@ -440,6 +444,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         alert.addButton(withTitle: "OK")
         _ = Presentation.presenter.runModal(alert)
     }
+
+    /// Format > Color > Edit Color Menu… (#234).
+    @objc public func editColorMenu(_ sender: Any?) { present(EditColorMenuDialog(settings: settings)) }
 
     @objc public func functionsRecognized(_ sender: Any?) { present(FunctionsRecognizedDialog(settings: settings)) }
     @objc public func cutCopyPreferences(_ sender: Any?) { present(CutCopyPreferencesDialog(settings: settings)) }

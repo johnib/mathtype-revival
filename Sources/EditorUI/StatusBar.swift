@@ -7,11 +7,15 @@ public enum StatusText {
     /// slot), or the style the Style menu set for the next characters. Size: the
     /// size name and its points, as MathType shows it ("Size: Full = 12", #43).
     public static func make(state: EditorState, zoom: CGFloat, sizes: SizeTable = SizeTable(),
-                            pendingPrefix: String? = nil, functions: [String] = AutoStyle.functionNames) -> String {
-        AutoStyle.$recognized.withValue(functions) { text(state: state, zoom: zoom, sizes: sizes, pendingPrefix: pendingPrefix) }
+                            pendingPrefix: String? = nil, functions: [String] = AutoStyle.functionNames,
+                            colorNames: [MenuColor]? = nil) -> String {
+        AutoStyle.$recognized.withValue(functions) {
+            text(state: state, zoom: zoom, sizes: sizes, pendingPrefix: pendingPrefix, colorNames: colorNames)
+        }
     }
 
-    static func text(state: EditorState, zoom: CGFloat, sizes: SizeTable, pendingPrefix: String?) -> String {
+    static func text(state: EditorState, zoom: CGFloat, sizes: SizeTable, pendingPrefix: String?,
+                     colorNames: [MenuColor]?) -> String {
         let slot = state.currentSlot
         let i = state.cursor.index
         let left = i == 0 ? nil : slot.items[i - 1].char
@@ -34,7 +38,7 @@ public enum StatusText {
         let size = "\(name) = \(format(sizes.points(for: probe, in: slot.size)))"
         // Color: the swatch, then the name (Mixed for a selection of more than one color) (#164).
         let colors = state.currentColors
-        let color = colors.count == 1 ? ColorMenu.name(colors.first!) : "Mixed"
+        let color = colors.count == 1 ? ColorMenu.name(colors.first!, in: colorNames) : "Mixed"
         let text = "Style: \(style)    Size: \(size)    Zoom: \(Int((zoom * 100).rounded()))%    Color: \(swatch) \(color)"
         return pendingPrefix.map { text + "    \($0)" } ?? text
     }
