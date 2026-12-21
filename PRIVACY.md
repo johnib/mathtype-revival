@@ -66,6 +66,7 @@ back afterwards.
 | A diagnostics record of the app's recent runs: status lines, flow steps, times, outcomes and error codes (the same closed text as the log; 1 MB, at most two files) | `~/Library/Logs/MathType Revival/diagnostics.jsonl` |
 | Crash and hang reports that macOS (MetricKit) gives the app, the last 20 | `~/Library/Application Support/com.example.mathtyperevival/Diagnostics/metrickit/` |
 | The date of the first launch (for the install age range below) | The preferences file |
+| The last version launched, the last day the app was used (UTC), and which error codes were reported on which day (at most 100) | The preferences file |
 
 None of these leave your Mac by themselves. Help > Copy Diagnostics shows the diagnostics text
 before you copy it anywhere.
@@ -106,14 +107,16 @@ code.
 
 | Event | What it is | Recorded by this version (not sent) |
 |---|---|---|
-| `mtr.app.install` | First launch of an install. | not yet |
-| `mtr.app.update` | First launch after an update. | not yet |
-| `mtr.app.launch` | A launch. | not yet |
-| `mtr.app.active_day` | The first launch on a calendar day. | not yet |
-| `mtr.permission` | Accessibility permission changed. | not yet |
-| `mtr.hotkey` | Cmd+E registration result. | not yet |
+| `mtr.app.install` | The first launch (no version stored before). | yes |
+| `mtr.app.update` | The first launch of a new version. | yes |
+| `mtr.app.launch` | A launch. | yes |
+| `mtr.app.active_day` | The first use on a UTC day (at launch, at activation, and hourly while the app runs). | yes |
+| `mtr.app.second_instance` | A second copy of the app handed over to this one. | not yet |
+| `mtr.permission.ax` | The Accessibility permission: its state at launch, the alert, Open System Settings, granted later. | yes |
+| `mtr.hotkey.register_failed` | Cmd+E could not be set up (another app holds it). | yes |
+| `mtr.keyhold.tap_unavailable` | The keyboard event tap could not be made. | yes |
 | `mtr.feature.use` | An editor feature was used. | not yet |
-| `mtr.error` | A failed flow, rate-limited. | not yet |
+| `mtr.error` | An error outside a flow, once per code and source per UTC day. | yes |
 | `mtr.crash` | A crash from MetricKit. | yes |
 | `mtr.hang` | A hang from MetricKit. | yes |
 | `mtr.stall` | The main thread did not answer for more than 1 s. | yes |

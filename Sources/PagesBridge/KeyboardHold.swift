@@ -335,6 +335,8 @@ public final class KeyboardHold: @unchecked Sendable {
                 CFRunLoopRun()
             } else {
                 KeyboardHold.setTapState(.unavailable)
+                // No tap: the hold cannot keep keys. A fault in the log and an error report (#318).
+                Lifecycle.shared.tapUnavailable()
                 ready.signal()
             }
         }

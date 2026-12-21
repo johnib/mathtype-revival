@@ -13,8 +13,14 @@ public enum TelemetryEvent: String, CaseIterable, Sendable {
     case appUpdate = "mtr.app.update"
     case appLaunch = "mtr.app.launch"
     case appActiveDay = "mtr.app.active_day"
-    case permission = "mtr.permission"
-    case hotKey = "mtr.hotkey"
+    /// A second copy of the app handed over to this one (#318).
+    case appSecondInstance = "mtr.app.second_instance"
+    /// The Accessibility permission: its state, the alert, Settings, granted later (#318).
+    case permissionAX = "mtr.permission.ax"
+    /// Cmd+E could not be registered (#318).
+    case hotkeyRegisterFailed = "mtr.hotkey.register_failed"
+    /// The keyboard event tap could not be made (#318).
+    case keyholdTapUnavailable = "mtr.keyhold.tap_unavailable"
     case featureUse = "mtr.feature.use"
     case error = "mtr.error"
     case crash = "mtr.crash"
@@ -81,8 +87,16 @@ public enum TelemetryAttribute: String, CaseIterable, Sendable {
     case menuLookupFailed = "mtr.menu_lookup.failed"
     case frontApp = "mtr.front_app"
     case feature = "mtr.feature"
-    case permissionState = "mtr.permission.state"
-    case previousVersion = "mtr.update.previous_version"
+    // Lifecycle, permission and errors outside a flow (#318).
+    case updateFromVersion = "mtr.update.from_version"
+    case launchMs = "mtr.launch.ms"
+    case hotkeyOK = "mtr.hotkey.ok"
+    case axChange = "mtr.ax.change"
+    case axTrigger = "mtr.ax.trigger"
+    case axGrantedAfter = "mtr.ax.granted_after"
+    case osStatus = "mtr.os_status"
+    case errorSource = "mtr.error.source"
+    case severity = "mtr.severity"
     case frames = "mtr.crash.frames"
     // The native insert and the alerts (#321).
     case nativeUnsupportedCount = "mtr.native.unsupported_count"

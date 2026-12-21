@@ -21,6 +21,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var lastErrorReference: String?
     /// Sends the reports that waited for a connection (#371), at launch and every 30 minutes.
     private var reportRetry: Timer?
+    /// The hourly check for a new UTC day (#318).
+    private var activeDayTimer: Timer?
+
+    /// From the process start to now, for `mtr.launch.ms` (#318).
+    static func millisecondsSinceProcessStart() -> Int {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return 0 }
+        let start = info.kp_proc.p_starttime
+        let started = Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000
+        return max(0, Int((Date().timeIntervalSince1970 - started) * 1_000))
+    }
     /// Help, Report a Bug, Copy Diagnostics (#282, #328, #371).
     private lazy var support = SupportActions(inputs: { [weak self] in self?.diagnosticsInputs() ?? Self.emptyInputs })
     /// The app that was in front when the editor opened; Close and Return goes back to it.
@@ -165,12 +178,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         gate.onError = { [weak self] error in
             let code = (error as? PagesBridgeError)?.code ?? .hotKeyRegistration
             Diag.log(.hotkey, .error, "hot key registration failed (\(code.reference))")
+            if case PagesBridgeError.hotKeyRegistration(let status)? = error as? PagesBridgeError {
+                Lifecycle.shared.hotkeyRegisterFailed(osStatus: Int(status)) // #318
+            }
             self?.showHotKeyFailure(reference: code.reference)
         }
         gate.start()
         hotKey = gate
         if let error = gate.lastError { Diag.log(.hotkey, .error, "hot key: \(error)") }
         Diag.log(.app, .notice, "Accessibility: \(AccessibilityPermission.isGranted ? "granted" : "not granted")")
+        // Install, update, launch, the Accessibility state and the day's first use (#318). The
+        // app runs for days: an hourly check records each new UTC day.
+        Lifecycle.shared.launch(version: BuildInfo.current.version, launchMs: Self.millisecondsSinceProcessStart(),
+                                axGranted: AccessibilityPermission.isGranted, hotkeyOK: gate.lastError == nil,
+                                fastInsert: Self.fastInsert)
+        activeDayTimer = Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true) { _ in Lifecycle.shared.activeDay() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                                               queue: .main) { _ in
+            Lifecycle.shared.axChecked(granted: AccessibilityPermission.isGranted)
+            Lifecycle.shared.activeDay()
+        }
         // The first run: a welcome once, then a word if Pages is not installed (#293).
         DispatchQueue.main.async { [weak self] in self?.showFirstRunMessages() }
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
@@ -698,6 +725,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// `flow`: a refused open (the alert is a child of it); `trace`/`alert`: a failed commit's.
     private func showAccessibilityAlert(flow: Span? = nil, trace: TraceID? = nil, alert span: Span? = nil) {
         let span = span ?? flow?.child(.alert)
+        // A refused open (Cmd+E or the menu) or a failed commit (#318).
+        Lifecycle.shared.axAlertShown(trigger: flow != nil ? .hotkey : .commit)
         let line = ErrorReference.line(code: .noAccessibilityPermission, trace: trace ?? flow?.traceID)
         span?.set(.alertShown, .bool(true))
         Diag.log(.app, .notice, "alert shown: " + line)
@@ -715,7 +744,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         present(alert, on: editor) { r in
             span?.set(.alertAction, .token(r == .alertFirstButtonReturn ? AlertAction.openSettings : .cancel))
             span?.end()
-            if r == .alertFirstButtonReturn { AccessibilityPermission.openSettings() }
+            if r == .alertFirstButtonReturn {
+                Lifecycle.shared.axSettingsOpened()
+                AccessibilityPermission.openSettings()
+            }
         }
     }
 
