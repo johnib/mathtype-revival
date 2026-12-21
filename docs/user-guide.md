@@ -181,9 +181,11 @@ the editor draws it as a minus and the exports write it as one.
 - Only Pages gets Cmd+E. Other apps keep their own Cmd+E. In other apps, choose New Equation in
   the menu bar icon, then Edit > Copy and paste.
 - The app cannot edit a native Pages equation (the fallback).
-- Cmd+Z in Pages takes two steps to remove an inserted equation: the first undoes its baseline
-  (the equation moves up), the second removes it. Pages records the paste and the Baseline
-  Shift as two edits, and the app cannot group them.
+- Cmd+Z in Pages takes three steps to remove an inserted equation: the first undoes its
+  baseline (the equation moves up), the second ("Undo Default Script") changes nothing you
+  can see, the third removes it. The app sets the baseline with Format > Font > Baseline: Use
+  Default first, to clear any shift the equation took from the text before it, then Lower.
+  Pages records each as its own edit, and the app cannot group them.
 - An invisible zero-width space follows each equation. It keeps text typed after the equation
   on the line's baseline. Moving past the equation with the arrow keys takes one extra press.
 - Text typed directly after an equation, in the gap before its invisible marker, takes the
