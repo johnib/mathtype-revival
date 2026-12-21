@@ -11,6 +11,19 @@ public enum Pages {
     public static var running: NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
     }
+
+    /// The version of the Pages at `bundleURL` (numbers only), for the traces (#319).
+    public static func version(at bundleURL: URL?) -> AppVersion? {
+        guard let url = bundleURL,
+              let s = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        else { return nil }
+        return AppVersion(s)
+    }
+
+    /// The App Store Pages, or the Creator Studio one ("Pages Creator Studio.app").
+    public static func variant(at bundleURL: URL?) -> PagesVariant {
+        bundleURL?.lastPathComponent.localizedCaseInsensitiveContains("Creator Studio") == true ? .creatorStudio : .pages
+    }
 }
 
 /// The editor's host for Pages. Needs Accessibility permission (key events and AX).
@@ -761,6 +774,29 @@ public final class PagesHost: EquationHost {
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
                                      copyTimeout: TimeInterval = 3.0,
                                      selectionTimeout: TimeInterval = 0.6) async throws -> PagesHost? {
+        // What the read found goes on its span, `mtr.edit_again.read` (#319): a token, never
+        // the selection itself.
+        let span = Flow.current
+        do {
+            let host = try await readSelection(in: app, keys: keys, pasteboard: pb, selection: selection,
+                                               isTrusted: isTrusted, copyTimeout: copyTimeout,
+                                               selectionTimeout: selectionTimeout)
+            span?.set(.selectionState, .token(host.map { h in
+                h.selectionUnknown ? SelectionState.unknownBusy : h.target == .object ? .object : .text
+            } ?? SelectionState.none))
+            return host
+        } catch PagesBridgeError.selectionNotOnlyEquation {
+            span?.set(.selectionState, .token(SelectionState.mixed))
+            throw PagesBridgeError.selectionNotOnlyEquation
+        } catch {
+            span?.set(.selectionState, .token(SelectionState.error))
+            throw error
+        }
+    }
+
+    private static func readSelection(in app: NSRunningApplication, keys: any KeySending, pasteboard pb: NSPasteboard,
+                                      selection: any SelectionReading, isTrusted: Bool, copyTimeout: TimeInterval,
+                                      selectionTimeout: TimeInterval) async throws -> PagesHost? {
         guard isTrusted else { throw PagesBridgeError.noAccessibilityPermission }
         // Edit > Copy off: a plain caret, a new equation at once (no Cmd+C, no wait). With a
         // selection, Cmd+C may take a while if Pages is still busy with the keys that made it
