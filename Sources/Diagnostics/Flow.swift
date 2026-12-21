@@ -96,6 +96,7 @@ public final class Span: @unchecked Sendable {
     /// The name as a log field: a token of a closed enum.
     let field: DiagValue
     let sink: any FlowSink
+    private let file = Diag.currentFile
     private let startDate = Date()
     private let start = ContinuousClock.now
     private let signpost: OSSignpostIntervalState
@@ -180,8 +181,10 @@ public final class Span: @unchecked Sendable {
         }
         guard first else { return false }
         Flow.signposter.endInterval(signpostName, signpost)
-        sink.record(SpanRecord(name: name, traceID: traceID, spanID: spanID, parentID: parentID, start: startDate,
-                               duration: ContinuousClock.now - start, outcome: outcome, error: error))
+        let record = SpanRecord(name: name, traceID: traceID, spanID: spanID, parentID: parentID, start: startDate,
+                                duration: ContinuousClock.now - start, outcome: outcome, error: error)
+        sink.record(record)
+        file?.record(record)
         return true
     }
 }

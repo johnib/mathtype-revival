@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let editAgain = EditAgainGate()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The local record of this run and the one before (#312): never sent anywhere.
+        Diag.file = DiagnosticsFile(folder: DiagnosticsFile.logsFolder(appName: AppInfo.name))
         // A second copy hands over to the running one and quits (#47).
         if let other = SingleInstance.otherInstance() {
             Diag.log(.app, .notice, "already running (pid \(other.processIdentifier)): hand over and quit")

@@ -68,6 +68,26 @@ import Testing
     #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
 }
 
+/// #312: the local diagnostics file gets only what `Diag.log` (its message, checked above)
+/// and the flows (closed names, IDs, codes) give it: nothing else in the sources writes to it.
+@Test func onlyTheLogAndTheFlowsWriteTheDiagnosticsFile() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    var writers: [String] = []
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics"] {
+        guard let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir),
+                                                         includingPropertiesForKeys: nil) else { continue }
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for line in text.components(separatedBy: "\n")
+            where line.contains("file?.record(") || line.contains("currentFile?.record(") || line.contains("File.record(") {
+                writers.append(file.lastPathComponent)
+            }
+        }
+    }
+    #expect(Set(writers) == ["Diag.swift", "Flow.swift"], "\(writers)")
+}
+
 /// #206: a failed commit logs its error (`note("commit failed: \(error)")`, public), so no error
 /// may carry the user's content. Every `PagesBridgeError` the sources throw is read here: an
 /// argument that names a value that can hold such content fails the test (a count of it is
