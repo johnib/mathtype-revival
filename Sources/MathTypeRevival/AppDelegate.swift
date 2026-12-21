@@ -111,6 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         guard let front, front.bundleIdentifier == Pages.bundleID else { return }
+        // While Pages is in front it answers at once (#135).
+        readDocumentName(of: front)
         guard AccessibilityPermission.isGranted else {
             Activation.activateSelf()
             showAccessibilityAlert()
@@ -182,12 +184,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Activation.activateSelf()
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
-        // "Equation in <document>" when opened from Pages (#41). After the window shows,
-        // so the Accessibility read does not delay the open.
+        // "Equation in <document>" when opened from Pages (#41). Read in the background:
+        // Pages answers slowly right after it loses the front, and the open must not wait
+        // for it (#135, #136). The read started at Cmd+E, while Pages was still in front.
         let pages = front.flatMap { $0.bundleIdentifier == Pages.bundleID ? $0 : nil }
-        controller.setDocumentName(nil)
         if let pages {
-            DispatchQueue.main.async { controller.setDocumentName(DocumentName.front(of: pages)) }
+            // A read from this Cmd+E is in flight or done; else (status menu) read now.
+            if documentName?.pid != pages.processIdentifier
+                || ContinuousClock.now - documentNameStart > .seconds(5) { readDocumentName(of: pages) }
+            controller.setDocumentName(documentName?.name)
+        } else {
+            controller.setDocumentName(nil)
+        }
+    }
+
+    /// The front document name of the last read (`name` nil until it is in).
+    private var documentName: (pid: pid_t, name: String?)?
+    private var documentNameRead = 0
+    private var documentNameStart = ContinuousClock.now
+
+    /// Reads the front document's name of `app` in the background; puts it in the editor
+    /// title when it comes, if the editor is still open for that app.
+    private func readDocumentName(of app: NSRunningApplication) {
+        let pid = app.processIdentifier
+        documentNameRead += 1
+        let read = documentNameRead
+        documentName = (pid, nil)
+        let start = ContinuousClock.now
+        documentNameStart = start
+        DocumentName.load(pid: pid) { [weak self] name in
+            guard let self, read == self.documentNameRead else { return }
+            documentName = (pid, name)
+            note(String(format: "document name read in %.0f ms: %@",
+                        (ContinuousClock.now - start) / .milliseconds(1), name == nil ? "none" : "found"))
+            if let editor, editor.window?.isVisible == true, returnApp?.processIdentifier == pid {
+                editor.setDocumentName(name)
+            }
         }
     }
 

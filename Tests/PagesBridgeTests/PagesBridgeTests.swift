@@ -66,3 +66,42 @@ import MathExport
     #expect(DocumentName.clean("A - B") == "A - B")
     #expect(DocumentName.clean("  ") == nil)
 }
+
+/// #135/#136: Pages answers the window title read in 1.8-2.7 s right after it loses the
+/// front. The read runs in the background: `load` returns at once (the editor opens without
+/// waiting) and the name comes later, on the main thread.
+@MainActor
+@Test func documentNameIsReadWithoutBlockingTheMainThread() async {
+    let start = ContinuousClock.now
+    let name: String? = await withCheckedContinuation { done in
+        DocumentName.load(pid: 1, read: { _ in
+            Thread.sleep(forTimeInterval: 0.8) // a slow Pages
+            return "Thesis"
+        }, done: { name in
+            MainActor.assertIsolated()
+            done.resume(returning: name)
+        })
+        #expect(ContinuousClock.now - start < .milliseconds(100))
+    }
+    #expect(name == "Thesis")
+    #expect(ContinuousClock.now - start >= .milliseconds(800))
+}
+
+/// #138: the keyboard hold of a commit dropped Cmd+E as a shortcut, so a Cmd+E typed right
+/// after Close and Return was lost. Our hot key passes the hold (the hot key handler waits
+/// for the commit); other shortcuts are still held.
+@Test func keyboardHoldLetsTheHotKeyThrough() throws {
+    #expect(holdDecision(type: .keyDown, ours: false, hotKey: true) == .pass)
+    #expect(holdDecision(type: .keyUp, ours: false, hotKey: true) == .pass)
+    #expect(holdDecision(type: .flagsChanged, ours: false, hotKey: true) == .drop)
+    func key(_ code: Int, _ flags: CGEventFlags) throws -> CGEvent {
+        let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
+                                     virtualKey: CGKeyCode(code), keyDown: true))
+        e.flags = flags
+        return e
+    }
+    #expect(KeyboardHold.isHotKey(try key(kVK_ANSI_E, .maskCommand)))
+    #expect(!KeyboardHold.isHotKey(try key(kVK_ANSI_E, [.maskCommand, .maskShift])))
+    #expect(!KeyboardHold.isHotKey(try key(kVK_ANSI_E, [])))
+    #expect(!KeyboardHold.isHotKey(try key(kVK_ANSI_Z, .maskCommand)))
+}
