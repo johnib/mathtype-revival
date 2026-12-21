@@ -1,5 +1,6 @@
 import ApplicationServices
 import Diagnostics
+import EditorUI
 import Testing
 @testable import PagesBridge
 
@@ -134,6 +135,13 @@ func eachErrorHasItsCodeOutcomeAndTheSameText(_ i: Int) {
     let pagesCodes: Set<DiagCode> = Set(DiagCode.allCases).subtracting(
         [.eventTapUnavailable, .pdfBuildFailed, .payloadDecodeFailed, .unknown]) // not PagesBridgeError
     #expect(Set(table.map(\.1)) == pagesCodes)
+}
+
+/// #308's error on close: its own code (MTR-701), and nothing went into the document.
+@Test func aPictureThatCouldNotBeMadeHasItsCode() {
+    #expect(PictureNotMade().code == .pdfBuildFailed)
+    #expect(PictureNotMade().code.reference == "MTR-701")
+    #expect(PictureNotMade().outcome == .nothingInserted)
 }
 
 /// The command names never go into the code: only into the user's alert text.

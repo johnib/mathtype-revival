@@ -1,4 +1,5 @@
 import AppKit
+import Diagnostics
 import MathCore
 import MathLayout
 import MathExport
@@ -740,4 +741,7 @@ public struct PictureNotMade: Error, Equatable, CustomStringConvertible {
     public var description: String {
         "the picture of the equation could not be made; nothing in the document was changed"
     }
+
+    public var code: DiagCode { .pdfBuildFailed }
+    public var outcome: FlowOutcome { .nothingInserted }
 }
