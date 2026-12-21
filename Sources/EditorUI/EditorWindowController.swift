@@ -191,7 +191,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(toggleShowAll(_:)), #selector(toggleShowNesting(_:)),
         #selector(loadFactoryPreferences(_:)), #selector(loadPreferencesForNewEquations(_:)),
         #selector(savePreferencesForNewEquations(_:)),
-        #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)),
+        #selector(loadPreferencesFromFile(_:)), #selector(savePreferencesToFile(_:)), #selector(loadRecentPreferences(_:)),
         #selector(cutCopyPreferences(_:)), #selector(functionsRecognized(_:)), #selector(workspacePreferences(_:)),
     ])
 
@@ -404,7 +404,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Equation Preferences > Save to File… (MN7): this equation's styles, sizes and spacing (#222).
     @objc public func savePreferencesToFile(_ sender: Any?) {
         guard let url = savePreferencesPrompt() else { return }
-        do { try settings.preferencesFileData().write(to: url, options: .atomic) } catch { showError("The preferences file could not be saved.") }
+        do {
+            try settings.preferencesFileData().write(to: url, options: .atomic)
+            settings.noteRecentPreferenceFile(url)
+        } catch { showError("The preferences file could not be saved.") }
     }
 
     /// Equation Preferences > Load from File… (MN7): the file's styles, sizes and spacing for this
@@ -412,10 +415,23 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// equation) (#222).
     @objc public func loadPreferencesFromFile(_ sender: Any?) {
         guard let url = openPreferencesPrompt() else { return }
-        guard let data = try? Data(contentsOf: url), (try? settings.loadPreferencesFile(data)) != nil else {
+        loadPreferences(from: url, forNewEquations: true)
+    }
+
+    /// Preferences > a recent preference file: loads it; with Shift, for this equation only (MN7).
+    @objc public func loadRecentPreferences(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        let shift = NSApp?.currentEvent?.modifierFlags.contains(.shift) == true
+        loadPreferences(from: URL(fileURLWithPath: path), forNewEquations: !shift)
+    }
+
+    private func loadPreferences(from url: URL, forNewEquations: Bool) {
+        guard let data = try? Data(contentsOf: url),
+              (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
             showError("This file is not an equation preferences file.")
             return
         }
+        settings.noteRecentPreferenceFile(url)
     }
 
     private func showError(_ text: String) {

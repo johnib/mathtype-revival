@@ -303,3 +303,48 @@ public final class WorkspacePreferencesDialog: DefineDialog {
 
     public override func apply() { settings.setWorkspacePreferences(shown) }
 }
+
+// MARK: Recent preference files (#234)
+
+extension EditorSettings {
+    static let recentPreferencesKey = "MTRRecentPreferenceFiles"
+    /// The Preferences menu lists up to 4 recent preference files (M5 p.102, MN7).
+    public static let recentPreferencesLimit = 4
+
+    /// Paths of the preference files saved or loaded last, newest first.
+    public var recentPreferenceFiles: [String] {
+        defaults.stringArray(forKey: Self.recentPreferencesKey) ?? []
+    }
+
+    public func noteRecentPreferenceFile(_ url: URL) {
+        let list = [url.path] + recentPreferenceFiles.filter { $0 != url.path }
+        defaults.set(Array(list.prefix(Self.recentPreferencesLimit)), forKey: Self.recentPreferencesKey)
+    }
+}
+
+/// Fills the end of the Preferences menu with the recent preference files each time it opens.
+@MainActor
+public final class RecentPreferencesMenu: NSObject, NSMenuDelegate {
+    let settings: EditorSettings
+    /// The menu's items before the recent files (kept as they are).
+    var fixedCount: Int?
+
+    public init(settings: EditorSettings = .shared) {
+        self.settings = settings
+    }
+
+    public func menuNeedsUpdate(_ menu: NSMenu) {
+        let fixed = fixedCount ?? menu.items.count
+        fixedCount = fixed
+        while menu.items.count > fixed { menu.removeItem(at: fixed) }
+        let files = settings.recentPreferenceFiles
+        guard !files.isEmpty else { return }
+        menu.addItem(.separator())
+        for path in files {
+            let item = menu.addItem(withTitle: (path as NSString).lastPathComponent,
+                                    action: #selector(EditorWindowController.loadRecentPreferences(_:)), keyEquivalent: "")
+            item.representedObject = path
+            item.toolTip = path
+        }
+    }
+}
