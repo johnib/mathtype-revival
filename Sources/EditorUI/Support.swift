@@ -139,9 +139,12 @@ public protocol SupportEnvironment: AnyObject {
     func tell(_ message: String)
     /// Shows the user guide's page in the Help window (#379).
     func showGuide(html: String)
+    /// Brings the app to the front, at the menu click (#397).
+    func bringToFront()
 }
 
 public extension SupportEnvironment {
+    func bringToFront() {}
     func showGuide(html: String) {}
 }
 
@@ -156,6 +159,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         self.activate = activate
     }
     public func open(_ url: URL) { NSWorkspace.shared.open(url) }
+    public func bringToFront() { activate() }
     public func showGuide(html: String) {
         let controller = GuideWindowController.shared ?? GuideWindowController()
         GuideWindowController.shared = controller
@@ -288,8 +292,16 @@ public final class SupportActions: NSObject {
         }
     }
 
-    @objc public func copyDiagnosticsFromMenu(_ sender: Any?) { Task { await copyDiagnostics() } }
-    @objc public func reportBugFromMenu(_ sender: Any?) { Task { await reportBug() } }
+    // macOS lets the app come to the front only while the click is fresh; the dialogs open
+    // after the diagnostics are collected, too late, so the app comes to the front here (#397).
+    @objc public func copyDiagnosticsFromMenu(_ sender: Any?) {
+        environment.bringToFront()
+        Task { await copyDiagnostics() }
+    }
+    @objc public func reportBugFromMenu(_ sender: Any?) {
+        environment.bringToFront()
+        Task { await reportBug() }
+    }
 
     /// The text in an editable preview, then on the clipboard.
     public func copyDiagnostics() async {
