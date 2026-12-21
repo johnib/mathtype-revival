@@ -105,7 +105,9 @@ public struct PagesEquationDialog: NativeEquationDialog {
         try send(.paste, to: pid)
         try await Task.sleep(for: .milliseconds(250))
         guard text.string(kAXValueAttribute) == latex else {
-            throw PagesBridgeError.valueMismatch(expected: latex, actual: text.string(kAXValueAttribute))
+            // Lengths only: the error goes to the public log (#206).
+            throw PagesBridgeError.equationTextNotTaken(expectedLength: latex.count,
+                                                        actualLength: text.string(kAXValueAttribute).count)
         }
     }
 
