@@ -210,8 +210,12 @@ public final class PagesHost: EquationHost {
         try sendAfterThePicture(.shiftLeft, leaves: Self.selectWithItsZeroWidthSpace)
         try sendAfterThePicture(.shiftLeft, leaves: Self.selectWithItsZeroWidthSpace)
         var inherited = false
+        // The selection after the paste seen: Pages handled the paste (it handles keys in
+        // order), the picture is in (#242).
+        var pictureIn = false
         do {
             try await waitForTheSelectionAfterThePaste(pdf)
+            pictureIn = true
             let reset = try shifter.reset(pid: app.processIdentifier)
             log?("baseline of the picture and its U+200B: \(reset)")
             t.mark("default")
@@ -224,11 +228,14 @@ public final class PagesHost: EquationHost {
             t.mark("shift")
             log?("baseline shift on the picture: \(r.before) -> \(r.after)")
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
-        } catch PagesBridgeError.insertNotConfirmed {
-            throw PagesBridgeError.insertNotConfirmed
-        } catch let e as PagesBridgeError where e.isLostFront {
+        } catch let e as PagesBridgeError where e == .insertNotConfirmed || e.isLostFront {
+            // No more keys: Pages is busy, or another app is in front. The next close checks
+            // with Cmd+C from where the keys stopped (`lastInsertSelect`).
             pasteNotConfirmed(pdf)
-            throw e
+            guard pictureIn else { throw e }
+            throw PagesBridgeError.insertedButNotFinished(e.isLostFront
+                ? "another app came to the front before its baseline was set: it may still be selected in Pages"
+                : "Pages did not answer in time before its baseline was set: it may still be selected in Pages")
         } catch {
             // The picture is in; do not leave it selected (the next key would replace it). Right
             // until the caret is after its U+200B.
