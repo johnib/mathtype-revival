@@ -76,7 +76,7 @@ private func withPresenter<T>(_ p: WindowPresenter, _ body: () -> T) -> T {
 /// #253: the alerts carry the app icon, as the Matrix dialog does.
 @MainActor
 @Test(.noVisibleWindows) func alertsCarryTheAppIcon() {
-    let icon = StatusIcon.appIcon(pointSize: 64).tiffRepresentation
+    let icon = StatusIcon.bundleAppIcon().tiffRepresentation
     #expect(OtherColorDialog(start: nil).alert.icon?.tiffRepresentation == icon)
     #expect(AppAlert.make().icon?.tiffRepresentation == icon)
 }

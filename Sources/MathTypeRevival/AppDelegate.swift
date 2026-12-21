@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var openStart: ContinuousClock.Instant?
     /// The open's trace (#311), from Cmd+E or New Equation until the editor window is key.
     private var openFlow: Span?
-    private lazy var appIcon = StatusIcon.appIcon()
+    private lazy var appIcon = StatusIcon.bundleAppIcon()
     /// Cmd+E, registered only while Pages is the front app.
     private var hotKey: AppGatedHotKey?
     /// The reference of the last failure the user saw (MTR-###), for Copy Diagnostics (#328).
