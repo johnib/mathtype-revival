@@ -85,7 +85,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     let (_, v) = editor()
     press(v, Keys.letter("t", .command), Keys.letter("s"))
     type(v, "i"); press(v, Keys.tab()); type(v, "i=1"); press(v, Keys.tab()); type(v, "n")
-    v.doCommand(by: #selector(NSResponder.moveRight(_:)))
+    press(v, Keys.tab()) // out of the sum; Right would go on into the summand (#101)
     type(v, "+")
     press(v, Keys.letter("i", .command))
     type(v, "x"); press(v, Keys.tab()); type(v, "0"); press(v, Keys.tab()); type(v, "1")

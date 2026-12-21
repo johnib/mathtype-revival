@@ -101,7 +101,7 @@ Cmd+E.
 | Cmd+T, then \| | Absolute value |
 | Cmd+G, then a letter | Greek letter (Cmd+G, A gives α) |
 | Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. In the top slot: into the next (previous) template, and from the end around to the first slot (Shift+Tab: the last). |
-| Arrow keys | Move the caret |
+| Arrow keys | Move the caret. Left and Right go through a template's slots in screen order (a root's index before its radicand, a sum's limits before the summand) and leave the template after the last one. |
 | Shift+Cmd+E | Text style |
 | Shift+Cmd+F | Function style |
 | Shift+Cmd+= | Math style (automatic) |

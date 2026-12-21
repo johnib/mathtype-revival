@@ -354,7 +354,7 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
     let s = run(demo + [.cmd(.moveRight), .tpl(.parentheses), .tpl(.reducedFraction), .type("a"),
                         .tpl(.subSuperscript), .type("i"), .cmd(.moveUp), .type("2"),
                         .cmd(.moveDown), .cmd(.nextSlot), .tpl(.nthRoot), .type("b"), .cmd(.nextSlot), .type("3"),
-                        .cmd(.moveRight), .cmd(.moveRight), .tpl(.absoluteValue), .tpl(.diagonalFraction),
+                        .cmd(.nextSlot), .cmd(.moveRight), .tpl(.absoluteValue), .tpl(.diagonalFraction),
                         .tpl(.slashFraction), .tpl(.brackets), .tpl(.braces), .tpl(.subscript),
                         // #69 kinds, each in the first slot of the one before.
                         .tpl(.reducedDiagonalFraction), .tpl(.leftSuperscript), .tpl(.leftSubscript),
@@ -393,4 +393,49 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
     #expect(s.currentSlot.items.count == 3)
     s.undo()
     #expect(s.currentSlot.items.isEmpty)
+}
+
+// MARK: Left / Right through every template kind (#101)
+
+/// The slots in the order they appear from left to right (written out here, not taken
+/// from the code under test): the index of a root sits left of its radicand, and the
+/// limits of a big operator sit at the operator, left of the operand.
+private func leftToRight(_ kind: TemplateKind, count: Int) -> [Int] {
+    switch kind {
+    case .nthRoot: return [1, 0]
+    case .bigOperator(_, let l) where l.limitCount > 0: return Array(1...l.limitCount) + [0]
+    default: return Array(0..<count)
+    }
+}
+
+@Test(arguments: TemplateKind.allCases)
+func rightAndLeftWalkTheSlotsLeftToRightAndLeave(kind: TemplateKind) {
+    // a T b, every slot of T holding one character.
+    var t = Template(kind)
+    for k in t.slots.indices { t.slots[k].items = [.char(Char("z"))] }
+    let eq = Equation(root: Slot(items: [.char(Char("a")), .template(t), .char(Char("b"))]))
+    var expected = [Cursor(path: .root, index: 0), Cursor(path: .root, index: 1)]
+    for k in leftToRight(kind, count: t.slots.count) {
+        expected += [Cursor(path: path((1, k)), index: 0), Cursor(path: path((1, k)), index: 1)]
+    }
+    expected += [Cursor(path: .root, index: 2), Cursor(path: .root, index: 3)]
+
+    var s = EditorState(equation: eq)
+    s.setCursor(Cursor(path: .root, index: 0))
+    var forward = [s.cursor]
+    while s.apply(.moveRight) { forward.append(s.cursor) }
+    #expect(forward == expected, "\(kind)")
+    var backward = [s.cursor]
+    while s.apply(.moveLeft) { backward.append(s.cursor) }
+    #expect(backward == expected.reversed(), "\(kind)")
+}
+
+@Test func rightAtTheEndOfASummandLeavesTheSum() {
+    // Issue #101: e^x = Σ x^n, Right out of the superscript, Right: after the Σ, not the lower limit.
+    var s = run([.type("e"), .tpl(.superscript), .type("x"), .cmd(.moveRight), .type("="),
+                 .tpl(.bigOperator(.sum, .underOver)), .type("x"), .tpl(.superscript), .type("n"),
+                 .cmd(.moveRight), .cmd(.moveRight), .type("=1")])
+    #expect(s.equation.linearText == "e^(x)=∑_()^()(x^(n))=1")
+    s.apply(.moveHome)
+    #expect(s.cursor.path == .root)
 }
