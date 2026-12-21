@@ -63,7 +63,9 @@ extension EquationView {
         let items: [Item]
         switch pasted {
         case .equation(let eq)?: items = eq.root.items
-        case .text(let t)?: items = Self.items(forText: t)
+        case .text(let t)?:
+            // Pasted TeX, when TeX entry is on (#249).
+            items = workspacePreferences.allowTeXEntry && TeXReader.looksLikeTeX(t) ? TeXReader.items(t) : Self.items(forText: t)
         case nil: items = []
         }
         guard insert(items: items) else { NSSound.beep(); return }

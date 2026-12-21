@@ -262,11 +262,45 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public let keys = EditorKeyHandler()
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        handleKey(event) || super.performKeyEquivalent(with: event)
+        // TeX entry: the keys are text (Cmd keys still reach the menus).
+        if texEntry != nil { return super.performKeyEquivalent(with: event) }
+        return handleKey(event) || super.performKeyEquivalent(with: event)
     }
 
     public override func keyDown(with event: NSEvent) {
+        if texEntry != nil { interpretKeyEvents([event]); return }
         if !handleKey(event) { interpretKeyEvents([event]) } // NSTextInputClient path
+    }
+
+    // MARK: TeX entry (#249)
+
+    /// The TeX being typed (Workspace Preferences > Allow TeX language entry from the keyboard):
+    /// a backslash starts it, Return reads it into the equation, Escape drops it, Delete takes
+    /// back a character. Nil: not in TeX entry. The status bar shows it.
+    public internal(set) var texEntry: String? { didSet { onChange?(self) } }
+
+    private func finishTeXEntry() {
+        guard let tex = texEntry else { return }
+        texEntry = nil
+        let items = TeXReader.items(tex)
+        if !items.isEmpty, !insert(items: items) { NSSound.beep() }
+    }
+
+    /// Handles a text-input command during TeX entry. False: not in TeX entry.
+    private func texEntryCommand(_ selector: Selector) -> Bool {
+        guard let tex = texEntry else { return false }
+        switch selector {
+        case #selector(insertNewline(_:)), #selector(insertLineBreak(_:)), #selector(insertTab(_:)):
+            finishTeXEntry()
+        case #selector(cancelOperation(_:)):
+            texEntry = nil
+        case #selector(deleteBackward(_:)):
+            let rest = String(tex.dropLast())
+            texEntry = rest.isEmpty ? nil : rest
+        default:
+            NSSound.beep()
+        }
+        return true
     }
 
     /// Shortcut path. Returns true if the event was consumed.
@@ -522,6 +556,14 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     public func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        if let tex = texEntry {
+            texEntry = tex + text
+            return
+        }
+        if workspacePreferences.allowTeXEntry, text.hasPrefix("\\") {
+            texEntry = text
+            return
+        }
         var s = state
         if s.insert(text: text) { state = s }
     }
@@ -546,6 +588,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             #selector(moveToRightEndOfLine(_:)): .moveEnd,
             #selector(scrollToEndOfDocument(_:)): .moveEnd, // End key
         ]
+        if texEntryCommand(selector) { return }
         if let command = map[selector] { perform(command) } else { super.doCommand(by: selector) }
     }
 
