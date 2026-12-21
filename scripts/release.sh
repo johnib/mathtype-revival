@@ -11,6 +11,8 @@
 #                   then notarize and staple. Unset: a local build (local identity or ad-hoc),
 #                   not for the public.
 #   NOTARY_PROFILE  notarytool keychain profile (xcrun notarytool store-credentials).
+#   NOTARY_KEYCHAIN the keychain that holds NOTARY_PROFILE, when it is not the default one
+#                   (the release workflow uses a temporary keychain).
 #   RELEASE_PUBLIC  1: a public release. Stops unless DEVELOPER_ID and NOTARY_PROFILE are set.
 set -euo pipefail
 
@@ -58,7 +60,9 @@ zip_app
 
 if [ -n "${DEVELOPER_ID:-}" ]; then
     # Notarize the zip, staple the ticket to the app, and zip the stapled app again.
-    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+    notary_keychain=()
+    [ -z "${NOTARY_KEYCHAIN:-}" ] || notary_keychain=(--keychain "$NOTARY_KEYCHAIN")
+    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" ${notary_keychain[@]+"${notary_keychain[@]}"} --wait
     xcrun stapler staple "$APP"
     xcrun stapler validate "$APP"
     spctl --assess --type execute -vv "$APP"
