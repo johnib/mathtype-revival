@@ -67,10 +67,9 @@ public final class MatrixDialog {
     private var observers: [NSObjectProtocol] = []
 
     public init(_ spec: MatrixSpec) {
-        alert = NSAlert()
+        alert = AppAlert.make()
         alert.messageText = "Matrix"
         alert.informativeText = "Rows and columns (1–\(Self.maximum))."
-        alert.icon = StatusIcon.appIcon(pointSize: 64)
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
         rowsField = NSTextField(string: "\(spec.rows)")
@@ -110,6 +109,9 @@ public final class MatrixDialog {
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .leading
         grid.rowAlignment = .firstBaseline
+        // As wide as its widest row needs: a fixed 260 cut "Equal column widths" off (#252).
+        let fit = grid.fittingSize
+        grid.frame.size = NSSize(width: max(260, ceil(fit.width)), height: max(280, ceil(fit.height)))
         alert.accessoryView = grid
         alert.window.initialFirstResponder = rowsField
         // The preview follows the Rows and Columns fields.
@@ -155,7 +157,7 @@ public final class MatrixDialog {
     /// The variable-size row / column dialog: one field, the number of elements.
     /// Returns nil on Cancel or a bad value.
     public static func runVector(row: Bool, length: Int) -> Int? {
-        let alert = NSAlert()
+        let alert = AppAlert.make()
         alert.messageText = row ? "Variable-size row" : "Variable-size column"
         alert.informativeText = (row ? "Columns" : "Rows") + " (1–\(maximum))."
         alert.addButton(withTitle: "OK")

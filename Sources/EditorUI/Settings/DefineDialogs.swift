@@ -25,7 +25,7 @@ public class DefineDialog: NSObject {
     public var helpText: String { "" }
     /// Shows the help text. Tests replace it; the default is an alert over the panel.
     public var showHelp: (String) -> Void = { text in
-        let alert = NSAlert()
+        let alert = AppAlert.make()
         alert.messageText = "Help"
         alert.informativeText = text
         alert.addButton(withTitle: "OK")

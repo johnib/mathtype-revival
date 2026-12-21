@@ -1,0 +1,75 @@
+import AppKit
+import Testing
+import MathCore
+@testable import EditorUI
+
+// #248, #252, #253: Color > Other…, the Matrix dialog checkbox, alert icons.
+
+/// Answers the alert with OK after `act` runs on it.
+@MainActor
+private final class Answer: WindowPresenter {
+    let act: (NSAlert) -> Void
+    var response = NSApplication.ModalResponse.alertFirstButtonReturn
+    init(_ act: @escaping (NSAlert) -> Void) { self.act = act }
+    func show(_ window: NSWindow) {}
+    func beginSheet(_ sheet: NSWindow, on parent: NSWindow) {}
+    func showChild(_ child: NSWindow, of parent: NSWindow) {}
+    func runModal(_ alert: NSAlert) -> NSApplication.ModalResponse { act(alert); return response }
+}
+
+@MainActor
+private func withPresenter<T>(_ p: WindowPresenter, _ body: () -> T) -> T {
+    let saved = Presentation.presenter
+    Presentation.presenter = p
+    defer { Presentation.presenter = saved }
+    return body()
+}
+
+/// #248: the Colors panel takes no typing while the alert is modal, so the alert has its own
+/// "#RRGGBB" field; and the Colors panel closes with the alert.
+@MainActor
+@Test func otherColorTakesATypedHexAndClosesTheColorsPanel() throws {
+    var dialog: OtherColorDialog?
+    let typed = withPresenter(Answer { alert in
+        dialog = OtherColorDialog.current
+        NSColorPanel.shared.orderFront(nil) // as a click on the well does
+        dialog?.hexField.stringValue = "FF8000"
+    }) { OtherColorDialog.run(EquationColor(red: 1, green: 2, blue: 3)) }
+    #expect(typed == EquationColor(red: 255, green: 128, blue: 0))
+    #expect(dialog?.hexField.placeholderString == "#RRGGBB")
+    #expect(!NSColorPanel.shared.isVisible, "the Colors panel closes with the alert")
+    // The field starts from the color; a pick in the well shows in the field; a bad hex beeps
+    // and keeps the well's color.
+    let d = OtherColorDialog(start: EquationColor(red: 1, green: 2, blue: 3))
+    #expect(d.hexField.stringValue == "#010203")
+    d.well.color = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+    d.wellChanged(d.well)
+    #expect(d.hexField.stringValue == "#0000FF")
+    d.hexField.stringValue = "nope"
+    #expect(d.color == EquationColor(red: 0, green: 0, blue: 255))
+    // Cancel: nil, and the panel closes too.
+    let p = Answer { _ in NSColorPanel.shared.orderFront(nil) }
+    p.response = .alertSecondButtonReturn
+    #expect(withPresenter(p) { OtherColorDialog.run(nil) } == nil)
+    #expect(!NSColorPanel.shared.isVisible)
+}
+
+/// #252: "Equal column widths" fits its cell.
+@MainActor
+@Test func matrixDialogCheckboxesAreNotCutOff() throws {
+    let d = MatrixDialog(MatrixSpec(rows: 2, columns: 2))
+    let grid = try #require(d.alert.accessoryView)
+    grid.layoutSubtreeIfNeeded()
+    for box in [d.equalColumnsCheckbox, d.equalRowsCheckbox] {
+        #expect(box.frame.width >= box.fittingSize.width - 0.5, "\(box.title): \(box.frame.width) < \(box.fittingSize.width)")
+        #expect(box.frame.maxX <= grid.bounds.maxX + 0.5)
+    }
+}
+
+/// #253: the alerts carry the app icon, as the Matrix dialog does.
+@MainActor
+@Test func alertsCarryTheAppIcon() {
+    let icon = StatusIcon.appIcon(pointSize: 64).tiffRepresentation
+    #expect(OtherColorDialog(start: nil).alert.icon?.tiffRepresentation == icon)
+    #expect(AppAlert.make().icon?.tiffRepresentation == icon)
+}

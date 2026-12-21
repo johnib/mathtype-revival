@@ -396,7 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         let spec = CommitAlert.make(for: error, editorOpen: c?.window?.isVisible == true)
-        let alert = NSAlert()
+        let alert = AppAlert.make()
         alert.messageText = spec.message
         alert.informativeText = spec.info
         for b in spec.buttons { alert.addButton(withTitle: b) }
@@ -429,7 +429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// PagesHost needs Accessibility (key events and the Baseline Shift field). macOS does not
     /// always show its own prompt (#26), so say what to turn on and open the right pane.
     private func showAccessibilityAlert() {
-        let alert = NSAlert()
+        let alert = AppAlert.make()
         alert.messageText = "\(AppInfo.name) needs Accessibility permission"
         alert.informativeText = """
         To put equations into Pages, \(AppInfo.name) types Cmd+V and sets the baseline for you. \

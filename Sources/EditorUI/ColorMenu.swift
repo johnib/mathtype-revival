@@ -54,19 +54,8 @@ public enum ColorMenu {
         return colors.first { $0.color == c }?.name ?? c.hex
     }
 
-    /// Other…: a color well in an alert, starting from `start`. Nil: cancelled.
-    public static func run(_ start: EquationColor?) -> EquationColor? {
-        let alert = NSAlert()
-        alert.messageText = "Color"
-        alert.informativeText = "Choose the color for the selection or the next characters."
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Cancel")
-        let well = NSColorWell(frame: NSRect(x: 0, y: 0, width: 60, height: 28))
-        well.color = NSColor(cgColor: Renderer.cgColor(start ?? .black)) ?? .black
-        alert.accessoryView = well
-        guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
-        return rgb(well.color)
-    }
+    /// Other…: see `OtherColorDialog`. Nil: cancelled.
+    public static func run(_ start: EquationColor?) -> EquationColor? { OtherColorDialog.run(start) }
 
     /// An AppKit color as 8-bit sRGB.
     public static func rgb(_ color: NSColor) -> EquationColor {
@@ -297,9 +286,8 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
 
     /// New… / Edit…: a name field and a color well in an alert.
     static func runPrompt(_ start: MenuColor) -> MenuColor? {
-        let alert = NSAlert()
+        let alert = AppAlert.make()
         alert.messageText = "Color"
-        alert.icon = StatusIcon.appIcon(pointSize: 64)
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
         let field = NSTextField(string: start.name)
@@ -314,5 +302,71 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
         guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
         return MenuColor(name: name.isEmpty ? start.name : name, color: ColorMenu.rgb(well.color))
+    }
+}
+
+/// Format > Color > Other… (#164): a color well and a "#RRGGBB" field in an alert. The system
+/// Colors panel that the well opens takes no typing while the alert is modal, so the alert has
+/// its own field; the panel closes with the alert (#248).
+@MainActor
+public final class OtherColorDialog: NSObject {
+    public let alert: NSAlert
+    public let well = NSColorWell(frame: NSRect(x: 0, y: 0, width: 60, height: 28))
+    public let hexField = NSTextField(string: "")
+    /// The dialog that is up (for tests).
+    static var current: OtherColorDialog?
+
+    public init(start: EquationColor?) {
+        alert = AppAlert.make()
+        alert.messageText = "Color"
+        alert.informativeText = "Choose the color for the selection or the next characters: pick it, or type it as #RRGGBB."
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        super.init()
+        let c = start ?? .black
+        well.color = NSColor(cgColor: Renderer.cgColor(c)) ?? .black
+        well.target = self
+        well.action = #selector(wellChanged(_:))
+        hexField.stringValue = c.hex
+        hexField.placeholderString = "#RRGGBB"
+        hexField.setAccessibilityIdentifier("color.hex")
+        hexField.frame = NSRect(x: 70, y: 3, width: 100, height: 22)
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 180, height: 28))
+        box.addSubview(well)
+        box.addSubview(hexField)
+        alert.accessoryView = box
+        alert.window.initialFirstResponder = hexField
+    }
+
+    @objc func wellChanged(_ sender: NSColorWell) { hexField.stringValue = ColorMenu.rgb(sender.color).hex }
+
+    /// The typed color if the field holds one, else the well's.
+    public var color: EquationColor {
+        let t = hexField.stringValue.trimmingCharacters(in: .whitespaces)
+        return EquationColor(hex: t) ?? ColorMenu.rgb(well.color)
+    }
+
+    /// Shows it modally; nil on Cancel. The Colors panel closes either way.
+    public static func run(_ start: EquationColor?) -> EquationColor? {
+        let d = OtherColorDialog(start: start)
+        current = d
+        defer {
+            current = nil
+            d.well.deactivate()
+            NSColorPanel.shared.orderOut(nil)
+        }
+        guard Presentation.presenter.runModal(d.alert) == .alertFirstButtonReturn else { return nil }
+        return d.color
+    }
+}
+
+/// An alert with the app icon (#239, #253). The app sets no icon file, so an alert without one
+/// shows the generic icon.
+@MainActor
+public enum AppAlert {
+    public static func make() -> NSAlert {
+        let a = NSAlert()
+        a.icon = StatusIcon.appIcon(pointSize: 64)
+        return a
     }
 }
