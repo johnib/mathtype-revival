@@ -19,7 +19,8 @@ public struct CommitAlert: Equatable, Sendable {
         }
         if case PagesBridgeError.pagesShowsDialog = error {
             // Pages' sheet sits on its document window, often right behind the editor.
-            a.info += "\n\nThe dialog is on the Pages document window, maybe behind this editor."
+            a.info += "\n\nThe dialog is on the Pages document window, maybe behind this editor. "
+                + "\(showPagesDialogTitle) puts the editor aside, with the equation; press Cmd+E in Pages to come back to it."
             a.buttons = [showPagesDialogTitle, "OK"]
             a.firstButtonShowsPages = true
         }

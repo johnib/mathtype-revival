@@ -1493,6 +1493,7 @@ final class FakeDialogs: DialogReading {
     #expect(a.buttons.first == CommitAlert.showPagesDialogTitle)
     #expect(a.firstButtonShowsPages)
     #expect(a.info.contains("behind this editor"))
+    #expect(a.info.contains("Cmd+E")) // how to get the editor back (#192)
     let other = CommitAlert.make(for: PagesBridgeError.pagesNotFrontmost, editorOpen: true)
     #expect(other.buttons == ["OK"])
     #expect(!other.firstButtonShowsPages)

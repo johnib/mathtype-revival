@@ -27,9 +27,9 @@ public enum Activation {
     }
 
     /// Hands activation to `app` (we are active): yield, then ask it to activate.
-    public static func yieldAndActivate(_ app: NSRunningApplication) {
+    public static func yieldAndActivate(_ app: NSRunningApplication, allWindows: Bool = false) {
         NSApp.yieldActivation(to: app)
-        app.activate(from: .current, options: [])
+        app.activate(from: .current, options: allWindows ? [.activateAllWindows] : [])
     }
 }
 
