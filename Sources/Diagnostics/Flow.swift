@@ -166,6 +166,22 @@ public final class Span: @unchecked Sendable {
                  fields: ["span": field, "step": .token(next), "n": .int(at + 1), "trace": .trace(traceID)])
     }
 
+    /// Ends the current step with the outcome and code of `error`: the step that failed
+    /// carries its own outcome (#320). The next `step` or `end` starts from no step.
+    public func failStep(_ error: Error) {
+        let done = lock.withLock { () -> Span? in
+            let d = currentStep?.span
+            if let c = currentStep {
+                steps.append((c.step.rawValue, Int((ContinuousClock.now - c.span.start) / .milliseconds(1))))
+            }
+            currentStep = nil
+            return d
+        }
+        let e = error as? DiagnosableError
+        done?.finish(outcome: e?.outcome ?? (error is CancellationError ? .cancelled : .nothingInserted),
+                     error: e?.code ?? .unknown)
+    }
+
     /// The step times, as the commit's log line has them: "front 40, select 120, ..., total 900".
     public var stepTimes: String {
         let total = Int((ContinuousClock.now - start) / .milliseconds(1))

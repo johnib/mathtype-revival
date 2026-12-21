@@ -93,6 +93,24 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         }
     }
 
+    /// The Accessibility step that failed and its AXError, for the traces (#320); the cause
+    /// of an insert that did not finish counts.
+    public var axStep: AXStep? {
+        switch self {
+        case .axElementNotFound(let s), .axTimeout(let s), .axCall(_, let s, _): s
+        case .insertedButNotFinished(_, let cause?): cause.axStep
+        default: nil
+        }
+    }
+
+    public var axErrorCode: Int? {
+        switch self {
+        case .axCall(_, _, let e): Int(e.rawValue)
+        case .insertedButNotFinished(_, let cause?): cause.axErrorCode
+        default: nil
+        }
+    }
+
     /// The stable code (#310): what telemetry and the alert's reference use, never the text.
     public var code: DiagCode {
         switch self {
