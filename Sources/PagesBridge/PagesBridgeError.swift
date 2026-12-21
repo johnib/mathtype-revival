@@ -17,6 +17,8 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
     case selectionChanged
     /// The picture is in the document, but a later step failed (the baseline).
     case insertedButNotFinished(String)
+    /// Pages' equation dialog does not take these LaTeX commands (#130); nothing was sent.
+    case unsupportedInPagesEquation([String])
 
     public var description: String {
         switch self {
@@ -33,6 +35,9 @@ public enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
         case .valueMismatch(let e, let a): "field reads \(a), expected \(e)"
         case .selectionNotOnlyEquation: "the selection has more than the equation in it"
         case .insertedButNotFinished(let w): "the equation is in the document, but \(w)"
+        case .unsupportedInPagesEquation(let c):
+            "Pages equations do not support " + c.map { "\\" + $0 }.joined(separator: ", ")
+                + ". Close the editor to put the equation in as a picture instead"
         case .selectionChanged:
             "the equation is no longer selected in Pages; nothing was deleted. Close again to put it in at the caret"
         }

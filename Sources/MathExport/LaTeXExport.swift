@@ -42,14 +42,17 @@ public enum LaTeXWriter {
 
     public static func latex(_ equation: Equation) -> String { latex(equation.root) }
 
-    public static func latex(_ slot: Slot) -> String {
+    /// `avoiding`: the Pages-safe variant (PagesLaTeX): a symbol whose command is in the set
+    /// is written as its Unicode character (#130).
+    public static func latex(_ slot: Slot, avoiding: Set<String> = []) -> String {
+        let pages = avoiding
         var out = TokenString()
         let resolved = slot.resolved()
         var i = 0
         while i < slot.items.count {
             switch slot.items[i] {
             case .template(let t):
-                let slots = t.slots.map { latex($0) }
+                let slots = t.slots.map { latex($0, avoiding: pages) }
                 if t.kind.isScript {
                     // A script needs a base: none at the start or after another script.
                     let prev = i == 0 ? nil : slot.items[i - 1].template
@@ -79,12 +82,12 @@ public enum LaTeXWriter {
                     // TokenString: a space after a control word before a letter (\alpha x, #105).
                     var run = TokenString()
                     while i < slot.items.count, let d = slot.items[i].char, d.style == s, spaces[d.scalar] == nil {
-                        run.append(s == .text ? escapeText(String(Character(d.scalar))) : token(for: d.scalar))
+                        run.append(s == .text ? escapeText(String(Character(d.scalar))) : token(for: d.scalar, pages: pages))
                         i += 1
                     }
                     out.append(s == .text ? "\\text{\(run.value)}" : "\\mathbf{\(run.value)}")
                 } else {
-                    out.append(embellished(token(for: c.scalar), c.embellishments))
+                    out.append(embellished(token(for: c.scalar, pages: pages), c.embellishments))
                     i += 1
                 }
             }
@@ -110,8 +113,13 @@ public enum LaTeXWriter {
     }
 
     /// LaTeX for one math-mode character.
-    public static func token(for s: Unicode.Scalar) -> String {
-        if let t = symbols[s] ?? greek[s] { return t }
+    public static func token(for s: Unicode.Scalar) -> String { token(for: s, pages: []) }
+
+    static func token(for s: Unicode.Scalar, pages avoiding: Set<String>) -> String {
+        if let t = symbols[s] ?? greek[s] {
+            if !avoiding.isEmpty, !avoiding.isDisjoint(with: controlWords(in: t)) { return String(Character(s)) }
+            return t
+        }
         return String(Character(s))
     }
 
