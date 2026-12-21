@@ -1,0 +1,127 @@
+import Foundation
+import Testing
+@testable import Diagnostics
+@testable import Telemetry
+
+// #323: MetricKit crash and hang reports become mtr.crash / mtr.hang with numbers, a version,
+// a stack hash and the frames of our binary only. Messages, paths, the pid, the region and
+// other binaries' frames never leave the payload.
+
+private let app = "F500E923-98F0-319C-8D99-0466194097A6"
+private let ours: Set<String> = ["MathTypeRevival"]
+
+private func fixture() throws -> Data {
+    try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appending(path: "Fixtures/metrickit-payload.json"))
+}
+
+private func events() throws -> [(TelemetryEvent, [TelemetryAttribute: TelemetryValue])] {
+    CrashReports.diagnostics(fromPayloadJSON: try fixture()).map { CrashReports.event(for: $0, ourImages: ours) }
+}
+
+@Test func aCrashHasItsNumbersVersionAndOnlyOurFrames() throws {
+    let crash = try #require(try events().first { $0.0 == .crash })
+    let a = crash.1
+    #expect(a[.crashExceptionType] == .int(6))
+    #expect(a[.crashExceptionCode] == .int(0))
+    #expect(a[.crashSignal] == .int(6))
+    #expect(a[.crashAppVersion] == .version(AppVersion(major: 0, minor: 2, patch: 0)))
+    // The attributed thread, top first, our binary only (as symbolicate.sh reads them).
+    #expect(a[.stackTopFrames] == .frames([FrameRef(image: UUID(uuidString: app)!, offset: 790_332),
+                                           FrameRef(image: UUID(uuidString: app)!, offset: 65_536)]))
+    guard case .token(let hash)? = a[.stackHash] else { Issue.record("no stack hash"); return }
+    #expect(hash.rawValue.count == 16)
+    #expect(Set(a.keys) == [.crashExceptionType, .crashExceptionCode, .crashSignal, .crashAppVersion,
+                            .stackHash, .stackTopFrames])
+}
+
+@Test func aHangHasItsLengthAndFrames() throws {
+    let hang = try #require(try events().first { $0.0 == .hang })
+    #expect(hang.1[.hangMs] == .int(2_500))
+    #expect(hang.1[.stackTopFrames] == .frames([FrameRef(image: UUID(uuidString: app)!, offset: 1_234)]))
+    #expect(hang.1[.crashAppVersion] == .version(AppVersion(major: 0, minor: 2, patch: 0)))
+}
+
+/// The acceptance fixture: a test text in composedMessage (and the format string, arguments,
+/// termination reason) and a home path as another binary's name. No event value holds them.
+@Test func noMessageNoPathNoPidNoRegionInTheEvents() throws {
+    #expect(try events().count == 2)
+    let text = try events().flatMap { $0.1.values }.flatMap { value -> [String] in
+        switch ExportItem.Value(value) {
+        case .string(let s): [s]
+        case .strings(let a): a
+        case .int(let i): [String(i)]
+        default: []
+        }
+    }.joined(separator: "\n")
+    for secret in ["TEST-SECRET", "/Users/", "someone", "Thesis", "Plugin", "4242", "IL", "Namespace"] {
+        #expect(!text.contains(secret), "\(secret) went into an event")
+    }
+}
+
+@Test func theStackHashGroupsTheSameFrames() throws {
+    let raw = CrashReports.diagnostics(fromPayloadJSON: try fixture())
+    let a = CrashReports.event(for: raw[0], ourImages: ours).1[.stackHash]
+    #expect(a == CrashReports.event(for: raw[0], ourImages: ours).1[.stackHash])
+    #expect(a != CrashReports.event(for: raw[1], ourImages: ours).1[.stackHash])
+}
+
+/// Each payload is kept locally (last 20), with no consent; events go nowhere then.
+@Test func payloadsAreKeptLocallyAndNothingIsSentWithoutConsent() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-metrickit-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let data = try fixture()
+    Telemetry.$sinkOverride.withValue(NoopSink()) {
+        for _ in 0..<(CrashReports.keepLimit + 3) { CrashReports.handle(payloadJSON: data, folder: folder, ourImages: ours) }
+    }
+    let kept = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+    #expect(kept.count == CrashReports.keepLimit)
+    #expect(kept.allSatisfy { $0.pathExtension == "json" })
+}
+
+@Test func withAnOpenGateTheEventsGoToTheSink() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-metrickit-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let sink = Spy()
+    Telemetry.$sinkOverride.withValue(sink) {
+        CrashReports.handle(payloadJSON: try! fixture(), folder: folder, ourImages: ours)
+    }
+    Telemetry.flush()
+    #expect(sink.all.map(\.event).sorted { $0.rawValue < $1.rawValue } == [.crash, .hang])
+}
+
+/// MTRDebugCrash forces a crash only in a dev build, once.
+@Test func theDebugCrashIsForDevBuildsOnlyAndOnce() {
+    let d = UserDefaults(suiteName: "mtr-debug-crash-\(UUID().uuidString)")!
+    d.set(true, forKey: CrashReports.debugCrashKey)
+    #expect(!CrashReports.takeDebugCrash(channel: .release, defaults: d))
+    #expect(CrashReports.takeDebugCrash(channel: .dev, defaults: d))
+    #expect(!CrashReports.takeDebugCrash(channel: .dev, defaults: d), "the key is cleared, so the relaunch runs")
+}
+
+private final class Spy: TelemetrySink, @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: [TelemetryRecord] = []
+    var isEnabled: Bool { true }
+    func deliver(_ records: [TelemetryRecord]) { lock.withLock { events += records } }
+    func record(_ span: SpanRecord) {}
+    var all: [TelemetryRecord] { lock.withLock { events } }
+}
+
+/// #323: the daily metric payload: the launch time (the count-weighted middle of the
+/// time-to-first-draw buckets) and the number of hangs, with the app version.
+@Test func dailyMetricsHaveTheLaunchTimeAndTheHangCount() {
+    let daily = DailyMetrics(launch: [.init(lowerMs: 100, upperMs: 200, count: 3), .init(lowerMs: 400, upperMs: 600, count: 1)],
+                             hangs: [.init(lowerMs: 250, upperMs: 500, count: 2), .init(lowerMs: 1_000, upperMs: 2_000, count: 1)],
+                             appVersion: "0.2.0")
+    let (event, a) = CrashReports.event(for: daily)
+    #expect(event == .dailyMetrics)
+    #expect(a[.dailyLaunchMs] == .int(237)) // (150*3 + 500) / 4 = 237.5, rounded down
+    #expect(a[.dailyHangCount] == .int(3))
+    #expect(a[.dailyAppVersion] == .version(AppVersion(major: 0, minor: 2, patch: 0)))
+    // No launches: no launch time; a version that is not numbers: none.
+    let empty = CrashReports.event(for: DailyMetrics(launch: [], hangs: [], appVersion: "dev build")).1
+    #expect(empty[.dailyLaunchMs] == nil)
+    #expect(empty[.dailyHangCount] == .int(0))
+    #expect(empty[.dailyAppVersion] == nil)
+}

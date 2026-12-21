@@ -20,6 +20,8 @@ public enum TelemetryEvent: String, CaseIterable, Sendable {
     case crash = "mtr.crash"
     case hang = "mtr.hang"
     case stall = "mtr.stall"
+    /// The daily MetricKit metrics: launch time and hangs (#323).
+    case dailyMetrics = "mtr.daily_metrics"
     /// Events the exporter dropped (its memory was full), with `mtr.count`.
     case telemetryDropped = "mtr.telemetry.dropped"
 }
@@ -29,6 +31,18 @@ public enum TelemetryAttribute: String, CaseIterable, Sendable {
     // OpenTelemetry
     case errorType = "error.type"
     // Ours
+    // Crashes and hangs from MetricKit (#323): numbers, a version, a hash and our frames.
+    case crashExceptionType = "mtr.crash.exception_type"
+    case crashExceptionCode = "mtr.crash.exception_code"
+    case crashSignal = "mtr.crash.signal"
+    case crashAppVersion = "mtr.crash.app_version"
+    case hangMs = "mtr.hang.ms"
+    case stackHash = "mtr.stack.hash"
+    case stackTopFrames = "mtr.stack.top_frames"
+    // The daily metrics (#323).
+    case dailyLaunchMs = "mtr.daily.launch_ms"
+    case dailyHangCount = "mtr.daily.hang_count"
+    case dailyAppVersion = "mtr.daily.app_version"
     case errorCode = "mtr.error.code"
     case errorNumber = "mtr.error.number"
     case errorUserFixable = "mtr.error.user_fixable"
@@ -107,6 +121,16 @@ public struct AppVersion: Sendable, Equatable, CustomStringConvertible {
         (major, minor, patch) = (n[0], n[1], n[2])
     }
     public var description: String { "\(major).\(minor).\(patch)" }
+}
+
+/// A stack's identity (#323): the first 16 hex characters of the SHA-256 of our frames, so
+/// the same crash groups together. Only lowercase hex: no text can hide in it.
+public struct StackHash: Sendable, Hashable, TelemetryToken {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard rawValue.count == 16, rawValue.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return nil }
+        self.rawValue = rawValue
+    }
 }
 
 /// One frame of a crash or hang stack: which loaded image (its build UUID) and the offset
@@ -204,6 +228,10 @@ public enum Telemetry {
         let r = TelemetryRecord(event: event, attributes: Dictionary(attributes.map { ($0.key, $0.value) },
                                                                      uniquingKeysWith: { _, last in last }),
                                 time: Date())
+        enqueue(r, to: sink)
+    }
+
+    private static func enqueue(_ r: TelemetryRecord, to sink: any TelemetrySink) {
         let schedule = pending.withLock { p -> Bool in
             p.items.append((sink, r))
             if p.items.count > pendingLimit { p.items.removeFirst(p.items.count - pendingLimit) }
@@ -211,6 +239,13 @@ public enum Telemetry {
             return !p.scheduled
         }
         if schedule { queue.async { deliverPending() } }
+    }
+
+    /// Records `event` with attributes built at run time (crash reports, #323).
+    public nonisolated static func record(_ event: TelemetryEvent, attributes: [TelemetryAttribute: TelemetryValue]) {
+        let sink = sinkOverride ?? self.sink
+        guard sink.isEnabled else { return }
+        enqueue(TelemetryRecord(event: event, attributes: attributes, time: Date()), to: sink)
     }
 
     /// Waits until the events recorded so far are with their sinks (tests, quit).
