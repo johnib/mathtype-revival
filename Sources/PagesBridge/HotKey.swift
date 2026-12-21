@@ -83,6 +83,12 @@ public final class AppGatedHotKey {
     private var observer: NSObjectProtocol?
     public private(set) var lastError: Error?
 
+    /// Off while our editor panel has the keyboard with Pages still in front (fast insert,
+    /// #144): Cmd+E there is the editor's own shortcut, not "open the editor".
+    public var suspended = false {
+        didSet { update(frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) }
+    }
+
     public init(hotKey: HotKey, bundleIDs: Set<String>) {
         self.hotKey = hotKey
         self.bundleIDs = bundleIDs
@@ -106,13 +112,14 @@ public final class AppGatedHotKey {
     }
 
     /// The gate rule, a pure function.
-    public nonisolated static func shouldRegister(frontmost: String?, bundleIDs: Set<String>) -> Bool {
-        guard let frontmost else { return false }
+    public nonisolated static func shouldRegister(frontmost: String?, bundleIDs: Set<String>,
+                                                  suspended: Bool = false) -> Bool {
+        guard !suspended, let frontmost else { return false }
         return bundleIDs.contains(frontmost)
     }
 
     func update(frontmost: String?) {
-        if Self.shouldRegister(frontmost: frontmost, bundleIDs: bundleIDs) {
+        if Self.shouldRegister(frontmost: frontmost, bundleIDs: bundleIDs, suspended: suspended) {
             do { try hotKey.register(); lastError = nil } catch { lastError = error }
         } else {
             hotKey.unregister()
