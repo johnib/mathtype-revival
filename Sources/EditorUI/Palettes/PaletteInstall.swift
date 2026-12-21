@@ -1,3 +1,4 @@
+import Diagnostics
 import AppKit
 import MathCore
 
@@ -60,6 +61,10 @@ public extension EditorWindowController {
 
         // The Color area is part of the status text ("Color: ■ <name>", #224); no second swatch (#237).
 
+        // Picks counted per palette for this window (#322); unknown IDs are dropped.
+        toolbar.onPickSource = { [weak self] id in
+            if let source = TelemetryAttribute.palettePicks(for: id) { self?.usage.pick(source) }
+        }
         toolbar.onPick = { [weak self] item in
             guard let self else { return }
             self.window?.makeFirstResponder(self.equationView)

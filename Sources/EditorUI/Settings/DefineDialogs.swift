@@ -141,10 +141,19 @@ public class DefineDialog: NSObject {
     // MARK: Buttons
 
     @objc func factoryPressed(_ sender: Any?) { fillFactory() }
-    @objc func applyPressed(_ sender: Any?) { if accepted() { apply() } }
+    /// After OK or Apply took the values (#322: the change is counted, not its values).
+    public var onApplied: (() -> Void)?
+
+    @objc func applyPressed(_ sender: Any?) {
+        if accepted() {
+            apply()
+            onApplied?()
+        }
+    }
     @objc func okPressed(_ sender: Any?) {
         guard accepted() else { return }
         apply()
+        onApplied?()
         close()
     }
 

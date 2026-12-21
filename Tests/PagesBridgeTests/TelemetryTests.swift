@@ -53,7 +53,7 @@ final class FakeSink: TelemetrySink, @unchecked Sendable {
     let sink = FakeSink()
     let start = ContinuousClock.now
     Telemetry.$sinkOverride.withValue(sink) {
-        for i in 0..<10_000 { Telemetry.record(.featureUse, [.count: .int(Telemetry.count(i))]) }
+        for i in 0..<10_000 { Telemetry.record(.exportCopied, [.count: .int(Telemetry.count(i))]) }
     }
     let each = (ContinuousClock.now - start) / 10_000
     Telemetry.flush()

@@ -459,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func toggleFastInsert(_ sender: Any?) {
         UserDefaults.standard.set(!Self.fastInsert, forKey: Self.fastInsertKey)
+        FeatureUse.prefsChanged(.fastInsert, value: Self.fastInsert) // #322
         Diag.log(.app, .notice, "fast insert \(Self.fastInsert ? "on" : "off") (from the next open)")
     }
 

@@ -22,7 +22,9 @@ Privacy classes: `closed-token` one value of a closed list in the code; `number`
 | `mtr.permission.ax` | sent | `mtr.ax.change`, `mtr.ax.granted`, `mtr.ax.trigger`, `mtr.ax.granted_after` | The Accessibility permission: its state at launch, the alert, Open System Settings, granted later. |
 | `mtr.hotkey.register_failed` | sent | `mtr.os_status` | Cmd+E could not be set up (another app holds it). |
 | `mtr.keyhold.tap_unavailable` | sent |  | The keyboard event tap could not be made. |
-| `mtr.feature.use` | not sent yet (#322) | `mtr.feature`, `mtr.size.class` | An editor feature was used. |
+| `mtr.editor.closed` | sent | `mtr.editor.outcome`, `mtr.editor.open_seconds`, `mtr.editor.shortcut_count`, `mtr.editor.undo_count`, `mtr.palette.picks.relational`, `mtr.palette.picks.spaces`, `mtr.palette.picks.embellishments`, `mtr.palette.picks.operators`, `mtr.palette.picks.arrows`, `mtr.palette.picks.logical`, `mtr.palette.picks.setTheory`, `mtr.palette.picks.miscellaneous`, `mtr.palette.picks.greekLower`, `mtr.palette.picks.greekUpper`, `mtr.palette.picks.fences`, `mtr.palette.picks.fractions`, `mtr.palette.picks.scripts`, `mtr.palette.picks.sums`, `mtr.palette.picks.integrals`, `mtr.palette.picks.bars`, `mtr.palette.picks.labeledArrows`, `mtr.palette.picks.products`, `mtr.palette.picks.matrices`, `mtr.palette.picks.boxes`, `mtr.palette.picks.small_bar`, `mtr.palette.picks.tabbed_bar` | An editor window closed: its outcome, open time and feature counts. |
+| `mtr.export.copied` | sent | `mtr.export.format` | Edit > Copy or Copy as LaTeX / MathML. |
+| `mtr.prefs.changed` | sent | `mtr.prefs.key`, `mtr.prefs.value` | A counted preference changed (fast insert, the View toggles, zoom, the preference dialogs). |
 | `mtr.error` | sent | `error.type`, `mtr.error.code`, `mtr.error.number`, `mtr.error.source`, `mtr.severity` | An error outside a flow, once per code and source per UTC day. |
 | `mtr.crash` | sent | `mtr.crash.exception_type`, `mtr.crash.exception_code`, `mtr.crash.signal`, `mtr.crash.app_version`, `mtr.stack.hash`, `mtr.stack.top_frames` | A crash from MetricKit. |
 | `mtr.hang` | sent | `mtr.hang.ms`, `mtr.crash.app_version`, `mtr.stack.hash`, `mtr.stack.top_frames` | A hang from MetricKit. |
@@ -83,7 +85,7 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `mtr.duration.bucket` | token | `lt_50` `50_100` `100_250` `250_500` `500_1000` `1000_2500` `2500_5000` `5000_10000` `ge_10000` | - | - | Not emitted: no event uses it yet. | closed-token | `Sources/Diagnostics/Telemetry.swift` |
 | `mtr.duration.ms` | int | integer | ms | - | Not emitted: no event uses it yet. | number | `Sources/Diagnostics/Telemetry.swift` |
 | `mtr.count` | int | integer | - | `mtr.telemetry.dropped` | Never absent on mtr.telemetry.dropped. | number | `Sources/Telemetry/Export/OTLPExporter.swift` |
-| `mtr.size.class` | token | `xs` `s` `m` `l` | - | `mtr.feature.use` | Not emitted yet (#322). | closed-token | `Sources/Diagnostics/Telemetry.swift` |
+| `mtr.size.class` | token | `xs` `s` `m` `l` | - | - | Not emitted: no event uses it yet. | closed-token | `Sources/Diagnostics/Telemetry.swift` |
 | `mtr.open.source` | token | `hot_key` `status_menu` `reopen` `launch_hook` | - | `mtr.open` | The open did not reach the editor. | closed-token | `Sources/Diagnostics/OpenTrace.swift` |
 | `mtr.open.mode` | token | `new` `edit_again` `selection_unreadable` `resume_parked` `already_open` | - | `mtr.open` | The open was refused first. | closed-token | `Sources/MathTypeRevival/AppDelegate.swift` |
 | `mtr.open.refused_reason` | token | `no_ax` `not_pages` `selection_has_text` `busy` | - | `mtr.open` | The open was not refused. | closed-token | `Sources/Diagnostics/OpenTrace.swift` |
@@ -107,7 +109,35 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `mtr.activation.ax_frontmost_ok` | bool | true, false | - | `mtr.open` | The open did not need Accessibility to come to the front. | flag | `Sources/PagesBridge/Activation.swift` |
 | `mtr.menu_lookup.failed` | token | `edit_copy` `format_baseline` | - | `mtr.commit` | Every menu lookup worked. | closed-token | `Sources/Diagnostics/CommitTrace.swift` |
 | `mtr.front_app` | token | `pages` `self` `other` `none` | - | - | Not emitted: no event uses it yet. | closed-token | `Sources/Diagnostics/Diag.swift` |
-| `mtr.feature` | token | - | - | `mtr.feature.use` | Not emitted yet (#322); its token type comes with #322. | closed-token | `Sources/Diagnostics/Telemetry.swift` |
+| `mtr.editor.outcome` | token | `commit` `empty_remove` `no_commit` `standalone` | - | `mtr.editor.closed` | Never absent on mtr.editor.closed. | closed-token | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.editor.open_seconds` | token | `lt_10` `10_60` `60_300` `300_1800` `ge_1800` | - | `mtr.editor.closed` | Never absent on mtr.editor.closed. | closed-token | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.editor.shortcut_count` | int | integer | - | `mtr.editor.closed` | Never absent on mtr.editor.closed. | number | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.editor.undo_count` | int | integer | - | `mtr.editor.closed` | Never absent on mtr.editor.closed. | number | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.export.format` | token | `latex` `mathml` `picture` | - | `mtr.export.copied` | Never absent on mtr.export.copied. | closed-token | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.prefs.key` | token | `fast_insert` `toolbar_part` `toolbar` `ruler` `show_all` `show_nesting` `zoom` `define_styles` `define_sizes` `define_spacing` `functions_recognized` `customize_keyboard` `cut_copy` `workspace` `edit_color_menu` | - | `mtr.prefs.changed` | Never absent on mtr.prefs.changed. | closed-token | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.prefs.value` | bool | true, false | - | `mtr.prefs.changed` | For a dialog (only that it changed), never for Functions Recognized or Customize Keyboard. | flag | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.palette.picks.relational` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.spaces` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.embellishments` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.operators` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.arrows` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.logical` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.setTheory` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.miscellaneous` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.greekLower` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.greekUpper` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.fences` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.fractions` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.scripts` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.sums` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.integrals` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.bars` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.labeledArrows` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.products` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.matrices` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.boxes` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.small_bar` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
+| `mtr.palette.picks.tabbed_bar` | int | integer | - | `mtr.editor.closed` | No pick from it in the window. | number | `Sources/EditorUI/Palettes/PaletteInstall.swift` |
 | `mtr.update.from_version` | version | x.y.z | - | `mtr.app.update` | The stored version is not x.y.z. | version | `Sources/Diagnostics/Lifecycle.swift` |
 | `mtr.launch.ms` | int | integer | ms | `mtr.app.launch` | Never absent on mtr.app.launch. | number | `Sources/MathTypeRevival/AppDelegate.swift` |
 | `mtr.hotkey.ok` | bool | true, false | - | `mtr.app.launch` | Never absent on mtr.app.launch. | flag | `Sources/MathTypeRevival/AppDelegate.swift` |
