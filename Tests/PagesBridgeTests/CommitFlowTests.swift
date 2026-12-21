@@ -179,13 +179,21 @@ final class RecordingShifter: BaselineShifting {
     }
 }
 
-/// Records when the keyboard was held and released, counted in keys sent.
+/// Records when the keyboard was held and released, counted in keys sent. Holds nest, as in
+/// KeyboardHold: only the release of the last one ends the hold (#203).
 @MainActor
 final class FakeHold: KeyboardHolding {
     weak var keys: FakeKeys?
     var events: [String] = []
-    func hold(keepAppKeys: Bool) { events.append("hold@\(keys?.sent.count ?? -1)") }
-    func release() { events.append("release@\(keys?.sent.count ?? -1)") }
+    private var depth = 0
+    func hold(keepAppKeys: Bool) {
+        depth += 1
+        if depth == 1 { events.append("hold@\(keys?.sent.count ?? -1)") }
+    }
+    func release() {
+        depth = max(depth - 1, 0)
+        if depth == 0 { events.append("release@\(keys?.sent.count ?? -1)") }
+    }
 }
 
 /// What one commit sends when nothing has to be selected or deleted first: the paste (the
@@ -233,6 +241,33 @@ extension PagesCommitFlowTests {
     #expect(f.pasteboard.string(forType: .string) == "user text")
     #expect(f.pasteboard.data(forType: .pdf) == nil)
     #expect(updated == 0)
+    // One hold from the Update to the end of the close commit (#203).
+    #expect(f.hold.events == ["hold@0", "release@\(f.keys.sent.count)"])
+}
+
+/// #203: Cmd+S, then Cmd+W while the Update commit runs. The close's hold was ignored (one was
+/// on), so the Update's release typed the user's keys into Pages before the close commit, which
+/// then found them instead of the Update picture and added a second equation. The keys go in
+/// once, after the close commit.
+@MainActor
+@Test func keysHeldDuringUpdateThenCloseGoInAfterTheCloseCommit() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let hold = KeyboardHold()
+    var deliveredAt: [Int] = []
+    let keys = f.keys
+    hold.replay = { _ in deliveredAt.append(keys.sent.count) }
+    f.host.keyboardHold = hold
+    let c = EditorWindowController(host: f.host)
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.updateHost(nil)
+    hold.take(try keyDown(kVK_ANSI_A, "a")) // typed right after Cmd+S
+    c.window?.performClose(nil)             // Cmd+W while Update runs
+    hold.take(try keyDown(kVK_ANSI_B, "b")) // typed after Cmd+W, for after the equation
+    await c.commitTask?.value
+    #expect(deliveredAt == [f.keys.sent.count])
+    #expect(f.keys.sent == commitKeys + reselect + deleteBoth + commitKeys)
 }
 
 /// #76, picture clicked (object): the failed native insert already sent Backspace (the picture
@@ -1066,6 +1101,43 @@ private final class BusySelection: SelectionReading {
     #expect(replayed[1].keyCode == CGKeyCode(kVK_ANSI_T))
     #expect(CGEventFlags(rawValue: replayed[1].flags).contains(.maskCommand))
     #expect(beeps == 0)
+}
+
+/// #204: the open hold was released 3 s after Cmd+E, whatever the open did. The edit-again
+/// read (up to 3.6 s) or a running commit that Cmd+E waits for were still going: the keys went
+/// into Pages there (over the selected equation, or between the commit's keys). The hold now
+/// lasts until the open is done; then until the editor window is key, at most `afterOpen`.
+@MainActor
+@Test func theOpenHoldLastsUntilTheOpenIsDone() async throws {
+    let hold = FakeHold()
+    let open = OpenKeyHold(hold)
+    open.afterOpen = 0.05
+    open.limit = 5
+    open.begin()
+    try await Task.sleep(for: .milliseconds(300)) // the read, or the commit, still runs
+    #expect(hold.events == ["hold@-1"])
+    open.opened() // the editor is shown; its window never became key
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(hold.events == ["hold@-1", "release@-1"])
+    // The editor window is key (or the open failed): released at once, and only once.
+    hold.events = []
+    open.begin()
+    open.end()
+    open.end()
+    #expect(hold.events == ["hold@-1", "release@-1"])
+}
+
+/// #204: an open that never ends (a hang) does not hold the keyboard for ever.
+@MainActor
+@Test func theOpenHoldEndsAtItsLimit() async throws {
+    let hold = FakeHold()
+    let open = OpenKeyHold(hold)
+    open.afterOpen = 5
+    open.limit = 0.1
+    open.begin()
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(hold.events == ["hold@-1", "release@-1"])
+    #expect(!open.isHolding)
 }
 
 /// #168: a Cmd+E typed while the editor opens is held for the editor (superscript there); the
