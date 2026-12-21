@@ -35,6 +35,9 @@ final class ClipboardLoan {
         /// read, and `hasSelection` runs on the main thread.
         var answers: @MainActor () async -> Bool
         var hasSelection: @MainActor () -> Bool?
+        /// For a Cmd+V into Pages' equation dialog: the text there shows that Pages handled it.
+        /// A selection or a caret in the document says nothing then.
+        var pasted: (@MainActor () -> Bool)?
     }
 
     /// A Cmd+V sent to Pages, with no sign yet that Pages handled it.
@@ -91,6 +94,12 @@ final class ClipboardLoan {
         if selection == true, let p = paste, p.selects, p.sawNoSelection { paste = nil }
     }
 
+    /// For a paste with its own sign (`Pages.pasted`): looks for it now. True: no Cmd+V waits.
+    func lookForThePaste() async -> Bool {
+        if let p = paste, let pasted = p.pages.pasted, await p.pages.answers(), !Task.isCancelled, pasted() { paste = nil }
+        return paste == nil
+    }
+
     /// Pages answered a Cmd+C: it handled the keys before it, and its copy is on the pasteboard.
     func pagesCopied() {
         paste = nil
@@ -129,18 +138,23 @@ final class ClipboardLoan {
     private func waitForPages(_ count: Int) async {
         var quietSince: ContinuousClock.Instant?
         while let p = paste, p.pages.isRunning(), pasteboard.changeCount == count {
-            let answers = await p.pages.answers()
-            if Task.isCancelled { return }
-            let selected = answers ? p.pages.hasSelection() : nil
-            saw(selection: selected)
-            if answers, !p.selects, selected != true {
-                let since = quietSince ?? .now
-                quietSince = since
-                if ContinuousClock.now - since >= quiet { paste = nil }
+            if p.pages.pasted != nil {
+                if await lookForThePaste() { break }
+                if Task.isCancelled { return }
             } else {
-                quietSince = nil
+                let answers = await p.pages.answers()
+                if Task.isCancelled { return }
+                let selected = answers ? p.pages.hasSelection() : nil
+                saw(selection: selected)
+                if answers, !p.selects, selected != true {
+                    let since = quietSince ?? .now
+                    quietSince = since
+                    if ContinuousClock.now - since >= quiet { paste = nil }
+                } else {
+                    quietSince = nil
+                }
+                if paste == nil { break }
             }
-            if paste == nil { break }
             try? await Task.sleep(for: .milliseconds(250))
             if Task.isCancelled { return }
         }

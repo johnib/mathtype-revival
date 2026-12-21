@@ -71,7 +71,8 @@ sends the kept reports.
 - Keys typed during File > Update go into the editor, also with Fast Insert off. They went into
   Pages, and the next Cmd+W could add a second equation.
 - When Pages is blocked during an insert, it never pastes your old clipboard text when it answers
-  again. Your clipboard comes back after Pages has handled the paste.
+  again. Your clipboard comes back after Pages has handled the paste. The same for Insert as
+  Pages Equation: its LaTeX goes into Pages' equation dialog, never your old text.
 - Status bar shows one Color area; alerts carry the app icon; dialog controls fit.
 
 ## [0.1.0] - 2026-12-21

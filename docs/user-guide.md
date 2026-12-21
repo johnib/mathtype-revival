@@ -274,7 +274,10 @@ the editor draws it as a minus and the exports write it as one.
 - Only Pages gets Cmd+E. Other apps keep their own Cmd+E. In other apps, choose New Equation in
   the menu bar icon, then Edit > Copy and paste.
 - The app cannot edit a native Pages equation (the fallback).
-- If Pages is too busy to answer Insert as Pages Equation, the app waits up to about 13 s,
+- If Pages does not take the LaTeX of Insert as Pages Equation in time, the equation comes back to
+  the editor and Pages' Insert Equation dialog can stay open. The LaTeX stays on the clipboard until
+  Pages has handled it. Choose Cancel in that dialog, then try again.
+- If Pages is too busy to answer the Insert button of that dialog, the app waits up to about 13 s,
   then cancels Pages' Insert Equation dialog and shows "The equation may not be in the
   document". Pages can still put the native equation in after that. Look at the text before
   you close the editor again: if the equation is there, close the editor with the equation

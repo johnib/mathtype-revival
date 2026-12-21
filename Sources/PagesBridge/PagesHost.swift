@@ -147,14 +147,7 @@ public final class PagesHost: EquationHost {
     private var clipboard: ClipboardLoan { .on(pasteboard) }
     /// Pages answers Accessibility now. Asked off the main thread: a busy Pages takes the whole
     /// timeout, and the editor is open again by then.
-    public var pagesAnswers: @Sendable (pid_t) async -> Bool = { pid in
-        await withCheckedContinuation { done in
-            DispatchQueue.global(qos: .utility).async {
-                let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
-                done.resume(returning: app.element(kAXMenuBarAttribute) != nil)
-            }
-        }
-    }
+    public var pagesAnswers: @Sendable (pid_t) async -> Bool = { await AXElement.appAnswers($0) }
     public var activationTimeout: TimeInterval = 2.0
     /// Time for Pages to finish the paste before the next keys. 0: Pages handles keys in
     /// order, and the steps after the paste wait for the selection state (#137, checked on

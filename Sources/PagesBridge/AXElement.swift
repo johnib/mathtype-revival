@@ -13,6 +13,17 @@ public struct AXElement: @unchecked Sendable {
         return AXElement(e)
     }
 
+    /// The app answers Accessibility now. Asked off the main thread: a busy app takes the whole
+    /// timeout.
+    static func appAnswers(_ pid: pid_t) async -> Bool {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async {
+                let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
+                done.resume(returning: app.element(kAXMenuBarAttribute) != nil)
+            }
+        }
+    }
+
     public func value(_ attribute: String) -> AnyObject? {
         var v: AnyObject?
         return AXUIElementCopyAttributeValue(ref, attribute as CFString, &v) == .success ? v : nil
