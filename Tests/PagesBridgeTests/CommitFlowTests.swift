@@ -1103,6 +1103,43 @@ private final class BusySelection: SelectionReading {
     #expect(beeps == 0)
 }
 
+/// #204: the open hold was released 3 s after Cmd+E, whatever the open did. The edit-again
+/// read (up to 3.6 s) or a running commit that Cmd+E waits for were still going: the keys went
+/// into Pages there (over the selected equation, or between the commit's keys). The hold now
+/// lasts until the open is done; then until the editor window is key, at most `afterOpen`.
+@MainActor
+@Test func theOpenHoldLastsUntilTheOpenIsDone() async throws {
+    let hold = FakeHold()
+    let open = OpenKeyHold(hold)
+    open.afterOpen = 0.05
+    open.limit = 5
+    open.begin()
+    try await Task.sleep(for: .milliseconds(300)) // the read, or the commit, still runs
+    #expect(hold.events == ["hold@-1"])
+    open.opened() // the editor is shown; its window never became key
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(hold.events == ["hold@-1", "release@-1"])
+    // The editor window is key (or the open failed): released at once, and only once.
+    hold.events = []
+    open.begin()
+    open.end()
+    open.end()
+    #expect(hold.events == ["hold@-1", "release@-1"])
+}
+
+/// #204: an open that never ends (a hang) does not hold the keyboard for ever.
+@MainActor
+@Test func theOpenHoldEndsAtItsLimit() async throws {
+    let hold = FakeHold()
+    let open = OpenKeyHold(hold)
+    open.afterOpen = 5
+    open.limit = 0.1
+    open.begin()
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(hold.events == ["hold@-1", "release@-1"])
+    #expect(!open.isHolding)
+}
+
 /// #168: a Cmd+E typed while the editor opens is held for the editor (superscript there); the
 /// commit's hold still lets it through to the hot key (#138).
 @MainActor
