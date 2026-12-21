@@ -140,7 +140,21 @@ public final class PagesHost: EquationHost {
 
     public func load() -> Equation? { original }
 
+    /// Its steps go on the running flow (Close and Return, Update, the test insert, #311);
+    /// with none, the commit is its own.
     public func commit(_ pdf: EquationPDF) async throws {
+        if let flow = Flow.current { return try await commitSteps(pdf, flow: flow) }
+        let flow = Flow.begin(.commit)
+        do {
+            try await Flow.$current.withValue(flow) { try await commitSteps(pdf, flow: flow) }
+            flow.end()
+        } catch {
+            flow.end(error: error)
+            throw error
+        }
+    }
+
+    private func commitSteps(_ pdf: EquationPDF, flow: Span) async throws {
         // Keys typed during the commit go in after it, at the caret after the picture (#96).
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
         // Also on the early errors: willCommit may have started the hold (#181).
@@ -148,21 +162,24 @@ public final class PagesHost: EquationHost {
         defer { keyboardHold.release() }
         try usePagesThatRuns()
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        var t = StepTimes()
-        defer { Diag.log(.commit, .notice, "commit times (ms): \(t)") }
+        flow.step(.front)
+        defer {
+            flow.step(nil)
+            Diag.log(.commit, .notice, "commit times (ms): \(flow.stepTimes)")
+        }
         pasteSent = false
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
-        t.mark("front")
+        flow.step(.select)
         // Keys that change the selection before the paste: the old picture's select or
         // delete (any target but a caret), or the Right past an unknown selection. Only then
         // is a caret expected.
         let replacing = target != .caret
         try await selectTarget()
-        t.mark("select")
+        flow.step(.caret)
         try await deleteSelection()
         let movedPast = try await keepAnUnknownSelection()
         let movedSelection = replacing || movedPast
@@ -178,7 +195,7 @@ public final class PagesHost: EquationHost {
         // No reset at the caret: the paste takes the attributes of the character before the
         // caret, not the caret's (checked on screen, #149). A shift it brings is cleared from the
         // U+200B below.
-        t.mark("caret")
+        flow.step(.paste)
         // No Cmd+C of ours may still be waiting for Pages: its answer would replace the
         // picture on the pasteboard just before the paste (#175).
         try await settleCopies()
@@ -194,7 +211,7 @@ public final class PagesHost: EquationHost {
             pasteNotConfirmed(pdf)
             throw PagesBridgeError.insertNotConfirmed
         }
-        t.mark("paste")
+        flow.step(.default)
         // A sheet that came up during the paste took the keys: the paste may not be in, and
         // the next keys would go into the sheet too (#180).
         if dialogs.showsDialog(pid: app.processIdentifier) == true {
@@ -217,14 +234,14 @@ public final class PagesHost: EquationHost {
             pictureIn = true
             let reset = try shifter.reset(pid: app.processIdentifier)
             Diag.log(.baseline, .info, "baseline of the picture and its U+200B: \(reset)")
-            t.mark("default")
+            flow.step(.selectPicture)
             try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
             try sendAfterThePicture(.left, leaves: [.shiftLeft])
             try sendAfterThePicture(.shiftLeft, leaves: [])
             try await waitForTheSelectionAfterThePaste(pdf)
-            t.mark("selectPicture")
+            flow.step(.baseline)
             let r = try shifter.applyFromDefault(points: -pdf.descent, pid: app.processIdentifier)
-            t.mark("shift")
+            flow.step(nil)
             Diag.log(.baseline, .info, "baseline shift on the picture: \(r.before) -> \(r.after)")
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
         } catch let e as PagesBridgeError where e == .insertNotConfirmed || e.isLostFront {

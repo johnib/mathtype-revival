@@ -1,4 +1,5 @@
 import AppKit
+import Diagnostics
 import MathCore
 import MathExport
 import Testing
@@ -220,4 +221,49 @@ final class FailingHost: EquationHost {
     #expect(errors == 1)
     c.closeWithoutCommit()
 }
+
+/// #311: each commit is its own trace, also one queued behind another (#74): a close during
+/// File > Update does not join the Update's trace. The host sees the flow it runs in.
+@MainActor
+@Test func aQueuedCommitGetsItsOwnTrace() async {
+    final class Host: EquationHost {
+        var traces: [TraceID?] = []
+        var gate: CheckedContinuation<Void, Never>?
+        var returnTitle: String { "Close and Return to Test" }
+        let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+        func load() -> Equation? { nil }
+        func commit(_ pdf: EquationPDF) async throws {
+            traces.append(Flow.current?.traceID)
+            if traces.count == 1 { await withCheckedContinuation { gate = $0 } }
+        }
+    }
+    let host = Host()
+    defer { host.copyPasteboard.releaseGlobally() }
+    let sink = RecordedSpans()
+    await Flow.$sinkOverride.withValue(sink) {
+        let c = EditorWindowController(host: host)
+        c.showWindow(nil)
+        c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+        c.updateHost(nil)
+        while host.gate == nil { await Task.yield() }
+        c.window?.performClose(nil) // queued behind the Update
+        host.gate?.resume()
+        await c.commitTask?.value
+    }
+    #expect(host.traces.count == 2)
+    #expect(host.traces.allSatisfy { $0 != nil })
+    #expect(host.traces[0] != host.traces[1], "the queued commit joined the Update's trace")
+    let roots = sink.all.filter { $0.name == "mtr.commit" }
+    #expect(roots.count == 2)
+    #expect(Set(roots.map(\.traceID)) == Set(host.traces.compactMap { $0 }))
+    #expect(roots.allSatisfy { $0.parentID == nil && $0.outcome == .ok })
+}
+}
+
+/// Ended spans, for tests.
+final class RecordedSpans: FlowSink, @unchecked Sendable {
+    private let lock = NSLock()
+    private var spans: [SpanRecord] = []
+    func record(_ span: SpanRecord) { lock.withLock { spans.append(span) } }
+    var all: [SpanRecord] { lock.withLock { spans } }
 }

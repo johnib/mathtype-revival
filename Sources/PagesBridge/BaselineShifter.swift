@@ -44,19 +44,23 @@ public struct BaselineShifter: Sendable {
     /// Returns the field value before and after.
     @discardableResult
     public func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
-        guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        // Menu items first: each open of the More Text Options popover grows Pages' SwiftUI
-        // AttributeGraph, and after many opens in a long session Pages aborted in
-        // -[NSPopover showRelativeToRect:] (#182). The popover is the fallback.
-        if let r = try applyByMenu(points: points, pid: pid) { return r }
-        return try applyByPopover(points: points, pid: pid)
+        try Flow.child(.baselineShift) {
+            guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+            // Menu items first: each open of the More Text Options popover grows Pages' SwiftUI
+            // AttributeGraph, and after many opens in a long session Pages aborted in
+            // -[NSPopover showRelativeToRect:] (#182). The popover is the fallback.
+            if let r = try applyByMenu(points: points, pid: pid) { return r }
+            return try applyByPopover(points: points, pid: pid)
+        }
     }
 
     @discardableResult
     public func applyFromDefault(points: Double, pid: pid_t) throws -> (before: String, after: String) {
-        guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        if let r = try applyByMenu(points: points, pid: pid, useDefault: false) { return r }
-        return try applyByPopover(points: points, pid: pid)
+        try Flow.child(.baselineShift) {
+            guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+            if let r = try applyByMenu(points: points, pid: pid, useDefault: false) { return r }
+            return try applyByPopover(points: points, pid: pid)
+        }
     }
 
     /// Format > Font > Baseline: Use Default (0), then Lower or Raise once per point (each
@@ -237,6 +241,10 @@ extension BaselineShifter: BaselineShifting {
     /// Format > Font > Baseline > Use Default: one menu press, no popover (#137). Pages
     /// sets the Baseline Shift to 0 with it (checked on screen).
     public func reset(pid: pid_t) throws -> String {
+        try Flow.child(.baselineShift) { try resetByMenu(pid: pid) }
+    }
+
+    private func resetByMenu(pid: pid_t) throws -> String {
         guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         var t = StepTimes()
         defer { Diag.log(.baseline, .info, "baseline use default times (ms): \(t)") }

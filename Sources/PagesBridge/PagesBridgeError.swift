@@ -2,7 +2,7 @@ import ApplicationServices
 import Diagnostics
 import Foundation
 
-public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible {
+public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible, DiagnosableError {
     case hotKeyRegistration(OSStatus)
     case noAccessibilityPermission
     case pagesNotRunning

@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var editor: EditorWindowController?
     /// Start of the last open request, for the open-time log.
     private var openStart: ContinuousClock.Instant?
+    /// The open's trace (#311), from Cmd+E or New Equation until the editor window is key.
+    private var openFlow: Span?
     private lazy var appIcon = StatusIcon.appIcon()
     /// Cmd+E, registered only while Pages is the front app.
     private var hotKey: AppGatedHotKey?
@@ -119,24 +121,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let front = NSWorkspace.shared.frontmostApplication
         Diag.log(.hotkey, .notice, "hot key Cmd+E",
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
+        let flow = Flow.begin(.open)
         if let editor, editor.window?.isVisible == true || editor.isParked {
             Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
             openKeys.cancel()
             openEditor(returnTo: front, host: editor.host)
+            flow.end()
             return
         }
-        guard let front, front.bundleIdentifier == Pages.bundleID else { openKeys.cancel(); return }
+        guard let front, front.bundleIdentifier == Pages.bundleID else {
+            openKeys.cancel()
+            flow.end(outcome: .refused)
+            return
+        }
         // While Pages is in front it answers at once (#135).
-        readDocumentName(of: front)
+        readDocumentName(of: front, in: flow)
         guard AccessibilityPermission.isGranted else {
             openKeys.cancel()
+            flow.end(outcome: .refused, error: .noAccessibilityPermission)
             Activation.activateSelf()
             showAccessibilityAlert()
             return
         }
         // Keys typed before the editor window is key would go into the document (#168).
         holdKeysForOpen()
-        let started = editAgain.start { [weak self] in
+        let started = editAgain.start(in: flow) { [weak self] in
             guard let self else { return }
             // The open is done (the editor shown, or the hold already ended on a failure).
             defer { self.openKeys.opened() }
@@ -148,8 +157,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return
             }
             var host = PagesHost(app: front)
+            let read = flow.child(.editAgainRead)
             do {
-                if let found = try await PagesHost.editSelection(in: front) {
+                let found = try await Flow.$current.withValue(read) { try await PagesHost.editSelection(in: front) }
+                read.end()
+                if let found {
                     host = found
                     Diag.log(.open, .notice, found.original == nil
                          ? "the selection could not be read (Pages busy): new equation, inserted after any selection"
@@ -158,17 +170,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     Diag.log(.open, .notice, "no equation selected: new equation")
                 }
             } catch PagesBridgeError.selectionNotOnlyEquation {
+                read.end(error: PagesBridgeError.selectionNotOnlyEquation)
+                flow.end(error: PagesBridgeError.selectionNotOnlyEquation)
                 // The close would paste over the text in the selection too.
                 Diag.log(.open, .notice, "edit again: the selection has text besides the equation; select only the equation")
                 NSSound.beep()
                 self.releaseOpenHold() // no editor: the keys go to Pages as typed
                 return
             } catch {
+                read.end(error: error)
                 Diag.log(.open, .error, "edit again: \(error)")
             }
             self.openEditor(returnTo: front, host: host)
         }
-        if !started { Diag.log(.open, .info, "edit again already running: Cmd+E ignored") }
+        if started {
+            openFlow?.end(outcome: .cancelled)
+            openFlow = flow
+        } else {
+            flow.end(outcome: .cancelled)
+            Diag.log(.open, .info, "edit again already running: Cmd+E ignored")
+        }
     }
 
     /// Keys typed between Cmd+E and the editor window (0.1-0.7 s) are kept, shortcuts too,
@@ -193,10 +214,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func newEquation(_ sender: Any?) {
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = NSWorkspace.shared.frontmostApplication
+        let flow = Flow.begin(.open)
         if let editor, editor.window?.isVisible == true || editor.isParked {
             openEditor(returnTo: nil, host: editor.host)
+            flow.end()
             return
         }
+        openFlow?.end(outcome: .cancelled)
+        openFlow = flow
         openEditor(returnTo: front == .current ? nil : front, host: StandaloneHost())
     }
 
@@ -262,7 +287,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Reads the front document's name of `app` in the background; puts it in the editor
     /// title when it comes, if the editor is still open for that app.
-    private func readDocumentName(of app: NSRunningApplication) {
+    private func readDocumentName(of app: NSRunningApplication, in flow: Span? = nil) {
+        let span = (flow ?? openFlow)?.child(.documentName)
         let pid = app.processIdentifier
         documentNameRead += 1
         let read = documentNameRead
@@ -270,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let start = ContinuousClock.now
         documentNameStart = start
         DocumentName.load(pid: pid) { [weak self] name in
+            span?.end()
             guard let self, read == self.documentNameRead else { return }
             documentName = (pid, name)
             Diag.log(.open, .info, String(format: "document name read in %.0f ms: %@",
@@ -308,11 +335,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// equation (#64).
     @objc func insertAsPagesEquation(_ sender: Any?) {
         guard let editor, let host = editor.host as? PagesHost else { return }
+        let flow = Flow.begin(.nativeInsert)
         Task { @MainActor in
             do {
-                try await NativeInsertFlow.run(editor, inserter: host)
+                try await Flow.$current.withValue(flow) { try await NativeInsertFlow.run(editor, inserter: host) }
+                flow.end()
                 Diag.log(.native, .notice, "native equation inserted")
             } catch {
+                flow.end(error: error)
                 commitFailed(error)
             }
         }
@@ -325,12 +355,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             editor.equationView.load(.init())
             editor.closeWithoutCommit()
         }
+        let flow = Flow.begin(.testInsert)
         Task { @MainActor in
             do {
                 let host = try PagesHost()
-                try await host.commit(TestEquation.make())
+                try await Flow.$current.withValue(flow) { try await host.commit(TestEquation.make()) }
+                flow.end()
                 Diag.log(.native, .notice, "test equation inserted")
             } catch {
+                flow.end(error: error)
                 commitFailed(error)
             }
         }
@@ -435,7 +468,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func windowDidBecomeKey(_ window: NSWindow?) {
         if let editor, window === editor.window, editor.keepsHostInFront { hotKey?.suspended = true }
-        if let editor, window === editor.window { releaseOpenHold() }
+        if let editor, window === editor.window {
+            releaseOpenHold()
+            openFlow?.end()
+            openFlow = nil
+        }
         guard let start = openStart, window === editor?.window else { return }
         openStart = nil
         let ms = (ContinuousClock.now - start) / .milliseconds(1)
