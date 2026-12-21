@@ -27,6 +27,14 @@ controls by their English names). These are the setups the project has tested:
 Other versions may work, but nobody has tested them. If you use another version, a report of
 what works and what does not is welcome (open an issue).
 
+## First launch
+
+The first time it opens, the app shows a welcome: it lives in the menu bar (the √ icon), Cmd+E in
+Pages opens the editor, and, if needed, how to allow Accessibility. Its "Open … at login" box and
+the menu-bar item Launch at Login start the app when you log in. If Pages is not installed, the app
+says that Cmd+E does nothing until it is (New Equation still works). If another app holds Cmd+E, the
+app says so with a reference (MTR-102).
+
 ## Accessibility permission (once)
 
 The app types Cmd+C and Cmd+V in Pages for you and sets the baseline of the equation. macOS must

@@ -72,6 +72,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(.separator())
         menu.addItem(withTitle: Self.fastInsertTitle, action: #selector(toggleFastInsert(_:)), keyEquivalent: "")
             .target = self
+        // Launch at Login (#293).
+        menu.addItem(withTitle: FirstRun.launchAtLoginTitle, action: #selector(toggleLaunchAtLogin(_:)), keyEquivalent: "")
+            .target = self
         menu.addItem(.separator())
         let debug = NSMenu(title: "Debug")
         if showDebug {
@@ -97,10 +100,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self else { return }
             if ours { self.openHold.arm() } else { self.openHold.disarm() }
         }
+        // Cmd+E cannot be set up (another app holds it): say so once (#293).
+        gate.onError = { [weak self] error in
+            let code = (error as? PagesBridgeError)?.code ?? .hotKeyRegistration
+            Diag.log(.hotkey, .error, "hot key registration failed (\(code.reference))")
+            self?.showHotKeyFailure(reference: code.reference)
+        }
         gate.start()
         hotKey = gate
         if let error = gate.lastError { Diag.log(.hotkey, .error, "hot key: \(error)") }
         Diag.log(.app, .notice, "Accessibility: \(AccessibilityPermission.isGranted ? "granted" : "not granted")")
+        // The first run: a welcome once, then a word if Pages is not installed (#293).
+        DispatchQueue.main.async { [weak self] in self?.showFirstRunMessages() }
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
                                                queue: .main) { [weak self] note in
             let window = note.object as? NSWindow
@@ -336,7 +347,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Diag.log(.app, .notice, "fast insert \(Self.fastInsert ? "on" : "off") (from the next open)")
     }
 
+    // MARK: First run (#293)
+
+    private let loginItem: LoginItemService = AppLoginItem()
+
+    @objc func toggleLaunchAtLogin(_ sender: Any?) {
+        do {
+            let on = try FirstRun.toggleLaunchAtLogin(loginItem)
+            Diag.log(.app, .notice, "launch at login \(on ? "on" : "off")")
+        } catch {
+            Diag.log(.app, .error, "launch at login: \(error)")
+            let alert = AppAlert.make()
+            alert.messageText = "Launch at Login could not be changed"
+            alert.informativeText = "macOS did not take the change. Try again in System Settings > General > Login Items."
+            alert.addButton(withTitle: "OK")
+            present(alert, on: editor)
+        }
+    }
+
+    private func showFirstRunMessages() {
+        if FirstRun.shouldShowWelcome() {
+            FirstRun.markWelcomeShown()
+            let w = FirstRun.welcome(appName: AppInfo.name, accessibilityGranted: AccessibilityPermission.isGranted)
+            let alert = AppAlert.make()
+            alert.messageText = w.title
+            alert.informativeText = w.body
+            for b in w.buttons { alert.addButton(withTitle: b) }
+            let login = NSButton(checkboxWithTitle: "Open \(AppInfo.name) at login", target: nil, action: nil)
+            login.state = loginItem.isEnabled ? .on : .off
+            alert.accessoryView = login
+            present(alert) { [weak self] r in
+                guard let self else { return }
+                if (login.state == .on) != self.loginItem.isEnabled { self.toggleLaunchAtLogin(nil) }
+                if w.buttons.first == FirstRun.openAccessibilityTitle, r == .alertFirstButtonReturn {
+                    AccessibilityPermission.openSettings()
+                }
+            }
+        }
+        let pagesInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Pages.bundleID) != nil
+        if FirstRun.shouldWarnPagesMissing(pagesInstalled: pagesInstalled) {
+            let alert = AppAlert.make()
+            alert.messageText = "Pages is not installed"
+            alert.informativeText = FirstRun.pagesMissingMessage(appName: AppInfo.name)
+            alert.addButton(withTitle: "OK")
+            alert.showsSuppressionButton = true
+            present(alert) { _ in
+                if alert.suppressionButton?.state == .on { FirstRun.suppressPagesMissing() }
+            }
+        }
+    }
+
+    private func showHotKeyFailure(reference: String) {
+        let alert = AppAlert.make()
+        alert.messageText = "Cmd+E is not available"
+        alert.informativeText = FirstRun.hotKeyFailureMessage(reference: reference)
+        alert.addButton(withTitle: "OK")
+        present(alert, on: editor)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleLaunchAtLogin(_:)) {
+            item.state = loginItem.isEnabled ? .on : .off
+            return true
+        }
         if item.action == #selector(toggleFastInsert(_:)) {
             item.state = Self.fastInsert ? .on : .off
             return true
