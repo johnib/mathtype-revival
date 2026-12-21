@@ -5,7 +5,18 @@ Pages, build the equation, close the window. The equation goes into the text.
 
 ## Install
 
-With Homebrew: see [install.md](install.md). By hand:
+With Homebrew (the tap is private for now: it needs the GitHub CLI login and access to it):
+
+```sh
+gh auth login
+brew tap johnib/tap git@github.com:johnib/homebrew-tap.git
+brew install --cask johnib/tap/mathtype-revival
+```
+
+The details (first launch, upgrade, uninstall) are in
+[the install guide](https://github.com/johnib/mathtype-revival/blob/main/docs/install.md).
+
+By hand:
 
 1. Unzip `MathTypeRevival-<version>.zip`.
 2. Move `MathTypeRevival.app` to the Applications folder (or any folder you like).
@@ -162,7 +173,8 @@ first line, the middle, or the last line of the pile or matrix on the baseline; 
 current one.
 
 Format > Line Spacing… sets the spacing of the pile line with the insertion point (from the line
-above; in, cm, pt, pi or % of Full; Default Settings is 150%). Format > Fence Alignment… sets how the
+above; in, cm, pt, pi or % of Full; Default Settings is 150%). It is on only when the insertion
+point is in a pile line (start one with Return). Format > Fence Alignment… sets how the
 selected fence (or the one around the insertion point) lines up: centered on the math axis (the
 default), fitted to its contents, or fitted and then centered; it also sets the default for new
 fences. Cmd+Shift+A goes to the next one. Format > Inline Equation (on by default) only changes the

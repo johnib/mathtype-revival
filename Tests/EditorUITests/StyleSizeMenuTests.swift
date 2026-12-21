@@ -444,7 +444,8 @@ extension StyleSizeMenuTests {
     for title in ["Style", "Size", "Format"] {
         let menu = try #require(app.mainMenu?.item(withTitle: title)?.submenu)
         menu.update() // what AppKit runs when the menu opens
-        for item in menu.items where !item.isSeparatorItem {
+        // Line Spacing… is on only in a pile line (#441); this equation is empty.
+        for item in menu.items where !item.isSeparatorItem && item.title != MainMenu.lineSpacingTitle {
             #expect(item.isEnabled, "\(title) > \(item.title) is disabled")
         }
     }

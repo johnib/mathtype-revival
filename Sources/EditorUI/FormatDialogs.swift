@@ -188,12 +188,13 @@ extension EquationView {
 
     @objc public func resetNudge(_ sender: Any?) { perform(EditCommand.resetNudge) }
 
-    /// Format menu: Inline Equation has a check mark. Line Spacing and Reset Nudge stay enabled,
-    /// like Align Left: outside a pile line, or without a selection, they beep. Returns nil for
-    /// other items.
+    /// Format menu: Inline Equation has a check mark. Line Spacing is on only in a pile line
+    /// (outside one it could only beep, #441). Reset Nudge stays enabled, like Align Left:
+    /// without a selection it beeps. Returns nil for other items.
     func validateFormatItems(_ item: NSMenuItem) -> Bool? {
         switch item.action {
-        case #selector(lineSpacing(_:)), #selector(fenceAlignment(_:)), #selector(resetNudge(_:)): return true
+        case #selector(lineSpacing(_:)): return currentLineSpacing != nil
+        case #selector(fenceAlignment(_:)), #selector(resetNudge(_:)): return true
         case #selector(toggleInlineEquation(_:)):
             item.state = state.equation.isInline ? .on : .off
             return true

@@ -71,6 +71,19 @@ private func type(_ v: EquationView, _ s: String) {
     #expect(v.state.equation.root.items[0].template?.slots[1].lineSpacing == 250)
 }
 
+/// #441: Line Spacing… is off in the menu outside a pile line (it only beeped there), on
+/// inside one.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func lineSpacingIsOffOutsideAPile() throws {
+    let v = EquationView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    let item = NSMenuItem(title: MainMenu.lineSpacingTitle, action: #selector(EquationView.lineSpacing(_:)), keyEquivalent: "")
+    #expect(!v.validateMenuItem(item), "empty equation")
+    type(v, "a")
+    #expect(!v.validateMenuItem(item), "not in a pile")
+    v.perform(EditCommand.newLine)
+    #expect(v.validateMenuItem(item), "in a pile line")
+}
+
 @MainActor
 @Test(.noVisibleWindows, .ownDefaults) func fenceAlignmentDialogSetsTheFenceAndTheDefaults() throws {
     let settings = fresh()
