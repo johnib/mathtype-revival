@@ -262,3 +262,38 @@ private func m4Settings(_ name: String = #function) -> EditorSettings {
         #expect(v.state.equation.linearText == text, "\(id)")
     }
 }
+
+/// #164: Format > Align At = / . and Align At Top / Center / Bottom, in the 6.x menu order.
+@MainActor
+@Test func formatMenuHasAlignAtItemsInThe6xOrder() throws {
+    let format = try #require(MainMenu.make().item(withTitle: "Format")?.submenu)
+    let titles = format.items.map { $0.isSeparatorItem ? "-" : $0.title }
+    let expected = ["Align Left", "Align Center", "Align Right", "Align At =", "Align At .", "-",
+                    "Align At Top", "Align At Center", "Align At Bottom", "-", "Matrix"]
+    #expect(Array(titles.prefix(expected.count)) == expected)
+
+    let (_, v) = editor()
+    type(v, "a=b")
+    v.perform(EditCommand.newLine)
+    type(v, "cc=d")
+    func item(_ title: String) throws -> NSMenuItem { try #require(format.item(withTitle: title)) }
+    // Center has the mark: the default.
+    #expect(v.validateMenuItem(try item("Align At Center")))
+    #expect(try item("Align At Center").state == .on && item("Align At Top").state == .off)
+    v.alignAtEquals(nil)
+    #expect(v.state.equation.root.items[0].template?.alignment() == .equals)
+    v.alignAtDecimal(nil)
+    #expect(v.state.equation.root.items[0].template?.alignment() == .decimal)
+    v.alignAtTop(nil)
+    #expect(v.state.equation.root.items[0].template?.verticalAlignment == .top)
+    _ = v.validateMenuItem(try item("Align At Top"))
+    _ = v.validateMenuItem(try item("Align At Center"))
+    #expect(try item("Align At Top").state == .on && item("Align At Center").state == .off)
+    v.alignAtBottom(nil)
+    #expect(v.state.equation.root.items[0].template?.verticalAlignment == .bottom)
+    v.alignAtCenter(nil)
+    #expect(v.state.equation.root.items[0].template?.verticalAlignment == .center)
+    // The menu items reach the view through the controller when the window is not key (#67).
+    #expect(EditorWindowController.viewActions.contains(#selector(EquationView.alignAtTop(_:))))
+    #expect(EditorWindowController.viewActions.contains(#selector(EquationView.alignAtEquals(_:))))
+}

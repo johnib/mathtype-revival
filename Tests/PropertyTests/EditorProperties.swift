@@ -41,7 +41,12 @@ enum EditorOp: Equatable, CustomStringConvertible {
         case 13: return .command(rng.chance(0.8) ? .embellish(rng.pick(Embellishment.allCases)) : .removeEmbellishments)
         case 14: return .command(.matrix(rng.pick(MatrixEdit.allCases)))
         case 15: return .command(.resizeMatrix(rows: rng.int(0...5), columns: rng.int(0...5)))
-        case 16: return .command(.align(rng.pick(HAlignment.allCases)))
+        case 16:
+            switch rng.int(0...2) {
+            case 0: return .command(.verticalAlign(rng.pick(VAlignment.allCases)))
+            case 1: return .command(.setRowAlignment(rng.pick(RowAlignment.allCases)))
+            default: return .command(.align(rng.pick(HAlignment.allCases)))
+            }
         case 17, 18: return .undo
         case 19: return .redo
         case 20: return .cut
@@ -131,6 +136,9 @@ struct EditorRun {
             if !t.kind.accepts(slotCount: t.slots.count) { return "\(t.kind) has \(t.slots.count) slots" }
             if case .matrix(_, let c) = t.kind, !t.alignments.isEmpty, t.alignments.count != c {
                 return "matrix with \(c) columns has \(t.alignments.count) alignments"
+            }
+            if case .matrix(let r, _) = t.kind, !t.rowAlignments.isEmpty, t.rowAlignments.count != r {
+                return "matrix with \(r) rows has \(t.rowAlignments.count) row alignments"
             }
         }
         return nil

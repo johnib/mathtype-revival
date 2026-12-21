@@ -155,7 +155,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(EquationView.cut(_:)), #selector(EquationView.paste(_:)), #selector(EquationView.selectAll(_:)),
         // Format: Align and Matrix (M4).
         #selector(EquationView.alignLeft(_:)), #selector(EquationView.alignCenter(_:)),
-        #selector(EquationView.alignRight(_:)), #selector(EquationView.addRowAbove(_:)),
+        #selector(EquationView.alignRight(_:)), #selector(EquationView.alignAtEquals(_:)),
+        #selector(EquationView.alignAtDecimal(_:)), #selector(EquationView.alignAtTop(_:)),
+        #selector(EquationView.alignAtCenter(_:)), #selector(EquationView.alignAtBottom(_:)),
+        #selector(EquationView.addRowAbove(_:)),
         #selector(EquationView.addRowBelow(_:)), #selector(EquationView.addColumnLeft(_:)),
         #selector(EquationView.addColumnRight(_:)), #selector(EquationView.deleteRow(_:)),
         #selector(EquationView.deleteColumn(_:)), #selector(EquationView.changeMatrix(_:)),
@@ -227,6 +230,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func alignLeft(_ sender: Any?) { route(#selector(EquationView.alignLeft(_:)), sender) }
     @objc public func alignCenter(_ sender: Any?) { route(#selector(EquationView.alignCenter(_:)), sender) }
     @objc public func alignRight(_ sender: Any?) { route(#selector(EquationView.alignRight(_:)), sender) }
+    @objc public func alignAtEquals(_ sender: Any?) { route(#selector(EquationView.alignAtEquals(_:)), sender) }
+    @objc public func alignAtDecimal(_ sender: Any?) { route(#selector(EquationView.alignAtDecimal(_:)), sender) }
+    @objc public func alignAtTop(_ sender: Any?) { route(#selector(EquationView.alignAtTop(_:)), sender) }
+    @objc public func alignAtCenter(_ sender: Any?) { route(#selector(EquationView.alignAtCenter(_:)), sender) }
+    @objc public func alignAtBottom(_ sender: Any?) { route(#selector(EquationView.alignAtBottom(_:)), sender) }
     @objc public func addRowAbove(_ sender: Any?) { route(#selector(EquationView.addRowAbove(_:)), sender) }
     @objc public func addRowBelow(_ sender: Any?) { route(#selector(EquationView.addRowBelow(_:)), sender) }
     @objc public func addColumnLeft(_ sender: Any?) { route(#selector(EquationView.addColumnLeft(_:)), sender) }

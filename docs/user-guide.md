@@ -83,8 +83,14 @@ its effect on the equation. With "Use for new equations" off, the change is for 
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
 or saves the current ones as the preferences for new equations.
 
-The Matrix dialog (Control+M, N and Format > Matrix > Change Matrix) sets the rows, the columns and
-the column alignment (Left, Center, Right).
+The Matrix dialog (Control+M, N and Format > Matrix > Change Matrix) sets the rows, the columns,
+the column alignment (Left, Center, Right, At =, At .) and the row alignment (Top, Baseline, Bottom).
+
+Format > Align At = lines up the lines of a pile (or the cells of a matrix column) at their first
+relation symbol (=, <, ≤…, not one inside a template); Align At . at their first decimal point. A
+line without one ends at the alignment point. Format > Align At Top / Center / Bottom puts the
+first line, the middle, or the last line of the pile or matrix on the baseline; the menu marks the
+current one.
 
 ## Cut, Paste and Select All
 
@@ -100,7 +106,9 @@ Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for examp
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
 XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column that is not centered, and a
 pile, are written as `\begin{array}{lc}...` (MathML: `<mtable columnalign="left center">`) so
-Format > Align is kept. Each palette item has its own LaTeX: a partial box is an array with rules
+Format > Align is kept. Align At = / . is a split `r@{}l` column (MathML: a right / left column pair
+with no space between), Align At Top / Bottom is `array[t]` / `array[b]` (MathML `align="baseline 1"`
+/ `"baseline -1"`). The matrix row alignment is kept in MathML (`rowalign`) only. Each palette item has its own LaTeX: a partial box is an array with rules
 (`\begin{array}{|c}\hline x\end{array}`), the horizontal strike is `\hcancel` (hcancel package), ∙
 is `\vysmblkcircle` and • `\bullet`, and a long arrow over a short one is a `\substack`.
 

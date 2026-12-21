@@ -51,6 +51,13 @@ public enum LaTeXWriter {
         while i < slot.items.count {
             switch slot.items[i] {
             case .template(let t):
+                // Piles and aligned matrices write their cells themselves (split at = or .), so
+                // each slot is written once (#164).
+                if let table = pages ? PagesLaTeX.splitPile(t) : alignedArray(t) {
+                    out.append(table)
+                    i += 1
+                    continue
+                }
                 let slots = t.slots.map { latex($0, pages: pages) }
                 if t.kind.isScript {
                     // A script needs a base: none at the start or after another script.
@@ -58,8 +65,7 @@ public enum LaTeXWriter {
                     if i == 0 || prev?.kind.isScript == true { out.append("{}") }
                 }
                 let pagesForm = pages ? PagesLaTeX.template(t, slots) : nil
-                out.append(pagesForm ?? (pages ? nil : alignedArray(t, slots)) ?? templates[t.kind]?(slots)
-                           ?? "{}" + slots.map { "{\($0)}" }.joined())
+                out.append(pagesForm ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined())
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
@@ -96,21 +102,44 @@ public enum LaTeXWriter {
         return out.value
     }
 
-    /// A pile, or a matrix with a column that is not centered, as an `array` with one
-    /// l / c / r per column, so Format > Align survives (#121). Nil: use the table.
-    static func alignedArray(_ t: Template, _ slots: [String]) -> String? {
+    /// A pile, or a matrix with a column that is not centered or a vertical alignment, as an
+    /// `array` with one l / c / r per column, so Format > Align survives (#121). Align At = / .
+    /// is an `r@{}l` column pair split at the line's split point; Align At Top / Bottom is
+    /// `array[t]` / `array[b]` (#164). Matrix row alignment has no LaTeX form and is lost.
+    /// Nil: use the table.
+    static func alignedArray(_ t: Template) -> String? {
         let columns: Int, align: [HAlignment]
         switch t.kind {
         case .pile: columns = 1; align = [t.alignment()]
         case .matrix(_, let c):
             columns = c
             align = (0..<c).map { t.alignment(column: $0) }
-            guard align.contains(where: { $0 != .center }) else { return nil }
+            guard align.contains(where: { $0 != .center }) || t.verticalAlignment != .center else { return nil }
         default: return nil
         }
-        let spec = String(align.map { $0 == .left ? "l" : $0 == .right ? "r" : "c" })
-        let rows = stride(from: 0, to: slots.count, by: columns).map { slots[$0..<min($0 + columns, slots.count)].joined(separator: "&") }
-        return "\\begin{array}{\(spec)}" + rows.joined(separator: "\\\\") + "\\end{array}"
+        let spec = align.map { a -> String in
+            switch a {
+            case .left: "l"
+            case .center: "c"
+            case .right: "r"
+            case .equals, .decimal: "r@{}l"
+            }
+        }.joined()
+        let cells = t.slots.indices.map { i in splitCell(t.slots[i], align[i % columns]).joined(separator: "&") }
+        let rows = stride(from: 0, to: cells.count, by: columns).map { cells[$0..<min($0 + columns, cells.count)].joined(separator: "&") }
+        let position = t.verticalAlignment == .top ? "[t]" : t.verticalAlignment == .bottom ? "[b]" : ""
+        return "\\begin{array}\(position){\(spec)}" + rows.joined(separator: "\\\\") + "\\end{array}"
+    }
+
+    /// A cell's LaTeX: one part, or for Align At = / . the parts before and after the split
+    /// point. The second part of an equals split starts with `{}`, so the relation keeps its
+    /// space on the left.
+    static func splitCell(_ slot: Slot, _ a: HAlignment, pages: Bool = false) -> [String] {
+        guard let k = slot.alignmentSplit(for: a) else { return [latex(slot, pages: pages)] }
+        let before = Slot(items: Array(slot.items[..<k]), size: slot.size)
+        let after = Slot(items: Array(slot.items[k...]), size: slot.size)
+        let rest = latex(after, pages: pages)
+        return [latex(before, pages: pages), a == .equals && !rest.isEmpty ? "{}" + rest : rest]
     }
 
     /// LaTeX for one math-mode character.
