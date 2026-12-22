@@ -43,7 +43,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// one: the app makes it active here.
     public var willTakeKeyboardBack: (() -> Void)?
     /// The running commit, or the last queued one (tests and the app wait on it).
-    public private(set) var commitTask: Task<Void, Never>?
+    public private(set) var commitTask: Task<Void, Never>? {
+        didSet { if commitTask != nil { equationView.stopPasteWait() } }
+    }
     private var commitGeneration = 0
     /// The ruler follows the equation area's scroll (`installPalettes`). Removed with the
     /// controller, not on close: a failed commit opens the same window again (#458).
@@ -398,6 +400,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// The status text, with the Color swatch (■) drawn in the color (#164).
     func updateStatus() {
+        let hint = equationView.pasteNote?.text ?? hint
         statusLabel.toolTip = hint
         // A TeX entry or the first key of a shortcut shows only in the status text.
         if let hint, equationView.texEntry == nil, equationView.keys.pendingPrefixDescription == nil {

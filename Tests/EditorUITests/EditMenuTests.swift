@@ -173,3 +173,69 @@ private func redrawnWithoutMetadata(_ data: Data) -> Data? {
     ctx.closePDF()
     return out as Data
 }
+
+// MARK: Validation reads no content (#495)
+
+/// A program that has promised its content: it counts how often somebody asks for it.
+private final class Promise: NSObject, NSPasteboardItemDataProvider {
+    var content = Data()
+    var reads = 0
+
+    func pasteboard(_ pb: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        reads += 1
+        item.setData(content, forType: type)
+    }
+
+    @MainActor
+    func copy(_ items: [[String]], to board: NSPasteboard) {
+        board.clearContents()
+        board.writeObjects(items.map { types in
+            let item = NSPasteboardItem()
+            item.setDataProvider(self, forTypes: types.map { .init($0) })
+            return item
+        })
+    }
+}
+
+/// A read can wait for another device, and a menu that opens must not. The type names say if Paste is on.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: [
+    ([["public.utf8-plain-text"]], true), ([["com.adobe.pdf"]], true),
+    ([["com.apple.apps.content-language.resource-0123abcd"]], true), ([["com.apple.iWork.TSPData.12"]], true),
+    ([["public.png"], ["com.apple.iWork.TSPData.12"]], true), ([["public.png"], ["public.utf8-plain-text"]], true),
+    ([["public.png", "public.tiff"]], false), ([["public.html"]], false), ([["public.file-url"]], false),
+    ([["com.apple.iWork.TSPNativeData"]], false), ([["com.apple.is-remote-clipboard"]], false),
+] as [([[String]], Bool)])
+func noMenuReadsTheClipboardToValidate(items: [[String]], isOn: Bool) throws {
+    let saved = NSApplication.shared.mainMenu
+    defer { NSApplication.shared.mainMenu = saved }
+    let e = try Editor("\(#function) \(items)")
+    defer { e.board.releaseGlobally() }
+    let promise = Promise()
+    promise.content = Data("a".utf8)
+    promise.copy(items, to: e.board)
+    #expect(e.enabled("Paste") == isOn)
+    func update(_ menu: NSMenu) { menu.update(); menu.items.compactMap(\.submenu).forEach(update) }
+    if let menu = e.app.mainMenu { update(menu) }
+    #expect(promise.reads == 0)
+    // The count does count: Paste itself reads.
+    if isOn { e.view.paste(nil) }
+    #expect((promise.reads > 0) == isOn)
+}
+
+/// The types fit and the content does not (a PDF that is not ours, an empty text): Paste is on, and it
+/// changes nothing.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: ["com.adobe.pdf", "public.utf8-plain-text"])
+func pasteOfContentThatDoesNotFitChangesNothing(type: String) throws {
+    let saved = NSApplication.shared.mainMenu
+    defer { NSApplication.shared.mainMenu = saved }
+    let e = try Editor("\(#function) \(type)")
+    defer { e.board.releaseGlobally() }
+    e.type("ab")
+    e.pick("Select All")
+    Promise().copy([[type]], to: e.board)
+    let before = e.view.state
+    #expect(e.pick("Paste"))
+    #expect(e.view.state == before)
+}
