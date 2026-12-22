@@ -311,17 +311,33 @@ public final class EditorSettings {
         commit(forNewEquations ? [.styles, .sizes, .spacing] : [])
     }
 
-    /// Preferences > Functions Recognized (#222): the names the Math style sets in the Function
-    /// style, longest first. Kept in user defaults; Reset gives `AutoStyle.functionNames`.
+    /// The names the Math style sets in the Function style in this equation, longest first (#222). An equation that was
+    /// opened keeps the names it was made with, so this can differ from the list in Functions Recognized (#526).
     public private(set) var functionNames = AutoStyle.functionNames
 
+    /// The list in Preferences > Functions Recognized, kept in user defaults; Reset gives `AutoStyle.functionNames`.
+    public var functionNamesForNewEquations: [String] {
+        guard let names = defaults.stringArray(forKey: Self.functionsKey) else { return AutoStyle.functionNames }
+        return AutoStyle.sortedFunctions(names.filter(AutoStyle.isValidFunctionName))
+    }
+
+    /// Changes the list. In this equation too, but only the names that the user added or removed (#526).
     public func setFunctionNames(_ names: [String]) {
-        functionNames = AutoStyle.sortedFunctions(names.filter(AutoStyle.isValidFunctionName))
-        if functionNames == AutoStyle.functionNames {
+        let old = functionNamesForNewEquations
+        let new = AutoStyle.sortedFunctions(names.filter(AutoStyle.isValidFunctionName))
+        if new == AutoStyle.functionNames {
             defaults.removeObject(forKey: Self.functionsKey)
         } else {
-            defaults.set(functionNames, forKey: Self.functionsKey)
+            defaults.set(new, forKey: Self.functionsKey)
         }
+        let removed = Set(old).subtracting(new)
+        functionNames = AutoStyle.sortedFunctions(functionNames.filter { !removed.contains($0) } + Set(new).subtracting(old))
+        onChange?()
+    }
+
+    /// For this equation only.
+    public func applyFunctionNames(_ names: [String]) {
+        functionNames = names
         onChange?()
     }
 
@@ -468,9 +484,7 @@ public final class EditorSettings {
             zoom = CGFloat(z)
         }
         if let tab = defaults.object(forKey: Self.selectedTabKey) as? Int, tab >= 0 { selectedTab = tab }
-        if let names = defaults.stringArray(forKey: Self.functionsKey) {
-            functionNames = AutoStyle.sortedFunctions(names.filter(AutoStyle.isValidFunctionName))
-        }
+        functionNames = functionNamesForNewEquations
         if let data = defaults.data(forKey: Self.fenceDefaultsKey), let f = try? JSONDecoder().decode(FenceDefaults.self, from: data) {
             fenceDefaults = f
         }
