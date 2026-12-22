@@ -188,6 +188,9 @@ public final class KeyboardHold: @unchecked Sendable {
     private var armedForOurAppOnly = false
     /// The app that macOS sent the start key to (0: not known), while the handler has not taken the hold.
     private var startTarget: pid_t = 0
+    /// The start key that is still down. The tap stays up for it, also after the hold: after a Cmd+W held
+    /// longer than the close, the repeats went to Pages and closed the document window.
+    private var startKeyDown: CGKeyCode?
     /// The keys that start the hold while armed: our Cmd+E, or for a commit Cmd+S and Cmd+W.
     public var isStartKey: @Sendable (CGEvent) -> Bool = { KeyboardHold.isHotKey($0) }
     /// Start key presses that started a hold; the handler takes the last one.
@@ -380,16 +383,14 @@ public final class KeyboardHold: @unchecked Sendable {
     /// Start keys are not ours now: the tap goes once no hold needs it.
     @MainActor
     public func disarm() {
-        let stop = lock.withLock { () -> Bool in
+        let (notHeld, stop) = lock.withLock { () -> (Bool, Bool) in
             armed = false
-            return !holding
+            return (!holding, !holding && startKeyDown == nil)
         }
         if let m = startKeyMonitor { NSEvent.removeMonitor(m) }
         startKeyMonitor = nil
-        if stop {
-            stopWatchingFront()
-            stopTap()
-        }
+        if notHeld { stopWatchingFront() }
+        if stop { stopTap() }
     }
 
     /// The armed state without the tap (arm, and tests).
@@ -433,9 +434,13 @@ public final class KeyboardHold: @unchecked Sendable {
             DispatchQueue.main.async { Diag.log(.keyhold, .error, "key hold: macOS turned the event tap off; on again") }
             return Unmanaged.passUnretained(event)
         }
+        if !OwnEvents.isOurs(event), isRepeatOfTheStartKey(type, event) { return nil }
         // Armed: the start key goes on to its handler and starts the hold; until then every event
         // passes.
         if type == .keyDown, !OwnEvents.isOurs(event), isStartKey(event) {
+            if isForThisHold(event) {
+                lock.withLock { startKeyDown = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode)) }
+            }
             // Held down: no repeat starts a second commit, now or after the hold.
             if event.getIntegerValueField(.keyboardEventAutorepeat) != 0, isForThisHold(event) { return nil }
             if let n = startAtStartKey(event) {
@@ -454,6 +459,27 @@ public final class KeyboardHold: @unchecked Sendable {
             take(event)
             return nil
         }
+    }
+
+    /// The start key repeats, also without its Cmd, which can be up first. Its key-up ends that. So does the
+    /// next key that goes down, should the key-up be missed: macOS repeats only the last key.
+    private func isRepeatOfTheStartKey(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        guard type == .keyDown || type == .keyUp else { return false }
+        let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        let repeats = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        let (drop, ended) = lock.withLock { () -> (Bool, Bool) in
+            guard let down = startKeyDown else { return (false, false) }
+            if type == .keyDown, repeats { return (code == down, false) }
+            guard type == .keyDown || code == down else { return (false, false) }
+            startKeyDown = nil
+            return (false, true)
+        }
+        if ended { DispatchQueue.main.async { [weak self] in self?.stopTapIfNotNeeded() } }
+        return drop
+    }
+
+    private func stopTapIfNotNeeded() {
+        if lock.withLock({ !armed && !holding && startKeyDown == nil }) { stopTap() }
     }
 
     /// The event's own target, set by the system for each key: live, unlike the front app we learn
@@ -741,7 +767,7 @@ public final class KeyboardHold: @unchecked Sendable {
             // A shortcut of macOS, or a Quit, would come after the user has gone on.
             keptKeys.removeAll { $0.isShortcut && (!keepsShortcuts && !toEditor || $0.isSystemShortcut(system)) }
             droppedShortcuts += all - keptKeys.count
-            let r = (keptKeys, droppedShortcuts, armed)
+            let r = (keptKeys, droppedShortcuts, armed || startKeyDown != nil)
             keptKeys = []
             fromOurApp = 0
             droppedShortcuts = 0

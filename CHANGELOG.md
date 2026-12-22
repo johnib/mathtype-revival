@@ -35,6 +35,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   next close does not add a second equation without a message.
 - When an insert stops after it deleted the old equation, you can bring that one back with Edit > Undo
   in Pages, click it, and close the editor again: the new equation replaces it.
+- When you hold Cmd+W a little too long, it closes only the editor, not the Pages window too.
 - Cmd+Tab, Cmd+Space, Cmd+Q and other shortcuts of macOS that you press while the editor opens do not
   come back a moment later.
 - After an insert that Pages did not answer, the next close sends nothing until Pages has handled the

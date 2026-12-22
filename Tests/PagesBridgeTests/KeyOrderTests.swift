@@ -84,9 +84,10 @@ private final class FakeKeyboard {
     }
 
     /// `repeats`: the key stays down, and macOS repeats the press so many times. `target`: the app that
-    /// macOS sends the key to (0: not set).
-    func press(_ code: Int, _ text: String, _ flags: CGEventFlags = [], repeats: Int = 0, target: pid_t = 0) throws {
-        for n in 0...repeats + 1 {
+    /// macOS sends the key to (0: not set). `letsGo` false: the key stays down.
+    func press(_ code: Int, _ text: String, _ flags: CGEventFlags = [], repeats: Int = 0, target: pid_t = 0,
+               letsGo: Bool = true) throws {
+        for n in 0...(letsGo ? repeats + 1 : repeats) {
             let down = n <= repeats
             let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
                                          virtualKey: CGKeyCode(code), keyDown: down))
@@ -115,6 +116,11 @@ private final class FakeKeyboard {
             await editor.commitTask?.value
         }
     }
+
+    /// What was put on the main queue up to now has run.
+    func mainQueue() async { await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } } }
+
+    func forgetQueue() { queue = [] }
 
     private func type(_ s: String) {
         if editor.isOpen {
@@ -251,6 +257,48 @@ func aHeldCmdWIsOneClose(fastInsert: Bool) async throws {
         #expect(k.pastes == 1)
         #expect(k.typedIntoPages == "abc")
         #expect(k.beeps == 0)
+    }
+}
+
+/// Cmd+W held longer than the whole close: the editor is gone, and the repeats went on to Pages and
+/// closed the document window. The tap stays until the key is up.
+@MainActor
+@Test(arguments: [true, false], [CGEventFlags.maskCommand, []])
+func aHeldCmdWNeverReachesPages(fastInsert: Bool, flagsAtTheEnd: CGEventFlags) async throws {
+    try await withKeyboard(fastInsert: fastInsert) { k in
+        try k.press(kVK_ANSI_W, "w", .maskCommand, letsGo: false)
+        await k.handleKeys()
+        #expect(!k.editor.isOpen)
+        #expect(k.pastes == 1)
+        k.isRepeating = true
+        try k.press(kVK_ANSI_W, "w", .maskCommand, repeats: 3, letsGo: false)
+        #expect(k.queued == 0)
+        try k.press(kVK_ANSI_W, "w", flagsAtTheEnd, repeats: 3) // Cmd can be up first
+        k.isRepeating = false
+        #expect(k.queued == 0)
+        await k.mainQueue()
+        #expect(k.input.taps.allSatisfy { !$0.isUp })
+        // The next Cmd+W is for Pages.
+        try k.press(kVK_ANSI_W, "w", .maskCommand)
+        #expect(k.queued == 1)
+        k.forgetQueue()
+    }
+}
+
+/// macOS repeats only the last key that went down. So the next key also ends it, if the end of the
+/// Cmd+W was not seen.
+@MainActor
+@Test func theNextKeyEndsTheWaitForTheCmdW() async throws {
+    try await withKeyboard(fastInsert: true) { k in
+        try k.press(kVK_ANSI_W, "w", .maskCommand, letsGo: false)
+        await k.handleKeys()
+        #expect(k.input.taps.contains { $0.isUp })
+        try k.press(kVK_ANSI_A, "a")
+        #expect(k.queued == 1) // it goes to Pages
+        await k.mainQueue()
+        #expect(k.input.taps.allSatisfy { !$0.isUp })
+        await k.handleKeys()
+        #expect(k.typedIntoPages == "a")
     }
 }
 
