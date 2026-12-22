@@ -92,6 +92,10 @@ public final class ShortcutField: NSView {
 
     public override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
 
+    // The focus ring (#580): AppKit draws it around this shape while the field has the keyboard.
+    public override var focusRingMaskBounds: NSRect { bounds }
+    public override func drawFocusRingMask() { bounds.fill() }
+
     public override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
         bounds.fill()

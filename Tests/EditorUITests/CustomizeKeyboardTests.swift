@@ -453,6 +453,27 @@ private func keys(of command: EditorCommand, in settings: EditorSettings) -> [St
     #expect(d.currentKeys == ["⌘F"])
 }
 
+// #580: the key field shows that it has the keyboard.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theKeyFieldHasAFocusRing() throws {
+    let d = CustomizeKeyboardDialog(settings: fresh()), f = d.shortcutField
+    d.show(on: nil)
+    #expect(f.acceptsFirstResponder && f.focusRingType != .none)
+    #expect(f.focusRingMaskBounds == f.bounds, "AppKit draws no ring around an empty mask")
+    // The mask covers the field: AppKit draws the ring around what this draws.
+    let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(f.bounds.width), pixelsHigh: Int(f.bounds.height),
+                                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+    f.drawFocusRingMask()
+    for (x, y) in [(1, 1), (image.pixelsWide - 2, image.pixelsHigh - 2), (image.pixelsWide / 2, image.pixelsHigh / 2)] {
+        #expect(image.colorAt(x: x, y: y)?.alphaComponent == 1)
+    }
+}
+
 // #548: 0.2.1 kept the place of a key, with no version.
 
 /// The data of 0.2.1 for keys (code, modifiers) that run `command`.
