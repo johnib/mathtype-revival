@@ -465,7 +465,7 @@ func aCmdSInPagesNextToAnEditorThatIsNotKeyHoldsNothing(fastInsert: Bool) async 
     hold.replay = { typed += $0 }
     hold.keyboardApp = { getpid() }
     hold.beginHolding()
-    hold.use(layout: HeldKey.currentLayout())
+    hold.use(layout: try MacLayouts.us())
     for text in ["b", "\u{5D0}", "A long text, more than 16"] {
         let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 0, keyDown: true))
         e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
@@ -838,10 +838,7 @@ func aSwitchDuringTheRefillDropsTheRest(after position: Int) async throws {
 @MainActor
 @Test(arguments: [2, 3])
 func aDeadKeyDuringTheRefillWorksWithTheNextKey(nextAfter position: Int) async throws {
-    var dead: UInt32 = 0
-    guard let layout = HeldKey.currentLayout(), // none in CI
-          HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: .maskAlternate, layout: layout, deadKeys: true, state: &dead) == "",
-          HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: [], layout: layout) == "e" else { return } // not US
+    let layout = try MacLayouts.us()
     try await withKeyboard(fastInsert: true) { k in
         let hold = k.hold
         hold.hold(keepAppKeys: false)
@@ -909,7 +906,7 @@ private final class OpenKeys {
     var texts: [String] {
         got.map {
             if $0.flags.contains(.maskAlternate) { return "dead" }
-            return HeldKey.name(of: $0)
+            return ($0.flags.contains(.maskCommand) ? "Cmd+" : "") + PagesKeys.characters(of: $0)
         }
     }
 }
@@ -919,10 +916,7 @@ private final class OpenKeys {
 @MainActor
 private func withTheEndOfTheOpen(_ keys: (OpenKeys) -> Void, waits: Bool = true, pauses: [Int: (OpenKeys) -> Void] = [:],
                                  _ body: (OpenKeys, LateClock) async throws -> Void) async throws {
-    var dead: UInt32 = 0
-    guard let layout = HeldKey.currentLayout(), // none in CI
-          HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: .maskAlternate, layout: layout, deadKeys: true, state: &dead) == "",
-          HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: [], layout: layout) == "e" else { return } // not US
+    let layout = try MacLayouts.us()
     let input = FakeInput()
     try await LiveSystem.$testInput.withValue(input) {
         let k = OpenKeys(input, layout: layout)
@@ -1126,7 +1120,7 @@ private final class GapKeyboard {
 
     private func send(_ e: CGEvent) {
         if let tap, tap.isUp, !tap.passes(e.type, e) { return }
-        if e.type == .keyDown { got.append(HeldKey.name(of: e)) }
+        if e.type == .keyDown { got.append((e.flags.contains(.maskCommand) ? "Cmd+" : "") + PagesKeys.characters(of: e)) }
     }
 
     func press(_ code: Int, _ text: String, _ flags: CGEventFlags = [], to target: pid_t, letsGo: Bool = true) {
@@ -1153,24 +1147,6 @@ private final class GapKeyboard {
         change()
         gaps.atGap = nil
         return gap >= n
-    }
-}
-
-private extension HeldKey {
-    /// The text of the event; for a shortcut "Cmd+" and the key. A held shortcut is typed again as the key, and
-    /// its text is then that of the keyboard layout of this Mac.
-    static func name(of e: CGEvent) -> String {
-        guard e.flags.contains(.maskCommand) else { return HeldKey(text: e).text ?? "" }
-        let code = Int(e.getIntegerValueField(.keyboardEventKeycode))
-        return "Cmd+" + ([kVK_ANSI_S: "s", kVK_ANSI_W: "w"][code] ?? "\(code)")
-    }
-
-    /// The string of the event, with a shortcut's too.
-    init(text e: CGEvent) {
-        var n = 0
-        var chars = [UniChar](repeating: 0, count: 8)
-        e.keyboardGetUnicodeString(maxStringLength: 8, actualStringLength: &n, unicodeString: &chars)
-        self.init(text: String(utf16CodeUnits: chars, count: n), keyCode: 0, flags: 0)
     }
 }
 

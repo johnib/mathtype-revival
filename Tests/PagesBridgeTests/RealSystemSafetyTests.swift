@@ -51,6 +51,9 @@ func plainObjectsInATestTouchNothingReal() throws {
         (#"(NSPasteboard|[=:({?])\s*\.general\b"#, ["UserClipboard.swift"]),
         (#"\buseGeneral\("#, ["UserClipboard.swift", "LiveSystem.swift"]),
         (#"\bfollowTheMac\("#, ["KeyLayout.swift", "LiveSystem.swift"]),
+        // The layout in use: a test that reads it fails when the user has another one. `followTheMac` turns it on.
+        (#"\bTISCopy\w*\("#, ["KeyLayout.swift"]),
+        (#"\bTISSelectInputSource\b"#, []),
         (#"LiveSystem\.turnOn\("#, ["main.swift", "LivePagesFallbackTests.swift"]),
     ]
     /// Not in a test: these take the front from the user's app.

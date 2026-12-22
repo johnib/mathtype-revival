@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 import MathCore
 import MathExport
 import Testing
+@testable import EditorUI
 @testable import PagesBridge
 
 // #376: in a right-to-left paragraph (Hebrew) the equation sat too high. The commit selects the
@@ -41,6 +42,7 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
 
     // KeySending: what Pages does with each key.
     func send(_ key: KeySender.Key) throws {
+        guard let key = try PagesKeys.read(key) else { return }
         let shift = key.flags.contains(.maskShift)
         switch (Int(key.code), key.flags.contains(.maskControl)) {
         case (kVK_LeftArrow, false): move(rightToLeft ? 1 : -1, extend: shift)
@@ -115,6 +117,20 @@ private func commit(into p: Paragraph, target: PagesHost.Target? = nil, selected
     p.pasteboard = host.pasteboard
     if target != nil { p.picture = try PDFWriter.make(Equation(root: Slot(text: "x"))).data } // the old one
     try await host.commit(try PDFWriter.make(Equation(root: Slot(text: "y"))))
+}
+
+/// #530: an insert is the same with each keyboard layout. With a Hebrew one it stopped with MTR-403.
+@MainActor
+@Test(arguments: ["US", "ABC", "Hebrew", "Hebrew-PC", "Hebrew-QWERTY", "Russian", "Greek", "Arabic"])
+func anInsertWorksOnTheLayout(_ name: String) async throws {
+    let layout = try #require(MacLayouts.all[name])
+    for rightToLeft in [false, true] {
+        let p = Paragraph("abcdef", caret: 3, rightToLeft: rightToLeft)
+        try await KeyLayout.$testLayout.withValue(layout) { try await commit(into: p) }
+        #expect(p.text == Array("abc\u{FFFC}\u{200B}def"))
+        #expect(p.shifted.last?.selected == "\u{FFFC}", "the shift is on the picture")
+        #expect(p.selection == 5..<5)
+    }
 }
 
 /// The picture and its U+200B go in at the caret; Use Default goes on both, the shift on the

@@ -25,6 +25,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 - A change in Functions Recognized does not change the look of old equations: each equation keeps the names that it
   was made with.
+- With a Hebrew, Arabic, Russian or Greek keyboard layout on, an equation goes into Pages as fast as with a Latin one
+  and sits on the baseline. It took 9 s and stopped with MTR-403, and the equation stayed selected in Pages.
 - Undo of a paste into an empty editor also takes back the sizes, styles and spacing of the pasted equation.
 - Change Matrix keeps the alignment of each column and row when you do not choose another one, and changes nothing
   when you change nothing. One use of the Matrix dialog is one Undo step.

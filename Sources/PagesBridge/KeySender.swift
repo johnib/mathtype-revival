@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Carbon.HIToolbox
 import CoreGraphics
+import EditorUI
 import Foundation
 
 /// Sends key presses to the front app. `KeySender` posts real events; tests use a fake.
@@ -44,10 +45,24 @@ public struct KeySender: Sendable {
             }
         }
 
-        /// The arrow key for a text-order move (the inverse of `inTextOrder`).
-        public var asArrow: Key {
-            for arrow in [Key.left, .right, .shiftLeft, .shiftRight] where arrow.inTextOrder == self { return arrow }
-            return self
+        /// The string that the event must have on `layout`. macOS finds the command of Control+F by the character of
+        /// the key without Control, and by its case (^f moves, ^F selects). It takes the character from the
+        /// layout in use: on a Hebrew one there is no f, and Pages did nothing (#530). A string on the event
+        /// counts more than the layout.
+        ///
+        /// Only where the layout has another character on the key: after such an event the menus of Pages show the
+        /// new selection about 1 s later (measured). And only for these keys: a menu does not find Cmd+C on an event with a string of its own, and it
+        /// knows the Latin letter of a key without one.
+        func text(on layout: KeyLayout) -> String? {
+            let letter: String
+            switch (Int(code), flags.contains(.maskControl)) {
+            case (kVK_ANSI_B, true): letter = "b"
+            case (kVK_ANSI_F, true): letter = "f"
+            default: return nil
+            }
+            let shift = flags.contains(.maskShift)
+            let text = shift ? letter.uppercased() : letter
+            return layout.character(code, shift: shift) == text ? nil : text
         }
     }
 
@@ -69,24 +84,33 @@ public struct KeySender: Sendable {
     /// The same sender, posting to `pid` only.
     public func posting(to pid: pid_t, gap: TimeInterval? = nil) -> KeySender { KeySender(gap: gap ?? self.gap, targetPID: pid) }
 
+    @MainActor
     public func send(_ key: Key) throws {
+        for e in try Self.events(for: key) { LiveSystem.input.post(e, to: targetPID) }
+        if gap > 0 { Thread.sleep(forTimeInterval: gap) }
+    }
+
+    /// The press and the release of `key`, for the layout in use.
+    @MainActor
+    static func events(for key: Key) throws -> [CGEvent] {
         // Our own state, not the session's: our Shift+arrows must not change the modifier
         // state other apps see (#198).
         let src = CGEventSource(stateID: .privateState)
         // Keys pressed by the user (Cmd from a hot key) must not leak into our events.
         src?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
                                                         state: .eventSuppressionStateSuppressionInterval)
-        guard let down = CGEvent(keyboardEventSource: src, virtualKey: key.code, keyDown: true),
-              let up = CGEvent(keyboardEventSource: src, virtualKey: key.code, keyDown: false)
-        else { throw PagesBridgeError.eventCreation }
-        down.flags = key.flags
-        up.flags = key.flags
-        // KeyboardHold lets these through while it holds the user's keys (#96).
-        down.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
-        up.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
-        LiveSystem.input.post(down, to: targetPID)
-        LiveSystem.input.post(up, to: targetPID)
-        if gap > 0 { Thread.sleep(forTimeInterval: gap) }
+        let text = key.text(on: .current)
+        return try [true, false].map { isDown in
+            guard let e = CGEvent(keyboardEventSource: src, virtualKey: key.code, keyDown: isDown)
+            else { throw PagesBridgeError.eventCreation }
+            e.flags = key.flags
+            if let text {
+                e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
+            }
+            // KeyboardHold lets these through while it holds the user's keys (#96).
+            e.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
+            return e
+        }
     }
 }
 
