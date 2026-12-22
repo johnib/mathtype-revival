@@ -753,6 +753,11 @@ public enum TeXReader {
             case "frac", "dfrac", "tfrac":
                 let a = argument(), b = argument()
                 return [template(name == "tfrac" ? .reducedFraction : .fraction, [slot(a), slot(b)])]
+            case "binom", "dbinom", "tbinom": // all of one size (#622)
+                let a = argument(), b = argument()
+                var lines = Template(kind: .pile, slots: [slot(a), slot(b)], alignments: [.center])
+                lines.color = color
+                return [template(.parentheses, [Slot(items: [.template(lines)])])]
             case "sqrt":
                 let index = optional(), radicand = argument()
                 if let index { return [template(.nthRoot, [slot(radicand), slot(index)])] }

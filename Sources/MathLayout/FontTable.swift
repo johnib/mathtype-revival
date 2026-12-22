@@ -181,6 +181,9 @@ public struct Spacing: Equatable, Sendable {
     /// Space before a big operator after an operand (1/2 ∫), % of the Full size: a thin space,
     /// as TeX puts between an ordinary atom and a big operator (#120).
     public var beforeBigOperator: Double = 17
+    /// Space of a fraction to a name with a limit before it (lim), % of the slot size, with the thin space: TeX has 1.2 pt
+    /// at each side of a fraction (\nulldelimiterspace), else a wide bar seems to touch the name (#623).
+    public var fractionSide: Double = 10
     /// Space between a big operator (with its limits) and its operand.
     public var bigOperatorGap: Double = 8
     /// Baseline to baseline of pile lines (Define Spacing 1, Line spacing 150%).

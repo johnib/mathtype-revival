@@ -286,10 +286,8 @@ public struct LinearLayout: Sendable {
             var (before, after) = space(around: i, resolved, in: slot.size)
             before += functionSpace[i].before
             after += functionSpace[i].after
-            // lim under x→∞, then its argument: the function space, as after sin (#92).
-            if case .template(let t) = item, case .limit = t.kind, t.slots[0].resolved().last?.endsFunction == true,
-               i + 1 < resolved.count, resolved[i + 1].mathClass == .ordinary || resolved[i + 1].mathClass == .open {
-                after += spacing.functionArgument * spacing.scale(.nonOperatorSpacing)
+            if Self.isNameWithLimit(item), i + 1 < resolved.count {
+                after += spaceAfterName(before: slot.items[i + 1], resolved[i + 1], in: slot.size)
             }
             // f(x), δ=, x|: an italic letter before a fence, a bar or a relation gets its italics
             // correction, so its top stays clear of what follows (#119, #171).
@@ -298,7 +296,7 @@ public struct LinearLayout: Sendable {
                 after += italicCorrection(ch, style: resolved[i].style, in: slot.size) * 100 / full
             }
             // 1/(2πi)∮: a thin space between an operand and a big operator, as TeX (Ord-Op) (#120).
-            if case .template(let t) = item, case .bigOperator = t.kind, i > 0,
+            if case .template(let t) = item, case .bigOperator = t.kind, i > 0, !Self.isNameWithLimit(slot.items[i - 1]),
                resolved[i - 1].mathClass == .ordinary || resolved[i - 1].mathClass == .close {
                 before += spacing.beforeBigOperator * spacing.scale(.operatorSpacing)
             }
@@ -317,7 +315,9 @@ public struct LinearLayout: Sendable {
                     x -= Double(cp.ink.minX)
                 }
                 // ½f, xᵢf: and its tail stays clear of a template on its left (#562).
-                if let left = previous, slot.items[i - 1].template != nil, !cp.ink.isNull, cp.ink.minX < 0 {
+                if i > 0, Self.isNameWithLimit(slot.items[i - 1]), !cp.ink.isNull, cp.ink.minX < 0 {
+                    x -= Double(cp.ink.minX) // lim f: the whole thin space stays free (#623)
+                } else if let left = previous, slot.items[i - 1].template != nil, !cp.ink.isNull, cp.ink.minX < 0 {
                     x += left.piece.distance(to: cp, at: x - left.x, gap: min(inkGap, -Double(cp.ink.minX)))
                 }
                 // A prime after a template: x₁′.
@@ -746,6 +746,24 @@ public struct LinearLayout: Sendable {
         }
     }
 
+    /// A function name with something under or over it: lim, max, and argmax in the Function style.
+    private static func isNameWithLimit(_ item: Item) -> Bool {
+        guard case .template(let t) = item, case .limit = t.kind else { return false }
+        return t.slots[0].resolved().last?.style == .function
+    }
+
+    /// The space after a name with a limit, in percent of full size, as TeX has it after an operator (#92, #623): a thin
+    /// space before an operand, and none before a "(", a sign or a script.
+    private func spaceAfterName(before next: Item, _ r: ResolvedChar, in size: SizeRole) -> Double {
+        guard r.mathClass == .ordinary else { return 0 }
+        let thin = spacing.functionArgument * spacing.scale(.nonOperatorSpacing)
+        switch next.template?.kind {
+        case .superscript?, .subscript?, .subSuperscript?: return 0
+        case .fraction?, .reducedFraction?: return thin + spacing.fractionSide * sizes.points(size) / sizes.fullPoints
+        default: return thin
+        }
+    }
+
     /// The space of a relation, in percent of full size.
     func relationSpace(in size: SizeRole) -> Double {
         size == .sub || size == .subSub ? 0 : spacing.relation * spacing.scale(.operatorSpacing)
@@ -775,6 +793,7 @@ public struct LinearLayout: Sendable {
         }
         for i in r.indices where i > 0 && slot.items[i].char?.style == nil && r[i].style == .function
             && (r[i - 1].style != .function || r[i - 1].endsFunction) {
+            if Self.isNameWithLimit(slot.items[i - 1]) { continue } // lim sin x: it has the space already
             let prev = r[i - 1].mathClass
             if (prev == .ordinary || prev == .close) && !spaced[i - 1] { out[i].before += thin }
         }

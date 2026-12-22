@@ -224,7 +224,7 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     // A base that is not a function name ("ab") gets no space.
     let plain = Item.template(Template(kind: .limit(.under), slots: [Slot(text: "ab"), Slot(text: "x", size: .sub)]))
     let without = LinearLayout().layout(Equation(root: Slot(items: [plain, frac])))
-    let thin = Spacing.standard.functionArgument * 12 / 100
+    let thin = (Spacing.standard.functionArgument + Spacing.standard.fractionSide) * 12 / 100 // the side of a fraction: #623
     let gapWith = with.caretX[1] - (with.frame(for: SlotPath([.init(item: 0, slot: 0)]))!.rect.maxX)
     let gapWithout = without.caretX[1] - (without.frame(for: SlotPath([.init(item: 0, slot: 0)]))!.rect.maxX)
     #expect(abs((gapWith - gapWithout) - thin) < 0.01)
@@ -232,6 +232,41 @@ private func midX(_ f: SlotFrame) -> Double { f.origin.x + f.width / 2 }
     let alone = LinearLayout().layout(Equation(root: Slot(items: [lim])))
     let aloneGap = alone.caretX[1] - alone.frame(for: SlotPath([.init(item: 0, slot: 0)]))!.rect.maxX
     #expect(abs(aloneGap - gapWithout) < 0.01)
+}
+
+/// #623: the space after a name with a limit, as in TeX: a thin one before a letter, a root, a fence template and another
+/// name, also for a name in the Function style (argmax), and none before a "(" character or a relation. A fraction has
+/// free space at its sides in TeX.
+@Test(.timeLimit(.minutes(1))) func theSpaceAfterANameWithALimit() throws {
+    let thin = engine.spacing.functionArgument * 12 / 100, side = engine.spacing.fractionSide * 12 / 100
+    let argmax = Slot(items: "argmax".unicodeScalars.map { .char(Char($0, style: .function)) })
+    func chars(_ s: String) -> [Item] { Slot(text: s).items }
+    func tail(_ s: String) -> Double { max(0, -Double(engine.layout(Slot(text: s)).inkBounds.minX)) }
+    #expect(tail("f") > 1)
+    let next: [(items: [Item], space: Double)] = [
+        // The tail of an f does not go into the space: in the font of TeX it has none that leaves its box.
+        (chars("x"), thin + tail("x")), (chars("f(x)"), thin + tail("f")), (chars("|x|"), thin), (chars("2"), thin), ([tpl(.squareRoot, Slot(text: "x"))], thin),
+        ([tpl(.parentheses, Slot(text: "x"))], thin), ([tpl(.fraction, Slot(text: "1"), Slot(text: "x"))], thin + side),
+        ([tpl(.reducedFraction, Slot(text: "1"), Slot(text: "x"))], thin + side), (chars("sinx"), thin),
+        ([tpl(.bigOperator(.sum, .none), Slot(text: "x"))], thin), ([tpl(.limit(.under), Slot(text: "lim"), Slot(text: "y"))], thin),
+        (chars("(x)"), 0), (chars("[x]"), 0), (chars(")"), 0), (chars(","), 0), ([], 0),
+    ]
+    for name in [Slot(text: "lim"), Slot(text: "max"), argmax] {
+        for kind in [TemplateKind.limit(.under), .limit(.over), .limit(.overUnder)] {
+            let limit = Item.template(Template(kind, Array([name, Slot(text: "x\u{2192}0"), Slot(text: "n")].prefix(kind.slotCount))))
+            let alone = engine.layout(Slot(items: [limit])).width
+            for (items, space) in next {
+                let r = engine.layout(Slot(items: [limit] + items))
+                // What follows begins there: at the insertion point after the limit, or after a space of its own.
+                let rest = engine.layout(Slot(items: items)).width
+                #expect(close(r.width - alone - (items.isEmpty ? 0 : rest), space), "\(name.linearText) \(kind) \(items.first.map { "\($0)".prefix(60) } ?? "")")
+            }
+        }
+    }
+    // A fraction with no name before it, and one after a name with no limit, stay where they are.
+    let fraction = tpl(.fraction, Slot(text: "1"), Slot(text: "x"))
+    #expect(close(engine.layout(Slot(items: chars("a") + [fraction])).caretX[1], engine.layout(Slot(text: "a")).width))
+    #expect(close(engine.layout(Slot(items: chars("sin") + [fraction])).caretX[3], engine.layout(Slot(text: "sin")).width + thin))
 }
 
 // #120: 1/(2πi)∮ — the fraction ran into the integral sign.

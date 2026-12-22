@@ -325,6 +325,40 @@ private func latex(_ s: Slot) -> String { LaTeXWriter.latex(Equation(root: s)) }
     }
 }
 
+/// #622: a binomial is two centered lines in parentheses, and Copy as LaTeX writes it back.
+@Test func binomials() throws {
+    func binomial(_ n: String, _ k: String) -> Item {
+        .template(Template(.parentheses, [Slot(items: [.template(Template(.pile, [Slot(text: n), Slot(text: k)], alignments: [.center]))])]))
+    }
+    for name in ["binom", "dbinom", "tbinom"] {
+        #expect(read("\\\(name){n}{k}").items == [binomial("n", "k")], "\(name)")
+        #expect(TeXReader.problem(in: "\\\(name){n}{k}") == nil && TeXReader.problem(in: "\\\(name){n}") == .notComplete)
+    }
+    #expect(read("\\binom nk p^{k}").items.first == binomial("n", "k"))
+    for tex in ["\\binom{n}{k}", "\\binom{n}{k}p^{k}(1-p)^{n-k}", "\\binom{\\binom{a}{b}}{\\frac{1}{2}}^{2}", "x^{\\binom{n}{2}}", "\\binom{}{}",
+                "{\\color[RGB]{255,0,0}\\binom{n}{k}}"] {
+        let slot = read(tex), latex = LaTeXWriter.latex(slot)
+        if !tex.contains("color") { #expect(latex == tex) }
+        #expect(latex.contains("\\binom") && read(latex) == slot, "\(latex)")
+    }
+    // Other lines in parentheses stay: at the left, as Return makes them, three of them, on the top line, in brackets,
+    // and with something beside them.
+    let lines = Template(.pile, [Slot(text: "a"), Slot(text: "b")], alignments: [.center])
+    var left = lines, three = lines, top = lines, red = lines
+    left.alignments = []
+    three.slots.append(Slot(text: "c"))
+    top.verticalAlignment = .top
+    red.color = EquationColor(red: 255, green: 0, blue: 0)
+    for (kind, items) in [(TemplateKind.parentheses, [Item.template(left)]), (.parentheses, [.template(three)]), (.parentheses, [.template(top)]),
+                          (.parentheses, [.template(red)]), (.brackets, [.template(lines)]), (.parentheses, [.template(lines), .char(Char("x"))])] {
+        let slot = Slot(items: [.template(Template(kind, [Slot(items: items)]))]), latex = LaTeXWriter.latex(slot)
+        #expect(!latex.contains("binom"), "\(latex)")
+    }
+    // Not measured in the Pages dialog: there it stays as it was.
+    let pages = PagesLaTeX.make(Equation(root: read("\\binom{n}{k}")))
+    #expect(pages.latex == "\\left(\\begin{matrix}n\\\\k\\end{matrix}\\right)" && pages.unsupported.isEmpty)
+}
+
 /// The lines of an environment, each with its cells.
 private func rows(_ tex: String) -> [[String]] {
     func table(_ s: Slot) -> Template? {
