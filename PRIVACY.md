@@ -66,8 +66,9 @@ Other programs can read the clipboard. The app marks the equation that it puts t
 temporary, so that a clipboard manager can ignore it, and tells macOS to keep it on this Mac: Universal
 Clipboard does not bring it to your other devices. What you had on the clipboard comes back as it was,
 with the marks that it had. When the app looks at the selection in Pages, Pages itself writes the
-copy, and the app cannot mark it: a clipboard manager can record that copy, and Universal Clipboard
-can bring it to your other devices.
+copy, and the app cannot mark it. The app puts your clipboard back as soon as it has read that copy, in
+some milliseconds. In that time a clipboard manager can still record it, and Universal Clipboard can bring
+it to your other devices.
 
 ## What the app keeps on your Mac
 

@@ -50,7 +50,8 @@ PagesHost commit: RTFD with the PDF + a zero-width space on the pasteboard, Cmd+
   |  KeyboardHold keeps the user's key presses from the Cmd+W or Cmd+S on and types them after it
   |  (it keeps new ones too until none waits and its own last key has passed the event tap)
   v
-ClipboardLoan puts the user's clipboard back, once Pages has handled the Cmd+V (a posted key
+ClipboardLoan puts the user's clipboard back after each look, as soon as Pages' copy is read (it has
+  no mark for clipboard managers), and at the end, once Pages has handled the Cmd+V (a posted key
   cannot be taken back: a late one pastes what is on the pasteboard then). At a quit of the app
   it waits 5 s for Pages at most
 ```

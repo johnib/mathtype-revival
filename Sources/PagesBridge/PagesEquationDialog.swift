@@ -290,7 +290,7 @@ extension PagesHost {
         try await keepAnUnknownSelection()
         // As in `commit` (#175): the late answer to a Cmd+C of ours would replace the LaTeX on the
         // clipboard, and look like a new copy of the user's, so their old clipboard was lost.
-        try await settleCopies()
+        if try await settleCopies() { clipboard.copyIsRead() }
         clipboard.keysHandled()
         clipboard.keepNewCopy() // the dialog writes the LaTeX to the pasteboard
         do {

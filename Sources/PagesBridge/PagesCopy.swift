@@ -42,6 +42,8 @@ struct PagesCopy {
     let settle: @MainActor (Int) async throws -> Bool
     /// Pages' copy is on the pasteboard.
     var answered: @MainActor () -> Void
+    /// The value is read: Pages' copy is not needed any more.
+    var isRead: @MainActor () -> Void = {}
     /// Pages may write the types in steps; give it a moment.
     var pauseForTheRest: @MainActor () async throws -> Void = Self.pauseForTheRest
     /// Asked while no answer is there, with the time of the wait. True: nothing is selected, so none will
@@ -58,6 +60,7 @@ struct PagesCopy {
             if copied {
                 if let value = readInOnePiece(read), isWhole(value) {
                     answered()
+                    isRead()
                     return .read(value)
                 }
                 try await pauseForTheRest()
@@ -67,7 +70,10 @@ struct PagesCopy {
             if !copied, pasteboard.changeCount == start { return .none }
             if copied {
                 answered()
-                if let value = readInOnePiece(read) { return .read(value) }
+                if let value = readInOnePiece(read) {
+                    isRead()
+                    return .read(value)
+                }
             }
             Diag.log(.commit, .notice, "another program wrote to the clipboard during a Cmd+C in Pages")
         }
