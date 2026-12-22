@@ -100,6 +100,12 @@ extension Trait where Self == ManyCommits {
     ]
     /// The real pasteboard adds the old names of some types.
     func types(_ t: [NSPasteboard.PasteboardType]?) -> [String] { (t ?? []).map(\.rawValue).filter { $0.contains(".") && !$0.hasPrefix("dyn.") } }
+    /// An RTFD has the time of its files in it, in seconds, so two of the same text can be different (seen in CI).
+    func content(_ data: Data?, _ type: String) -> [Data]? {
+        guard type == NSPasteboard.PasteboardType.rtfd.rawValue, let data,
+              let files = FileWrapper(serializedRepresentation: data)?.fileWrappers else { return data.map { [$0] } }
+        return files.sorted { $0.key < $1.key }.flatMap { [Data($0.key.utf8), $0.value.regularFileContents ?? Data()] }
+    }
     for (name, step) in steps {
         let before = (real.changeCount, memory.changeCount)
         step(real)
@@ -107,12 +113,12 @@ extension Trait where Self == ManyCommits {
         #expect(real.changeCount - before.0 == memory.changeCount - before.1, "\(name)")
         #expect(types(real.types) == types(memory.types), "\(name)")
         for t in types(real.types).map(NSPasteboard.PasteboardType.init(rawValue:)) {
-            #expect(real.data(forType: t) == memory.data(forType: t), "\(name): \(t.rawValue)")
+            #expect(content(real.data(forType: t), t.rawValue) == content(memory.data(forType: t), t.rawValue), "\(name): \(t.rawValue)")
         }
         #expect(real.string(forType: .string) == memory.string(forType: .string), "\(name)")
         // A type with no data is not in the item in memory; the app keeps no such type.
         let items = [real, memory].map { pb in
-            (pb.pasteboardItems ?? []).map { item in types(item.types).compactMap { t in item.data(forType: .init(t)).map { "\(t) \($0.hashValue)" } } }
+            (pb.pasteboardItems ?? []).map { item in types(item.types).compactMap { t in content(item.data(forType: .init(t)), t).map { "\(t) \($0.hashValue)" } } }
         }
         #expect(items[0] == items[1], "\(name)")
         #expect(PagesSelection.isFromPages(real) == PagesSelection.isFromPages(memory), "\(name)")
