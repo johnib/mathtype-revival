@@ -31,7 +31,10 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   message says so (MTR-206), not that Pages did not answer in time. An empty close removes such an
   equation with no message.
 - When Pages has no insertion point at Cmd+E, the editor says so at once in its status bar, not only at the
-  close (MTR-206). The message about a dialog in Pages (MTR-301, MTR-402) says which dialog it is.
+  close (MTR-206). The message about a dialog in Pages (MTR-204, MTR-402) says which dialog it is.
+- The message after an insert that stopped says what the next close really does. Cmd+E on two selected
+  equations, or on one that floats on the page, says that the app cannot replace them (MTR-304) and how to
+  go on; before, the close said that the equation was no longer selected (MTR-303).
 
 ## [0.2.1] - 2026-12-22
 

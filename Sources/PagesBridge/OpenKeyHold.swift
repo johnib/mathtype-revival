@@ -40,12 +40,13 @@ public final class OpenKeyHold {
         hold.release()
     }
 
-    /// The editor window is key, or the open failed: the held keys go to the front app.
-    public func end() {
+    /// The editor window is key, or the open failed: the held keys go to the front app. `typing` false: no
+    /// editor and an alert; the keys were for the equation, so they go nowhere, with a beep.
+    public func end(typing: Bool = true) {
         guard isHolding else { return }
         isHolding = false
         generation += 1
-        hold.release()
+        if typing { hold.release() } else { hold.releaseWithoutTyping() }
     }
 
     private func endLater(after seconds: TimeInterval) {

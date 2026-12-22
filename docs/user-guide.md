@@ -76,32 +76,45 @@ When Pages has no insertion point in the text at Cmd+E, the editor opens with a 
 You can type the equation first, but click in the text in Pages before you close the editor. Without an
 insertion point the close puts nothing in (MTR-206). The hint goes away when you go to Pages.
 
-When Pages shows a dialog, the app stops with MTR-301 (nothing is in) or MTR-402 (the dialog came during
+When Pages shows a dialog, the app stops with MTR-204 (nothing is in) or MTR-402 (the dialog came during
 the insert). Answer the dialog in Pages first. Pages can ask such a question at the first change of a
 document, for example when it cannot save it. With some answers Pages takes the equation out again.
 
 Do not click in Pages before the equation is in. If you do, the app stops, because it cannot know
-where the insertion point is (MTR-308, or MTR-403 when the equation is in: it can sit too high then).
-Look at the text, then close the editor again. A click in the editor itself does not stop an Update.
+where the insertion point is. A click in the editor itself does not stop an Update.
 
-If the app stops after it deleted the old equation, the message says so. Close the editor again: the
-new equation goes in at the insertion point. If you use Edit > Undo in Pages first, the old equation is
-back. Click it, then close the editor: the new one replaces it.
+### If the app stops with a message
 
-If Pages does not show the equation in time (MTR-401), it can still paste later. The equation then
-stays on the clipboard until Pages has handled the paste, or until you copy something or quit Pages.
-If you quit MathType Revival in that time, it waits for Pages for 5 seconds, then it puts your
-clipboard back. If Pages is still blocked after that, it can paste your old clipboard when it answers
-again.
+The equation is then still in the editor. The message says what to do for your case:
 
-If the app does not find the equation again after such a stop, it says so (MTR-404) and puts nothing
-in. Look for the equation in the document. If it is there, click it, then close the editor again to
-replace it. If it is not there, click where it goes, then close the editor again.
+| Message | What happened | What to do |
+|---|---|---|
+| MTR-204 | Pages shows a dialog. Nothing was pasted. | Close the dialog first. Then as for MTR-301. |
+| MTR-206 | Pages has no insertion point in the text. Nothing was pasted. | As for MTR-301. |
+| MTR-301, MTR-302 | Pages did not answer in time. Nothing was pasted. | New equation: click in the text where it goes, then close the editor. Equation that you opened: click it in Pages, then close the editor. |
+| MTR-303 | The equation to replace is not selected in Pages, or not alone. The old one stays. | Click in the text where the new one goes, then close the editor. Delete the old one if you do not need it. |
+| MTR-304 | Cmd+E opened no editor: the selection is not one equation in the text. | Click only the equation, then press Cmd+E. For an equation that floats, see [below](#edit-an-equation-again). |
+| MTR-305 | You went to another app before the paste. | As for MTR-301. |
+| MTR-307 | Another program, such as a clipboard manager, changed the clipboard each time that the app looked at the selection. | Turn that program off for Pages. Then as for MTR-301. |
+| MTR-308 | You used the mouse. The message says if this was before or after the paste. | Before the paste: as for MTR-301. After it: as for MTR-401. |
+| MTR-306, MTR-401, MTR-402 | The app stopped after the paste. The equation may not be in the document. | Look at the text. If the equation is there, click it, then close the editor. If it is not there, click where it goes, then close the editor two times: the first close looks for the equation again (MTR-404), the second one puts it in. |
+| MTR-403 | The equation is in the document, but not finished. It can sit too high. | Click it in Pages, then close the editor to replace it. |
+| MTR-404 | The app did not find the equation at the insertion point. This close put nothing in. | If the equation is there, click it, then close the editor. If it is not there, click where it goes, then close the editor. |
+
+If the app stops after it began to delete the old equation, the message says so. You can use Edit >
+Undo in Pages to bring the old one back. If it is there, click it, then close the editor: the new one
+replaces it. If not, click in the text where the new one goes, then close the editor.
+
+If you closed the editor with an empty equation, there is no editor to close again. The message then
+says that the equation could not be taken out: click it in Pages and press Delete.
+
+After MTR-401 Pages can still paste later. The equation then stays on the clipboard until Pages has
+handled the paste, or until you copy something or quit Pages. If you quit MathType Revival in that
+time, it waits for Pages for 5 seconds, then it puts your clipboard back. If Pages is still blocked
+after that, it can paste your old clipboard when it answers again.
 
 To replace or remove an equation, the app copies the selection in Pages and looks at it. With Fast
-Insert, for an equation that you clicked, it looks only at Pages' menus. If a clipboard manager
-changes the clipboard each time, the app stops with MTR-307. Turn that program off for Pages, then
-close the editor again.
+Insert, for an equation that you clicked, it looks only at Pages' menus.
 
 Tip: if you use a clipboard manager, turn on its option to ignore temporary content (in Paste:
 "Ignore transient content"). Then it does not keep the equations that the app inserts.
@@ -126,6 +139,11 @@ the editor's shortcuts still work. Off by default; the change applies from the n
 1. Click the equation in Pages once (or select only it with Shift+arrow).
 2. Press Cmd+E. The editor opens with that equation.
 3. Change it and press Cmd+W. The new equation replaces the old one.
+
+Select only one equation. With two selected, or with text around it, Cmd+E opens no editor and says
+why (MTR-304). The same for an equation that floats on the page: the app cannot replace it there.
+Copy it (Cmd+C), click in the text where it goes, press Cmd+E and paste it into the editor (Cmd+V).
+Close the editor, then delete the one that floats.
 
 With only a caret, Cmd+E always opens a new, empty equation, even right after an existing one
 (as in MathType).

@@ -94,6 +94,16 @@ func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard) {
     pb.writeObjects([item])
 }
 
+/// What Pages writes for objects that are not one picture in the text: our PDFs as TSPData, and no text.
+@MainActor
+func pagesCopyOfObjectsNotInTheText(_ pdfs: [Data], to pb: NSPasteboard) {
+    let item = NSPasteboardItem()
+    item.setData(Data(), forType: pagesType)
+    for (i, pdf) in pdfs.enumerated() { item.setData(pdf, forType: .init("com.apple.iWork.TSPData.\(20 + i)")) }
+    pb.clearContents()
+    pb.writeObjects([item])
+}
+
 /// A fake Pages document: Cmd+V puts the clipboard's picture before the caret; Cmd+C after
 /// Shift+Left copies it back, unless the user moved the caret (then a letter is copied).
 @MainActor
@@ -414,6 +424,34 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     // Only the picture (plain text: a space): edit it.
     let host = try await editSelection(rich: "\u{FFFC}", plain: " ")
     #expect(host?.target == .selection)
+}
+
+/// #476: two clicked equations, or one that floats on the page. Pages copies the equation, but no rich text
+/// with it, so the close could not replace it (MTR-303): the open says so. Seen on screen for two objects:
+/// the editor opened one of the two.
+@MainActor
+@Test(arguments: [["a"], ["a", "b"]])
+func editAgainRefusesObjectsThatAreNotOneEquationInTheText(_ equations: [String]) async throws {
+    let keys = FakeKeys()
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let pdfs = try equations.map { try pdf($0).data }
+    keys.onSend = { if $0 == .copy { pagesCopyOfObjectsNotInTheText(pdfs, to: pb) } }
+    await #expect(throws: PagesBridgeError.selectionNotInTheText) {
+        _ = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb,
+                                              selection: FixedSelection(selected: true), isTrusted: true)
+    }
+}
+
+/// A way that the message for it gives: the editor pastes the equation from Pages' copy.
+@MainActor
+@Test func theEditorPastesAFloatingEquation() throws {
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    pagesCopyOfObjectsNotInTheText([try pdf("a").data], to: pb)
+    #expect(PagesSelection.equationPDF(on: pb)?.contents.equation == Equation(root: Slot(text: "a")))
+    let text = CommitAlert.refusedOpen(PagesBridgeError.selectionNotInTheText).info
+    #expect(text.contains("copy it, click in the text where it goes, press Cmd+E and paste it into the editor"))
 }
 
 /// Cmd+E twice quickly: the second press is ignored while the first edit-again read runs.
@@ -1200,6 +1238,23 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     #expect(hold.events == ["hold@-1", "release@-1"])
 }
 
+/// #476: a Cmd+E that shows a message and no editor. The letters typed after it were for the equation: in
+/// Pages they would go over the selection.
+@MainActor
+@Test func aRefusedOpenTypesNoKeys() {
+    final class Hold: KeyboardHolding {
+        var events: [String] = []
+        func hold(keepAppKeys: Bool) { events.append("hold") }
+        func release() { events.append("types") }
+        func releaseWithoutTyping() { events.append("drops") }
+    }
+    let hold = Hold(), open = OpenKeyHold(hold)
+    open.begin()
+    open.end(typing: false)
+    open.end()
+    #expect(hold.events == ["hold", "drops"])
+}
+
 /// #204: an open that never ends (a hang) does not hold the keyboard for ever.
 @MainActor
 @Test func theOpenHoldEndsAtItsLimit() async throws {
@@ -1654,9 +1709,9 @@ final class FakeCaret: TextCaretReading {
     #expect(f.keys.sent.isEmpty, "a key, or the paste, went to Pages")
     #expect(f.lastPasted == nil)
     #expect(f.host.target == .caret)
-    let alert = CommitAlert.make(for: PagesBridgeError.noTextCaret, editorOpen: true)
+    let alert = CommitAlert.make(for: PagesBridgeError.noTextCaret, editorOpen: true, next: f.host.nextClose)
     #expect(alert.message == "The equation could not be put into the document.")
-    #expect(alert.info.contains("Click in the text in Pages"))
+    #expect(alert.info.contains("In Pages, click in the text where it goes"))
     // With the caret back in the text, the next close puts it in.
     f.host.textCaret = FakeCaret(true)
     try await f.host.commit(pdf("x"))

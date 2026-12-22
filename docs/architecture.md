@@ -62,7 +62,9 @@ ClipboardLoan puts the user's clipboard back after each look, as soon as Pages' 
 2. `PagesHost` sends Cmd+C. Pages puts the original PDF bytes on the pasteboard under its own
    types (`PagesSelection.swift` lists them).
 3. `PDFReader` reads the payload back (see [payload-format.md](payload-format.md)) and the
-   editor opens with that equation.
+   editor opens with that equation. The read accepts only what step 4 can replace: a clicked picture, or
+   a text selection with that one picture (`Copied.isEquation`). For two selected objects, or a floating
+   picture, Pages copies the PDF and no text: Cmd+E then opens no editor and says why (MTR-304).
 4. On close, the commit reads the selection again with Cmd+C and replaces the picture only when it
    is still the selection: the user can click in Pages while the editor is open. One exception:
    with Fast Insert, when the editor had the keyboard all the time and Pages' menus show that an
@@ -102,6 +104,10 @@ one, and the keys that the user typed come next.
 Without a proof the commit stops with a message, and the next close looks again. If it cannot find the
 equation of a commit that stopped, it says so one time and pastes nothing (MTR-404). The close after
 that replaces the equation if the user clicked it, else it puts the equation in at the caret.
+
+An error says only what happened. What the user can do next comes from the host's own state
+(`PagesHost.nextClose`), and `CommitAlert` puts the two together. `WhatTheMessageSaysTests` stops a
+commit at each key, reads the alert and does what it says.
 
 The app cannot take a key back. When the user presses the mouse button in the moment between
 one key and Pages' work on it, that one key can still go to the wrong place.

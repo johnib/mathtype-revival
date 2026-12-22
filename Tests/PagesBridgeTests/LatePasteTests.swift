@@ -74,6 +74,8 @@ private final class SlowPages: KeySending, SelectionReading {
     var menusShowTheObjectForKeys = 0
     private var keysUntilTheMenusChange = 0
     var menusShowTheOldObject: Bool { keysUntilTheMenusChange > 0 }
+    /// A second object is selected with the clicked picture (Shift+click).
+    var secondObjectSelected = false
     /// What Shift+arrow does on a clicked picture. Nothing, in Pages 15; the app must not need that.
     var shiftArrowOnAnObject = ShiftArrowOnAnObject.nothing
     enum ShiftArrowOnAnObject: CaseIterable { case nothing, selectsText, leavesACaret }
@@ -145,6 +147,7 @@ private final class SlowPages: KeySending, SelectionReading {
             case .copy:
                 copies += 1
                 guard case .picture(let s) = items[selected.lowerBound], let pdf = pdfs[s] else { return }
+                if secondObjectSelected { return pagesCopyOfObjectsNotInTheText([pdf], to: pasteboard) }
                 pasteboard.clearContents()
                 pasteboard.setData(pdf, forType: .init(PagesSelection.objectTypePrefix + "0123"))
                 return
@@ -1815,6 +1818,12 @@ func afterTheDeleteOfAFloatingEquationNothingIsPasted(keys: Int, fastInsert: Boo
     f.pages.floats = true
     let before = f.pages.sent.count
     await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .noTextCaret)) { try await f.host.commit(pdf("y")) }
+    // The alert does not say that a click on the old equation helps: the same would happen again.
+    let info = CommitAlert.make(for: PagesBridgeError.stoppedAfterTheDelete(cause: .noTextCaret), editorOpen: true,
+                                next: f.host.nextClose).info
+    #expect(info.contains("Pages has no insertion point in the text"))
+    #expect(info.contains(Advice.clickInTheText.text))
+    #expect(!info.contains("replace it"))
     #expect(f.pages.sent[before...].filter { $0 == .backspace || $0 == .paste } == [.backspace])
     #expect(f.pages.items == f.document("ab", nil, "cd"))
     // With no click the next close stops too.
@@ -1825,15 +1834,6 @@ func afterTheDeleteOfAFloatingEquationNothingIsPasted(keys: Int, fastInsert: Boo
     f.pages.click(1)
     try await f.host.commit(pdf("y"))
     #expect(f.pages.items == f.document("a", "y", "bcd"))
-}
-
-/// The alert for it does not say that a click on the old equation helps: the same would happen again.
-@MainActor
-@Test func theAlertAfterTheDeleteOfAFloatingEquation() {
-    let info = CommitAlert.make(for: PagesBridgeError.stoppedAfterTheDelete(cause: .noTextCaret), editorOpen: true).info
-    #expect(info.contains("Pages has no insertion point in the text"))
-    #expect(info.contains("Click in the text in Pages where it goes, then close the editor again."))
-    #expect(!info.contains("click the old equation"))
 }
 
 /// An empty close on a floating equation: it is gone, and that is all the user wants.
@@ -2394,14 +2394,6 @@ private func undoAndACloseGiveOneEquation(_ target: PagesHost.Target, _ user: Af
     #expect(f.pages.items == f.document("ab", nil, "cd"))
 }
 
-/// The alert says what the next close does, with an Undo and without one.
-@MainActor
-@Test func theAlertAfterTheDeleteTellsHowToEndWithOneEquation() {
-    let info = CommitAlert.make(for: PagesBridgeError.stoppedAfterTheDelete(cause: .noCopyAnswer), editorOpen: true).info
-    #expect(info.contains("If you use Undo, click the old equation before you close the editor: the new one then replaces it."))
-    #expect(!info.contains("Close it again to put it in.\n"))
-}
-
 /// A stop after the first Backspace never says that nothing was changed.
 @MainActor
 @Test func aStopAfterTheDeleteSaysSo() async throws {
@@ -2414,6 +2406,214 @@ private func undoAndACloseGiveOneEquation(_ target: PagesHost.Target, _ user: Af
     }
     await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .noCopyAnswer)) { try await f.host.commit(pdf("y")) }
     #expect(f.pages.pictures.isEmpty)
+}
+}
+
+/// #476: each message is true. The test reads the text of the alert and does what it says.
+@Suite(.noVisibleWindows) struct WhatTheMessageSaysTests {}
+
+/// A stop of a commit, at each of its keys.
+private enum Stop: CaseIterable {
+    case otherApp, mouse, dialog, stall, lostKeys, lostKey, clipboard, noCaret, noPermission, otherSelection, secondObject, shift
+
+    /// The references that its messages can have.
+    var references: Set<String> {
+        switch self {
+        case .otherApp: ["MTR-305", "MTR-306", "MTR-403"]
+        case .mouse: ["MTR-308", "MTR-403"]
+        case .dialog: ["MTR-204", "MTR-402"]
+        case .stall: ["MTR-301", "MTR-302", "MTR-401", "MTR-403"]
+        case .lostKeys: ["MTR-301", "MTR-302", "MTR-401", "MTR-403"] // the Cmd+V too: the equation is not in
+        case .lostKey: ["MTR-301", "MTR-302", "MTR-401", "MTR-403", "MTR-404"]
+        case .clipboard: ["MTR-307", "MTR-401"]
+        case .noCaret: ["MTR-206"]
+        case .noPermission: ["MTR-101"]
+        case .otherSelection, .secondObject: ["MTR-303"]
+        case .shift: ["MTR-403"]
+        }
+    }
+}
+
+/// A sentence of the alert, and what it promises.
+private enum Advice: CaseIterable {
+    case clickTheOldOne, clickTheOneThatIsIn, clickItIfItIsThere
+    case clickInTheText, clickInTheTextIfItIsNotThere, closeTwoTimesIfItIsNotThere
+
+    var text: String {
+        switch self {
+        case .clickTheOldOne: "In Pages, click the old equation, then close the editor to replace it."
+        case .clickTheOneThatIsIn: "In Pages, click the equation, then close the editor to replace it."
+        case .clickItIfItIsThere: "If the equation is in the document, click it there, then close the editor to replace it."
+        case .clickInTheText: "In Pages, click in the text where it goes, then close the editor to put it in."
+        case .clickInTheTextIfItIsNotThere: "If it is not there, click in the text where it goes, then close the editor to put it in."
+        case .closeTwoTimesIfItIsNotThere:
+            "If it is not there, click in the text where it goes, then close the editor two times: the first close looks for the equation again (MTR-404), the second one puts it in."
+        }
+    }
+    var replaces: Bool { [.clickTheOldOne, .clickTheOneThatIsIn, .clickItIfItIsThere].contains(self) }
+}
+
+extension Fixture {
+    /// A commit of `y` that stops at its key `n`, and all is well again after it. nil: it did not stop.
+    fileprivate func commitWithAStop(_ stop: Stop, at n: Int) async throws -> CommitAlert? {
+        let first = pages.sent.count
+        func atTheKey(_ act: @escaping () -> Void) {
+            if n == 0 { return act() }
+            pages.onHandled = { [unowned self] _ in
+                guard pages.sent.count == first + n else { return }
+                pages.onHandled = nil
+                act()
+            }
+        }
+        let dialogs = FakeDialogs()
+        host.dialogs = dialogs
+        host.lateCopyTimeout = stop == .stall ? 0.1 : 30 // else the wait ends when Pages is seen to be idle
+        switch stop {
+        case .otherApp: pagesLosesTheFront(afterKeys: n)
+        case .mouse: atTheKey { [pages] in if pages.sent.count > first { pages.click(1) } }
+        case .dialog: atTheKey { dialogs.shows = true }
+        case .stall: atTheKey { [pages] in pages.state = .blocked }
+        case .lostKeys: pages.thrownAway = first + n..<Int.max
+        case .lostKey: pages.thrownAway = first + n..<first + n + 1
+        case .clipboard: atTheKey { [unowned self] in anotherProgramWrites(100) }
+        case .noCaret: if n == 0 { pages.click(1); pages.nothingSelected = true }
+        case .noPermission: host.isTrusted = { n > 0 }
+        case .otherSelection: if n == 0 { pages.drag(0..<1) }
+        case .secondObject: if n == 0, !pages.pictures.isEmpty { pages.clickPicture(2); pages.secondObjectSelected = true }
+        case .shift: if n < FailingShift.Step.allCases.count { host.shifter = FailingShift(FailingShift.Step.allCases[n]) }
+        }
+        var error: Error?
+        do { try await host.commit(pdf("y")) } catch let e { error = e }
+        let next = host.nextClose
+        pages.onHandled = nil
+        pages.thrownAway = 0..<0
+        pages.nothingSelected = false
+        pages.secondObjectSelected = false
+        dialogs.shows = false
+        host.isTrusted = { true }
+        host.shifter = NoShift()
+        host.keysTimeout = 30
+        pagesIsBack()
+        pagesWakes()
+        await pagesAsked(1) // the user needs a moment for the next close
+        return error.map { CommitAlert.make(for: $0, editorOpen: true, next: next) }
+    }
+}
+
+@MainActor
+private final class NotConfirmed: NativeEquationDialog {
+    func insert(latex: String, pid: pid_t) async throws { throw PagesBridgeError.insertNotConfirmed }
+    func cancel(pid: pid_t) {}
+}
+
+extension WhatTheMessageSaysTests {
+
+@MainActor
+@Test(arguments: Stop.allCases, [PagesHost.Target.caret, .object, .selection, .lastInsert])
+private func whatTheMessageSaysIsWhatTheNextCloseDoes(_ stop: Stop, _ target: PagesHost.Target) async throws {
+    let usual = try await Fixture.at(target, zeroWidthSpace: true)
+    defer { usual.pasteboard.releaseGlobally() }
+    let first = usual.pages.sent.count
+    try await usual.host.commit(pdf("y"))
+    var references: Set<String> = []
+    for n in 0..<usual.pages.sent.count - first {
+        var left: [Advice]?
+        repeat { // one time for each advice
+            let f = try await Fixture.at(target, zeroWidthSpace: true)
+            defer { f.pasteboard.releaseGlobally() }
+            guard let alert = try await f.commitWithAStop(stop, at: n) else { break }
+            let place: Comment = "\(stop) at key \(n), \(target): \(alert.info)"
+            references.insert(String(try #require(alert.info.firstMatch(of: /Error (MTR-\d+)/)).1))
+            let given = Advice.allCases.filter { alert.info.contains($0.text) }
+            // After the paste "the equation" is the new one, before it the one to replace.
+            let equation = alert.message == "The equation could not be put into the document." ? "x" : "y"
+            // The document as it is has an advice.
+            let isIn = f.pages.pictures.contains(equation)
+            let oldOneStays = alert.info.contains("The old equation stays in the document")
+            #expect(given.contains { $0.replaces } || !isIn || oldOneStays, place)
+            #expect(given.contains { !$0.replaces } || isIn, place)
+            #expect(f.pages.text == "abcd", place)
+            left = left ?? given
+            guard let advice = left?.popLast() else { break }
+            let before = f.pages.items
+            if advice.replaces {
+                guard isIn || advice != .clickItIfItIsThere else { continue }
+                f.pages.clickPicture(try #require(before.firstIndex(of: .picture(equation)), place))
+                try await f.host.commit(pdf("z"))
+                #expect(f.pages.items.filter { $0 != .zeroWidthSpace }
+                        == before.map { $0 == .picture(equation) ? .picture("z") : $0 }.filter { $0 != .zeroWidthSpace }, place)
+            } else {
+                guard !isIn || advice == .clickInTheText else { continue }
+                f.pages.click(1)
+                if advice == .closeTwoTimesIfItIsNotThere {
+                    await f.closeFindsNoEquation(try pdf("z"))
+                    let second = CommitAlert.make(for: PagesBridgeError.equationNotFound, editorOpen: true, next: f.host.nextClose)
+                    #expect(second.info.contains(Advice.clickInTheTextIfItIsNotThere.text), place)
+                }
+                try await f.host.commit(pdf("z"))
+                #expect(f.pages.items == [before[0], .picture("z"), .zeroWidthSpace] + before.dropFirst(), place)
+            }
+        } while left?.isEmpty == false
+    }
+    #expect(references.isSubset(of: stop.references), "\(references)")
+    // With no equation that was opened, no selection is a wrong one.
+    #expect(!references.isEmpty || [.otherSelection, .secondObject].contains(stop) && [.caret, .lastInsert].contains(target))
+}
+
+/// Pages quit, and runs again when the user closes the next time: a new Pages, where the app knows nothing of
+/// the old equation.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection, .lastInsert])
+func theMessageAfterPagesQuit(_ target: PagesHost.Target) async throws {
+    let f = try await Fixture.at(target, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    let old = f.host.app, new = try #require(NSWorkspace.shared.runningApplications.first { $0 != .current })
+    f.host.findPages = { nil }
+    f.host.isRunning = { $0 != old }
+    await #expect(throws: PagesBridgeError.pagesNotRunning) { try await f.host.commit(pdf("y")) }
+    let info = CommitAlert.make(for: PagesBridgeError.pagesNotRunning, editorOpen: true, next: f.host.nextClose).info
+    #expect(info.contains(Advice.clickInTheText.text))
+    #expect(!info.contains("replace"))
+    f.host.findPages = { new }
+    f.pages.click(1)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.pictures == ["y", "x"])
+}
+
+/// An empty equation, and the editor is gone: no message says to close it (MTR-404 did). It says that the
+/// equation was not taken out, and how to do it.
+@MainActor
+@Test func theMessageAfterAnEmptyCloseThatFailed() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithADrop(from: 0, try pdf("x"))
+    await f.closeFindsNoEquation(nil)
+    for e: PagesBridgeError in [.equationNotFound, .selectionChanged, .pagesShowsDialog, .insertNotConfirmed, .noTextCaret] {
+        let alert = CommitAlert.make(for: e, editorOpen: false, next: f.host.nextClose, emptied: true)
+        #expect(alert.message == "The equation could not be taken out of the document.")
+        #expect(alert.info.contains("If the equation is still in the document, click it there and press Delete."))
+        #expect(!alert.info.localizedCaseInsensitiveContains("close the editor"))
+        #expect(!alert.info.contains("Cmd+E"))
+    }
+}
+
+/// Insert as Pages Equation, and Pages does not say if it did it. The app cannot replace a Pages equation: a
+/// close with the equation would put in a second one, and an empty close changes nothing.
+@MainActor
+@Test func theMessageWhenAPagesEquationIsNotConfirmed() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let dialog = NotConfirmed()
+    await #expect(throws: PagesBridgeError.insertNotConfirmed) {
+        try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: dialog)
+    }
+    let info = CommitAlert.make(for: PagesBridgeError.insertNotConfirmed, editorOpen: true, next: f.host.nextClose).info
+    #expect(info.contains("If the equation is in the document, empty the editor and close it. " + Advice.clickInTheTextIfItIsNotThere.text))
+    try await f.host.removeEquation()
+    #expect(f.pages.items == f.document("ab", nil, "cd"))
+    f.pages.click(1)
+    try await f.host.commit(pdf("x"))
+    #expect(f.pages.items == f.document("a", "x", "bcd"))
 }
 }
 
