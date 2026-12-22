@@ -413,21 +413,12 @@ extension LinearLayout {
 
         @discardableResult
         func run(_ s: String, _ font: CTFont, _ style: Style, inkMetrics: Bool, dy: Double = 0) -> CGRect {
-            let line = Self.line(s, font)
-            var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
-            let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
-            let glyphInk = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-            let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: dy)
-            // Primes come from the math font, whose line metrics are much taller than
-            // a letter's; they count with their ink only.
-            let asc = inkMetrics ? max(0, Double(placed.isNull ? 0 : placed.maxY)) : Double(a)
-            let desc = inkMetrics ? max(0, -Double(placed.isNull ? 0 : placed.minY)) : Double(d)
-            p.runs.append(GlyphRun(line: line, font: font, style: style, x: x, y: dy, advance: advance,
-                                   ascent: asc, descent: desc))
+            let (run, placed) = Self.glyphRun(s, font, style, x: x, dy: dy, inkMetrics: inkMetrics)
+            p.runs.append(run)
             p.ink = p.ink.union(placed)
-            p.ascent = max(p.ascent, asc)
-            p.descent = max(p.descent, desc)
-            x += advance
+            p.ascent = max(p.ascent, run.ascent)
+            p.descent = max(p.descent, run.descent)
+            x += run.advance
             return placed
         }
 
@@ -451,12 +442,35 @@ extension LinearLayout {
             run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true, dy: primeRaise)
         }
 
-        let base = charInk.isNull ? CGRect(x: 0, y: 0, width: x, height: 0) : charInk
+        addMarks(marks, to: &p, base: charInk.isNull ? CGRect(x: 0, y: 0, width: x, height: 0) : charInk, style: style, points: points,
+                 // Marks over an italic letter center on its top accent attachment (#171).
+                 attach: topAccentAttachment(ch, style: style, points: points).map { $0 + charStart })
+        p.width = x
+        p.inkOnBaselineIfNone()
+        return p
+    }
+
+    /// `s` as one run at `x`, and its ink there (null for a space).
+    static func glyphRun(_ s: String, _ font: CTFont, _ style: Style, x: Double, dy: Double, inkMetrics: Bool) -> (GlyphRun, CGRect) {
+        let line = Self.line(s, font)
+        var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
+        let advance = Double(CTLineGetTypographicBounds(line, &a, &d, &l))
+        let glyphInk = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let placed = glyphInk.isEmpty ? CGRect.null : glyphInk.offsetBy(dx: x, dy: dy)
+        // Primes come from the math font, whose line metrics are much taller than
+        // a letter's; they count with their ink only.
+        let asc = inkMetrics ? max(0, Double(placed.isNull ? 0 : placed.maxY)) : Double(a)
+        let desc = inkMetrics ? max(0, -Double(placed.isNull ? 0 : placed.minY)) : Double(d)
+        return (GlyphRun(line: line, font: font, style: style, x: x, y: dy, advance: advance, ascent: asc, descent: desc), placed)
+    }
+
+    /// Draws the marks over, under and across a character with the ink `base` into `p`. `attach`: the x
+    /// over which the marks over it center; nil: the middle of the ink.
+    func addMarks(_ marks: [Embellishment], to p: inout Piece, base: CGRect, style: Style, points: Double, attach: Double?) {
+        let mf = MathFontCache.font(size: points)
         let gap = spacing.embellishmentGap * points / 100
         // Italic letters lean right: marks over them move right, marks under them left.
         let lean = (style == .variable || style == .lcGreek) ? FontTable.slant * Double(base.height) / 2 : 0
-        // Marks over an italic letter center on its top accent attachment (#171).
-        let attach = topAccentAttachment(ch, style: style, points: points).map { $0 + charStart }
         var top = Double(base.maxY), bottom = min(Double(base.minY), 0)
         for e in marks where e.placement == .over || e.placement == .under {
             guard let g = mf.glyph(for: Character(e.scalar!)) else { continue }
@@ -487,8 +501,5 @@ extension LinearLayout {
                 p.addStroke(Stroke(from: lo, to: hi, width: t))
             }
         }
-        p.width = x
-        p.inkOnBaselineIfNone()
-        return p
     }
 }
