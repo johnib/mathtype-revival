@@ -168,7 +168,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
         if before == latex { return }
         Diag.log(.native, .info, "AX value not taken; pasting the LaTeX")
         let clipboard = ClipboardLoan.on(pasteboard)
-        ClipboardMarks.write([(.string, Data(latex.utf8))], marks: ClipboardMarks.temporary, to: pasteboard)
+        ClipboardMarks.write([(.string, Data(latex.utf8))], to: pasteboard, temporary: true)
         clipboard.wroteEquation()
         try send(KeySender.Key(kVK_ANSI_A, .maskCommand), to: pid)
         // With the dialog closed by the user, the Cmd+A was for the document: no paste over it.

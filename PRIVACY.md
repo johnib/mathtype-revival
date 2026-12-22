@@ -63,9 +63,11 @@ your new copy stays. If you quit the app in that time, it waits for Pages for 5 
 clipboard back.
 
 Other programs can read the clipboard. The app marks the equation that it puts there for an insert as
-temporary, so that a clipboard manager can ignore it. What you had on the clipboard comes back as it was,
+temporary, so that a clipboard manager can ignore it, and tells macOS to keep it on this Mac: Universal
+Clipboard does not bring it to your other devices. What you had on the clipboard comes back as it was,
 with the marks that it had. When the app looks at the selection in Pages, Pages itself writes the
-copy, and the app cannot mark it: a clipboard manager can record that copy.
+copy, and the app cannot mark it: a clipboard manager can record that copy, and Universal Clipboard
+can bring it to your other devices.
 
 ## What the app keeps on your Mac
 

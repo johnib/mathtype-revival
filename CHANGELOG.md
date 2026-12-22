@@ -59,6 +59,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   clipboard.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
+- Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
+  your other devices.
 
 ### Known limits
 

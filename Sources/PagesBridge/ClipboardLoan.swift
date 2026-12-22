@@ -159,9 +159,11 @@ final class ClipboardLoan {
     }
 
     private func keepTheClipboard() {
+        // Before the read: it can take seconds (a copy from another device), and what the user copies
+        // in that time is a new copy.
+        ours = pasteboard.changeCount
         saved = PasteboardSnapshot(pasteboard)
         restored = false
-        ours = pasteboard.changeCount
         written = nil
     }
 
