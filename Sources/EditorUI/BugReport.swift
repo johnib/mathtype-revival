@@ -124,6 +124,8 @@ public enum ReportOutcome: Equatable, Sendable {
     case sent(Int)
     case queued
     case refused
+    /// Not sent, and not kept for later: only the caller still has it (#549).
+    case notSaved
 }
 
 /// Sends reports, and keeps the ones that could not be sent (one JSON file each, already
@@ -158,7 +160,10 @@ public actor ReportOutbox {
             Diag.log(.diagnostics, .error, "report refused (\(e))")
             return .refused
         } catch {
-            save(body)
+            guard save(body) else {
+                Diag.log(.diagnostics, .error, "report not sent (\(error)) and not saved")
+                return .notSaved
+            }
             Diag.log(.diagnostics, .notice, "report queued (\(error))")
             return .queued
         }
@@ -196,10 +201,8 @@ public actor ReportOutbox {
         return all.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    private func save(_ body: Data) {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: directory, withIntermediateDirectories: true,
-                                attributes: [.posixPermissions: 0o700])
+    /// False: the report is not in the queue, for example with a full disk.
+    private func save(_ body: Data) -> Bool {
         sequence += 1
         let ms = Int(Date().timeIntervalSince1970 * 1000)
         func padded(_ n: Int, _ width: Int) -> String {
@@ -208,8 +211,15 @@ public actor ReportOutbox {
         }
         // Sorted by name = sorted by time, then by order within this run.
         let name = "\(padded(ms, 15))-\(padded(sequence, 6))-\(UUID().uuidString).json"
-        try? body.write(to: directory.appending(path: name), options: .atomic)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try body.write(to: directory.appending(path: name), options: .atomic)
+        } catch {
+            return false
+        }
         for old in files().dropLast(limit) { remove(old) }
+        return true
     }
 
     private func remove(_ file: URL) { try? FileManager.default.removeItem(at: file) }
@@ -246,6 +256,9 @@ public enum ReportMessages {
     public static func sent(_ n: Int) -> String { "Thank you. Report #\(n) was sent." }
     public static let queued = "Your report will be sent when you are online."
     public static let refused = "The report could not be sent. Please try again later."
+    /// In the form, which opens again with the text.
+    public static let notSaved = "The report could not be sent now, and the app could not save it to send it later. "
+        + "Your text is still here. Press Send to try again, or copy the text."
     public static let formTitle = "Report a Bug"
     public static let formText = "Say what happened. The report is sent to the developers when you "
         + "press Send, with the diagnostics below (versions, states and the app's last log lines; "

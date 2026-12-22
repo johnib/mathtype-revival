@@ -195,7 +195,7 @@ private final class SlowRelay: ReportTransport, @unchecked Sendable {
 /// The owner's rule: the user never sees GitHub.
 @MainActor
 @Test(.noVisibleWindows) func noWordOfGitHubInWhatTheUserSees() {
-    let seen = [ReportMessages.sent(12), ReportMessages.queued, ReportMessages.refused,
+    let seen = [ReportMessages.sent(12), ReportMessages.queued, ReportMessages.refused, ReportMessages.notSaved,
                 ReportMessages.formTitle, ReportMessages.formText, ReportMessages.whatLabel,
                 ReportMessages.emailLabel, ReportMessages.diagnosticsLabel, ReportMessages.send,
                 SupportActions.reportBugTitle]
@@ -222,7 +222,12 @@ final class FakeReportEnv: SupportEnvironment {
     func open(_ url: URL) { opened.append(url) }
     func copy(_ text: String) { clipboard = text }
     func preview(_ text: String) -> String? { text }
-    func reportForm(diagnostics: String) -> ReportForm? { formShownWith = diagnostics; return formAnswer }
+    /// Runs in place of `formAnswer`: what the form shows, and the answer.
+    var form: ((ReportForm, String?) -> ReportForm?)?
+    func reportForm(_ start: ReportForm, problem: String?) -> ReportForm? {
+        formShownWith = start.diagnostics
+        return form.map { $0(start, problem) } ?? formAnswer
+    }
     func tell(_ message: String) { told.append(message) }
 }
 
@@ -266,6 +271,70 @@ final class FakeReportEnv: SupportEnvironment {
     relay.failNext([.network])
     await support.reportBug()
     #expect(env.told.last == ReportMessages.queued)
+}
+
+/// #549: a folder that cannot be written, as with a full disk. Here a file is in its place.
+@Test(.noVisibleWindows) func aReportThatCannotBeSavedIsNotCalledQueued() async throws {
+    let file = tempDir()
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data("x".utf8).write(to: file)
+    let relay = FakeRelay(errors: [.network, .notConfigured])
+    for directory in [file, file.appending(path: "Reports")] {
+        let outbox = ReportOutbox(directory: directory, transport: relay)
+        #expect(await outbox.submit(report()) == .notSaved)
+        #expect(await outbox.pendingCount() == 0)
+    }
+    #expect(await ReportOutbox(directory: file, transport: relay).submit(report()) == .sent(42), "a send needs no folder")
+}
+
+/// The form is back with all that the user typed, and says why. The next Send can work.
+@MainActor
+@Test(.noVisibleWindows) func theFormKeepsAReportThatIsNotSentAndNotSaved() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try Data("x".utf8).write(to: dir)
+    let relay = FakeRelay(errors: [.network, .network, .network])
+    let env = FakeReportEnv()
+    let support = SupportActions(environment: env, version: "Version 0.1.0", inputs: { inputs() }, logLines: { ["[app] x"] },
+                                 outbox: ReportOutbox(directory: dir, transport: relay), installID: { install })
+    let typed = ReportForm(whatHappened: "It froze in /Users/me", email: "me@example.com", diagnostics: "edited")
+    var shown: [(ReportForm, String?)] = []
+    env.form = { start, problem in
+        shown.append((start, problem))
+        if shown.count == 1 { return typed }
+        if shown.count == 3 { try? FileManager.default.removeItem(at: dir) } // the user made room on the disk
+        return start
+    }
+    await support.reportBug()
+    #expect(shown.map(\.1) == [nil, ReportMessages.notSaved, ReportMessages.notSaved])
+    #expect(shown.dropFirst().map(\.0) == [typed, typed])
+    #expect(env.told == [ReportMessages.queued] && queued(dir).count == 1, "one message, and it is true")
+    // Cancel ends it.
+    try FileManager.default.removeItem(at: dir)
+    try Data("x".utf8).write(to: dir)
+    relay.failNext([.network])
+    shown = []
+    env.form = { start, problem in
+        shown.append((start, problem))
+        return shown.count == 1 ? typed : nil
+    }
+    await support.reportBug()
+    #expect(shown.count == 2 && env.told.count == 1 && relay.bodies.count == 4)
+}
+
+/// The real form has the text again, and the problem before its usual text.
+@MainActor
+@Test(.noVisibleWindows) func theRealFormShowsTheTextAndTheProblem() throws {
+    let presenter = NoVisibleWindows.presenter
+    let env = SystemSupportEnvironment(activate: {})
+    let typed = ReportForm(whatHappened: "It froze", email: "me@example.com", diagnostics: "edited")
+    let old = presenter.alertResponse
+    presenter.alertResponse = .alertFirstButtonReturn
+    defer { presenter.alertResponse = old }
+    #expect(env.reportForm(typed, problem: ReportMessages.notSaved) == typed)
+    #expect(presenter.alerts.last?.informativeText == ReportMessages.notSaved + "\n\n" + ReportMessages.formText)
+    #expect(env.reportForm(typed, problem: nil) == typed)
+    #expect(presenter.alerts.last?.informativeText == ReportMessages.formText)
 }
 
 /// The live check against `wrangler dev` (relay/): MTR_RELAY_URL=http://127.0.0.1:8787/report.

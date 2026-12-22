@@ -116,6 +116,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   new template, or into another place.
 - Your own shortcuts from version 0.2.1 stay on their keys with a French, German, Dvorak or other layout that is not
   U.S.
+- Report a Bug does not say that a report will be sent later when it could not be saved, for example with a full disk.
+  The form comes back with your text and says so.
 
 ## [0.2.1] - 2026-12-22
 
