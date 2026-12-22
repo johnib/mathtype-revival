@@ -411,8 +411,8 @@ public final class SupportActions: NSObject {
     }
 
     /// The form with the diagnostics; on Send, the report goes to the relay, or waits in the
-    /// queue when the relay cannot be reached. The user hears which. When neither works the form is back with the
-    /// text, until the user sends or cancels it (#549).
+    /// queue when the relay cannot be reached. The user hears which. When neither works, or the relay refuses
+    /// the report, the form is back with the text, until the user sends or cancels it (#549, #557).
     public func reportBug() async {
         let i = inputs()
         var form = ReportForm(whatHappened: "", email: "", diagnostics: await text(forReport: true))
@@ -427,7 +427,7 @@ public final class SupportActions: NSObject {
                 await outbox.flush()
                 return
             case .queued: return await modal { env.tell(ReportMessages.queued) }
-            case .refused: return await modal { env.tell(ReportMessages.refused) }
+            case .refused: (form, problem) = (filled, ReportMessages.refused)
             case .notSaved: (form, problem) = (filled, ReportMessages.notSaved)
             }
         }
