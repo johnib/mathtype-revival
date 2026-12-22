@@ -95,14 +95,14 @@ public struct KeySequenceMatcher: Sendable {
         }
         pendingPrefix = nil
         if input.keyCode == KeyCodes.escape { return .cancelled }
+        for stroke in input.strokes {
+            if let c = double[[prefix, stroke]] { return .command(c) }
+        }
         if prefix == table.greekPrefix {
             return greekLetter(input).map { .command(.greekCharacter($0)) } ?? .cancelled
         }
         if let style = table.oneShots[prefix] {
             return typedCharacter(input).map { .command(.styledCharacter($0, style)) } ?? .cancelled
-        }
-        for stroke in input.strokes {
-            if let c = double[[prefix, stroke]] { return .command(c) }
         }
         return .cancelled
     }
