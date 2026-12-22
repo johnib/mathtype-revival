@@ -47,6 +47,7 @@ private final class SlowDialog: NativeEquationDialog, KeySending {
 
     func send(_ key: KeySender.Key) throws {
         onKey?()
+        guard let key = try PagesKeys.read(key) else { return } // Pages does nothing with it
         keys.append(key)
         waiting.append(key)
         catchUp()

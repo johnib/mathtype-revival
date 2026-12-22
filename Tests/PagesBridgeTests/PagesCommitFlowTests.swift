@@ -21,7 +21,7 @@ final class FakeKeys: KeySending {
     var observer: ((KeySender.Key) -> Void)?
     func send(_ posted: KeySender.Key) throws {
         self.posted.append(posted)
-        let key = posted.asArrow
+        guard let key = try PagesKeys.read(posted)?.asArrow else { return } // Pages does nothing with it
         sent.append(key)
         observer?(key)
         onSend?(key)
