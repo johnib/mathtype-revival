@@ -59,12 +59,23 @@ public enum TeXReader {
         case rowSpace // between `\\` or `\\*` and a `[` or `*`: only there a space can change the equation (#541)
     }
 
+    /// True when `text` has more than one line; spaces and new lines around it do not count. Only then a % starts a
+    /// comment, as in a TeX file. In one line, as a person types it, it is a percent sign: `50% of x` is not 50 (#545).
+    public static func hasLines(_ text: String) -> Bool {
+        let a = text.unicodeScalars
+        guard let newline = a.firstIndex(where: isNewline) else { return false }
+        guard let first = a.firstIndex(where: { !$0.properties.isWhitespace }),
+              let last = a.lastIndex(where: { !$0.properties.isWhitespace }) else { return false }
+        return newline > first ? newline < last : a[first...last].contains(where: isNewline)
+    }
+
     /// Spaces are dropped, but not in the group of a text command. There $...$ and \(...\) are math again. A comment
-    /// (from a % to the end of the line, and the spaces that start the next one) is no token, and ~ is a space (#545).
+    /// (from a % to the end of the line, and the spaces that start the next one) is no token (`hasLines`), and ~ is a
+    /// space (#545).
     static func tokenize(_ s: String) -> [Token] {
         var out: [Token] = []
         // Scalars: a letter and a combining mark after it are one Character.
-        let a = Array(s.unicodeScalars)
+        let a = Array(s.unicodeScalars), hasComments = hasLines(s)
         var i = 0
         var spaceAt = -1 // the place in `out` of the last space that was dropped
         // The \text groups that are open and the math in them, each with its open braces. `isText`: the last one is text.
@@ -93,7 +104,7 @@ public enum TeXReader {
                     out.append(.char("\\"))
                 }
                 continue
-            case "%":
+            case "%" where hasComments:
                 while i < a.count, !isNewline(a[i]) { i += 1 }
                 while i < a.count, a[i].properties.isWhitespace { i += 1 }
                 continue

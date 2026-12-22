@@ -214,13 +214,25 @@ private func latex(_ s: Slot) -> String { LaTeXWriter.latex(Equation(root: s)) }
     #expect(text("a\\ b") == "a b")
 }
 
-/// #545: a % and what follows it on the line, and the spaces that start the next line, are not in the equation.
+/// #545: in TeX with one line, typed or pasted, a % is a percent sign: nothing after it gets lost.
+@Test func aPercentSignInOneLine() {
+    #expect(text("50% of x") == "50%ofx" && text("\\frac{50%}{2}") == "(50%)/(2)" && text("\\text{100% of $x$}") == "100% of x")
+    #expect(text("50\\% of x") == text("50% of x"))
+    // The new line at the end of a copied line, and one before it, make no second line.
+    for tex in ["50% of x\n", "50% of x\r\n", " \n50% of x\n\n"] { #expect(text(tex) == "50%ofx", "\(tex)") }
+    for tex in ["50% of x", "50% of x\n", "\\text{100%}"] { #expect(TeXReader.problem(in: tex) == nil, "\(tex)") }
+    #expect(!TeXReader.hasLines("") && !TeXReader.hasLines("\n") && !TeXReader.hasLines("a\n") && !TeXReader.hasLines("\na"))
+    #expect(TeXReader.hasLines("a\nb") && TeXReader.hasLines("\na\u{2028}b\n"))
+}
+
+/// #545: in TeX with more lines, a % and what follows it on the line, and the spaces that start the next line, are not
+/// in the equation.
 @Test func commentsAreDropped() {
     #expect(text("a+b % the sum\n+c") == "a+b+c" && text("a+b % the sum\r\n+c") == "a+b+c")
-    #expect(text("a % \\frac{1}{2") == "a" && TeXReader.problem(in: "a % \\frac{1}{2") == nil, "up to the end")
+    #expect(text("a\n+b % \\frac{1}{2") == "a+b" && TeXReader.problem(in: "a\n+b % \\frac{1}{2") == nil, "in the last line")
     #expect(text("%\n\\frac% numerator\n  {a}{b}") == "(a)/(b)")
-    #expect(text("50\\% of") == "50%of" && text("\\text{50\\% of}") == "50% of")
-    #expect(text("\\text{for % x\n   all}") == "for all" && TeXReader.problem(in: "\\text{100%}") == .notComplete)
+    #expect(text("50\\% of\nx") == "50%ofx" && text("\\text{50\\% of\n x}") == "50% of\n x")
+    #expect(text("\\text{for % x\n   all}") == "for all" && TeXReader.problem(in: "a\n\\text{100%}") == .notComplete)
     // In a row space: the comment takes the new line away, but not a space before it.
     #expect(rows("\\begin{matrix}a\\\\% c\n [2pt]b\\end{matrix}") == [["a"], ["b"]])
     #expect(rows("\\begin{matrix}a\\\\ % c\n [2pt]b\\end{matrix}") == [["a"], ["[2pt]b"]])

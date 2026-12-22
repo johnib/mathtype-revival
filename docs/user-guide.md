@@ -247,7 +247,7 @@ second time to go on without the color. Parts with no color of their own get the
 | Styles | `\text{...}` (the spaces stay; `$x>0$` and `\(x>0\)` in it are math), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}`, `\color{red}` (also black, white, green, blue, cyan, magenta and yellow) |
 | Rows and columns | `\begin{matrix}`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, and `array` with its columns, lines and `\hline`: `&` between cells, `\\` between rows |
 | Spaces | `\,` `\;` `\quad`, `~`, and a backslash with a space. `$` signs are dropped |
-| Comments | `%` and the rest of its line are dropped. For the percent sign type `\%` |
+| Comments | In pasted TeX with more than one line, `%` and the rest of its line are dropped, and `\%` is the percent sign. In one line `%` is the percent sign too |
 
 A mark on one letter is a mark; on more, it is a template around them. After `\sum` and `\int`, one item with its
 scripts is the operand.

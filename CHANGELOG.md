@@ -120,8 +120,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - TeX entry puts the lines of `aligned`, `align` and `split` where their `&` is, also before a `+` or a word, and `align`
   takes more pairs in a line with no gap in a pair. A line that starts with its `=` has it under the `=` of the
   other lines, also with Format > Align At =.
-- TeX entry drops comments (`%` up to the end of the line), reads `~` as a space, and reads `$x>0$` in `\text{}` as math.
-  All of them went into the equation as characters, with no message.
+- TeX entry reads `~` as a space and `$x>0$` in `\text{}` as math, and drops the comments (`%` up to the end of the line)
+  of pasted TeX with more than one line. In one line `%` is a percent sign. All of them went into the equation as
+  characters, with no message.
 - Copy as LaTeX writes the command for all double-struck capitals (`\mathbb{E}`), `\|`, `\lfloor`, `\lceil`, harpoons and
   the like, also in an upright name such as `\mathrm{\Delta G}`. They were raw Unicode, which pdfLaTeX does not take.
 - TeX entry and pasted TeX keep the colors of the TeX: they came out in the color for new text. `\color{red}` and the
