@@ -20,6 +20,8 @@ checkout: `swift run mtr <command>`.
 | `mtr help`, `mtr -h`, `mtr --help` | Prints the usage. |
 | `mtr <command> -h`, `mtr help <command>` | Prints the usage of one command. |
 
+An input can be a file or a pipe, and `-` is the standard input (`./-` is a file with that name).
+
 Output goes to standard output; errors go to standard error, as `mtr: <message>`. `latex` and `mathml` use the
 function names in the JSON (`functions`), else the factory list.
 
@@ -38,6 +40,7 @@ mtr render eq.json eq.pdf     # wrote eq.pdf 41.2 x 30.5 pt, descent 9.1
 mtr latex eq.pdf              # \frac{x}{2}
 mtr dump eq.pdf > eq.json     # the payload JSON, for mtr render
 mtr dump eq.pdf 2>/dev/null   # only the payload JSON
+cat eq.json | mtr latex -     # from a pipe; also mtr latex <(cat eq.json)
 ```
 
 ## Files

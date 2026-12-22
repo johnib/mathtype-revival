@@ -30,6 +30,8 @@ public enum TeXReader {
         case notComplete
         /// The reader keeps it as text (with its backslash).
         case unknownCommand(String)
+        /// The reader drops it: what comes after it keeps the color from before (#540).
+        case unknownColor(String)
     }
 
     /// The problem in `tex`, or nil. The parser finds it on its way, so it cannot differ from `items`. Nil too
@@ -38,6 +40,8 @@ public enum TeXReader {
         var p = Parser(tokens: tokenize(tex))
         _ = p.list(until: [])
         if p.isTooDeep { return nil }
+        // First: the reader drops it, and an unknown command shows as text.
+        if let c = p.unknownColor { return .unknownColor(c) }
         return p.isIncomplete ? .notComplete : p.unknown.map { .unknownCommand("\\" + $0) }
     }
 
@@ -145,6 +149,14 @@ public enum TeXReader {
     /// Commands with no part in the equation: they are dropped.
     static let ignored: Set<String> = ["limits", "nolimits", "displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
                                        "(", ")", "[", "]"]
+
+    /// The colors that LaTeX knows with no package option.
+    static let colors: [String: EquationColor] = [
+        "black": .black, "white": EquationColor(red: 255, green: 255, blue: 255),
+        "red": EquationColor(red: 255, green: 0, blue: 0), "green": EquationColor(red: 0, green: 255, blue: 0),
+        "blue": EquationColor(red: 0, green: 0, blue: 255), "cyan": EquationColor(red: 0, green: 255, blue: 255),
+        "magenta": EquationColor(red: 255, green: 0, blue: 255), "yellow": EquationColor(red: 255, green: 255, blue: 0),
+    ]
 
     /// Text symbols, with the `{}` after them.
     static let textSymbols: [String: Unicode.Scalar] = [
@@ -260,6 +272,7 @@ public enum TeXReader {
         /// See `Problem`. `unknown`: the first unknown command, with no backslash.
         private(set) var isIncomplete = false
         private(set) var unknown: String?
+        private(set) var unknownColor: String?
 
         /// For each `{`, the index after its `}`; with no `}`, one more than all tokens. Else 0.
         private let groupEnds: [Int]
@@ -704,20 +717,21 @@ public enum TeXReader {
             return .item(.char(c))
         }
 
-        /// `\color[RGB]{r,g,b}`: the color up to the end of the group.
+        /// `\color[RGB]{r,g,b}` or `\color{red}`: the color up to the end of the group.
         private mutating func setColor() {
             var model = ""
             if next == .char("["), let close = tokens[i...].firstIndex(of: .char("]")) {
                 model = Self.string(tokens[(i + 1)..<close])
                 i = close + 1
             }
-            let parts = Self.string(rawGroup()).split(separator: ",").compactMap { UInt8($0) }
+            let name = Self.string(rawGroup())
+            let parts = name.split(separator: ",").compactMap { UInt8($0) }
             colorEnd = i
-            guard model == "RGB", parts.count == 3 else {
-                if unknown == nil { unknown = "color" }
+            let rgb = model == "RGB" && parts.count == 3 ? EquationColor(red: parts[0], green: parts[1], blue: parts[2]) : nil
+            guard let new = rgb ?? (model.isEmpty ? TeXReader.colors[name] : nil) else {
+                if name.isEmpty { isIncomplete = true } else if unknownColor == nil { unknownColor = name }
                 return
             }
-            let new = EquationColor(red: parts[0], green: parts[1], blue: parts[2])
             // Black inside a color is how the writer says "no color".
             color = new == .black && color != nil ? nil : new
         }

@@ -51,6 +51,10 @@ Prints the equation as LaTeX (math mode, no $).
 Prints the equation as presentation MathML.
 .El
 .Pp
+An input can be a file or a pipe, and
+.Ql -
+is the standard input.
+.Pp
 .Fl -version
 prints the version, the same as the app's.
 .Cm help ,
@@ -80,5 +84,6 @@ or an output that does not end in .pdf or .png.
 .Dl mtr render eq.json eq.pdf
 .Dl mtr latex eq.pdf
 .Dl mtr dump eq.pdf > eq.json
+.Dl cat eq.json | mtr latex -
 .Sh SEE ALSO
 https://github.com/johnib/mathtype-revival/blob/main/docs/mtr.md

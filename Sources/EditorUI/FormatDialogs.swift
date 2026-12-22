@@ -189,6 +189,7 @@ extension EquationView {
     }
 
     @objc public func lineSpacing(_ sender: Any?) {
+        guard completeTeXEntry() else { return }
         guard let current = currentLineSpacing else { NSSound.beep(); return }
         let full = layoutEngine.sizes.fullPoints
         guard let v = lineSpacingPrompt(current ?? layoutEngine.spacing.lineSpacing, full) else { return }
@@ -197,6 +198,7 @@ extension EquationView {
     }
 
     @objc public func fenceAlignment(_ sender: Any?) {
+        guard completeTeXEntry() else { return }
         guard let (a, defaults) = fenceAlignmentPrompt(currentFenceAlignment, fenceDefaults) else { return }
         if defaults != fenceDefaults {
             fenceDefaults = defaults
