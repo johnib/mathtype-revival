@@ -251,7 +251,7 @@ public struct EditorState: Equatable, Sendable {
         let i = cursor.index
         switch command {
         case .insert(let s):
-            return insertChar(typed(s))
+            return insertPrime(typed(s)) || insertChar(typed(s))
         case .insertChar(let c):
             return insertChar(inTypingColorAndSize(c))
         case .insertTemplate(let kind):
@@ -263,6 +263,11 @@ public struct EditorState: Equatable, Sendable {
                 // A filled template is selected first; the next Backspace deletes it.
                 anchor = i
                 cursor.index = i - 1
+                return true
+            }
+            // One prime at a time, each way it came (#602).
+            if case .char(var c) = currentSlot.items[i - 1], Embellishment.removePrime(from: &c.embellishments) {
+                equation.modifySlot(at: cursor.path) { $0.items[i - 1] = .char(c) }
                 return true
             }
             equation.modifySlot(at: cursor.path) { $0.items.remove(at: i - 1) }
@@ -403,6 +408,17 @@ public struct EditorState: Equatable, Sendable {
             changed = true
         }
         return changed
+    }
+
+    /// A typed prime goes on the letter before it, as from the palette and from TeX (#602). False: it is not one, or there
+    /// is no letter for it.
+    private mutating func insertPrime(_ p: Char) -> Bool {
+        let i = selection?.lowerBound ?? cursor.index
+        guard p.primeCount > 0, i > 0, case .char(var c) = currentSlot.items[i - 1], c.takes(prime: p) else { return false }
+        c.add(prime: p)
+        deleteSelection()
+        equation.modifySlot(at: cursor.path) { $0.items[i - 1] = .char(c) }
+        return true
     }
 
     private mutating func insertChar(_ c: Char) -> Bool {

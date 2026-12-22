@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
+import MathExport
 
 /// Equations for the export and snapshot tests.
 enum Samples {
@@ -104,6 +105,23 @@ enum Samples {
                                t(.fraction, s("d"), s("dx")), c("f"), t(.fraction, s("dy"), s("dx")), c("+"),
                                c("x"), t(.subscript, s("j")), c("f"), c("+"), ce("\u{3B8}", .prime), t(.squareRoot, s("2")), c("j"))
 
+    /// Each way to make a prime (#602), one line each: the ' key, the palette, TeX, and a ' of its own as in an old
+    /// equation. The lines look the same: f′(x) f″(x) f‴ sin′x (a)′ g₁′ and a prime after a fence.
+    static let primes: Equation = {
+        func typed(_ text: String, after items: [Item] = []) -> [Item] {
+            var e = EditorState(equation: Equation(root: Slot(items: items)))
+            e.insert(text: text)
+            return e.equation.root.items
+        }
+        let g = c("g"), one = t(.subscript, Slot(text: "1", size: .sub)), fence = t(.parentheses, s("x")), x = s("(x)").items
+        let key = [typed("f'(x)"), typed("f''(x)"), typed("f'''"), typed("sin'x"), typed("(a)'"), typed("'", after: [g, one]), typed("''", after: [fence])]
+        let palette = [[ce("f", .prime)] + x, [ce("f", .doublePrime)] + x, [ce("f", .triplePrime)], [c("s"), c("i"), ce("n", .prime), c("x")],
+                       [c("("), c("a"), ce(")", .prime)], key[5], key[6]] // no mark goes on a template
+        let tex = ["f'(x)", "f''(x)", "f'''", "\\sin' x", "(a)'", "g_{1}'", "\\left(x\\right)''"].map { TeXReader.items($0) ?? [] }
+        let old = [s("f'(x)").items, s("f''(x)").items, s("f'''").items, s("sin'x").items, s("(a)'").items, [g, one, c("'")], [fence, c("'"), c("'")]]
+        return eq(.template(Template(.matrix(rows: 4, columns: 7), [key, palette, tex, old].flatMap { $0 }.map { Slot(items: $0) })))
+    }()
+
     // #512: right-to-left text.
     private static func words(_ s: String) -> [Item] { s.unicodeScalars.map { .char(Char($0, style: .text)) } }
     private static func cases(_ rows: [Item]...) -> Item {
@@ -127,7 +145,7 @@ enum Samples {
         ("rtl-hebrew", hebrew), ("rtl-arabic", arabic),
         ("more-braket-longdiv", braKetLongDivision), ("more-left-scripts", leftScripts),
         ("more-generic-operators", genericOperators), ("more-empty", emptyMore),
-        ("italic-gaps", italicGaps), ("m4-limit", limit),
+        ("italic-gaps", italicGaps), ("primes", primes), ("m4-limit", limit),
         ("m4-sum", sum), ("m4-integrals", integrals), ("m4-products", products), ("m4-matrix", matrix),
         ("m4-pile", pile), ("m4-bars", bars), ("m4-accents", accents), ("m4-arrows", arrows),
         ("m4-embellishments", embellishments), ("m4-boxes-fences", boxesAndFences), ("m4-empty", emptyM4),

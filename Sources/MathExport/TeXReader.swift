@@ -192,7 +192,7 @@ public enum TeXReader {
         var m: [Token: [(tokens: [Token], scalar: Unicode.Scalar)]] = [:]
         let more: [Unicode.Scalar: String] = ["\u{2260}": "\\not=", "\u{2209}": "\\not\\in"]
         for table in [LaTeXWriter.symbols, more] {
-            for (s, t) in table where s != "\u{00B0}" && s != "^" { // a script; a mark
+            for (s, t) in table where s != "\u{00B0}" && s != "^" && !t.hasPrefix("'") { // a script; marks
                 let tokens = tokenize(t)
                 if tokens.count > 1 { m[tokens[0], default: []].append((tokens, s)) }
             }
@@ -669,11 +669,7 @@ public enum TeXReader {
                 return out.add([character("\u{2032}")])
             }
             var marks = c.embellishments
-            switch marks.last {
-            case .prime: marks[marks.count - 1] = .doublePrime
-            case .doublePrime: marks[marks.count - 1] = .triplePrime
-            default: marks.append(.prime)
-            }
+            Embellishment.addPrime(to: &marks)
             let k = out.parts.count - 1
             switch out.parts[k] {
             case .item(.char(var c)):

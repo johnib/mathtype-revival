@@ -226,8 +226,13 @@ public struct LinearLayout: Sendable {
     final class Counter: @unchecked Sendable { var slots = 0 }
     @TaskLocal static var counter: Counter?
 
-    private func layoutSlot(_ slot: Slot, path: SlotPath) -> Piece {
+    private func layoutSlot(_ original: Slot, path: SlotPath) -> Piece {
         Self.counter?.slots += 1
+        // A prime that is a character of its own is laid out as a mark on its letter (#602).
+        let withPrimes = original.withPrimesOnLetters(), slot = withPrimes?.slot ?? original
+        /// The item of `original` that is item `i` of `slot`.
+        func place(_ i: Int) -> Int { withPrimes?.first[i] ?? i }
+        var primesAt: [Int: ClosedRange<Double>] = [:]
         let resolved = slot.resolved()
         let full = sizes.fullPoints
         let points = sizes.points(slot.size)
@@ -315,10 +320,13 @@ public struct LinearLayout: Sendable {
                 if let left = previous, slot.items[i - 1].template != nil, !cp.ink.isNull, cp.ink.minX < 0 {
                     x += left.piece.distance(to: cp, at: x - left.x, gap: min(inkGap, -Double(cp.ink.minX)))
                 }
+                // A prime after a template: x₁′.
+                if let left = previous, ch.primeCount > 0 { x += left.piece.distance(to: cp, at: x - left.x, gap: inkGap) }
                 let space = spaceBetweenLines(cp, at: x)
                 x += space
                 caretX[i] += space
                 previous = (cp, x)
+                if withPrimes != nil, let ends = cp.primes(of: ch) { primesAt[i] = x + ends.lowerBound...x + ends.upperBound }
                 // A nudge moves the character only: the pen and the insertion points stay (#219).
                 cp.translate(dx: x + (ch.nudge?.dx ?? 0), dy: ch.nudge?.dy ?? 0)
                 piece.ink = piece.ink.union(cp.ink)
@@ -338,7 +346,7 @@ public struct LinearLayout: Sendable {
                     : 0
                 // Left scripts sit on the item on their right: measure it first.
                 // Each slot is laid out one time: two times per level is 2^32 at the depth limit (#510).
-                let slots = nextSlots ?? layoutSlots(of: t, path: path, item: i)
+                let slots = nextSlots ?? layoutSlots(of: t, path: path, item: place(i))
                 nextSlots = nil
                 var next = t.kind.isLeftScript ? lines[i + 1]?.text.leftInk : nil
                 if next == nil, t.kind.isLeftScript, i + 1 < slot.items.count {
@@ -346,7 +354,7 @@ public struct LinearLayout: Sendable {
                     case .char(let ch):
                         next = charPiece(ch, style: resolved[i + 1].style, points: sizes.points(for: ch, in: slot.size)).ink
                     case .template(let n):
-                        let s = layoutSlots(of: n, path: path, item: i + 1)
+                        let s = layoutSlots(of: n, path: path, item: place(i + 1))
                         next = layoutTemplate(n, s, slotSize: slot.size, baseInk: nil, nextInk: nil).ink
                         nextSlots = s
                     }
@@ -396,9 +404,13 @@ public struct LinearLayout: Sendable {
             piece.descent = max(piece.descent, Double(CTFontGetDescent(v)))
         }
         piece.width = x
+        if let first = withPrimes?.first {
+            caretX = original.gaps(first: first, caretX: caretX, primesAt: primesAt)
+            spans = Dictionary(uniqueKeysWithValues: spans.map { (first[$0.key.lowerBound]..<first[$0.key.upperBound], $0.value) })
+        }
         piece.slots = [SlotFrame(path: path, size: slot.size, origin: .zero, width: x, ascent: piece.ascent,
                                  descent: piece.descent, caretX: caretX, emptyBox: emptyBox,
-                                 piles: slot.items.indices.filter { slot.items[$0].template?.kind == .pile }, lines: spans)]
+                                 piles: original.items.indices.filter { original.items[$0].template?.kind == .pile }, lines: spans)]
         piece.merge(children)
         return piece
     }
@@ -750,7 +762,8 @@ public struct LinearLayout: Sendable {
         let thin = spacing.functionArgument * spacing.scale(.nonOperatorSpacing)
         func isOperand(_ j: Int) -> Bool { j < r.count && (r[j].mathClass == .ordinary || r[j].mathClass == .open) }
         func isScripts(_ j: Int) -> Bool {
-            guard j < slot.items.count, case .template(let t) = slot.items[j] else { return false }
+            guard j < slot.items.count else { return false }
+            guard case .template(let t) = slot.items[j] else { return slot.items[j].char!.primeCount > 0 } // log₂′
             return t.kind == .superscript || t.kind == .subscript || t.kind == .subSuperscript
         }
         // Where each function name (and its scripts) ends, with its space after.

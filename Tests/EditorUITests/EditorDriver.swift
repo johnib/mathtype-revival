@@ -38,6 +38,9 @@ struct EditorDriver {
 
     func cmd(_ c: Character) { send(c.isNumber ? Keys.digit(c, .command) : Keys.letter(c, .command)) }
 
+    /// The key of the main menu alone, as with another window in front of the editor.
+    func cmdInMenu(_ c: Character) { _ = menu.performKeyEquivalent(with: Keys.letter(c, .command)) }
+
     enum Key: UInt16 { case up = 126, down = 125, left = 123, right = 124, back = 51, enter = 36, tab = 48 }
 
     func press(_ keys: Key..., modifiers: KeyStroke.Modifiers = []) {

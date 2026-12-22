@@ -265,6 +265,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         #selector(EquationView.deleteColumn(_:)), #selector(EquationView.changeMatrix(_:)),
     ]
 
+    /// The view actions that a text field in a dialog or in a panel of macOS does too.
+    static let editActions: Set<Selector> = [
+        #selector(EquationView.undo(_:)), #selector(EquationView.redo(_:)), #selector(EquationView.cut(_:)),
+        #selector(EquationView.copy(_:)), #selector(EquationView.paste(_:)), #selector(EquationView.selectAll(_:)),
+    ]
+
     /// Actions the controller does itself.
     static let ownActions: Set<Selector> = CopyAsText.actions.union([
         #selector(updateHost(_:)), #selector(otherStyle(_:)), #selector(otherSize(_:)),
@@ -305,15 +311,22 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// Who does a view action: what the responder chain finds (a text field in an open dialog
     /// keeps Cmd+C and Cmd+Z), else the equation view when no window of ours is key. While a
-    /// modal dialog is up, only its own responder chain, never the equation (#265); nil: none.
+    /// modal dialog is up, only its own responder chain, never the equation (#265); nil: none. The Colors panel works
+    /// while a dialog is up: with the keyboard, it is the one.
+    ///
+    /// The Save and Open panels show a view of another process, which answers no action itself: AppKit gets the
+    /// target for it from `supplementalTarget`, and so do we (#600).
     private func routeTarget(_ action: Selector, from sender: Any?) -> AnyObject? {
-        if let modal = NSApp?.modalWindow {
-            var r: NSResponder? = modal.firstResponder
+        if let modal = modalWindow() {
+            let window = keyWindow().flatMap { $0.worksWhenModal ? $0 : nil } ?? modal
+            var r: NSResponder? = window.firstResponder
             while let responder = r {
                 if responder.responds(to: action) { return responder }
+                if Self.editActions.contains(action),
+                   let target = responder.supplementalTarget(forAction: action, sender: sender) { return target as AnyObject }
                 r = responder.nextResponder
             }
-            return modal.responds(to: action) ? modal : nil
+            return window.responds(to: action) ? window : nil
         }
         if let t = NSApp?.target(forAction: action, to: nil, from: sender) as AnyObject?, t !== self { return t }
         return equationView
@@ -322,8 +335,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     private func route(_ action: Selector, _ sender: Any?) {
         guard let target = routeTarget(action, from: sender) else { NSSound.beep(); return }
         // In a modal session the app does not send to the dialog's field editor (tested): ask it.
-        if NSApp?.modalWindow != nil, let r = target as? NSResponder {
-            if !r.tryToPerform(action, with: sender) { NSSound.beep() }
+        if modalWindow() != nil {
+            if let r = target as? NSResponder {
+                if !r.tryToPerform(action, with: sender) { NSSound.beep() }
+            } else {
+                _ = target.perform(action, with: sender) // the target for a view of another process is no responder
+            }
             return
         }
         NSApp?.sendAction(action, to: target, from: sender)
@@ -336,10 +353,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public var worksWhenModal: Bool { true }
 
     private func validateRouted(_ item: NSMenuItem, action: Selector) -> Bool {
+        // A text field writes the name of its last step into the item, such as Undo Paste, and nobody takes it away (#601).
+        if action == #selector(undo(_:)) { item.title = MainMenu.undoTitle }
+        if action == #selector(redo(_:)) { item.title = MainMenu.redoTitle }
         guard let t = routeTarget(action, from: item) else { return false }
-        if let v = t as? NSMenuItemValidation { return v.validateMenuItem(item) }
-        if let v = t as? NSUserInterfaceValidations { return v.validateUserInterfaceItem(item) }
-        return true
+        // By the method and not by the protocol: the target for a view of another process does not declare it.
+        return t.validateMenuItem?(item) ?? t.validateUserInterfaceItem?(item) ?? true
     }
 
     @objc public func setStyleFromMenu(_ sender: NSMenuItem) { route(#selector(EquationView.setStyleFromMenu(_:)), sender) }
@@ -392,6 +411,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     public var hint: String? {
         didSet { updateStatus() }
     }
+
+    /// The window with the keyboard, and the dialog or panel that runs modally (tests replace them).
+    var keyWindow: @MainActor () -> NSWindow? = { NSApp?.keyWindow }
+    var modalWindow: @MainActor () -> NSWindow? = { NSApp?.modalWindow }
 
     /// A window of ours is key (tests replace it).
     var weHaveTheKeyboard: @MainActor () -> Bool = { NSApp?.keyWindow != nil }
@@ -652,7 +675,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         // A modal dialog is up: only the actions its fields take (Edit menu), nothing for the equation.
-        if NSApp?.modalWindow != nil {
+        if modalWindow() != nil {
             guard let a = item.action, Self.viewActions.contains(a) else { return false }
             return validateRouted(item, action: a)
         }

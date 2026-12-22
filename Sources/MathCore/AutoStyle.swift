@@ -54,9 +54,10 @@ public enum AutoStyle {
     public static let minus: Unicode.Scalar = "\u{2212}"
 
     /// The character to draw for `c`: a Math-style hyphen (from equations saved before #82)
-    /// is drawn as a minus; every other character as itself. The stored character is kept.
+    /// is drawn as a minus, and a ' (from before #602) as a prime; every other character as itself. The stored
+    /// character is kept.
     public static func displayScalar(_ c: Char) -> Unicode.Scalar {
-        c.style == nil && c.scalar == "-" ? minus : c.scalar
+        c.style == nil && c.scalar == "-" ? minus : c.scalar == "'" && c.primeCount > 0 ? Char.primes[0] : c.scalar
     }
 
     static let binaryOperators: Set<Unicode.Scalar> = [

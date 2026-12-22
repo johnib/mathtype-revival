@@ -199,6 +199,11 @@ extension EditorState {
         var c = Char(s).restyled(a.style)
         // Math style: a typed hyphen is a minus sign (#82). Text and other styles keep "-".
         if c.style == nil, c.scalar == "-" { c.scalar = AutoStyle.minus }
+        // The ' key types a prime there (#602), which is the same in each of these styles.
+        if a.style.typesPrimes, c.scalar == "'" || Char.primes.contains(c.scalar) {
+            if c.scalar == "'" { c.scalar = Char.primes[0] }
+            c.style = nil
+        }
         switch a.size {
         case .role(let r)?: c.size = r
         case .other(let p)?: c.pointSize = p
