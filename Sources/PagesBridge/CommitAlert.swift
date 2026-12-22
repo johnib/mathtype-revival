@@ -1,6 +1,19 @@
 import Diagnostics
 import Foundation
 
+/// What the next close of the editor does with the equation (`PagesHost.nextClose`).
+public enum NextClose: CaseIterable, Sendable {
+    /// It goes in at the insertion point.
+    case putsItIn
+    /// It replaces the equation that was opened, when that one is selected.
+    case replacesTheOldOne
+    /// It replaces the equation in the document when that one is clicked (or directly before the insertion
+    /// point), else it goes in at the insertion point.
+    case replacesItOrPutsItIn
+    /// The same, but when the app does not find the equation it stops one time (MTR-404).
+    case looksForItFirst
+}
+
 /// What the alert for a failed commit says, and what it offers (the app shows it).
 public struct CommitAlert: Equatable, Sendable {
     public var message: String
@@ -12,18 +25,14 @@ public struct CommitAlert: Equatable, Sendable {
 
     public static let showPagesDialogTitle = "Show the Dialog in Pages"
 
+    /// `next`: what the next close does (`PagesHost.nextClose`). `emptied`: the editor closed with an empty
+    /// equation, and is gone.
     /// `dialog`: what Pages showed, for an error about a dialog (`PagesHost.seenDialog`).
     /// `trace`: the failed flow's trace; the alert ends with "Error MTR-### · Reference
     /// <first 8 hex of it>" (#321), so a user's report leads to the trace and to the local
     /// diagnostics file.
-    public static func make(for error: Error, editorOpen: Bool, dialog: PagesDialog? = nil,
-                            trace: TraceID? = nil) -> CommitAlert {
-        var a = makeText(for: error, editorOpen: editorOpen, dialog: dialog)
-        a.info += "\n\n" + ErrorReference.line(code: (error as? DiagnosableError)?.code ?? .unknown, trace: trace)
-        return a
-    }
-
-    private static func makeText(for error: Error, editorOpen: Bool, dialog: PagesDialog?) -> CommitAlert {
+    public static func make(for error: Error, editorOpen: Bool, next: NextClose? = nil, emptied: Bool = false,
+                            dialog: PagesDialog? = nil, trace: TraceID? = nil) -> CommitAlert {
         var a = CommitAlert(message: "The equation could not be put into the document.",
                             info: String(describing: error), buttons: ["OK"], firstButtonShowsPages: false)
         if let code = (error as? PagesBridgeError)?.code, code == .pagesShowsDialog || code == .pagesShowedDialogDuringInsert,
@@ -32,37 +41,56 @@ public struct CommitAlert: Equatable, Sendable {
         }
         if case PagesBridgeError.insertedButNotFinished = error {
             a.message = "The equation is in the document, but not finished."
+        } else if resultUnknown(error) {
+            a.message = "The equation may not be in the document."
         }
-        let unknown = Self.resultUnknown(error)
-        if unknown { a.message = "The equation may not be in the document." }
         if case PagesBridgeError.pagesShowsDialog = error {
             // Pages' sheet sits on its document window, often right behind the editor.
-            a.info += "\n\nThe dialog is on the Pages document window, maybe behind this editor. "
-                + "\(showPagesDialogTitle) puts the editor aside, with the equation; press Cmd+E in Pages to come back to it."
+            a.info += "\n\nThe dialog is on the Pages document window"
+            a.info += editorOpen
+                ? ", maybe behind this editor. \(showPagesDialogTitle) puts the editor aside, with the equation; press Cmd+E in Pages to come back to it."
+                : "."
             a.buttons = [showPagesDialogTitle, "OK"]
             a.firstButtonShowsPages = true
         }
         if editorOpen {
-            if case PagesBridgeError.insertedButNotFinished(_, .mouseUsed?) = error {
-                // The insertion point is where the user clicked.
-                a.info += "\n\nThe equation is still in the editor. To replace the one in the document, click it in Pages, then close the editor again."
-            } else if case PagesBridgeError.equationNotFound = error {
-                a.info += "\n\nThe equation is still in the editor."
-            } else if case PagesBridgeError.stoppedAfterTheDelete(.noTextCaret) = error {
-                // A floating equation: with Undo and a click on it the same would happen again.
-                a.info += "\n\nThe equation is still in the editor. Click in the text in Pages where it goes, then close the editor again."
-            } else if case PagesBridgeError.stoppedAfterTheDelete = error {
-                a.info += "\n\nThe equation is still in the editor. Close it again to put it in at the insertion point. "
-                    + "If you use Undo, click the old equation before you close the editor: the new one then replaces it."
-            } else if case PagesBridgeError.insertedButNotFinished = error {
-                a.info += "\n\nThe equation is still in the editor. Close it again to replace it."
-            } else if unknown {
-                a.info += "\n\nThe equation is still in the editor. Check the text in Pages first: closing it again puts it in at the caret."
-            } else {
-                a.info += "\n\nThe equation is still in the editor. Close it again to put it in."
-            }
+            a.info += "\n\nThe equation is still in the editor." + whatToDo(after: error, next).map { " " + $0 }.joined()
+        } else if emptied {
+            a.message = "The equation could not be taken out of the document."
+            a.info += "\n\nThe editor is closed. If the equation is still in the document, click it there and press Delete."
         }
+        a.info += "\n\n" + ErrorReference.line(code: (error as? DiagnosableError)?.code ?? .unknown, trace: trace)
         return a
+    }
+
+    /// What the user does to get one equation, the new one. Each sentence must be true for `next`: a test
+    /// does what the text says.
+    private static func whatToDo(after error: Error, _ next: NextClose?) -> [String] {
+        guard let e = error as? PagesBridgeError else { return ["Change it, then close the editor to try again."] }
+        if e.outcome == .insertedNotFinished { return ["In Pages, click the equation, then close the editor to replace it."] }
+        let click = "In Pages, click in the text where it goes, then close the editor to put it in."
+        // It floated on the page: with Undo and a click on it the same would happen again.
+        if e == .stoppedAfterTheDelete(cause: .noTextCaret) { return [click] }
+        let replace = "If the equation is in the document, click it there, then close the editor to replace it."
+        let putIn = "If it is not there, click in the text where it goes, then close the editor to put it in."
+        return switch next {
+        case nil: []
+        case .putsItIn? where resultUnknown(e): // a Pages equation: the app cannot replace it
+            ["If the equation is in the document, empty the editor and close it.", putIn]
+        case .putsItIn?: [click]
+        case .replacesTheOldOne?: ["In Pages, click the old equation, then close the editor to replace it."]
+        case .replacesItOrPutsItIn?: [replace, putIn]
+        case .looksForItFirst?:
+            [replace, "If it is not there, click in the text where it goes, then close the editor two times: "
+                + "the first close looks for the equation again (MTR-404), the second one puts it in."]
+        }
+    }
+
+    /// For a Cmd+E that opens no editor.
+    public static func refusedOpen(_ error: PagesBridgeError, trace: TraceID? = nil) -> CommitAlert {
+        CommitAlert(message: "The editor cannot open this selection.",
+                    info: error.description + "\n\n" + ErrorReference.line(code: error.code, trace: trace),
+                    buttons: ["OK"], firstButtonShowsPages: false)
     }
 
     /// Show the alert now only while Pages or our app is in front. With another app in front

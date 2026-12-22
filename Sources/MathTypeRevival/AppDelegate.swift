@@ -328,13 +328,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 } else {
                     Diag.log(.open, .notice, "no equation selected: new equation")
                 }
-            } catch PagesBridgeError.selectionNotOnlyEquation {
-                read.end(error: PagesBridgeError.selectionNotOnlyEquation)
-                flow.refuseOpen(.selectionHasText, error: PagesBridgeError.selectionNotOnlyEquation.code)
-                // The close would paste over the text in the selection too.
-                Diag.log(.open, .notice, "edit again: the selection has text besides the equation; select only the equation")
-                NSSound.beep()
-                self.releaseOpenHold() // no editor: the keys go to Pages as typed
+            } catch let error as PagesBridgeError where error.code == .selectionNotOnlyEquation {
+                read.end(error: error)
+                flow.refuseOpen(.selectionHasText, error: error.code)
+                // The close would paste over the text in the selection too, or could not replace the equation.
+                Diag.log(.open, .notice, "edit again: \(error)")
+                self.openKeys.end(typing: false)
+                self.showRefusedOpen(error, in: front, flow: flow)
                 return
             } catch {
                 // The read failed: a new equation all the same (the read's span has the code).
@@ -679,7 +679,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             } catch {
                 flow.setFailedAXStep(of: error)
                 flow.end(error: error)
-                commitFailed(error, flow: flow)
+                commitFailed(error, editor: editor, flow: flow) // it is open again, with the equation
             }
         }
     }
@@ -763,7 +763,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             showAccessibilityAlert(trace: span?.traceID, alert: span)
             return
         }
-        let spec = CommitAlert.make(for: error, editorOpen: c?.window?.isVisible == true,
+        let isOpen = c?.window?.isVisible == true
+        let spec = CommitAlert.make(for: error, editorOpen: isOpen, next: (c?.host as? PagesHost)?.nextClose,
+                                    emptied: !isOpen && c?.equationView.state.equation.root.items.isEmpty == true,
                                     dialog: (c?.host as? PagesHost)?.seenDialog, trace: span?.traceID)
         span?.set(.alertShown, .bool(true))
         // The reference the user sees goes to the local file too, with no consent needed.
@@ -780,10 +782,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // Pages' dialog can be behind the editor (#190): Pages to the front shows it.
             if spec.firstButtonShowsPages, r == .alertFirstButtonReturn, let pages, !pages.isTerminated {
                 // Out of the way, with its equation; Cmd+E brings it back (#192).
-                c?.park()
+                if isOpen { c?.park() }
                 Activation.yieldAndActivate(pages, allWindows: true)
                 Diag.log(.open, .info, "editor parked to show the Pages dialog")
             }
+        }
+    }
+
+    /// Cmd+E on a selection that the close could not replace (#476).
+    private func showRefusedOpen(_ error: PagesBridgeError, in pages: NSRunningApplication, flow: Span) {
+        lastErrorReference = error.code.reference
+        // The user went to another app during the read: no alert takes the front from it (#195).
+        guard EditorFocus.userIsHere(pages: pages.processIdentifier) else { return NSSound.beep() }
+        let span = flow.child(.alert)
+        let spec = CommitAlert.refusedOpen(error, trace: flow.traceID)
+        span.set(.alertShown, .bool(true))
+        Diag.log(.open, .notice, "alert shown: " + ErrorReference.line(code: error.code, trace: flow.traceID))
+        Activation.activateSelf { EditorFocus.userIsHere(pages: pages.processIdentifier) }
+        let alert = AppAlert.make()
+        alert.messageText = spec.message
+        alert.informativeText = spec.info
+        for b in spec.buttons { alert.addButton(withTitle: b) }
+        present(alert) { _ in
+            span.set(.alertAction, .token(AlertAction.ok))
+            span.end()
+            if !pages.isTerminated { Activation.yieldAndActivate(pages) }
         }
     }
 
