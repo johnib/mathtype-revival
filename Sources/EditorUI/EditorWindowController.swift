@@ -224,10 +224,12 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         bindMenuTargets()
     }
 
-    /// The host first: the keys can come in as soon as the window has the keyboard.
+    /// The host first: the keys can come in as soon as the window has the keyboard, and before we hear
+    /// of it (`windowDidBecomeKey`).
     private func show(_ window: NSWindow) {
-        host.editorHasKeyboard(true)
+        host.editorAsksForKeyboard()
         Presentation.presenter.show(window)
+        if window.isKeyWindow { host.editorHasKeyboard(true) } // it was key already: nobody tells us
     }
 
     // MARK: Menu targets

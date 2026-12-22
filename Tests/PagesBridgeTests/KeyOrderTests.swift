@@ -23,6 +23,9 @@ private final class FakeKeyboard {
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     private(set) var editor: EditorWindowController!
     private var queue: [CGEvent] = []
+    var queued: Int { queue.count }
+    /// The key is down already: also the first press of `press` is a repeat.
+    var isRepeating = false
     private var picture: Data?
     /// The text typed into Pages, after the equation.
     var typedIntoPages = ""
@@ -31,12 +34,17 @@ private final class FakeKeyboard {
     /// Pages then, and on screen some of these letters were lost.
     var underWay: [String] = []
 
-    init(_ input: FakeInput, fastInsert: Bool) {
+    var beeps = 0
+    /// How many equations went into Pages.
+    var pastes: Int { pages.sent.filter { $0 == .paste }.count }
+
+    /// `becomesKey` false: the editor is shown, but another app keeps the keyboard.
+    init(_ input: FakeInput, fastInsert: Bool, becomesKey: Bool = true) {
         self.input = input
         hold.frontmost = { getpid() }
         hold.keyboardApp = { getpid() }
         hold.allowedFront = nil // any: a real app switch on this Mac must not change the test
-        hold.beep = {}
+        hold.beep = { [weak self] in self?.beeps += 1 }
         host.keys = pages
         ClipboardLoan.on(pasteboard).quiet = .zero
         host.shifter = RecordingShifter(selection)
@@ -63,6 +71,7 @@ private final class FakeKeyboard {
         }
         input.onPost = { [unowned self] in press($0) } // the held keys, typed again
         editor.showWindow(nil)
+        if becomesKey { editor.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification)) }
     }
 
     var equation: Equation { editor.equationView.state.equation }
@@ -74,12 +83,17 @@ private final class FakeKeyboard {
         if event.type == .keyDown { queue.append(event) }
     }
 
-    func press(_ code: Int, _ text: String, _ flags: CGEventFlags = []) throws {
-        for down in [true, false] {
+    /// `repeats`: the key stays down, and macOS repeats the press so many times. `target`: the app that
+    /// macOS sends the key to (0: not set).
+    func press(_ code: Int, _ text: String, _ flags: CGEventFlags = [], repeats: Int = 0, target: pid_t = 0) throws {
+        for n in 0...repeats + 1 {
+            let down = n <= repeats
             let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
                                          virtualKey: CGKeyCode(code), keyDown: down))
             e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
             e.flags = flags
+            e.setIntegerValueField(.keyboardEventAutorepeat, value: down && (n > 0 || isRepeating) ? 1 : 0)
+            e.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(target))
             press(e)
         }
     }
@@ -111,6 +125,7 @@ private final class FakeKeyboard {
     }
 
     func end() {
+        if hold.isHolding { hold.releaseWithoutTyping() } // no late timer for a keyboard that is gone
         if editor.isOpen { editor.closeWithoutCommit() }
         pasteboard.releaseGlobally()
     }
@@ -118,10 +133,11 @@ private final class FakeKeyboard {
 
 /// Runs `body` with a new `FakeKeyboard`.
 @MainActor
-private func withKeyboard(fastInsert: Bool, _ body: @MainActor (FakeKeyboard) async throws -> Void) async throws {
+private func withKeyboard(fastInsert: Bool, becomesKey: Bool = true,
+                          _ body: @MainActor (FakeKeyboard) async throws -> Void) async throws {
     let input = FakeInput()
     try await LiveSystem.$testInput.withValue(input) {
-        let k = FakeKeyboard(input, fastInsert: fastInsert)
+        let k = FakeKeyboard(input, fastInsert: fastInsert, becomesKey: becomesKey)
         defer { k.end() }
         try k.press(kVK_ANSI_X, "x")
         await k.handleKeys()
@@ -181,6 +197,142 @@ func lettersRightAfterCmdWGoIntoPagesInOrder(fastInsert: Bool, afterCmdS: Bool) 
         #expect(k.pages.sent.isEmpty)
         #expect(k.equation == Equation(root: Slot(text: "abc")))
     }
+}
+
+/// Cmd+S held a little too long: macOS repeats the press. Each repeat started one more Update, also
+/// after the first one was over.
+@MainActor
+@Test(arguments: [true, false])
+func aHeldCmdSIsOneUpdate(fastInsert: Bool) async throws {
+    try await withKeyboard(fastInsert: fastInsert) { k in
+        try k.press(kVK_ANSI_S, "s", .maskCommand, repeats: 7)
+        try k.press(kVK_ANSI_A, "a")
+        await k.handleKeys()
+        #expect(k.pastes == 1)
+        #expect(k.equation == Equation(root: Slot(text: "xa")))
+        // The repeats that come when the Update is over.
+        k.isRepeating = true
+        try k.press(kVK_ANSI_S, "s", .maskCommand, repeats: 7)
+        k.isRepeating = false
+        await k.handleKeys()
+        #expect(k.pastes == 1)
+        #expect(k.beeps == 0)
+        // The next real press works.
+        try k.press(kVK_ANSI_S, "s", .maskCommand)
+        await k.handleKeys()
+        #expect(k.pastes == 2)
+    }
+}
+
+/// Cmd+S pressed again and again during an Update: one more Update after it, not one for each.
+@MainActor
+@Test(arguments: [true, false])
+func manyCmdSDuringAnUpdateAreOneMore(fastInsert: Bool) async throws {
+    try await withKeyboard(fastInsert: fastInsert) { k in
+        for _ in 0..<8 { try k.press(kVK_ANSI_S, "s", .maskCommand) }
+        await k.handleKeys()
+        #expect(k.pastes == 2)
+        // With a letter before it.
+        for (code, text, flags) in [cmdS, abc[0], cmdS, cmdS] { try k.press(code, text, flags) }
+        await k.handleKeys()
+        #expect(k.pastes == 4)
+        #expect(k.equation == Equation(root: Slot(text: "xa")))
+    }
+}
+
+/// Cmd+W held too long: one close, and no beep for the repeats.
+@MainActor
+@Test(arguments: [true, false])
+func aHeldCmdWIsOneClose(fastInsert: Bool) async throws {
+    try await withKeyboard(fastInsert: fastInsert) { k in
+        try k.press(kVK_ANSI_W, "w", .maskCommand, repeats: 7)
+        for (code, text, flags) in abc { try k.press(code, text, flags) }
+        await k.handleKeys()
+        #expect(k.pastes == 1)
+        #expect(k.typedIntoPages == "abc")
+        #expect(k.beeps == 0)
+    }
+}
+
+/// A shortcut of macOS during an Update, typed again a second later: the user is somewhere else by
+/// then. It is dropped with a beep. The editor's own shortcuts come back.
+@MainActor
+@Test(arguments: [true, false])
+func aSystemShortcutDuringAnUpdateDoesNotComeBack(fastInsert: Bool) async throws {
+    try await withKeyboard(fastInsert: fastInsert) { k in
+        k.hold.systemShortcuts = { [[kVK_Tab, cmdKey], [kVK_Tab, cmdKey | shiftKey], [kVK_Space, cmdKey],
+                                    [kVK_LeftArrow, controlKey | 0x20000]] }
+        try k.press(kVK_ANSI_S, "s", .maskCommand)
+        try k.press(kVK_ANSI_A, "a")
+        let shortcuts: [(Int, CGEventFlags)] = [
+            (kVK_Tab, .maskCommand), (kVK_Tab, [.maskCommand, .maskShift]), (kVK_Space, .maskCommand),
+            (kVK_LeftArrow, [.maskControl, .maskSecondaryFn]), (kVK_ANSI_Q, .maskCommand),
+            (kVK_ANSI_Q, [.maskCommand, .maskControl]), (kVK_ANSI_H, .maskCommand), (kVK_Space, .maskControl),
+        ]
+        for (code, flags) in shortcuts { try k.press(code, "", flags) }
+        try k.press(kVK_ANSI_B, "b")
+        var typed: [HeldKey] = []
+        k.hold.replay = { typed += $0 }
+        await k.handleKeys()
+        #expect(typed.map(\.keyCode) == [kVK_ANSI_A, kVK_ANSI_H, kVK_Space, kVK_ANSI_B].map { CGKeyCode($0) })
+        #expect(k.beeps == 1)
+    }
+}
+
+/// Without a replacement the list is that of this Mac.
+@MainActor
+@Test func theListOfTheSystemShortcutsHasCmdTab() {
+    #expect(KeyboardHold().systemShortcuts().contains([kVK_Tab, cmdKey]))
+}
+
+/// The editor is shown and does not get the keyboard: Pages keeps it. Cmd+S there is for Pages, and
+/// so are the letters after it.
+@MainActor
+@Test(arguments: [true, false])
+func aCmdSInPagesNextToAnEditorThatIsNotKeyHoldsNothing(fastInsert: Bool) async throws {
+    try await withKeyboard(fastInsert: fastInsert, becomesKey: false) { k in
+        let pages: pid_t = 42
+        for (code, text, flags) in [cmdS] + abc { try k.press(code, text, flags, target: pages) }
+        #expect(k.hold.kept.isEmpty)
+        // It gets the keyboard, and the app has not heard of it yet: the letters keep their order.
+        for (code, text, flags) in [cmdS] + abc { try k.press(code, text, flags, target: getpid()) }
+        #expect(k.hold.kept.map(\.text) == ["a", "b", "c"])
+    }
+}
+
+/// Our app hangs after a Cmd+S. The user clicks in Pages and types there: these keys go to Pages at
+/// once. The keys for the editor wait for it.
+@MainActor
+@Test func keysForPagesPassWhileOurAppHasNotTakenTheCmdS() async throws {
+    try await withKeyboard(fastInsert: true) { k in
+        for (code, text, flags) in [cmdS] + abc { try k.press(code, text, flags, target: getpid()) }
+        let queued = k.queued
+        for (code, text, flags) in abc { try k.press(code, text, flags, target: 42) }
+        #expect(k.queued == queued + 3)
+        #expect(k.hold.kept.map(\.text) == ["a", "b", "c"])
+    }
+}
+
+/// Cmd+S in another app while the editor is open: nothing is held there.
+@MainActor
+@Test func aStartKeyInAnotherAppStartsNoHold() throws {
+    let hold = KeyboardHold()
+    hold.isStartKey = KeyboardHold.isCommitKey
+    hold.allowedFront = { $0 == 42 }
+    hold.frontmost = { 7 } // TextEdit
+    hold.arm()
+    defer { hold.disarm() }
+    func event(_ code: Int, _ flags: CGEventFlags = []) throws -> CGEvent {
+        let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
+                                     virtualKey: CGKeyCode(code), keyDown: true))
+        e.flags = flags
+        return e
+    }
+    #expect(hold.handle(.keyDown, try event(kVK_ANSI_S, .maskCommand)) != nil)
+    #expect(!hold.isHolding)
+    hold.noteFront(42)
+    #expect(hold.handle(.keyDown, try event(kVK_ANSI_S, .maskCommand)) != nil)
+    #expect(hold.isHolding)
 }
 
 /// With another window as the key window, Cmd+S is not for the editor: nothing is held.

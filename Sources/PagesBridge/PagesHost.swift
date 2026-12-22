@@ -925,6 +925,8 @@ public final class PagesHost: EquationHost {
         keyboardHold.hold(keepAppKeys: closing)
     }
 
+    public func editorAsksForKeyboard() { keyboardHold.arm(editorIsKey: false) }
+
     public func editorHasKeyboard(_ has: Bool) {
         if has { keyboardHold.arm() } else { keyboardHold.disarm() }
     }

@@ -29,6 +29,9 @@ public protocol EquationHost: AnyObject {
     /// user's keys does so from the Cmd+S or Cmd+W press on: keys typed right after it are under
     /// way before the editor handles that press.
     func editorHasKeyboard(_ has: Bool)
+    /// The editor window is about to be shown and asks for the keyboard. It may not get it: another app
+    /// can keep it. `editorHasKeyboard` follows when it does.
+    func editorAsksForKeyboard()
     /// File > Update: the host's app has the keyboard for the commit. The host calls this after
     /// the commit, before it types the keys it held. The editor asks `hostHasFront` and takes the
     /// keyboard back directly after a yes; with another app in front it leaves it there. It
@@ -45,6 +48,7 @@ public extension EquationHost {
     func removeEquation() async throws {}
     func willCommit(closing: Bool) {}
     func editorHasKeyboard(_ has: Bool) {}
+    func editorAsksForKeyboard() {}
     var editorTakesKeyboardBack: (@MainActor (_ hostHasFront: @MainActor () -> Bool) -> Bool)? { get { nil } set {} }
 }
 

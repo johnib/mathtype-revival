@@ -25,7 +25,9 @@ public protocol KeyboardHolding {
     /// The held keys go nowhere, with a beep: there is no safe place for them.
     func releaseWithoutTyping()
     /// From now on a press of a start key starts the hold itself, before our app handles it.
-    func arm()
+    /// `editorIsKey` false: our window asked for the keyboard, and it is not known if it gets it. Then
+    /// only a press that macOS sends to our app counts.
+    func arm(editorIsKey: Bool)
     func disarm()
     /// The counts of the last hold that ended (#320); a default gives nil.
     var lastCounts: (kept: Int, droppedShortcuts: Int)? { get }
@@ -35,7 +37,8 @@ public extension KeyboardHolding {
     func hold() { hold(keepAppKeys: false) }
     func release(toEditor: Bool) { release() }
     func releaseWithoutTyping() { release() }
-    func arm() {}
+    func arm() { arm(editorIsKey: true) }
+    func arm(editorIsKey: Bool) {}
     func disarm() {}
     /// The counts of the last hold that ended: keys typed again and shortcuts dropped
     /// (#320). Counts only, never the keys. nil: not known.
@@ -94,6 +97,15 @@ public struct HeldKey: Equatable, Sendable {
 
     /// A Cmd or Control shortcut.
     var isShortcut: Bool { !CGEventFlags(rawValue: flags).intersection([.maskCommand, .maskControl]).isEmpty }
+
+    /// Cmd+Q, with any other modifiers, or one of `system` (`KeyboardHold.systemShortcuts`).
+    func isSystemShortcut(_ system: Set<[Int]>) -> Bool {
+        let f = CGEventFlags(rawValue: flags)
+        let mods = [(CGEventFlags.maskCommand, cmdKey), (.maskShift, shiftKey), (.maskAlternate, optionKey),
+                    (.maskControl, controlKey), (.maskSecondaryFn, KeyboardHold.carbonFn)]
+            .reduce(0) { f.contains($1.0) ? $0 | $1.1 : $0 }
+        return (Int(keyCode) == kVK_ANSI_Q && f.contains(.maskCommand)) || system.contains([Int(keyCode), mods])
+    }
 
     /// Text, not a control key (Return, Delete) or a function key (arrows: U+F700...).
     static func isPrintable(_ s: String) -> Bool {
@@ -172,6 +184,10 @@ public final class KeyboardHold: @unchecked Sendable {
     /// The tap stays up between holds, and a start key starts the hold in the tap itself (the
     /// open hold while Cmd+E is ours, #207, #213; a commit's hold while the editor has the keyboard).
     private var armed = false
+    /// Armed for a window that may not have the keyboard: see `arm`.
+    private var armedForOurAppOnly = false
+    /// The app that macOS sent the start key to (0: not known), while the handler has not taken the hold.
+    private var startTarget: pid_t = 0
     /// The keys that start the hold while armed: our Cmd+E, or for a commit Cmd+S and Cmd+W.
     public var isStartKey: @Sendable (CGEvent) -> Bool = { KeyboardHold.isHotKey($0) }
     /// Start key presses that started a hold; the handler takes the last one.
@@ -273,8 +289,13 @@ public final class KeyboardHold: @unchecked Sendable {
     /// Cmd+E typed while the editor opens is superscript, for the editor (#168).
     public var passesHotKey = true
 
+    /// The shortcuts that macOS takes for itself and that are on now (tests replace it): the key code and
+    /// the Carbon modifiers of each one.
+    public var systemShortcuts: @MainActor () -> Set<[Int]> = { KeyboardHold.enabledSystemShortcuts() }
+
     public init() {}
 
+    var isHolding: Bool { lock.withLock { holding } }
     public var kept: [HeldKey] { lock.withLock { keptKeys } }
 
     @MainActor
@@ -326,8 +347,9 @@ public final class KeyboardHold: @unchecked Sendable {
     /// starts the hold in the tap. The hot key handler runs later, on the main thread: keys
     /// typed in the same instant had already gone to Pages when its hold began (#207, #213).
     @MainActor
-    public func arm() {
+    public func arm(editorIsKey: Bool) {
         beginArmed()
+        lock.withLock { armedForOurAppOnly = !editorIsKey }
         // Keys for another app pass from the Cmd+E press on, before the hot key handler takes
         // the hold (#216).
         watchFront()
@@ -413,12 +435,16 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         // Armed: the start key goes on to its handler and starts the hold; until then every event
         // passes.
-        if type == .keyDown, !OwnEvents.isOurs(event), isStartKey(event), let n = startAtStartKey() {
-            DispatchQueue.main.async { Diag.log(.keyhold, .info, "key hold: on at the key press") }
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.endUnclaimed(n, free: 0) }
+        if type == .keyDown, !OwnEvents.isOurs(event), isStartKey(event) {
+            // Held down: no repeat starts a second commit, now or after the hold.
+            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0, isForThisHold(event) { return nil }
+            if let n = startAtStartKey(event) {
+                DispatchQueue.main.async { Diag.log(.keyhold, .info, "key hold: on at the key press") }
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.endUnclaimed(n, free: 0) }
+                }
+                return Unmanaged.passUnretained(event)
             }
-            return Unmanaged.passUnretained(event)
         }
         if !lock.withLock({ holding }) { return Unmanaged.passUnretained(event) }
         switch decide(type, event) {
@@ -430,10 +456,28 @@ public final class KeyboardHold: @unchecked Sendable {
         }
     }
 
+    /// The event's own target, set by the system for each key: live, unlike the front app we learn
+    /// from a notification on the main run loop (#197). 0: not known.
+    private static func target(of event: CGEvent) -> pid_t {
+        pid_t(truncatingIfNeeded: event.getIntegerValueField(.eventTargetUnixProcessID))
+    }
+
+    /// `event` (a start key) is one for this hold, armed or held, and not another app's.
+    private func isForThisHold(_ event: CGEvent) -> Bool {
+        let target = Self.target(of: event)
+        return lock.withLock {
+            guard armed || holding, frontAllowedNow else { return false }
+            guard target > 0 else { return true }
+            return allowedTargets?.contains(target) != false && (holding || !armedForOurAppOnly || target == getpid())
+        }
+    }
+
     /// Armed and not held: the hold starts now (the number of this start), else nil.
-    private func startAtStartKey() -> Int? {
-        lock.withLock {
-            guard armed, !holding, frontAllowedNow else { return nil }
+    private func startAtStartKey(_ event: CGEvent) -> Int? {
+        guard isForThisHold(event) else { return nil }
+        return lock.withLock {
+            guard armed, !holding else { return nil }
+            startTarget = Self.target(of: event)
             holding = true
             depth = 0
             keptKeys = []
@@ -474,10 +518,14 @@ public final class KeyboardHold: @unchecked Sendable {
         // Another app in front (the user switched right after Cmd+W): its keys are its own,
         // not for Pages. They pass at once and are never typed into Pages later (#191).
         if !lock.withLock({ frontAllowedNow }) { return .pass }
-        // The event's own target, set by the system for each key: live, unlike the front app
-        // we learn from a notification on the main run loop (#197).
-        let target = pid_t(truncatingIfNeeded: event.getIntegerValueField(.eventTargetUnixProcessID))
-        if target > 0, let allowed = lock.withLock({ allowedTargets }), !allowed.contains(target) { return .pass }
+        let target = Self.target(of: event)
+        if target > 0 {
+            let (allowed, start) = lock.withLock { (allowedTargets, depth == 0 ? startTarget : 0) }
+            if let allowed, !allowed.contains(target) { return .pass }
+            // Our app has not handled the start key yet (it can hang): the user went from the editor to
+            // Pages, or the other way.
+            if start > 0, target != start { return .pass }
+        }
         // The hot key's key-up always passes: with it dropped, the next Cmd+E did not fire the
         // hot key (seen on screen, #207). A key-up alone types nothing.
         if type == .keyUp, event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E { return .pass }
@@ -533,6 +581,22 @@ public final class KeyboardHold: @unchecked Sendable {
         return event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E && mods == .maskCommand
     }
 
+    /// The Fn flag in Carbon modifiers: the arrow keys and the F keys have it.
+    static let carbonFn = 0x20000
+
+    /// Cmd+Tab, Cmd+Space, the screenshots, Mission Control...: System Settings > Keyboard > Shortcuts.
+    @MainActor
+    static func enabledSystemShortcuts() -> Set<[Int]> {
+        var list: Unmanaged<CFArray>?
+        let always: Set = [[kVK_Tab, cmdKey], [kVK_Tab, cmdKey | shiftKey]]
+        guard CopySymbolicHotKeys(&list) == noErr, let all = list?.takeRetainedValue() as? [[String: Any]] else { return always }
+        return always.union(all.compactMap {
+            guard $0[kHISymbolicHotKeyEnabled] as? Bool == true, let code = $0[kHISymbolicHotKeyCode] as? Int,
+                  let mods = $0[kHISymbolicHotKeyModifiers] as? Int else { return nil }
+            return [code, mods]
+        })
+    }
+
     /// Cmd+S and Cmd+W, for a commit's hold: by the character (as the menu finds them) or by the key
     /// (a layout with no Latin letters). One too many does no harm: its hold ends at once.
     static func isCommitKey(_ event: CGEvent) -> Bool {
@@ -550,12 +614,16 @@ public final class KeyboardHold: @unchecked Sendable {
     /// insert and Cmd+S would save (#113). Text goes
     /// through the layout's dead keys, so Option+E, E comes back as é.
     func take(_ event: CGEvent) {
+        let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        // Not for the open's hold: a second Cmd+E is superscript.
+        let startsACommit = isStartKey(event) && !keepsShortcuts
         lock.withLock {
+            // Cmd+S again and again: one more Update after this one does it.
+            if startsACommit, let last = keptKeys.last, last.isShortcut, last.keyCode == code { return }
             if !event.flags.intersection([.maskCommand, .maskControl]).isEmpty {
                 keptKeys.append(HeldKey(event, layout: layout))
                 return
             }
-            let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
             guard let layout else {
                 keptKeys.append(HeldKey(event))
                 return
@@ -664,15 +732,15 @@ public final class KeyboardHold: @unchecked Sendable {
                 localMonitor = nil
             }
         }
+        let system = systemShortcuts()
         let (keys, dropped, keepTap) = lock.withLock { () -> ([HeldKey], Int, Bool) in
             holding = false
             keepAppKeys = false
             flushDeadKey()
-            if !keepsShortcuts, !toEditor {
-                let all = keptKeys.count
-                keptKeys.removeAll(where: \.isShortcut)
-                droppedShortcuts += all - keptKeys.count
-            }
+            let all = keptKeys.count
+            // A shortcut of macOS, or a Quit, would come after the user has gone on.
+            keptKeys.removeAll { $0.isShortcut && (!keepsShortcuts && !toEditor || $0.isSystemShortcut(system)) }
+            droppedShortcuts += all - keptKeys.count
             let r = (keptKeys, droppedShortcuts, armed)
             keptKeys = []
             fromOurApp = 0
