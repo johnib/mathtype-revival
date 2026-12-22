@@ -117,6 +117,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - TeX entry reads `\operatorname*{argmax}_{x}` as the upright name argmax with x under it. It gave `*argmax`.
 - A TeX row can start with a bracket on a new line: `\\`, a new line and `[0,1]`. The bracket and what is in it got
   lost with no message.
+- TeX entry puts the lines of `aligned`, `align` and `split` where their `&` is, also before a `+` or a word, and `align`
+  takes more pairs in a line with no gap in a pair. A line that starts with its `=` has it under the `=` of the
+  other lines, also with Format > Align At =.
 
 ## [0.2.1] - 2026-12-22
 

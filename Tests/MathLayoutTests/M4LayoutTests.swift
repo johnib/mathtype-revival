@@ -319,6 +319,26 @@ private func gapX(_ r: RowLayout, _ p: SlotPath, _ k: Int) -> Double { r.frame(f
     #expect(close(r.width, l1.origin.x + l1.width))
 }
 
+/// #542: the = of a line that starts with it is under the = of the line above.
+@Test(.timeLimit(.minutes(1))) func theSignOfALineThatStartsWithItIsUnderTheOther() throws {
+    func x(_ lines: String...) -> [Double] { // of each character
+        engine.layout(eq(.template(Template(kind: .pile, slots: lines.map { Slot(text: $0) }, alignments: [.equals])))).runs.map(\.x)
+    }
+    let c = x("a=b", "=c", "ab<d")
+    #expect(close(c[1], c[7]) && close(c[3], c[7]), "\(c)")
+    let marked = x("a=b", "=c\u{2060}d"), plain = x("a=b", "xc\u{2060}d") // at its mark, not at its =
+    #expect(close(marked[1] - marked[6], plain[1] - plain[6]))
+    let sides = x("=b", "<c") // nothing on the left of the signs: no space there
+    #expect(sides[0] == 0 && sides[2] == 0)
+}
+
+/// #542: the alignment mark has no width and no ink, and its line splits there.
+@Test(.timeLimit(.minutes(1))) func theAlignmentMarkIsNotDrawn() throws {
+    let with = engine.layout(Slot(text: "ab\u{2060}c")), without = engine.layout(Slot(text: "abc"))
+    #expect(with.width == without.width && with.inkBounds == without.inkBounds && with.descent == without.descent)
+    #expect(with.caretX[2] == with.caretX[3])
+}
+
 @Test(.timeLimit(.minutes(1))) func matrixColumnAlignsAtTheDecimalPoint() throws {
     let cells = ["3.14", "x", "100.5", "y", "7", "z"].map { Slot(text: $0) }
     let t = Template(kind: .matrix(rows: 3, columns: 2), slots: cells, alignments: [.decimal, .center])

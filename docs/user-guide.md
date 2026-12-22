@@ -256,6 +256,11 @@ other names. `\limits` directly after one of these puts it under and over, `\nol
 `\\[2pt]` is the end of a row with a space, which the app does not use. As in LaTeX, a `[` after a space or a new
 line belongs to the next row, so a row can start with `[0,1]`. Only in `array` it can still be the row space.
 
+In `aligned`, `align` and `split` the lines meet at their `&`. Where that is not at the first relation symbol, as in
+`&+ b`, the line gets an invisible alignment mark with no width: Format > Align At = uses it in place of the relation
+symbol. An arrow key takes one more press there, and Delete removes it. With more pairs in a line
+(`x &= 1 & y &= 2`) each pair is one column of a matrix.
+
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring

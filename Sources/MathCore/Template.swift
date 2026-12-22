@@ -230,14 +230,20 @@ public enum MatrixLine: String, Codable, CaseIterable, Sendable {
 }
 
 extension Slot {
+    /// The alignment mark (U+2060 WORD JOINER, no width, not drawn): Align At = splits its line there, and not at the
+    /// relation symbol. TeX entry puts one where the `&` of `aligned` is at another place (#542). A version of the app that
+    /// does not know it splits the line at the relation symbol.
+    public static let alignmentMark: Unicode.Scalar = "\u{2060}"
+
     /// Where a line splits for Align At = (`equals`) or Align At . (`decimal`), as an item index
-    /// in this slot (#164). Equals: before the first relation symbol (=, <, ≤, ≈…) that is not
+    /// in this slot (#164). Equals: at the alignment mark, else before the first relation symbol (=, <, ≤, ≈…) that is not
     /// inside a template, as MathType's "relation align". Decimal: before the first ".".
     /// A line without one splits at its end, so it ends at the alignment point (best guess,
     /// not verified on 6.7h). Nil for the other alignments.
     public func alignmentSplit(for a: HAlignment) -> Int? {
         switch a {
         case .equals:
+            if let mark = items.firstIndex(where: { $0.char?.scalar == Self.alignmentMark }) { return mark }
             let r = resolved()
             return items.indices.first { items[$0].char != nil && r[$0].mathClass == .relation } ?? items.count
         case .decimal:
@@ -245,6 +251,13 @@ extension Slot {
         default:
             return nil
         }
+    }
+
+    /// The parts of a line before and after its split point, without the alignment mark there.
+    public func alignmentParts(for a: HAlignment) -> (before: Slot, after: Slot)? {
+        guard let k = alignmentSplit(for: a) else { return nil }
+        let isMark = a == .equals && k < items.count && items[k].char?.scalar == Self.alignmentMark
+        return (Slot(items: Array(items[..<k]), size: size), Slot(items: Array(items[(isMark ? k + 1 : k)...]), size: size))
     }
 }
 

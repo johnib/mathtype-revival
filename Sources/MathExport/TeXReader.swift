@@ -967,7 +967,8 @@ public enum TeXReader {
             var (rows, rules) = cells(of: name)
             let bottom = rows.count > 1 && rows.last!.count == 1 && rows.last![0].list.parts.isEmpty && !rows.last![0].braced
             if bottom { rows.removeLast() } // \\ at the end, or \\ \hline
-            if name.hasPrefix("align") || name == "split" { columns = [.equals] }
+            let isAlign = name.hasPrefix("align") || name == "split" // amsmath: pairs of a right and a left column
+            if isAlign { columns = Array(repeating: .equals, count: max(1, (rows.map(\.count).max() ?? 1) + 1) / 2) }
             if name == "cases" { columns = [.left, .left] }
 
             // One l, c or r per column of the equation: r@{}l is one column that is split.
@@ -978,15 +979,22 @@ public enum TeXReader {
             // A larger matrix is refused at the insert.
             logical = min(logical, EquationCodec.Limits.maxMatrixSide + 1)
             var slots: [Slot] = []
+            var lines: [(list: List, second: Int)] = [] // for each slot: its parts, and where those of the second cell start
             var splits: [[Int]] = Array(repeating: [], count: logical) // where the second part starts
+            var braced: Set<Int> = [] // the columns with {} before a second part: the writer's Align At =, not At .
             for row in rows.prefix(EquationCodec.Limits.maxMatrixSide + 1) {
                 var k = 0
                 for c in 0..<logical {
                     var l = k < row.count ? row[k].list : List()
                     splits[c].append(items(l).count)
-                    if width(c) == 2, k + 1 < row.count { l.parts += row[k + 1].list.parts }
+                    let second = l.parts.count
+                    if width(c) == 2, k + 1 < row.count {
+                        l.parts += row[k + 1].list.parts
+                        if row[k + 1].braced { braced.insert(c) }
+                    }
                     k += width(c)
                     slots.append(slot(l))
+                    lines.append((l, second))
                 }
             }
             let count = slots.count / logical
@@ -995,7 +1003,16 @@ public enum TeXReader {
                 func fits(_ a: HAlignment) -> Bool {
                     (0..<count).allSatisfy { slots[$0 * logical + c].alignmentSplit(for: a) == splits[c][$0] }
                 }
-                if !fits(.equals), fits(.decimal) { columns[c] = .decimal }
+                if fits(.equals) || isAlign && count == 1 { continue }
+                if isAlign, splits[c].allSatisfy({ $0 == 0 }) { columns[c] = .left; continue }
+                if isAlign, (0..<count).allSatisfy({ splits[c][$0] == slots[$0 * logical + c].items.count }) { columns[c] = .right; continue }
+                if !braced.contains(c), fits(.decimal) { columns[c] = .decimal; continue }
+                // The & at another place than the first relation: a mark there (#542).
+                for r in 0..<count where slots[r * logical + c].alignmentSplit(for: .equals) != splits[c][r] {
+                    var (list, second) = lines[r * logical + c]
+                    list.parts.insert(character(Slot.alignmentMark), at: second)
+                    slots[r * logical + c] = slot(list)
+                }
             }
 
             var t: Template

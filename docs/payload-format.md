@@ -75,6 +75,8 @@ x² + 1/2:
 - An item is a `char` (`ch`, the character, and optional keys such as `style`, `size`, `font`,
   `emb` for embellishments, `color` as `"#RRGGBB"` and `nudge`) or a
   `template` (a `kind` and its `slots`).
+- The character U+2060 is an alignment mark: a line with Align At = splits there. It has no width and is not drawn.
+  Version 0.2.1 and older split the line at its relation symbol.
 - `styles` (optional, version 6) is the equation's own style definitions (Style > Define). Each key is a
   style name (`text`, `function`, `variable`, `lcGreek`, ...), each value
   `{ "family": ..., "bold": ..., "italic": ... }`. A reader drops style data with more than 32

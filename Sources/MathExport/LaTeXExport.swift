@@ -280,13 +280,11 @@ public enum LaTeXWriter {
 
     /// A cell's LaTeX: one part, or for Align At = / . the parts before and after the split
     /// point. The second part of an equals split starts with `{}`, so the relation keeps its
-    /// space on the left.
+    /// space on the left. Not before a degree sign: {}^{\circ} is a script with no base.
     static func splitCell(_ slot: Slot, _ a: HAlignment, pages: Bool = false) -> [String] {
-        guard let k = slot.alignmentSplit(for: a) else { return [latex(slot, pages: pages)] }
-        let before = Slot(items: Array(slot.items[..<k]), size: slot.size)
-        let after = Slot(items: Array(slot.items[k...]), size: slot.size)
-        let rest = latex(after, pages: pages)
-        return [latex(before, pages: pages), a == .equals && !rest.isEmpty ? "{}" + rest : rest]
+        guard let parts = slot.alignmentParts(for: a) else { return [latex(slot, pages: pages)] }
+        let rest = latex(parts.after, pages: pages)
+        return [latex(parts.before, pages: pages), a == .equals && !rest.isEmpty && !rest.hasPrefix("^") ? "{}" + rest : rest]
     }
 
     /// LaTeX for one math-mode character.
@@ -314,7 +312,7 @@ public enum LaTeXWriter {
     /// MathType spaces (MathSpace): zero, 1 pt, thin, thick, em.
     static let spaces: [Unicode.Scalar: String] = [
         MathSpace.zero: "", MathSpace.onePoint: "\\hspace{1pt}", MathSpace.thin: "\\,",
-        MathSpace.thick: "\\;", MathSpace.em: "\\quad",
+        MathSpace.thick: "\\;", MathSpace.em: "\\quad", Slot.alignmentMark: "",
     ]
 
     static let symbols: [Unicode.Scalar: String] = [

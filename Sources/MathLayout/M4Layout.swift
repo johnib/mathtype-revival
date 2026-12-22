@@ -275,9 +275,16 @@ extension LinearLayout {
             return frame.caretX[k] - frame.origin.x
         }
         let leftW = (0..<columns).map { c in (0..<rows).map { splitX($0, c) ?? 0 }.max() ?? 0 }
+        // A line that starts with its =, below x = y: the space that the = has after an x, so that the signs line up (#542).
+        func lead(_ r: Int, _ c: Int) -> Double {
+            let slot = t.slots[r * columns + c]
+            guard alignment(c) == .equals, leftW[c] > 0, !slot.isEmpty, slot.alignmentSplit(for: .equals) == 0,
+                  slot.resolved()[0].mathClass == .relation else { return 0 }
+            return relationSpace(in: slot.size) * sizes.fullPoints / 100
+        }
         var colW = (0..<columns).map { c in
             alignment(c).splits
-                ? leftW[c] + ((0..<rows).map { cell($0, c).width - (splitX($0, c) ?? 0) }.max() ?? 0)
+                ? leftW[c] + ((0..<rows).map { lead($0, c) + cell($0, c).width - (splitX($0, c) ?? 0) }.max() ?? 0)
                 : (0..<rows).map { cell($0, c).width }.max() ?? 0
         }
         var rowA = (0..<rows).map { r in (0..<columns).map { cell(r, $0).ascent }.max() ?? 0 }
@@ -313,7 +320,7 @@ extension LinearLayout {
                 case .left: 0
                 case .center: free / 2
                 case .right: free
-                case .equals, .decimal: leftW[c] - (splitX(r, c) ?? 0)
+                case .equals, .decimal: leftW[c] - (splitX(r, c) ?? 0) + lead(r, c)
                 }
                 let dy: Double = switch t.rowAlignment(r) {
                 case .baseline: 0
@@ -430,7 +437,7 @@ extension LinearLayout {
         let charStart = x
         let charInk = run(String(Character(Self.drawnScalar(ch, in: font))), font, style, inkMetrics: false)
         // MathType spaces have their own width, whatever the font gives (#90).
-        if let w = MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
+        if let w = ch.scalar == Slot.alignmentMark ? 0 : MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
             x += w - p.runs[last].advance
             p.runs[last].advance = w
             p.runs[last].isExplicitSpace = true
