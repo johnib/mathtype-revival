@@ -143,7 +143,7 @@ public enum TeXReader {
     ]
 
     /// Commands with no part in the equation: they are dropped.
-    static let ignored: Set<String> = ["limits", "nolimits", "displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
+    static let ignored: Set<String> = ["displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
                                        "(", ")", "[", "]"]
 
     /// Text symbols, with the `{}` after them.
@@ -153,6 +153,15 @@ public enum TeXReader {
 
     /// Function names that the Math style does not make itself.
     static let moreFunctions: Set<String> = ["limsup", "liminf", "hom", "Pr", "arccot", "arcsec", "arccsc", "sech", "csch"]
+
+    /// Operators that have the next ^ and _ over and under them in display style (LaTeX, amsopn; the braces of mathtools
+    /// too). The other function names have them at the side (#543).
+    static let limitOperators: Set<String> = Set(LaTeXWriter.limitNames).union(LaTeXWriter.limitAccents)
+        .union(["limsup", "liminf", "Pr", "mathop"])
+
+    static func isFunction(_ name: String) -> Bool {
+        AutoStyle.functionNames.contains(name) || moreFunctions.contains(name)
+    }
 
     /// Commands with one argument: a mark for one character, a template for more.
     static let around: [String: (mark: Embellishment?, template: TemplateKind?)] = [
@@ -419,8 +428,34 @@ public enum TeXReader {
                 scripts(&out)
             case .char("'"): prime(&out)
             case .char("{"): braces(&out)
-            default: out.add(atom())
+            default:
+                let start = i
+                let parts = atom()
+                out.add(withLimits(parts, readFrom: start))
             }
+        }
+
+        /// `parts`, an atom that starts at `start`, with the ^ and _ over and under it that TeX puts there: after
+        /// \lim, \max or a brace, as in display style, or as \limits and \nolimits say (#543). Else `parts`, and the
+        /// scripts follow at the side.
+        private mutating func withLimits(_ parts: [Part], readFrom start: Int) -> [Part] {
+            guard start < tokens.count, case .command(let name) = tokens[start], let last = parts.last else { return parts }
+            if case .item(.template(let t)) = last {
+                // These two have read what belongs to them.
+                if case .largeOperator = t.kind { return parts }
+                if case .bigOperator = t.kind, name != "mathop" { return parts }
+            }
+            // \mathop{{\color...\sin}} is the writer's colored function name.
+            var over = TeXReader.limitOperators.contains(name) && !(name == "mathop" && has("{{\\color", at: start + 1))
+            guard over || name == "operatorname" || TeXReader.isFunction(name) || TeXReader.bigOperators[name] != nil else { return parts }
+            while next == .command("limits") || next == .command("nolimits") {
+                over = next == .command("limits")
+                i += 1
+            }
+            guard over, next == .char("^") || next == .char("_"), case .template(let t) = script() else { return parts }
+            if next == .char("^") || next == .char("_") { isIncomplete = true }
+            let kind: ScriptPlacement = t.kind == .superscript ? .over : t.kind == .subscript ? .under : .overUnder
+            return [template(.limit(kind), [slot(List(parts: parts))] + t.slots)]
         }
 
         private mutating func braces(_ out: inout List) {
@@ -648,7 +683,7 @@ public enum TeXReader {
                 if upper.parts.isEmpty { return [template(.labeledArrow(a, .lower), [slot(lower)])] }
                 return [template(.labeledArrow(a, .both), [slot(upper), slot(lower)])]
             }
-            if AutoStyle.functionNames.contains(name) || TeXReader.moreFunctions.contains(name) {
+            if TeXReader.isFunction(name) {
                 return [.name(name.unicodeScalars.map { Char($0, color: color) })]
             }
             if let op = TeXReader.bigOperators[name] {
@@ -658,6 +693,10 @@ public enum TeXReader {
             }
             if let s = TeXReader.spaces[name] { return s.map { character($0, $0 == " " ? nil : .text) } }
             if TeXReader.ignored.contains(name) { return [] }
+            if name == "limits" || name == "nolimits" { // not after an operator: an error of TeX
+                if unknown == nil { isIncomplete = true }
+                return []
+            }
             if let s = TeXReader.textSymbols[name] {
                 if has("{}") { i += 2 }
                 return [character(s)]

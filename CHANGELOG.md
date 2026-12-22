@@ -111,6 +111,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   `mtr dump eq.pdf > eq.json` gives a file that `mtr render` takes: the page size goes to standard error. A wrong
   number of arguments always ends with 64, and `mtr help <command>` works.
 - A close or a copy with an open TeX entry takes `{x^2}^3`. The status bar said that the TeX is not complete.
+- TeX entry puts the script of `\lim`, `\max`, `\min`, `\sup`, `\inf`, `\det` and the like, and of `\underbrace` and `\overbrace`, under
+  or over it, and `\limits` and `\nolimits` decide. It was at the right. Copy as LaTeX writes `\lim\limits_{x\to0}`, and
+  `\nolimits` where the script is at the right.
 
 ## [0.2.1] - 2026-12-22
 

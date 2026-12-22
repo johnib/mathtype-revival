@@ -76,9 +76,15 @@ public enum LaTeXWriter {
                     if i == 0 || prev?.kind.isScript == true { out.append("{}") }
                 }
                 let pagesForm = pages ? PagesLaTeX.template(t, slots) : nil
-                let form = pagesForm ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined()
+                var form = pagesForm ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined()
+                if case .limit(let p) = t.kind, let next = slot.items.dropFirst(i + 1).first(where: { $0.char?.scalar != MathSpace.zero }),
+                   next.template?.kind.isScript ?? next.char.map({ "^'".contains(token(for: $0.scalar).first ?? " ") }) ?? false {
+                    form = overUnder(p, slots) // \lim\limits_{x} would take the script that follows
+                }
                 // A script attaches to its base: no group around it; its characters keep their colors.
-                out.append(pages || t.kind.isScript ? form : colored(form, own(t.color)))
+                let whole = pages || t.kind.isScript ? form : colored(form, own(t.color))
+                out.append(whole)
+                out.takesLimits = !pages && limitOperator(whole) != nil
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
@@ -98,9 +104,10 @@ public enum LaTeXWriter {
                         // A prime goes after the group.
                         if resolved[i - 1].endsFunction || d.embellishments.last?.placement == .after { break }
                     }
-                    let fn = functionName(run)
+                    let fn = functionName(run, pages: pages)
                     // \mathop keeps the function spacing around the colored group.
                     out.append(pages || own(c.color) == nil ? fn : "\\mathop{" + colored(fn, own(c.color)) + "}")
+                    out.takesLimits = !pages && own(c.color) == nil && limitOperator(fn) != nil
                 } else if c.style == .text || c.style == .vectorMatrix {
                     // Explicit Text or Vector-Matrix: one group for the run. A character with marks has a
                     // group of its own, inside its marks (#502).
@@ -139,7 +146,7 @@ public enum LaTeXWriter {
 
     /// A run of Function-style characters: `\sin`, or `\mathrm{...}` for a name TeX does not know or a
     /// name with a mark inside. Primes at the end go after the name (`\sin'`) (#502).
-    static func functionName(_ run: [Char]) -> String {
+    static func functionName(_ run: [Char], pages: Bool = false) -> String {
         var run = run
         var after: [Embellishment] = []
         if let last = run.last, last.embellishments.allSatisfy({ $0.placement == .after }) {
@@ -156,7 +163,42 @@ public enum LaTeXWriter {
         let inside = run.map {
             embellished($0.scalar == " " ? "\\ " : escapeText(String(Character($0.scalar))), $0.embellishments)
         }.joined()
-        return embellished(!marked && AutoStyle.functionNames.contains(name) ? "\\" + name : "\\mathrm{\(inside)}", after)
+        guard !marked, AutoStyle.functionNames.contains(name) else { return embellished("\\mathrm{\(inside)}", after) }
+        // A prime is a superscript too: \max' has it over the name in display style (#543).
+        let isOver = !pages && limitNames.contains(name) && after.first?.placement == .after
+        return embellished("\\" + name + (isOver ? "\\nolimits" : ""), after)
+    }
+
+    /// The function names that LaTeX writes with the next ^ and _ over and under them in display style (#543).
+    static let limitNames = ["lim", "max", "min", "sup", "inf", "det", "gcd"]
+    /// The braces that do so in each style (LaTeX, and mathtools for the brackets).
+    static let limitAccents = ["underbrace", "overbrace", "underbracket", "overbracket"]
+
+    /// `latex` with what puts the next ^ and _ over and under it, or nil when it is not an operator with limits.
+    static func limitOperator(_ latex: String) -> String? {
+        guard latex.hasPrefix("\\") else { return nil }
+        if limitNames.contains(String(latex.dropFirst())) { return latex + "\\limits" }
+        guard limitAccents.contains(where: { latex.hasPrefix("\\\($0){") }) else { return nil }
+        let a = Array(latex.unicodeScalars)
+        return a.last == "}" && TokenString.groupStart(a) == a.firstIndex(of: "{") ? latex : nil
+    }
+
+    /// Scripts under and over `s[0]`. On an operator they are its limits: \underset would take away the space around it.
+    static func limit(_ p: ScriptPlacement, _ s: [String]) -> String {
+        guard let base = limitOperator(s[0]) else { return overUnder(p, s) }
+        switch p {
+        case .under: return base + "_{\(s[1])}"
+        case .over: return base + "^{\(s[1])}"
+        case .overUnder: return base + "_{\(s[1])}^{\(s[2])}"
+        }
+    }
+
+    static func overUnder(_ p: ScriptPlacement, _ s: [String]) -> String {
+        switch p {
+        case .under: "\\underset{\(s[1])}{\(s[0])}"
+        case .over: "\\overset{\(s[1])}{\(s[0])}"
+        case .overUnder: "\\overset{\(s[2])}{\\underset{\(s[1])}{\(s[0])}}"
+        }
     }
 
     /// \mathbf makes only letters, digits and the Greek capitals bold; \boldsymbol (amsmath) also the
@@ -373,10 +415,15 @@ public enum LaTeXWriter {
 /// base `{}` before a script that the base on the left cannot take (`x^{2}{}'`, #503).
 struct TokenString {
     private(set) var value = ""
+    /// TeX puts the next ^ and _ over and under what is at the end. A script that is appended has its place at the side:
+    /// \nolimits goes before it (#543).
+    var takesLimits = false
 
     mutating func append(_ token: String) {
         if let first = token.unicodeScalars.first {
             if Self.joinsControlWord(first), endsWithControlWord { value += " " }
+            if takesLimits, "'^_".unicodeScalars.contains(first) { value += "\\nolimits" }
+            takesLimits = false
             if "'^_".unicodeScalars.contains(first), needsNewBase(for: token) { value += "{}" }
         }
         value += token
@@ -408,7 +455,7 @@ struct TokenString {
     }
 
     /// The `{` of the group that ends `a`, or nil.
-    private static func groupStart(_ a: [Unicode.Scalar]) -> Int? {
+    static func groupStart(_ a: [Unicode.Scalar]) -> Int? {
         var depth = 0
         for i in a.indices.reversed() where a[i] == "{" || a[i] == "}" {
             if a[..<i].reversed().prefix(while: { $0 == "\\" }).count % 2 == 1 { continue } // \{ or \}

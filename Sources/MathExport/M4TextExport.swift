@@ -159,11 +159,7 @@ extension LaTeXWriter {
             let top = sides.contains(.top) ? "\\hline " : "", bottom = sides.contains(.bottom) ? "\\\\\\hline" : ""
             return { "\\begin{array}{\(spec)}\(top)\($0[0])\(bottom)\\end{array}" }
         case .limit(let p):
-            switch p {
-            case .under: return { "\\underset{\($0[1])}{\($0[0])}" }
-            case .over: return { "\\overset{\($0[1])}{\($0[0])}" }
-            case .overUnder: return { "\\overset{\($0[2])}{\\underset{\($0[1])}{\($0[0])}}" }
-            }
+            return { limit(p, $0) }
         case .largeOperator(let l):
             let mode = l.isOverUnder ? "\\limits" : "\\nolimits"
             return { s in

@@ -61,6 +61,7 @@ public enum PagesLaTeX {
             case .center: return "\\begin{matrix}" + LaTeXWriter.joinRows(s) + "\\end{matrix}"
             case .equals, .decimal: return nil // splitPile
             }
+        case .limit(let p): return LaTeXWriter.overUnder(p, s)
         case .box(let sides):
             // No \boxed, \fbox or array: lines from \overline, \underline and one-sided fences.
             var x = s[0]

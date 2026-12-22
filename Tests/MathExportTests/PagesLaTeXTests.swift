@@ -54,6 +54,10 @@ func rejectedSymbolsAreRewritten(_ c: String, _ expected: String) throws {
 @Test func labeledArrowsWithoutXArrows() {
     let both = Template(.labeledArrow(.both, .both), [Slot(text: "a"), Slot(text: "b")])
     #expect(PagesLaTeX.make(eq([.template(both)])).latex == "\\overset{a}{\\underset{b}{\\longleftrightarrow}}")
+    // \limits and \nolimits (#543) are for Copy as LaTeX only: Pages was measured with these forms.
+    let lim = Slot(text: "lim"), x = Slot(text: "x")
+    #expect(PagesLaTeX.make(eq([.template(Template(.limit(.under), [lim, x]))])).latex == "\\underset{x}{\\lim}")
+    #expect(PagesLaTeX.make(eq(lim.items + [.template(Template(.subscript, [x]))])).latex == "\\lim_{x}")
     let harp = Template(.labeledArrow(.harpoons, .upper), [Slot(text: "a")])
     #expect(PagesLaTeX.make(eq([.template(harp)])).latex == "\\overset{a}{\\rightleftharpoons}")
     // \xrightarrow is fine in Pages.

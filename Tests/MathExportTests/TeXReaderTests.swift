@@ -60,6 +60,50 @@ private func text(_ s: String) -> String { read(s).linearText }
     #expect(read("\\int f").items[0].template?.kind == .bigOperator(.integral, .none))
 }
 
+/// #543: under and over, as TeX does in display style: \lim and the others of LaTeX with limits, and the braces.
+@Test(arguments: ["lim", "max", "min", "sup", "inf", "limsup", "liminf", "det", "gcd", "Pr", "underbrace{abc}", "overbrace{abc}",
+                  "underbracket{abc}", "mathop{ab}"])
+func operatorsWithTheirScriptsUnderAndOver(_ name: String) {
+    let tex = "\\" + name, base = read(tex).items
+    for (scripts, kind) in [("_{x}", .limit(.under)), ("^{n}", .limit(.over)), ("_{x}^{n}", .limit(.overUnder)),
+                            ("^n_x", .limit(.overUnder))] as [(String, TemplateKind)] {
+        let s = read(tex + scripts + " f")
+        #expect(s.items.first?.template?.kind == kind && s.items.count == 2, "\(tex + scripts)")
+        #expect(s.items.first?.template?.slots.first?.items == base, "\(tex + scripts)")
+        #expect(TeXReader.problem(in: tex + scripts + " f") == nil)
+    }
+    let both = read(tex + "_x^n").items.first?.template
+    #expect(both?.slots.dropFirst().map(\.linearText) == ["x", "n"])
+}
+
+/// \log, \sin and the like have them at the side. \limits and \nolimits decide for each operator (#543).
+@Test func limitsAndNolimitsDecide() {
+    func kind(_ tex: String) -> TemplateKind? { read(tex).items.lazy.compactMap(\.template).first?.kind }
+    for name in ["log", "sin", "arg", "dim", "hom", "operatorname{erf}", "mathrm{max}"] {
+        #expect(kind("\\\(name)_x f") == .subscript && kind("\\\(name)^2 f") == .superscript, "\(name)")
+    }
+    #expect(kind("\\log\\limits_x") == .limit(.under) && kind("\\operatorname{erf}\\limits_x^n") == .limit(.overUnder))
+    #expect(kind("\\lim\\limits_x") == .limit(.under) && kind("\\lim\\nolimits_x f") == .subscript)
+    #expect(kind("\\underbrace{abc}\\nolimits_n") == .accent(.underBrace))
+    #expect(kind("\\sum\\nolimits_x f") == .bigOperator(.sum, .sub) && kind("\\sum_x f") == .bigOperator(.sum, .under))
+    #expect(kind("\\int\\limits_a^b f") == .bigOperator(.integral, .underOver) && kind("\\int_a^b f") == .bigOperator(.integral, .subSup))
+    // One argument is \\lim alone, as in TeX: the script is on what is around it.
+    #expect(read("\\bar\\lim_x").items.last?.template?.kind == .subscript)
+    #expect(kind("{\\lim}_x") == .subscript, "a group is not an operator")
+    // Not after an operator, or a second one: an error of TeX.
+    for tex in ["x\\limits_a", "\\limits", "\\lim_x_y", "\\max_x^a^b"] { #expect(TeXReader.problem(in: tex) == .notComplete, "\(tex)") }
+}
+
+/// The place of the scripts of an operator stays, from Copy as LaTeX back to TeX entry (#543).
+@Test(arguments: [("\\lim_{x\\to 0}f", "\\lim\\limits_{x\\to0}f"), ("\\lim\\nolimits_{x} f", "\\lim\\nolimits_{x}f"),
+                  ("\\max^{n}_{x} f", "\\max\\limits_{x}^{n}f"), ("\\underbrace{abc}_{n}", "\\underbrace{abc}_{n}"),
+                  ("\\overbrace{abc}\\nolimits^{2}", "\\overbrace{abc}\\nolimits^{2}"), ("\\log_{2}x", "\\log_{2}x"),
+                  ("\\inf\\nolimits'_{x}f", "\\inf\\nolimits'_{x}f"), ("\\underset{x}{\\lim}^{2}", "\\underset{x}{\\lim}^{2}")])
+func theScriptsOfAnOperatorKeepTheirPlace(_ tex: String, _ written: String) {
+    #expect(latex(read(tex)) == written)
+    #expect(read(written) == read(tex))
+}
+
 @Test func fences() {
     #expect(read("\\left(x\\right)").items[0].template?.kind == .parentheses)
     #expect(read("\\left[x\\right]").items[0].template?.kind == .brackets)
