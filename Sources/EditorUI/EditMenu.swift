@@ -26,7 +26,7 @@ extension EquationView {
         if let eq = Payload.decode(s) { return .equation(eq) }
         // A translation copied with "Include equation data" (Cut and Copy Preferences, #222).
         if let eq = Payload.decode(embeddedIn: s) { return .equation(eq) }
-        return Payload.isPayload(s) ? .unreadable : .text(s)
+        return Payload.isPayload(s) ? .unreadable : .text(s.withComposedAccents)
     }
 
     /// The clipboard has a type that `pasted` reads. Only the names of the types: a read of the content can

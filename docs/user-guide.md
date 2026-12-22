@@ -352,6 +352,8 @@ selected. Edit > Cut (Cmd+X) also removes the selection. Edit > Paste (Cmd+V) pu
   TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
 - any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
 
+A flag, or an emoji with a skin tone, comes apart into its parts, one character each.
+
 Paste is on when the clipboard has text or a PDF. If the editor cannot use the content, such as a PDF
 that is not an equation, Paste beeps and changes nothing. For an equation from a newer version of the app the
 status bar says that it is not pasted.

@@ -864,7 +864,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     // MARK: NSTextInputClient
 
     public func insertText(_ string: Any, replacementRange: NSRange) {
-        let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        let text = ((string as? NSAttributedString)?.string ?? (string as? String) ?? "").withComposedAccents
         if let tex = texEntry {
             texEntry = tex + text
             return

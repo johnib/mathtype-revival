@@ -149,6 +149,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
 - Size > Full, and each other size with a name, also resets the characters in a fraction, a script or another template
   after Size > Other or Larger. They kept the size from before.
+- Text with a separate accent, as in file names and some PDFs, goes in with one character for the letter and its accent:
+  café has four. The accent came after the letter.
 
 ## [0.2.1] - 2026-12-22
 
