@@ -29,6 +29,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   asks, and Cancel keeps the editor open. An insert into Pages that runs comes to its end first.
 - Cmd+E in Pages with an editor from New Equation open: the close puts its equation into Pages and keeps your
   clipboard. It put the equation on the clipboard, with no message.
+- The title of an editor from New Equation does not name the Pages document in front: its equation goes on the clipboard.
 - When another app or a shortcut of macOS has Cmd+E, the app says so (MTR-102) at the second press in Pages. The message
   never came.
 - A bug report that waited for a connection and was not accepted is not lost: the menu of the menu bar icon says so, and
