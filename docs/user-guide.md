@@ -193,8 +193,8 @@ Style > Define, Size > Define and Format > Define Spacing open beside the editor
 its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
-Each equation keeps the styles, sizes and spacing that it was made with, also when you change them for new
-equations later. To give an old equation the new ones, open it and choose Preferences > Equation Preferences >
+Each equation keeps the styles, sizes, spacing and upright function names that it was made with, also when you
+change them for new equations later. To give an old equation the new ones, open it and choose Preferences > Equation Preferences >
 Load from Preferences for New Equations. An equation from version 0.2.1 or older can have no such data:
 it opens with the ones for new equations.
 
@@ -208,7 +208,8 @@ read and write the styles, sizes and spacing as a `.mtrprefs` file (this app's f
 .eqp); a loaded file is also kept for new equations.
 
 Preferences > Functions Recognized… lists the names the Math style sets upright (sin, cos, log…):
-Add a name (1 to 15 Latin letters) or Remove one; Reset gives the factory list. Copy as LaTeX writes a
+Add a name (1 to 15 Latin letters) or Remove one; Reset gives the factory list. A change is for
+the open equation and new ones: an equation that you open later keeps the names that it was made with. Copy as LaTeX writes a
 name TeX does not know as `\mathrm{...}`. Preferences > Cut and Copy Preferences… chooses what
 Cut and Copy put on the clipboard: the equation picture (default), or LaTeX or MathML text, with
 an optional translator-name comment and the equation data in a comment, so Paste in the editor gets

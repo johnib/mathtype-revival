@@ -128,6 +128,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         host.editorTakesKeyboardBack = { [weak self] in self?.takeKeyboardBack(if: $0) ?? false }
         equationView.withDefinitions = { [weak self] in self?.withDefinitions($0) ?? $0 }
         equationView.onLook = { [weak self] in self?.applyLook($0) }
+        equationView.onPasted = { [weak self] in self?.applyDefinitions(of: $0) }
+        equationView.look = { [weak self] in self?.look ?? EquationLook() }
         equationView.onCopy = { [weak self] pdf, equation in
             guard let self else { return }
             let pasteboard = self.host.copyPasteboard
@@ -140,7 +142,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() {
-            applyLook(EquationLook(eq)) // before the layout
+            applyDefinitions(of: eq) // before the layout
             equationView.load(eq)
         }
         // Edit Color Menu > Set as default: a new equation types in that color (#234).
@@ -675,21 +677,32 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         case failed
     }
 
-    /// The equation with its own style, size and spacing definitions (#429, #436), for the
+    /// The equation with its own style, size and spacing definitions (#429, #436) and function names (#526), for the
     /// picture and for Edit > Copy and Cut (#437).
     func withDefinitions(_ equation: Equation) -> Equation {
         var eq = equation
         eq.styles = settings.equationStyles
         eq.sizes = settings.equationSizes
         eq.spacing = settings.equationSpacing
+        eq.functions = eq.recognizedNames(from: settings.functionNames)
         return eq
     }
 
-    /// The styles, sizes and spacing that an equation brings, for this equation only (#429, #436).
+    /// The definitions that `equation` brings, for this equation only (#429, #436, #526).
+    private func applyDefinitions(of equation: Equation) {
+        applyLook(EquationLook(equation, names: settings.functionNamesForNewEquations))
+    }
+
+    private var look: EquationLook {
+        EquationLook(styles: settings.equationStyles, sizes: settings.equationSizes, spacing: settings.equationSpacing,
+                     functionNames: settings.functionNames)
+    }
+
     private func applyLook(_ look: EquationLook) {
         guard look != EquationLook() else { return }
         if let own = look.styles { settings.applyEquationStyles(own) }
         settings.applyEquationSizes(look.sizes, spacing: look.spacing)
+        if let names = look.functionNames { settings.applyFunctionNames(names) }
         equationView.layoutEngine = settings.layout
     }
 

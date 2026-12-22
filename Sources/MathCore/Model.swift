@@ -264,6 +264,9 @@ public struct Equation: Equatable, Sendable {
     public var sizes: SizeDefinition?
     /// The equation's own Define Spacing values, by dimension name (#436).
     public var spacing: [String: Double]?
+    /// The function names that the Math style recognized in this equation (Preferences > Functions Recognized, #526).
+    /// Nil: from a version that did not write them; the list of the app is used.
+    public var functions: [String]?
 
     public init(root: Slot = Slot(), formatVersion: Int = Equation.currentFormatVersion) {
         self.formatVersion = formatVersion
@@ -319,26 +322,32 @@ public struct Equation: Equatable, Sendable {
     }
 }
 
-/// How an equation is drawn, beside its characters: its own styles, sizes and spacing (#429, #436). The editor keeps them
+/// How an equation is drawn, beside its characters: its own styles, sizes and spacing (#429, #436), and all names that the
+/// Math style recognizes in it (#526). The editor keeps them
 /// outside `EditorState`; the undo history keeps them for a step that changed them (#525).
 public struct EquationLook: Equatable, Sendable {
     public var styles: [String: StyleDefinition]?
     public var sizes: SizeDefinition?
     public var spacing: [String: Double]?
+    public var functionNames: [String]?
 
-    public init(styles: [String: StyleDefinition]? = nil, sizes: SizeDefinition? = nil, spacing: [String: Double]? = nil) {
+    public init(styles: [String: StyleDefinition]? = nil, sizes: SizeDefinition? = nil, spacing: [String: Double]? = nil,
+                functionNames: [String]? = nil) {
         self.styles = styles
         self.sizes = sizes
         self.spacing = spacing
+        self.functionNames = functionNames
     }
 
-    public init(_ equation: Equation) {
-        self.init(styles: equation.styles, sizes: equation.sizes, spacing: equation.spacing)
+    /// What `equation` brings. `names`: the list of the app.
+    public init(_ equation: Equation, names: [String]) {
+        self.init(styles: equation.styles, sizes: equation.sizes, spacing: equation.spacing,
+                  functionNames: equation.functions.map { equation.namesToRecognize(used: $0, from: names) })
     }
 }
 
 extension Equation: Codable {
-    private enum CodingKeys: String, CodingKey { case formatVersion, root, inline, styles, sizes, spacing }
+    private enum CodingKeys: String, CodingKey { case formatVersion, root, inline, styles, sizes, spacing, functions }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -355,6 +364,10 @@ extension Equation: Codable {
            sp.allSatisfy({ $0.key.count <= 32 && Self.spacingRange.contains($0.value) }) {
             spacing = sp
         }
+        if let names = try? c.decodeIfPresent([String].self, forKey: .functions), names.count <= 256,
+           names.allSatisfy(AutoStyle.isValidFunctionName) {
+            functions = names
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -365,6 +378,7 @@ extension Equation: Codable {
         if let styles { try c.encode(styles, forKey: .styles) }
         if let sizes { try c.encode(sizes, forKey: .sizes) }
         if let spacing { try c.encode(spacing, forKey: .spacing) }
+        if let functions { try c.encode(functions, forKey: .functions) }
     }
 }
 

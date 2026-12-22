@@ -33,6 +33,21 @@ public enum AutoStyle {
         (1...15).contains(s.count) && s.unicodeScalars.count == s.count && s.unicodeScalars.allSatisfy(isFunctionLetter)
     }
 
+    /// The names in a run of Math-style letters, from the left; at each place the first of `names` that fits.
+    static func functions(in run: [Character], names: [String]) -> [Range<Int>] {
+        var out: [Range<Int>] = []
+        var k = 0
+        while k < run.count {
+            if let name = names.first(where: { run[k...].starts(with: $0) }), !name.isEmpty {
+                out.append(k..<(k + name.count))
+                k += name.count
+            } else {
+                k += 1
+            }
+        }
+        return out
+    }
+
     /// The minus sign. Typed "-" in the Math style becomes this (#82): in the Math style MathType
     /// turns a typed hyphen into a minus sign, because math rarely needs a hyphen (MathType 5
     /// Mac manual, Tutorial 1, p.24).
@@ -140,17 +155,9 @@ extension Slot {
             while end < items.count, let d = items[end].char, d.style == nil,
                   AutoStyle.isFunctionLetter(d.scalar) { end += 1 }
             let run = items[i..<end].map { Character($0.char!.scalar) }
-            let longest = AutoStyle.recognized.map(\.count).max() ?? 0
-            var k = 0
-            while k < run.count {
-                let rest = String(run[k...].prefix(longest))
-                if let name = AutoStyle.recognized.first(where: { rest.hasPrefix($0) }) {
-                    for j in 0..<name.count { out[i + k + j].style = .function }
-                    out[i + k + name.count - 1].endsFunction = true
-                    k += name.count
-                } else {
-                    k += 1
-                }
+            for name in AutoStyle.functions(in: run, names: AutoStyle.recognized) {
+                for j in name { out[i + j].style = .function }
+                out[i + name.upperBound - 1].endsFunction = true
             }
             i = end
         }
@@ -162,6 +169,52 @@ extension Slot {
             case nil, .binary?, .relation?, .open?, .punctuation?: out[j].mathClass = .ordinary
             default: break
             }
+        }
+        return out
+    }
+}
+
+// What the Math style recognized in an equation goes with it (#526): a change of the list in Functions Recognized does not
+// change an equation that was made before.
+extension Equation {
+    /// The runs of Math-style letters in all slots, as `Slot.resolved` finds them, each one once.
+    private var letterRuns: Set<[Character]> {
+        var out = Set<[Character]>()
+        for path in slotPaths {
+            var run: [Character] = []
+            for item in slot(at: path)?.items ?? [] {
+                if let c = item.char, c.style == nil, AutoStyle.isFunctionLetter(c.scalar) {
+                    run.append(Character(c.scalar))
+                } else if !run.isEmpty {
+                    out.insert(run)
+                    run = []
+                }
+            }
+            if !run.isEmpty { out.insert(run) }
+        }
+        return out
+    }
+
+    /// The names of `names` that this equation uses, for its payload (`functions`).
+    public func recognizedNames(from names: [String]) -> [String] {
+        let used = letterRuns.reduce(into: Set<String>()) { out, run in
+            for name in AutoStyle.functions(in: run, names: names) { out.insert(String(run[name])) }
+        }
+        return AutoStyle.sortedFunctions(Array(used))
+    }
+
+    /// The names to recognize while this equation is edited: those it was made with (`used`), and of `names` all that
+    /// change nothing in it. So a name that is new in the list stays italic where the equation has it.
+    public func namesToRecognize(used: [String], from names: [String]) -> [String] {
+        let runs = Array(letterRuns)
+        var out = AutoStyle.sortedFunctions(used)
+        let before = runs.map { AutoStyle.functions(in: $0, names: out) }
+        for name in names where !out.contains(name) {
+            let more = AutoStyle.sortedFunctions(out + [name])
+            let changes = zip(runs, before).contains { run, old in
+                run.count >= name.count && AutoStyle.functions(in: run, names: more) != old
+            }
+            if !changes { out = more }
         }
         return out
     }

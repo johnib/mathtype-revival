@@ -158,7 +158,7 @@ public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSourc
         table.reloadData()
     }
 
-    override func fill() { show(settings.functionNames) }
+    override func fill() { show(settings.functionNamesForNewEquations) }
     override func fillFactory() { show(AutoStyle.functionNames) }
 
     private var newName: String { newField.stringValue.trimmingCharacters(in: .whitespaces) }

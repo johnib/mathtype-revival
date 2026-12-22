@@ -15,9 +15,9 @@ public enum EquationCodec {
     public enum Limits {
         /// Bytes of JSON.
         public static let maxPayloadBytes = 1 << 20
-        /// Bytes of it for the equation's own styles, sizes and spacing, which the editor adds to each payload
-        /// (about 1.5 KB with common font names).
-        public static let maxDefinitionBytes = 8 << 10
+        /// Bytes of it for the equation's own styles, sizes, spacing and function names, which the editor adds to
+        /// each payload (about 1.5 KB with common font names).
+        public static let maxDefinitionBytes = 16 << 10
         /// Rows and columns of a matrix (the Matrix dialog allows 32).
         public static let maxMatrixSide = 64
         /// Templates inside templates. Codable recurses per level: in a debug build on a
