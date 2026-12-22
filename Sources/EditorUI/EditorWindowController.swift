@@ -562,7 +562,14 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func loadPreferences(from url: URL, forNewEquations: Bool) {
-        guard let data = try? Data(contentsOf: url),
+        let data: Data?
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile {
+            settings.forgetRecentPreferenceFile(url)
+            showError("The file “\(url.lastPathComponent)” is not there.",
+                      "It was moved, renamed or deleted. It is not in the Preferences menu any more.")
+            return
+        } catch { data = nil }
+        guard let data,
               (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
             showError("This file is not an equation preferences file.")
             return
@@ -570,9 +577,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         settings.noteRecentPreferenceFile(url)
     }
 
-    private func showError(_ text: String) {
+    private func showError(_ text: String, _ more: String = "") {
         let alert = AppAlert.editorDialog()
         alert.messageText = text
+        alert.informativeText = more
         alert.addButton(withTitle: "OK")
         _ = Presentation.presenter.runModal(alert)
     }

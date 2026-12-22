@@ -152,6 +152,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A click on Simple or Advanced in Define Styles keeps your changes when that form shows already.
 - The Colors panel of macOS closes with Workspace Preferences and with New… and Edit… of Edit Color Menu, as it does with
   Color > Other….
+- A recent preferences file that was moved or deleted leaves the Preferences menu when you choose it, and the message
+  says that the file is not there.
 
 ## [0.2.1] - 2026-12-22
 

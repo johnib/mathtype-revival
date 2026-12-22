@@ -216,7 +216,8 @@ an optional translator-name comment and the equation data in a comment, so Paste
 the equation back. Preferences > Workspace Preferences… sets the toolbar size (Small, Medium, Large), the insertion point and empty slot
 thickness, the selection, background, empty slot and spaces colors, and the ruler units (inches,
 centimeters, points, picas). The last 4 preference files saved or loaded are at the end of the
-Preferences menu; choose one to load it (with Shift: for this equation only).
+Preferences menu; choose one to load it (with Shift: for this equation only). A file
+that is not there any more leaves the list when you choose it, with a message.
 
 With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in

@@ -349,6 +349,11 @@ extension EditorSettings {
         let list = [url.path] + recentPreferenceFiles.filter { $0 != url.path }
         defaults.set(Array(list.prefix(Self.recentPreferencesLimit)), forKey: Self.recentPreferencesKey)
     }
+
+    /// A file that is not there any more (#576).
+    func forgetRecentPreferenceFile(_ url: URL) {
+        defaults.set(recentPreferenceFiles.filter { $0 != url.path }, forKey: Self.recentPreferencesKey)
+    }
 }
 
 /// Fills the end of the Preferences menu with the recent preference files each time it opens.
