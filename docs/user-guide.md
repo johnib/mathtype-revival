@@ -312,7 +312,7 @@ click Assign; Remove takes away the key chosen in Current keys; Reset Selection 
 the standard keys back. When another command has such a key now, Reset Selection takes it from that command, and the
 dialog says so. Changes are kept at once, and the tooltips show them. "Assigned to" also names
 the menu commands and the first keys of two-key shortcuts, such as Cmd+T. The keys that are always menu
-commands (Cmd+W, Cmd+S…) cannot be assigned, also not as the second key. The first key of a shortcut needs Cmd or Control, or it is
+commands (Cmd+W, Cmd+S…) cannot be assigned, also not as the second key. Esc cannot be the second key: it cancels the first one. The first key of a shortcut needs Cmd or Control, or it is
 a function key: a letter alone types, also with Option. The second key can be a letter alone. A key that starts two-key shortcuts,
 such as Cmd+T, cannot be a shortcut alone, and a shortcut with one key cannot start others. Tab and Shift+Tab leave the key field;
 Reset Selection brings a standard shortcut with Tab back. Esc closes the dialog, but in the key field it is a key: press Tab first.

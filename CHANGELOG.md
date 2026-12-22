@@ -232,6 +232,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   needs it. It stopped all shortcuts that start with that key.
 - Customize Keyboard does not take a key that is always a menu command, such as Cmd+W, as the second key of a shortcut.
   The menu got it: Cmd+T, Cmd+W closed the editor. A shortcut of that kind that you have already is not in the list any more.
+- Customize Keyboard does not take Esc as the second key of a shortcut: Esc cancels the first one. It took it, and the
+  shortcut did nothing.
 - A preferences file that cannot be opened, for example with no read permission, has a message with the reason, and stays
   in the Preferences menu.
 - An open dialog also closes when the editor hides: for Insert as Pages Equation, and when you go to a dialog in Pages.
