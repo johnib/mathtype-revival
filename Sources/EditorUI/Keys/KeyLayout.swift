@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Carbon.HIToolbox
 import Foundation
+import MathLayout
 
 /// What each key of a keyboard layout types, so that a shortcut follows the layout as the menus of
 /// macOS do (#501).
@@ -21,6 +22,8 @@ public struct KeyLayout: Sendable {
     let keys: [UInt16: Key]
     /// False: Hebrew, Russian, Greek… Some of these have a Latin letter or two.
     public let typesLatinLetters: Bool
+    /// Hebrew, Arabic…
+    public let typesFromRightToLeft: Bool
     /// False: French and Czech, where the digits need Shift. The digit is then the key's place.
     private let typesDigits: Bool
     /// The characters that the layout types with no Option, for a shortcut.
@@ -30,6 +33,7 @@ public struct KeyLayout: Sendable {
         self.keys = keys
         let latin = Set(keys.values.compactMap { Self.latinLetter($0.plain) }).count > 13
         typesLatinLetters = latin
+        typesFromRightToLeft = keys.values.filter { $0.plain.unicodeScalars.first.map(RightToLeft.has) == true }.count > 13
         let digits = keys.values.filter { Self.digit($0.plain) != nil }.count > 5
         typesDigits = digits
         direct = Set(keys.flatMap { code, k -> [String] in

@@ -307,8 +307,9 @@ letters join. The equation itself stays left to right, as in MathType.
 - The arrow keys go through the letters in the order in which you typed them. So Right goes to the left
   in a Hebrew word. Shift with the arrow keys selects in the same order. A selection that has a part of the
   text and something next to it can show as two pieces.
-- At the end of the text the insertion point is at the right of it, where the next math goes. A Hebrew
-  letter that you type there goes in at the left end of the text.
+- The insertion point shows where the next character goes. After a Hebrew word that is at the left end of the
+  word, for the next letter of it. In the Math style (Shift+Cmd+=) it is at the right of the word, where the
+  next math goes. In text with Hebrew and Latin words it follows the keyboard layout.
 
 Copy as LaTeX and MathML gives the text in the order in which you typed it.
 
