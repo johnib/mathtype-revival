@@ -64,8 +64,8 @@ extension EquationView {
     @objc public func cut(_ sender: Any?) {
         var s = state
         // An open TeX entry replaces the selection, so there is nothing to cut before it is in.
-        guard texEntry == nil, let items = s.cutSelection() else { NSSound.beep(); return }
-        let cutEquation = withDefinitions(Equation(root: Slot(items: items)))
+        guard texEntry == nil, let selected = s.selectedEquation, s.cutSelection() != nil else { NSSound.beep(); return }
+        let cutEquation = withDefinitions(selected)
         guard let pdf = try? PDFWriter.make(cutEquation, layout: layoutEngine) else {
             NSSound.beep()
             return
