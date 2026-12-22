@@ -825,6 +825,13 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         guard texEntry == nil, step({ $0.redo(look: &$1) }) else { NSSound.beep(); return }
     }
 
+    /// A step for Undo that changed the look and not the equation (#637).
+    func lookChanged(from old: EquationLook, to new: EquationLook, in dialog: Int?) {
+        var s = state
+        s.lookChanged(from: old, to: new, in: dialog)
+        state = s
+    }
+
     /// An undo or a redo, with the look if the step changed it.
     private func step(_ body: (inout EditorState, inout EquationLook) -> Bool) -> Bool {
         let before = look()

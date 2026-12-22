@@ -236,6 +236,9 @@ change them for new equations later. To give an old equation the new ones, open 
 Load from Preferences for New Equations. An equation from version 0.2.1 or older can have no such data:
 it opens with the ones for new equations.
 
+Undo and Redo go over such a change too. It is one step for one use of a dialog, also with Apply, and for a loaded file.
+Undo changes only this equation: the preferences for new equations, and the list of Functions Recognized, stay as you set them.
+
 A size or a spacing can have the decimal sign of your region or a point (10,5 or 10.5). With a value that
 a dialog cannot take, OK keeps the dialog open, marks the field and says what the field takes: a size
 from 1 to 1000 pt or %, a spacing from 0 to 10000 %.
@@ -312,7 +315,8 @@ the menu commands and the first keys of two-key shortcuts, such as Cmd+T. The ke
 commands (Cmd+W, Cmd+S…) cannot be assigned, also not as the second key. The first key of a shortcut needs Cmd or Control, or it is
 a function key: a letter alone types, also with Option. The second key can be a letter alone. A key that starts two-key shortcuts,
 such as Cmd+T, cannot be a shortcut alone, and a shortcut with one key cannot start others. Tab and Shift+Tab leave the key field;
-Reset Selection brings a standard shortcut with Tab back. The Style and Size menus keep their own keys after a Remove.
+Reset Selection brings a standard shortcut with Tab back. Esc closes the dialog, but in the key field it is a key: press Tab first.
+The Style and Size menus keep their own keys after a Remove.
 A key with a letter goes with the letter when you change the keyboard layout. Version 0.2.1 kept the place of the key:
 the first editor window of a newer version takes the letter that this key has on the layout in use at that time.
 

@@ -184,6 +184,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Undo, Redo, Cut, Copy, Paste and Select All work in the Save and the Open panel of macOS, with the keys and in the Edit
   menu. They did nothing there. With the Colors panel in front of a dialog, they work in the Colors panel.
 - The Edit menu says Undo and Redo in the editor also after a paste in a dialog. It said Undo Paste in each later editor.
+- Undo takes back new sizes, spacing, styles and function names of the equation, from a dialog or a preferences file, and
+  Redo brings them back. Undo took back the typing before them and left them. One use of a dialog is one step. What new
+  equations get does not go back.
 - The ' key types a prime (f′), as from the Embellishments palette and TeX entry, and it does not touch the f. In the Text
   style it types an apostrophe. A ' in an old equation gets the same look when you open it and put it in again. Backspace
   takes one prime at a time.
@@ -219,6 +222,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A click on Simple or Advanced in Define Styles keeps your changes when that form shows already.
 - The Colors panel of macOS closes with Workspace Preferences and with New… and Edit… of Edit Color Menu, as it does with
   Color > Other….
+- With another toolbar size the open editor stays on its screen: it moves when it would go over the edge, and it is not
+  wider than the screen. Back to a smaller size it gets its width from before. A new editor is on the screen as a whole too.
 - A recent preferences file that was moved or deleted leaves the Preferences menu when you choose it, and the message
   says that the file is not there.
 - VoiceOver reads the equation as words, such as "x to the power of 2" or "fraction, a over b", with the insertion point
@@ -232,6 +237,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - An open dialog also closes when the editor hides: for Insert as Pages Equation, and when you go to a dialog in Pages.
 - The key field of Customize Keyboard has a focus ring when it has the keyboard.
 - Tab and Shift+Tab leave the key field of Customize Keyboard. The field took them as a shortcut.
+- Esc closes Customize Keyboard, as each other dialog. In its key field Esc is a key.
 - The arrows of two letters next to each other do not run together, as for the bars. An arrow or a harpoon from the
   Embellishments palette takes the length that is nearest to its letter, as an arrow template does.
 - An italic f in a bra-ket does not touch the brackets and the bar. An old equation gets the new space when you open it

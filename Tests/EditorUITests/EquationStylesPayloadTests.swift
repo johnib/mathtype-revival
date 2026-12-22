@@ -265,16 +265,16 @@ func pasteOfAnEquationThatCannotBeReadSaysSo(_ form: String) throws {
     v.redo(nil)
     v.redo(nil)
     #expect(settings.sizes.fullPoints == 24 && v.state.equation.linearText == "x")
-    // A look that the user changed after the paste comes back with Redo.
+    // A look that the user changed after the paste is a step of its own (#637).
     setFull(30)
-    v.undo(nil)
-    #expect(settings.sizes.fullPoints == 14)
-    v.redo(nil)
-    #expect(settings.sizes.fullPoints == 30)
+    var seen: [Double] = []
+    for step in [v.undo, v.undo, v.redo, v.redo] { step(nil); seen.append(settings.sizes.fullPoints) }
+    #expect(seen == [24, 14, 24, 30] && v.state.equation.linearText == "x")
     // Other text in place of the paste: its undo has nothing to do with the look.
     v.undo(nil)
-    type("b")
+    v.undo(nil)
     setFull(18)
+    type("b")
     v.undo(nil)
     #expect(settings.sizes.fullPoints == 18 && v.state.equation.root.items.isEmpty)
     #expect(EditorSettings(defaults: settings.defaults).sizes.fullPoints == 12, "new equations keep their sizes")
