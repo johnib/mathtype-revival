@@ -229,6 +229,26 @@ complete, or has a command that the app does not know, the editor stays open and
 do. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry. Cmd+Z takes the TeX
 entry away, and Cmd+Y brings it back.
 
+The app reads all that its own Copy as LaTeX writes. It does not know all of TeX: a command that is not in this
+list goes in as its text.
+
+| What | Commands |
+|---|---|
+| Letters and symbols | The Greek letters, `\mathbb{R}`, and the commands of the symbol palettes such as `\le`, `\to`, `\infty`, `\in`. `\{ \} \% \# \& \_ \$` give the character |
+| Functions | `\sin`, `\log`, `\lim` and the other names of Functions Recognized; `\mathrm{name}`, `\operatorname{name}` |
+| Fractions and roots | `\frac`, `\tfrac`, `\dfrac`, `{a}/{b}`, `\sqrt{x}`, `\sqrt[3]{x}` |
+| Scripts | `x^2`, `x_i`, `x'`, `90^\circ`; `{}^{14}C` for a script on the left |
+| Sums and integrals | `\sum`, `\prod`, `\coprod`, `\bigcup`, `\bigcap`, `\int`, `\iint`, `\iiint`, `\oint`, `\oiint`, with `\limits` or `\nolimits`; `\mathop{}` |
+| Fences | `\left( ... \right)` with `( ) [ ] \{ \} \langle \rangle \lfloor \lceil \|` and `.` for no fence; `\middle` |
+| Marks | `\vec`, `\hat`, `\bar`, `\tilde`, `\dot`, `\ddot`, `\breve`, `\not`, `\cancel`; `\overline`, `\underline`, `\widehat`, `\overbrace`, `\underbrace`, `\overrightarrow`; `\overset{a}{b}`, `\underset{a}{b}`, `\boxed` |
+| Labeled arrows | `\xrightarrow[below]{above}`, `\xleftarrow`, `\xleftrightarrow`, `\xrightleftharpoons` |
+| Styles | `\text{...}` (the spaces stay), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}` |
+| Rows and columns | `\begin{matrix}`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, and `array` with its columns, lines and `\hline`: `&` between cells, `\\` between rows |
+| Spaces | `\,` `\;` `\quad` and a backslash with a space. `$` signs are dropped |
+
+A mark on one letter is a mark; on more, it is a template around them. After `\sum` and `\int`, one item with its
+scripts is the operand.
+
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring

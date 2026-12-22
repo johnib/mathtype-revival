@@ -121,7 +121,8 @@ public enum MathMLWriter {
                     out.append(applyFunction)
                 } else if style != .number, let width = spaceWidths[c.scalar] {
                     // MathType spaces are Text style; write them as mspace (#90).
-                    out.append(embellished("<mspace width=\"\(width)\"/>", c.embellishments))
+                    let space = "<mspace width=\"\(width)\"/>"
+                    out.append(c.embellishments.isEmpty ? space : colored(embellished(space, c.embellishments), own(c.color)))
                     i += 1
                 } else if style == .number || c.style == .text || isDigit(c.scalar) {
                     // One element for the run. A character with marks is an element of its own, inside its
