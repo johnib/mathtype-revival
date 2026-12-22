@@ -46,10 +46,12 @@ MathExport: PDFWriter makes a one-page PDF with the equation data (MTRV1 payload
   |
   v
 PagesHost commit: RTFD with the PDF + a zero-width space on the pasteboard, Cmd+V in Pages,
-  select the picture, set Baseline Shift through AX, caret after it
-  |  KeyboardHold keeps the user's key presses during the commit and types them after it
+  select the picture, look at it with Cmd+C, set Baseline Shift through AX, caret after it
+  |  KeyboardHold keeps the user's key presses from the Cmd+W or Cmd+S on and types them after it
   v
-PasteboardSnapshot puts the user's clipboard back
+ClipboardLoan puts the user's clipboard back, once Pages has handled the Cmd+V (a posted key
+  cannot be taken back: a late one pastes what is on the pasteboard then). At a quit of the app
+  it waits 5 s for Pages at most
 ```
 
 ## Data flow: edit again
@@ -59,7 +61,43 @@ PasteboardSnapshot puts the user's clipboard back
    types (`PagesSelection.swift` lists them).
 3. `PDFReader` reads the payload back (see [payload-format.md](payload-format.md)) and the
    editor opens with that equation.
-4. On close, the commit replaces the selected picture.
+4. On close, the commit reads the selection again with Cmd+C and replaces the picture only when it
+   is still the selection: the user can click in Pages while the editor is open. One exception:
+   with Fast Insert, when the editor had the keyboard all the time and Pages' menus show that an
+   object is selected and not text, the commit deletes the clicked picture without the Cmd+C.
+
+## The rule for the keys
+
+`PagesHost.sendToPages` is the only place that sends a key of a commit. A key that deletes,
+replaces or pastes, and each Baseline Shift step, needs a proof from the same commit:
+
+- What is selected: a Cmd+C that Pages answered. The answer also shows that Pages has handled all
+  keys before it.
+- What kind of selection there is: two items in Pages' menus, read through Accessibility, with Pages
+  in front before and after the look. In the background all menu items are off, so there the
+  answer says nothing.
+
+  | Selected | Edit > Copy | Insert > Line Break |
+  |---|---|---|
+  | Text | on | on |
+  | A caret in the text | off | on |
+  | A clicked picture | on | off |
+  | Nothing | off | off |
+
+- That nothing changed since: Pages is still in front, and the mouse did nothing. macOS counts the
+  mouse events (`MouseState`). With a button down, Pages keeps the keys for later or throws
+  them away.
+
+A commit sends its first key only when Pages has handled the keys of the commit before it. Without
+a proof the commit stops with a message, and the next close looks again. If it cannot find the
+equation of a commit that stopped, it says so one time and pastes nothing (MTR-404). The close after
+that replaces the equation if the user clicked it, else it puts the equation in at the caret.
+
+The app cannot take a key back. When the user presses the mouse button in the moment between
+one key and Pages' work on it, that one key can still go to the wrong place.
+
+When a new equation starts with text selected in Pages, the paste replaces that text, as any
+paste does. This is only for the first try. After a commit that stopped, a selection is kept.
 
 ## The fallback: a native Pages equation
 

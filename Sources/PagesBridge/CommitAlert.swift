@@ -37,7 +37,12 @@ public struct CommitAlert: Equatable, Sendable {
             a.firstButtonShowsPages = true
         }
         if editorOpen {
-            if case PagesBridgeError.insertedButNotFinished = error {
+            if case PagesBridgeError.insertedButNotFinished(_, .mouseUsed?) = error {
+                // The insertion point is where the user clicked.
+                a.info += "\n\nThe equation is still in the editor. To replace the one in the document, click it in Pages, then close the editor again."
+            } else if case PagesBridgeError.equationNotFound = error {
+                a.info += "\n\nThe equation is still in the editor."
+            } else if case PagesBridgeError.insertedButNotFinished = error {
                 a.info += "\n\nThe equation is still in the editor. Close it again to replace it."
             } else if unknown {
                 a.info += "\n\nThe equation is still in the editor. Check the text in Pages first: closing it again puts it in at the caret."

@@ -1,0 +1,103 @@
+import AppKit
+import Diagnostics
+import EditorUI
+
+/// Cmd+C in Pages, and what Pages wrote for it.
+///
+/// Another program can write to the pasteboard in the same moment (a clipboard manager that acts
+/// on each copy, a copy that comes over from another device). What is there then says nothing of
+/// the selection in Pages: it is not "our picture is not selected". So only a pasteboard with
+/// Pages' own types on it is an answer, and only when it did not change while it was read.
+/// Anything else is asked again, `attempts` times in all.
+@MainActor
+struct PagesCopy {
+    enum Answer<Value> {
+        /// What the caller read from Pages' copy.
+        case read(Value)
+        /// Pages wrote nothing.
+        case none
+        /// Other programs wrote each time: the selection is not known.
+        case unclear
+
+        /// The value; else throws what the user has to know. Nothing was changed in the document.
+        func value() throws -> Value {
+            switch self {
+            case .read(let v): return v
+            case .none: throw PagesBridgeError.noCopyAnswer
+            case .unclear: throw PagesBridgeError.clipboardChanged
+            }
+        }
+    }
+
+    static let attempts = 3
+
+    let keys: any KeySending
+    let pasteboard: NSPasteboard
+    var timeout: TimeInterval
+    /// Waits for a late answer since a change count, until Pages shows that it has handled the
+    /// Cmd+C. A second Cmd+C before that could be answered when the pasteboard is already in use
+    /// for the paste (#175).
+    let settle: @MainActor (Int) async throws -> Bool
+    /// Pages' copy is on the pasteboard.
+    var answered: @MainActor () -> Void
+
+    func ask<Value>(_ read: @MainActor (NSPasteboard) -> Value) async throws -> Answer<Value> {
+        for _ in 1...Self.attempts {
+            let start = pasteboard.changeCount
+            try keys.send(.copy)
+            var copied = try await waitForPages(since: start)
+            if !copied { copied = try await settle(start) }
+            if !copied, pasteboard.changeCount == start { return .none }
+            if copied {
+                answered()
+                if let value = readInOnePiece(read) { return .read(value) }
+            }
+            Diag.log(.commit, .notice, "another program wrote to the clipboard during a Cmd+C in Pages")
+        }
+        return .unclear
+    }
+
+    /// True: Pages' copy came. False: no answer in time, or another program's data is there.
+    private func waitForPages(since start: Int) async throws -> Bool {
+        let end = ContinuousClock.now + .seconds(timeout)
+        while pasteboard.changeCount == start {
+            guard ContinuousClock.now < end else { return false }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard PagesSelection.isFromPages(pasteboard) else { return false }
+        // Pages may write the types in steps; give it a moment.
+        try await Task.sleep(for: .milliseconds(50))
+        return true
+    }
+
+    private func readInOnePiece<Value>(_ read: @MainActor (NSPasteboard) -> Value) -> Value? {
+        let count = pasteboard.changeCount
+        guard PagesSelection.isFromPages(pasteboard) else { return nil }
+        let value = read(pasteboard)
+        return pasteboard.changeCount == count ? value : nil
+    }
+
+    /// `settle` for a Cmd+C with no answer yet. True when the late answer came. False when Pages
+    /// will not answer: it answers AX again, so it has handled the keys before, and still no copy.
+    /// Throws `noCopyAnswer` when Pages stays busy past `limit`.
+    static func settle(on pasteboard: NSPasteboard, since start: Int, pid: pid_t, selection: any SelectionReading,
+                       limit: TimeInterval) async throws -> Bool {
+        let end = ContinuousClock.now + .seconds(limit)
+        var quietSince: ContinuousClock.Instant?
+        while ContinuousClock.now < end {
+            if pasteboard.changeCount != start, PagesSelection.isFromPages(pasteboard) {
+                try await Task.sleep(for: .milliseconds(50)) // Pages may write the types in steps
+                return true
+            }
+            if selection.hasSelection(pid: pid) != nil || !selection.canRead {
+                // Pages answers again: give a write in progress a moment, then it is none.
+                if let q = quietSince, ContinuousClock.now - q > .milliseconds(200) { return false }
+                quietSince = quietSince ?? .now
+            } else {
+                quietSince = nil
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw PagesBridgeError.noCopyAnswer
+    }
+}

@@ -22,10 +22,13 @@ public enum DiagCode: String, CaseIterable, Sendable, DiagToken {
     case selectionNotOnlyEquation = "selection_not_only_equation"
     case pagesLostFront = "pages_lost_front"
     case pagesLostFrontPasted = "pages_lost_front_pasted"
+    case clipboardChanged = "clipboard_changed"
+    case mouseUsed = "mouse_used"
     // 4xx insert
     case insertNotConfirmed = "insert_not_confirmed"
     case pagesShowedDialogDuringInsert = "pages_showed_dialog_during_insert"
     case insertedButNotFinished = "inserted_but_not_finished"
+    case equationNotFound = "equation_not_found"
     // 5xx Accessibility
     case axCall = "ax_call"
     case axTimeout = "ax_timeout"
@@ -60,9 +63,12 @@ public enum DiagCode: String, CaseIterable, Sendable, DiagToken {
         case .selectionNotOnlyEquation: 304
         case .pagesLostFront: 305
         case .pagesLostFrontPasted: 306
+        case .clipboardChanged: 307
+        case .mouseUsed: 308
         case .insertNotConfirmed: 401
         case .pagesShowedDialogDuringInsert: 402
         case .insertedButNotFinished: 403
+        case .equationNotFound: 404
         case .axCall: 501
         case .axTimeout: 502
         case .axElementNotFound: 503
@@ -85,7 +91,7 @@ public enum FlowOutcome: String, CaseIterable, Sendable, DiagToken {
     case ok
     /// Not started: a state the user has to change first (permission, Pages, a dialog).
     case refused
-    /// Stopped before the paste: the document did not change.
+    /// Stopped before the paste: the equation is not in.
     case nothingInserted = "nothing_inserted"
     /// The paste went out; whether it is in is not known.
     case resultUnknown = "result_unknown"

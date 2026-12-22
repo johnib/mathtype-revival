@@ -6,7 +6,7 @@ public struct PasteboardSnapshot {
     public let items: [[NSPasteboard.PasteboardType: Data]]
 
     @MainActor
-    public init(_ pasteboard: NSPasteboard = .general) {
+    public init(_ pasteboard: NSPasteboard) {
         items = (pasteboard.pasteboardItems ?? []).map { item in
             var d: [NSPasteboard.PasteboardType: Data] = [:]
             for t in item.types { if let v = item.data(forType: t) { d[t] = v } }
@@ -15,7 +15,7 @@ public struct PasteboardSnapshot {
     }
 
     @MainActor
-    public func restore(to pasteboard: NSPasteboard = .general) {
+    public func restore(to pasteboard: NSPasteboard) {
         pasteboard.clearContents()
         let objs = items.map { types -> NSPasteboardItem in
             let item = NSPasteboardItem()

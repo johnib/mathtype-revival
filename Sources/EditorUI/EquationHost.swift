@@ -8,7 +8,7 @@ import MathExport
 public protocol EquationHost: AnyObject {
     /// Title of File > Close and Return.
     var returnTitle: String { get }
-    /// Edit > Copy writes here (the general pasteboard unless a host says otherwise).
+    /// Edit > Copy writes here (the user's clipboard unless a host says otherwise).
     var copyPasteboard: NSPasteboard { get }
     /// The equation to edit, or nil for a new one.
     func load() -> Equation?
@@ -25,15 +25,27 @@ public protocol EquationHost: AnyObject {
     /// `closing`: the editor is closing (Close and Return); every key the app gets until the
     /// commit is done belongs to the other app.
     func willCommit(closing: Bool)
+    /// The editor window gets the keyboard, or lost it. While it has it, a host that holds the
+    /// user's keys does so from the Cmd+S or Cmd+W press on: keys typed right after it are under
+    /// way before the editor handles that press.
+    func editorHasKeyboard(_ has: Bool)
+    /// File > Update: the host's app has the keyboard for the commit. The host calls this after
+    /// the commit, before it types the keys it held. The editor asks `hostHasFront` and takes the
+    /// keyboard back directly after a yes; with another app in front it leaves it there. It
+    /// answers true in both cases: the held keys are for the editor and for no other app. False:
+    /// no Update, or the editor is closed.
+    var editorTakesKeyboardBack: (@MainActor (_ hostHasFront: @MainActor () -> Bool) -> Bool)? { get set }
     /// Name of the document the equation goes to, for the window title (nil: none).
     var documentName: String? { get }
 }
 
 public extension EquationHost {
-    var copyPasteboard: NSPasteboard { .general }
+    var copyPasteboard: NSPasteboard { UserClipboard.pasteboard }
     var documentName: String? { nil }
     func removeEquation() async throws {}
     func willCommit(closing: Bool) {}
+    func editorHasKeyboard(_ has: Bool) {}
+    var editorTakesKeyboardBack: (@MainActor (_ hostHasFront: @MainActor () -> Bool) -> Bool)? { get { nil } set {} }
 }
 
 /// No document: commit puts the picture on the pasteboard, like Edit > Copy.
@@ -43,7 +55,7 @@ public final class StandaloneHost: EquationHost {
     public var returnTitle: String { MainMenu.closeAndReturnTitle }
     public var copyPasteboard: NSPasteboard { pasteboard }
 
-    public init(pasteboard: NSPasteboard = .general) { self.pasteboard = pasteboard }
+    public init(pasteboard: NSPasteboard = UserClipboard.pasteboard) { self.pasteboard = pasteboard }
 
     public func load() -> Equation? { nil }
 

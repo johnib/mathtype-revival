@@ -240,6 +240,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return false
     }
 
+    /// The user's clipboard is not lost with the app: Pages can still have to paste our equation, and
+    /// then the clipboard is only in our memory.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard ClipboardAtQuit.isNeeded else { return .terminateNow }
+        Diag.log(.app, .notice, "quit: waits for Pages, to give the clipboard back")
+        Task {
+            await ClipboardAtQuit.giveBack()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         Telemetry.flushBeforeQuit() // 2 s at most; nothing when telemetry is off
     }
@@ -302,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 if let found {
                     host = found
                     Diag.log(.open, .notice, found.original == nil
-                         ? "the selection could not be read (Pages busy): new equation, inserted after any selection"
+                         ? "the selection could not be read: new equation, inserted after any selection"
                          : "edit again: equation found in the selection")
                 } else {
                     Diag.log(.open, .notice, "no equation selected: new equation")
@@ -389,19 +401,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // keyboard to Pages before.
             editorKeptKeyboard = true
             controller.onClose = { [weak self] c in self?.editorWillClose(c) }
-            controller.onUpdated = { c in
-                // File > Update gave the focus to Pages; take it back to keep editing.
-                if !c.keepsHostInFront { Activation.activateSelf() }
-                c.window?.makeKeyAndOrderFront(nil)
-            }
             controller.onCommitError = { [weak self] c, error in
                 self?.commitFailed(error, editor: c, flow: c.failedFlow)
             }
-            controller.mayTakeKeyboard = { [weak controller] in
-                let pages = (controller?.host as? PagesHost)?.app.processIdentifier
-                return CommitAlert.showNow(front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                                           pages: pages, me: getpid())
-            }
+            EditorFocus.connect(controller, pages: { [weak controller] in
+                (controller?.host as? PagesHost)?.app.processIdentifier
+            })
             editor = controller
         }
         if controller.keepsHostInFront {
@@ -691,8 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         Diag.log(.commit, .error, "commit failed: \(error)")
         let alertSpan = flow?.child(.alert)
         let pages = (c?.host as? PagesHost)?.app.processIdentifier ?? Pages.running?.processIdentifier
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        guard CommitAlert.showNow(front: front, pages: pages, me: getpid()) else {
+        guard EditorFocus.userIsHere(pages: pages) else {
             // Another app is in front, chosen by the user: do not take the front from it. The
             // equation stays in the editor; the alert comes when Pages or we are in front.
             Diag.log(.commit, .notice, "commit failed with another app in front: the alert waits for Pages or the editor")
@@ -731,7 +735,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             NSApp.applicationIconImage = appIcon
             if let pages = (c.host as? PagesHost)?.app, !pages.isTerminated { returnApp = pages }
         }
-        Activation.activateSelf()
+        let pages = (c?.host as? PagesHost)?.app
+        // Not from an app that the user switches to now (#195).
+        Activation.activateSelf { EditorFocus.userIsHere(pages: (pages ?? Pages.running)?.processIdentifier) }
         if case PagesBridgeError.noAccessibilityPermission = error {
             showAccessibilityAlert(trace: span?.traceID, alert: span)
             return
@@ -745,7 +751,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         alert.messageText = spec.message
         alert.informativeText = spec.info
         for b in spec.buttons { alert.addButton(withTitle: b) }
-        let pages = (c?.host as? PagesHost)?.app
         present(alert, on: c) { r in
             let showsPages = spec.firstButtonShowsPages && r == .alertFirstButtonReturn
             span?.set(.alertAction, .token(showsPages ? AlertAction.showPages : .ok))
@@ -831,8 +836,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Fast insert, and Pages got no click or key while the editor was open: its selection
         // is the one the editor opened from (#170). Without fast insert the check stays: the
         // Pages stall after the activation change costs that time anyway, and the check keeps
-        // a changed selection safe (#175).
-        (c.host as? PagesHost)?.selectionUnchanged = c.keepsHostInFront && editorKeptKeyboard
+        // a changed selection safe (#175). An Update gave Pages the keyboard for a moment.
+        (c.host as? PagesHost)?.selectionUnchanged = c.keepsHostInFront && editorKeptKeyboard && !c.gaveKeyboardToHost
         if c.keepsHostInFront, returnApp.map({ NSWorkspace.shared.frontmostApplication == $0 }) == true {
             // Fast insert: Pages never left the front; nothing to hand back.
             Diag.log(.app, .info, "return (kept in front)",

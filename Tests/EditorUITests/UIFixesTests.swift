@@ -12,6 +12,7 @@ private final class Answer: WindowPresenter {
     var response = NSApplication.ModalResponse.alertFirstButtonReturn
     init(_ act: @escaping (NSAlert) -> Void) { self.act = act }
     func show(_ window: NSWindow) {}
+    func releaseKeyboard(of window: NSWindow) {}
     func beginSheet(_ sheet: NSWindow, on parent: NSWindow) {}
     func showChild(_ child: NSWindow, of parent: NSWindow) {}
     func runModal(_ alert: NSAlert) -> NSApplication.ModalResponse { act(alert); return response }

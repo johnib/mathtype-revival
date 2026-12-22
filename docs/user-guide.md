@@ -72,6 +72,27 @@ again.
 The equation goes in at the caret, on the text baseline. The caret is after it, so you can go on
 typing. An empty equation puts nothing in. Your clipboard is kept.
 
+Do not click in Pages before the equation is in. If you do, the app stops, because it cannot know
+where the insertion point is (MTR-308, or MTR-403 when the equation is in: it can sit too high then).
+Look at the text, then close the editor again.
+
+If Pages does not answer (MTR-401), it can still paste later. The equation then stays on the
+clipboard until Pages has handled the paste, or until you copy something or quit Pages. If you quit
+MathType Revival in that time, it waits for Pages for 5 seconds, then it puts your clipboard back. If
+Pages is still blocked after that, it can paste your old clipboard when it answers again.
+
+If the app does not find the equation again after such a stop, it says so (MTR-404) and puts nothing
+in. Look for the equation in the document. If it is there, click it, then close the editor again to
+replace it. If it is not there, click where it goes, then close the editor again.
+
+To replace or remove an equation, the app copies the selection in Pages and looks at it. With Fast
+Insert, for an equation that you clicked, it looks only at Pages' menus. If a clipboard manager
+changes the clipboard each time, the app stops with MTR-307. Turn that program off for Pages, then
+close the editor again.
+
+The app keeps the keys that you type while the equation goes in, and types them after it. If the
+app stops with a message, it drops these keys with a beep when it does not know a safe place for them.
+
 To delete an equation from the editor, empty it (Cmd+A, Delete) and close: the equation that
 File > Update put in, or the one you opened to edit, is taken out of Pages.
 
@@ -96,6 +117,10 @@ With only a caret, Cmd+E always opens a new, empty equation, even right after an
 
 File > Update (Cmd+S) puts the equation into Pages and keeps the editor open. The next Update or
 Cmd+W replaces that equation. Do not move the caret in Pages between the two.
+
+Pages gets the keyboard while the equation goes in, and the editor gets it back after that. The
+app keeps the keys you type in that time and puts them into the editor. If you switch to another app
+in that time, that app keeps the keyboard; click the editor to go on.
 
 ## Zoom
 
@@ -268,7 +293,10 @@ the editor draws it as a minus and the exports write it as one.
 - Only Pages gets Cmd+E. Other apps keep their own Cmd+E. In other apps, choose New Equation in
   the menu bar icon, then Edit > Copy and paste.
 - The app cannot edit a native Pages equation (the fallback).
-- If Pages is too busy to answer Insert as Pages Equation, the app waits up to about 13 s,
+- If Pages does not take the LaTeX of Insert as Pages Equation in time, the equation comes back to
+  the editor and Pages' Insert Equation dialog can stay open. The LaTeX stays on the clipboard until
+  Pages has handled it. Choose Cancel in that dialog, then try again.
+- If Pages is too busy to answer the Insert button of that dialog, the app waits up to about 13 s,
   then cancels Pages' Insert Equation dialog and shows "The equation may not be in the
   document". Pages can still put the native equation in after that. Look at the text before
   you close the editor again: if the equation is there, close the editor with the equation

@@ -1,0 +1,46 @@
+import CoreGraphics
+import Foundation
+@testable import PagesBridge
+
+/// A keyboard for one test: `LiveSystem.$testInput.withValue(FakeInput()) { ... }`. The test sends
+/// key events to the taps and sees what was posted. Without it, a test has a keyboard that does
+/// nothing.
+@MainActor
+final class FakeInput: SystemInput {
+    final class Tap: EventTap, @unchecked Sendable {
+        let handle: Handler
+        private(set) var isUp = true
+        private(set) var enables = 0
+        init(_ handle: @escaping Handler) { self.handle = handle }
+        func enable() { enables += 1 }
+        func stop() { isUp = false }
+        /// False: the tap dropped the event.
+        func passes(_ type: CGEventType, _ event: CGEvent) -> Bool { handle(type, event) != nil }
+    }
+
+    private(set) var taps: [Tap] = []
+    private(set) var posted: [(event: CGEvent, pid: pid_t?)] = []
+    /// Gets each posted event, as macOS sends it on.
+    var onPost: ((CGEvent) -> Void)?
+    private var hotKeys: Set<[UInt32]> = []
+
+    nonisolated func startTap(_ handle: @escaping EventTap.Handler) -> (any EventTap)? {
+        let tap = Tap(handle)
+        MainActor.assumeIsolated { taps.append(tap) }
+        return tap
+    }
+
+    nonisolated func post(_ event: CGEvent, to pid: pid_t?) {
+        nonisolated(unsafe) let event = event
+        MainActor.assumeIsolated {
+            posted.append((event, pid))
+            onPost?(event)
+        }
+    }
+
+    /// As macOS: the same keys a second time are refused.
+    func registerHotKey(_ keyCode: UInt32, modifiers: UInt32, id: UInt32) throws -> @MainActor () -> Void {
+        guard hotKeys.insert([keyCode, modifiers]).inserted else { throw PagesBridgeError.hotKeyRegistration(-9878) }
+        return { self.hotKeys.remove([keyCode, modifiers]) }
+    }
+}

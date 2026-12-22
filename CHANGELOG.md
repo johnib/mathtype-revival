@@ -69,6 +69,40 @@ sends the kept reports.
 - On a small screen, the Define dialogs keep clear of the editor's toolbar when there is room.
 - Cmd+E in Pages: the key hold, the open, the Update and Insert as Pages Equation are more
   reliable when Pages is slow, loses the front, or is relaunched.
+- File > Update (Cmd+S) works with Fast Insert on. It stopped with MTR-305 before.
+- Keys typed during File > Update go into the editor, also with Fast Insert off. They went into
+  Pages, and the next Cmd+W could add a second equation.
+- When you switch to another app during File > Update, that app keeps the front and the keyboard.
+  Before, the editor could take them back at the end of the Update.
+- When you leave Pages at the start of an insert, the app does not say that Pages has no insertion
+  point (MTR-206), and its message waits until you come back to Pages.
+- When another program, such as a clipboard manager, writes to the clipboard during an insert, the
+  app asks Pages again and does not add a second equation. If that program writes each time, the
+  app stops with a message (MTR-307).
+- When Pages is blocked during an insert, it does not paste your old clipboard text when it answers
+  again. Your clipboard comes back after Pages has handled the paste. The same for Insert as
+  Pages Equation: its LaTeX goes into Pages' equation dialog. One exception: you quit the app
+  while Pages is blocked for more than 5 seconds.
+- The app looks at the selection in Pages again before it replaces an equation. It could delete your
+  own text when you clicked elsewhere in Pages while the editor was open on an equation
+  selected as text, or when Pages stalled or lost the front and you closed the editor again.
+- A click in Pages during an insert stops the insert with a message (MTR-308 or MTR-403). Before,
+  the app could delete a letter of yours, or set the baseline of your text and not of the equation.
+- After an insert that Pages did not answer, the next close sends nothing until Pages has handled the
+  first one. If it does not find the first equation then, it says so (MTR-404) and does not add a
+  second one.
+- Keys that you type during an insert that fails do not replace your selected text or the equation.
+- Your clipboard comes back also when you click or switch to another app while Pages is blocked,
+  and when you quit the app in that time. A copy that you make in that time stays.
+- An equation alone in the document can be changed or removed. The app deleted the old one and
+  stopped with MTR-301 before.
+- After File > Update you can click the new equation: the next close replaces it. The same for an
+  equation that you opened from a text selection and then clicked.
+- When you click elsewhere in Pages while the editor is open, the close takes less than a second to see
+  that, not 8 seconds.
+- Keys that you type during an insert do not go to another app when you switch to it just then.
+- Insert as Pages Equation, right after an insert that Pages did not answer (MTR-302), keeps your
+  clipboard.
 - Status bar shows one Color area; alerts carry the app icon; dialog controls fit.
 
 ## [0.1.0] - 2026-12-21

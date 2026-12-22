@@ -31,6 +31,16 @@ public enum Activation {
         }
     }
 
+    /// Makes our app the active one, in one step. After a File > Update macOS ignores
+    /// `NSApp.activate()` (see `activateSelf`), and its second step 0.15 s later could take the
+    /// front from an app that the user switched to in that time (#195).
+    public static func takeFront() {
+        guard AXIsProcessTrusted() else { return }
+        let r = AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()),
+                                             kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        if r != .success { Diag.log(.app, .error, "AXFrontmost failed: AXError \(r.rawValue)") }
+    }
+
     /// Hands activation to `app` (we are active): yield, then ask it to activate.
     public static func yieldAndActivate(_ app: NSRunningApplication, allWindows: Bool = false) {
         NSApp.yieldActivation(to: app)

@@ -51,7 +51,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var onShortcut: (() -> Void)?
     public var onUndo: (() -> Void)?
     /// Edit > Paste reads here (the editor sets the host's copy pasteboard).
-    public var pasteboard: NSPasteboard = .general
+    public var pasteboard: NSPasteboard = UserClipboard.pasteboard
     /// What `pasted` last read, and from which pasteboard change.
     var pasteCache: PasteCache?
 
