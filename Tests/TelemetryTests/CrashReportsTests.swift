@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
+import MetricKit
 import Testing
 @testable import Diagnostics
 @testable import Telemetry
@@ -71,9 +72,12 @@ private func events() throws -> [(TelemetryEvent, [TelemetryAttribute: Telemetry
 @Test func payloadsAreKeptLocallyAndNothingIsSentWithoutConsent() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-metrickit-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
-    let data = try fixture()
+    let text = String(decoding: try fixture(), as: UTF8.self)
     Telemetry.$sinkOverride.withValue(NoopSink()) {
-        for _ in 0..<(CrashReports.keepLimit + 3) { CrashReports.handle(payloadJSON: data, folder: folder, ourImages: ours) }
+        for n in 0..<(CrashReports.keepLimit + 3) {
+            let payload = text.replacingOccurrences(of: "\"pid\": 4242", with: "\"pid\": \(n)") // not the same crash
+            CrashReports.handle(payloadJSON: Data(payload.utf8), folder: folder, ourImages: ours)
+        }
     }
     let kept = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
     #expect(kept.count == CrashReports.keepLimit)
@@ -145,4 +149,57 @@ private final class Spy: TelemetrySink, @unchecked Sendable {
         #expect(!text.contains(secret), "\(secret) went into the summary")
     }
     #expect(CrashReports.summaries(folder: folder.appending(path: "none")).isEmpty)
+}
+
+/// #509: macOS 27 gives a `DiagnosticReport`, whose JSON has other keys than the payload before it.
+/// The app keeps that JSON, and Copy Diagnostics must read it: the crash with its time and version,
+/// and nothing of its messages, paths, names, pid or region.
+@Test func aCrashReportOfMacOS27HasASummary() throws {
+    guard #available(macOS 27.0, *) else { return }
+    let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-mk27-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let json = String(decoding: try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appending(path: "Fixtures/diagnostic-report-crash.json")), as: UTF8.self)
+    func report(_ s: String) throws -> DiagnosticReport { try JSONDecoder().decode(DiagnosticReport.self, from: Data(s.utf8)) }
+    let sink = Spy()
+    try Telemetry.$sinkOverride.withValue(sink) {
+        CrashReports.handle(report: try report(json), folder: folder, ourImages: ours)
+    }
+    Telemetry.flush()
+    #expect(sink.all.map(\.event) == [.crash])
+    // The app was opened again an hour after the crash, and got the report then: the time of the crash.
+    let kept = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+    try FileManager.default.moveItem(at: kept, to: folder.appending(path: "1797955200000-aaaaaaaa.json"))
+    #expect(CrashReports.summaries(folder: folder, ourImages: ours)
+            == ["2026-12-22 15:00 UTC: crash, exception type 6, code 0, signal 6, app 0.2.0, 2 frames of ours"])
+
+    // A hang; and a report with no usable time (2001): the time when it came is shown.
+    let hang = json.replacingOccurrences(of: "\"crashDiagnostic\": {", with: "\"hangDiagnostic\": {\"hangDuration\": {\"value\": 2.5, \"unit\": \"s\"},")
+        .replacingOccurrences(of: "819644400", with: "0")
+    Telemetry.$sinkOverride.withValue(NoopSink()) {
+        try! CrashReports.handle(report: report(hang), folder: folder, ourImages: ours)
+    }
+    let lines = CrashReports.summaries(folder: folder, ourImages: ours)
+    #expect(lines.filter { $0.hasSuffix("UTC: hang, 2500 ms, app 0.2.0, 2 frames of ours") && !$0.hasPrefix("2001") }.count == 1, "\(lines)")
+
+    // PRIVACY.md: crash and hang reports only. Others do not take their place.
+    let second = "{\"value\": 1, \"unit\": \"s\"}"
+    let cpu = json.replacingOccurrences(of: "\"crashDiagnostic\": {", with:
+        "\"cpuExceptionDiagnostic\": {\"totalCPUTime\": \(second), \"totalSampledTime\": \(second),")
+    CrashReports.handle(report: try report(cpu), folder: folder, ourImages: ours)
+    #expect(CrashReports.summaries(folder: folder, ourImages: ours).count == 2)
+}
+
+/// MetricKit does not say that it gives a report one time only: the same one again is not kept
+/// or recorded again.
+@Test func theSameReportAgainIsNotRecordedAgain() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-again-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let sink = Spy()
+    try Telemetry.$sinkOverride.withValue(sink) {
+        for _ in 0..<2 { CrashReports.handle(payloadJSON: try fixture(), folder: folder, ourImages: ours) }
+    }
+    Telemetry.flush()
+    #expect(sink.all.filter { $0.event == .crash }.count == 1)
+    #expect(CrashReports.summaries(folder: folder, ourImages: ours).count == 1)
 }

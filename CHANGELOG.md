@@ -55,6 +55,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   a bold v with an arrow is `\vec{\mathbf{v}}`. Bold digits and small Greek letters are bold.
 - Copy as LaTeX gives no LaTeX error for a row that starts with `[` or `*`, for a degree sign or a prime after a
   superscript, and for a `]` in the index of a root or in the label under an arrow.
+- Copy Diagnostics and Report a Bug show the crashes and hangs of the app on macOS 27, with their time and version.
+  They do not take a short user name out of the middle of other words.
 
 ## [0.2.1] - 2026-12-22
 

@@ -27,7 +27,9 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
     #expect(text.contains("Telemetry: off"))
     #expect(text.contains("Key hold (event tap): not used yet"))
     #expect(text.contains("Session ID: none") && text.contains("Install ID: none"))
-    #expect(text.contains("### MetricKit reports (0)") && text.contains("none kept"))
+    #expect(text.contains("### Crash and hang reports from macOS (0)"))
+    #expect(text.contains("none: macOS (MetricKit) gave the app no report. After a crash it comes at the next launch or later."))
+    #expect(text.contains("~/Library/Logs/DiagnosticReports"))
     #expect(text.hasPrefix("## \(AppInfo.name) diagnostics"))
 }
 
@@ -183,8 +185,21 @@ final class FakeSupportEnv: SupportEnvironment {
     #expect(text.contains("Session ID: 6F9619FF-8B86-D011-B42D-00C04FC964FF"))
     #expect(text.contains("Install ID: 0E984725-C51C-4BF4-9960-E1C80E27ABA0"))
     #expect(text.contains("Key hold (event tap): ready"))
-    #expect(text.contains("### MetricKit reports (1)") && text.contains("hang, 2500 ms"))
+    #expect(text.contains("### Crash and hang reports from macOS (1)") && text.contains("hang, 2500 ms"))
     #expect(!text.contains("FAKEVALUEFORTEST"), "an ingest key header in a log line is redacted")
+}
+
+/// #509: a short user or host name is also a part of other words. Only the whole word is the name.
+@Test(.noVisibleWindows) func aShortUserNameIsNotTakenOutOfOtherWords() {
+    let r = Redactor(home: "/Users/tim", user: "tim", host: "mac")
+    #expect(r.redact("time, sentiment, tim, tim_x /Users/tim/a file:///Volumes/tim/b")
+            == "time, sentiment, <user>, <user>_x ~/a file:///Volumes/<user>/b")
+    #expect(r.redact("macOS on mac, mac.local") == "macOS on <host>, <host>.local")
+    // A name in letters that are not ASCII, and one with characters that a regular expression reads.
+    #expect(Redactor(home: "", user: "\u{5D3}\u{5DF}", host: "").redact("\u{5D3}\u{5DF} a\u{5D3}\u{5DF}") == "<user> a\u{5D3}\u{5DF}")
+    #expect(Redactor(home: "", user: "a.b", host: "").redact("a.b axb") == "<user> axb")
+    // A long name is taken out in each place, also joined to other letters.
+    #expect(Redactor(home: "", user: "someone", host: "").redact("someones-mac") == "<user>s-mac")
 }
 
 /// The redactor keeps a UUID but still takes out a long key-like run.

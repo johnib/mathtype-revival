@@ -385,9 +385,10 @@ Help (in the editor's menu bar and in the menu-bar icon's menu, also with the ed
 |---|---|
 | MathType Revival Help | Shows this guide in a window. It ships inside the app and works offline; "This guide online" at the top opens the web page. |
 | Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. |
-| Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state, the last 20 flows and the last 10 errors (with their MTR-### references) from the diagnostics file in `~/Library/Logs/MathType Revival/`, and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
+| Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state, the crash and hang reports that macOS gave the app (time, version and numbers), the last 20 flows and the last 10 errors (with their MTR-### references) from the diagnostics file in `~/Library/Logs/MathType Revival/`, and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
 | Version 0.2.1 | Only in the menu-bar icon's menu: the version that runs. Click it to copy the text. A build that is not a release also shows its commit, for example `Version 0.2.1 (dev 72f6a48)`. About shows the same text. |
 
 The app's log: Console app, filter `subsystem:dev.barazany.mathtyperevival`, or in Terminal
-`log stream --predicate 'subsystem == "dev.barazany.mathtyperevival"'`. Crash reports are in
+`log stream --predicate 'subsystem == "dev.barazany.mathtyperevival"'`. After a crash, macOS gives the
+app a report at the next launch or later; Copy Diagnostics then shows it. macOS keeps its own crash reports in
 `~/Library/Logs/DiagnosticReports/` (files that start with `MathTypeRevival`).
