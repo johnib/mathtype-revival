@@ -30,6 +30,8 @@ public struct KeyLayout: Sendable {
     private let typesDigits: Bool
     /// The characters that the layout types with no Option, for a shortcut.
     private let direct: Set<String>
+    /// The letters that Cmd has on another key than U.S.: that key, by the U.S. one.
+    private let movedKeys: [UInt16: UInt16]
 
     init(keys: [UInt16: Key], data: Data? = nil) {
         self.keys = keys
@@ -44,7 +46,18 @@ public struct KeyLayout: Sendable {
             if !digits, KeyCodes.digits.values.contains(code) { return [] }
             return latin ? [k.plain, k.shift] : [k.command, Self.latin(k, shift: true)]
         })
+        var moved: [UInt16: UInt16] = [:]
+        for (letter, us) in KeyCodes.letters where keys[us].flatMap({ Self.latinLetter($0.command) }) != letter {
+            moved[us] = keys.keys.sorted().first { Self.latinLetter(keys[$0]!.command) == letter }
+        }
+        movedKeys = moved
     }
+
+    /// The key that gives, with Cmd, the letter that the key `code` has on a U.S. keyboard. `code` itself when no
+    /// key gives it, and for a key with no letter.
+    ///
+    /// For the keys that the app sends, its hot key and the event tap: macOS has only the key code there (#529).
+    public func commandKey(_ code: UInt16) -> UInt16 { movedKeys[code] ?? code }
 
     /// U.S., from the tables below: in tests, and when macOS has no layout data.
     public static let us: KeyLayout = {
@@ -100,25 +113,38 @@ public struct KeyLayout: Sendable {
 
     /// The layout in use. U.S. until the app calls `followTheMac` at launch: a test does not depend on
     /// the layout of the Mac it runs on.
-    @MainActor public static var current: KeyLayout { testLayout ?? live?() ?? .us }
+    @MainActor public static var current: KeyLayout { testLayout ?? live?.look() ?? .us }
+    /// The same for the event tap, whose thread cannot ask macOS: as of the last look. The app looks each time
+    /// that macOS tells a change.
+    public static var lastSeen: KeyLayout { testLayout ?? liveLock.withLock { live }?.last ?? .us }
     /// For a test: the layout to use.
     @TaskLocal static var testLayout: KeyLayout?
-    @MainActor private static var live: (() -> KeyLayout?)?
+    private static let liveLock = NSLock()
+    nonisolated(unsafe) private static var live: LayoutFollower?
 
     @MainActor public static func followTheMac() {
-        var last: (data: Data, layout: KeyLayout)?
-        live = {
-            guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-                  let data = data(of: source) else { return nil }
-            if let last, last.data == data { return last.layout }
-            let layout = KeyLayout(data: data)
-            last = (data, layout)
-            return layout
-        }
+        let follower = LayoutFollower(read: {
+            TISCopyCurrentKeyboardLayoutInputSource().flatMap { data(of: $0.takeRetainedValue()) }
+        }, onChange: { onChange?() })
+        liveLock.withLock { live = follower }
+        _ = follower.look()
+        // At once: with Pages in front our app is not the active one, and such an app can get it later.
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(), nil, { _, _, _, _, _ in
+            MainActor.assumeIsolated { _ = KeyLayout.current }
+        }, kTISNotifySelectedKeyboardInputSourceChanged, nil, .deliverImmediately)
     }
 
-    /// What a key types, nil for a key that is the same on each layout.
-    public func character(_ code: UInt16, shift: Bool) -> String? { keys[code].map { shift ? $0.shift : $0.plain } }
+    /// Called at each change of the layout in use, before the event tap knows of it.
+    @MainActor public static var onChange: (@MainActor () -> Void)?
+
+    /// The key that types `text`, with Shift or without: `code` if it does. nil: no key does.
+    public func key(thatTypes text: String, shift: Bool, first code: UInt16) -> UInt16? {
+        func types(_ k: Key?) -> Bool { k.map { shift ? $0.shift : $0.plain } == text }
+        return types(keys[code]) ? code : keys.keys.sorted().first { types(keys[$0]) }
+    }
+
+    /// What the key `code` types on a U.S. keyboard; nil for an arrow, Delete or an F key.
+    public static func us(_ code: UInt16, shift: Bool) -> String? { us.keys[code].map { shift ? $0.shift : $0.plain } }
 
     // MARK: What a key means in a shortcut
 
@@ -187,5 +213,35 @@ public struct KeyLayout: Sendable {
     private static func latin(_ k: Key, shift: Bool) -> String {
         guard shift else { return k.command }
         return k.commandShift != k.command ? k.commandShift : usShift[k.command] ?? k.command
+    }
+}
+
+/// The layout that `read` gives. A change is seen at the next look.
+final class LayoutFollower: @unchecked Sendable {
+    private let read: @MainActor () -> Data?
+    private let onChange: @MainActor () -> Void
+    @MainActor private var now: KeyLayout?
+    private let lock = NSLock()
+    private var seen: KeyLayout?
+    /// As of the last look, for any thread.
+    var last: KeyLayout? { lock.withLock { seen } }
+
+    init(read: @escaping @MainActor () -> Data?, onChange: @escaping @MainActor () -> Void) {
+        self.read = read
+        self.onChange = onChange
+    }
+
+    /// The layout now. No data: U.S.
+    @MainActor func look() -> KeyLayout {
+        let data = read()
+        if let now, now.data == data { return now }
+        let isFirst = now == nil
+        let layout = data.map(KeyLayout.init(data:)) ?? .us
+        now = layout
+        // The hot key first: the tap lets a press of its key go on only when it is there.
+        if !isFirst { onChange() }
+        // `onChange` can have seen a later one.
+        if now?.data == layout.data { lock.withLock { seen = layout } }
+        return layout
     }
 }

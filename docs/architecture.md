@@ -97,6 +97,12 @@ replaces or pastes, and each Baseline Shift step, needs a proof from the same co
   no tap, the button state at each look counts. With a button down, Pages keeps the keys for later or
   throws them away: a commit starts only with no button down.
 
+The keys follow the keyboard layout in use, and `KeyLayout` is the one place that knows it. macOS has only
+key codes for a sent key, the hot key and the event tap, so each of them asks it for the key of a letter
+(`commandKey`). When the layout changes, the hot key goes to its new key first, and then the tap knows of
+the change. The old hot key stays until no commit runs. A key with Control has its own string where the
+layout cannot type the letter (Hebrew).
+
 A commit sends its first key only when Pages has handled the keys of the commit before it. There is no
 fixed pause between its keys. One comes after the last key: nothing shows that Pages has handled that
 one, and the keys that the user typed come next.

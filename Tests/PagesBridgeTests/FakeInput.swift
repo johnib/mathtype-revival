@@ -24,6 +24,10 @@ final class FakeInput: SystemInput {
     /// Gets each posted event, as macOS sends it on. nil: it goes through the taps, and no further.
     var onPost: ((CGEvent) -> Void)?
     private var hotKeys: Set<[UInt32]> = []
+    /// The key codes in the order in which the hot key came on them, and went off (negative).
+    private(set) var hotKeyLog: [Int] = []
+    /// Another app has this hot key.
+    var takenHotKey: UInt32?
     var mouseState = MouseState()
     nonisolated func mouse() -> MouseState { MainActor.assumeIsolated { mouseState } }
 
@@ -56,7 +60,11 @@ final class FakeInput: SystemInput {
 
     /// As macOS: the same keys a second time are refused.
     func registerHotKey(_ keyCode: UInt32, modifiers: UInt32, id: UInt32) throws -> @MainActor () -> Void {
-        guard hotKeys.insert([keyCode, modifiers]).inserted else { throw PagesBridgeError.hotKeyRegistration(-9878) }
-        return { self.hotKeys.remove([keyCode, modifiers]) }
+        guard keyCode != takenHotKey, hotKeys.insert([keyCode, modifiers]).inserted else { throw PagesBridgeError.hotKeyRegistration(-9878) }
+        hotKeyLog.append(Int(keyCode))
+        return {
+            self.hotKeys.remove([keyCode, modifiers])
+            self.hotKeyLog.append(-Int(keyCode))
+        }
     }
 }
