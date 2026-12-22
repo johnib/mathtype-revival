@@ -31,6 +31,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   there, also after a change of the layout. On a French one, a Cmd+A that you press during an Update goes to the
   editor, and a Cmd+Q does not quit the app after it.
 - A capital letter that a text expander types during an insert stays a capital letter.
+- A two-key shortcut (Cmd+T, then N) works directly after Cmd+E in Pages and during an Update. Its second key was
+  lost.
 - Undo of a paste into an empty editor also takes back the sizes, styles and spacing of the pasted equation.
 - Change Matrix keeps the alignment of each column and row when you do not choose another one, and changes nothing
   when you change nothing. One use of the Matrix dialog is one Undo step.
