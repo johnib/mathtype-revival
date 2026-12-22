@@ -356,7 +356,7 @@ public final class PagesHost: EquationHost {
         try await settleCopies()
         try refuseIfPagesShowsADialog()
         clipboard.keepNewCopy()
-        EquationClipboard.write(pdf, to: pasteboard)
+        EquationClipboard.write(pdf, to: pasteboard, marks: ClipboardMarks.temporary)
         clipboard.wroteEquation()
         pastedPDF = pdf.data
         try sendToPages(.paste)

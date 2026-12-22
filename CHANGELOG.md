@@ -57,6 +57,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Keys that you type during an insert do not go to another app when you switch to it just then.
 - Insert as Pages Equation, right after an insert that Pages did not answer (MTR-302), keeps your
   clipboard.
+- A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
+  marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 
 ### Known limits
 

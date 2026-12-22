@@ -62,6 +62,11 @@ the paste, or quits. Until then the equation is on the clipboard. If you copy so
 your new copy stays. If you quit the app in that time, it waits for Pages for 5 seconds, then it puts your
 clipboard back.
 
+Other programs can read the clipboard. The app marks the equation that it puts there for an insert as
+temporary, so that a clipboard manager can ignore it. What you had on the clipboard comes back as it was,
+with the marks that it had. When the app looks at the selection in Pages, Pages itself writes the
+copy, and the app cannot mark it: a clipboard manager can record that copy.
+
 ## What the app keeps on your Mac
 
 | What | Where |
