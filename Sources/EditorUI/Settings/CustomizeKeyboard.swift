@@ -34,15 +34,39 @@ extension EditorSettings {
 }
 
 /// Records the keys pressed while it has the focus: up to two strokes (a prefix, then a key), as the
-/// key table writes them (#507). Delete clears it.
+/// key table writes them (#507). Delete clears it, and Tab leaves it.
 @MainActor
 public final class ShortcutField: NSView {
-    public private(set) var strokes: [KeyStroke] = [] { didSet { needsDisplay = true; onChange?() } }
+    public private(set) var strokes: [KeyStroke] = [] {
+        didSet {
+            needsDisplay = true
+            onChange?()
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
     public var onChange: (() -> Void)?
     /// The editor's key table.
     var table: () -> KeyBindingTable = { .standard }
     /// The keys behind `strokes`.
     private var inputs: [KeyInput] = []
+    static let placeholder = "Press the new keys"
+
+    public override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.textField)
+        setAccessibilityPlaceholderValue(Self.placeholder)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    // MARK: Accessibility (#570)
+
+    /// The keys as words: "Command T, N".
+    public override func accessibilityValue() -> Any? { strokes.map(\.spoken).joined(separator: ", ") }
+    public override func isAccessibilityFocused() -> Bool { window?.firstResponder === self }
+    public override func setAccessibilityFocused(_ focused: Bool) { if focused { window?.makeFirstResponder(self) } }
 
     public override var acceptsFirstResponder: Bool { true }
 
@@ -52,6 +76,11 @@ public final class ShortcutField: NSView {
     }
 
     public override func keyDown(with event: NSEvent) {
+        // Tab and Shift+Tab leave the field, as in each dialog (#581). Reset Selection brings a shortcut with Tab back.
+        if event.keyCode == KeyCodes.tab, event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
+            if event.modifierFlags.contains(.shift) { window?.selectKeyView(preceding: self) } else { window?.selectKeyView(following: self) }
+            return
+        }
         if event.keyCode == 51 /* Delete */, event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             set([])
             return
@@ -68,16 +97,30 @@ public final class ShortcutField: NSView {
 
     public override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
 
+    // The focus ring (#580): AppKit draws it around this shape while the field has the keyboard.
+    public override var focusRingMaskBounds: NSRect { bounds }
+    public override func drawFocusRingMask() { bounds.fill() }
+
     public override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
         bounds.fill()
         NSColor.separatorColor.setStroke()
         NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
-        let text = strokes.isEmpty ? "Press the new keys" : PaletteShortcuts.format(strokes)
+        let text = strokes.isEmpty ? Self.placeholder : PaletteShortcuts.format(strokes)
         NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 12),
             .foregroundColor: strokes.isEmpty ? NSColor.secondaryLabelColor : NSColor.labelColor,
         ]).draw(at: NSPoint(x: 6, y: 4))
+    }
+}
+
+private extension KeyStroke {
+    /// "Control Shift Left Arrow".
+    var spoken: String {
+        let names: [(Modifiers, String)] = [(.control, "Control"), (.option, "Option"), (.shift, "Shift"), (.command, "Command")]
+        let arrows = ["←": "Left Arrow", "→": "Right Arrow", "↑": "Up Arrow", "↓": "Down Arrow"]
+        let name = KeyStroke([], key).description
+        return (names.filter { modifiers.contains($0.0) }.map(\.1) + [arrows[name] ?? name]).joined(separator: " ")
     }
 }
 
@@ -107,6 +150,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         let content = panel.contentView!
         categoryPopup.addItems(withTitles: KeyboardCommands.categories.filter { c in entries.contains { $0.category == c } })
         categoryPopup.frame = NSRect(x: 20, y: top - 26, width: 240, height: 24)
+        categoryPopup.setAccessibilityName("Category")
         categoryPopup.target = self
         categoryPopup.action = #selector(categoryChanged(_:))
         content.addSubview(categoryPopup)
@@ -114,6 +158,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         column.width = 220
         table.addTableColumn(column)
         table.headerView = nil
+        table.setAccessibilityName("Commands")
         table.dataSource = self
         table.delegate = self
         let scroll = NSScrollView(frame: NSRect(x: 20, y: top - 296, width: 240, height: 262))
@@ -126,24 +171,26 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         content.addSubview(descriptionLabel)
         _ = label("Current keys:", frame: NSRect(x: x, y: top - 82, width: 264, height: 18))
         currentKeysPopup.frame = NSRect(x: x, y: top - 108, width: 170, height: 24)
+        currentKeysPopup.setAccessibilityName("Current keys:")
         content.addSubview(currentKeysPopup)
         let remove = NSButton(title: "Remove", target: self, action: #selector(removePressed(_:)))
         remove.frame = NSRect(x: x + 176, y: top - 110, width: 88, height: 30)
         content.addSubview(remove)
         _ = label("Enter new shortcut key(s):", frame: NSRect(x: x, y: top - 140, width: 264, height: 18))
         shortcutField.frame = NSRect(x: x, y: top - 166, width: 170, height: 24)
+        shortcutField.setAccessibilityName("Enter new shortcut key(s):")
         shortcutField.table = { [settings] in settings.keyTable }
         shortcutField.onChange = { [weak self] in self?.updateAssignedTo() }
         content.addSubview(shortcutField)
         let assign = NSButton(title: "Assign", target: self, action: #selector(assignPressed(_:)))
         assign.frame = NSRect(x: x + 176, y: top - 168, width: 88, height: 30)
         content.addSubview(assign)
-        assignedToLabel.maximumNumberOfLines = 2
+        assignedToLabel.maximumNumberOfLines = 3
         assignedToLabel.lineBreakMode = .byWordWrapping
-        assignedToLabel.frame = NSRect(x: x, y: top - 202, width: 264, height: 32)
+        assignedToLabel.frame = NSRect(x: x, y: top - 218, width: 264, height: 48)
         content.addSubview(assignedToLabel)
         let reset = NSButton(title: "Reset Selection", target: self, action: #selector(resetPressed(_:)))
-        reset.frame = NSRect(x: x - 4, y: top - 232, width: 150, height: 30)
+        reset.frame = NSRect(x: x - 4, y: top - 248, width: 150, height: 30)
         content.addSubview(reset)
         showCategory()
     }
@@ -199,6 +246,16 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     /// What the entered keys do now.
     private var use: KeyUse? { settings.keyTable.use(of: shortcutField.strokes, menu: menu) }
 
+    /// What `key` starts now, with one shortcut as an example. Nil: it is not a first key.
+    private func firstKeyUse(_ key: KeyStroke) -> String? {
+        let table = settings.keyTable
+        if let example = table.bindings.first(where: { $0.sequence.count > 1 && $0.sequence[0] == key }) {
+            return "\(describe(.prefix)), such as \(PaletteShortcuts.format(example.sequence))"
+        }
+        if key == table.greekPrefix { return describe(.greekPrefix) }
+        return table.oneShots[key].map { describe(.oneShot($0)) }
+    }
+
     private func describe(_ use: KeyUse) -> String {
         switch use {
         case .command(.greekCharacter(let c)): "Greek letter \(c)"
@@ -220,7 +277,21 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
 
     /// Assign: the entered keys to the selected command (kept at once).
     public func assign() {
-        guard let c = selectedCommand, !shortcutField.strokes.isEmpty else { NSSound.beep(); return }
+        guard let c = selectedCommand, let first = shortcutField.strokes.first else { NSSound.beep(); return }
+        // A key such as a letter types (#567). Shift+Space can go back to Zero space, which has it in the standard table.
+        guard first.canStartShortcut || KeyCustomization.owner(of: shortcutField.strokes, in: .standard) == c else {
+            NSSound.beep()
+            assignedToLabel.textColor = .systemRed
+            assignedToLabel.stringValue = "\(first) cannot be the first key. Use a key with ⌘ or ⌃, or a function key."
+            return
+        }
+        // Alone it would stop each two-key shortcut that starts with it (#577).
+        if shortcutField.strokes.count == 1, let other = firstKeyUse(first) {
+            NSSound.beep()
+            assignedToLabel.textColor = .systemRed
+            assignedToLabel.stringValue = "\(first) is \(other). Use a different key."
+            return
+        }
         // The editor would never get these keys (#507).
         if let use, use.blocksAssign {
             NSSound.beep()
@@ -249,13 +320,24 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         refresh()
     }
 
-    /// Reset Selection: the selected command's standard keys.
+    /// Reset Selection: the selected command's standard keys. The dialog says which other commands lost or got a key.
     public func resetSelection() {
         guard let c = selectedCommand else { return }
+        let before = settings.keyTable.bindings
         var k = settings.keyCustomization
         k.reset(c)
         settings.setKeyCustomization(k)
         refresh()
+        let after = settings.keyTable.bindings
+        func changes(_ a: [KeyBinding], _ b: [KeyBinding], _ text: (_ keys: String, _ name: String) -> String) -> [String] {
+            a.filter { $0.command != c && !b.contains($0) }
+                .map { text(PaletteShortcuts.format($0.sequence), describe(.command($0.command))) }
+        }
+        let changed = changes(before, after) { "\($0) was taken from \($1)." } + changes(after, before) { "\($1) has \($0) again." }
+        if !changed.isEmpty {
+            assignedToLabel.textColor = .labelColor
+            assignedToLabel.stringValue = changed.joined(separator: " ")
+        }
     }
 
     @objc func assignPressed(_ sender: Any?) { assign() }

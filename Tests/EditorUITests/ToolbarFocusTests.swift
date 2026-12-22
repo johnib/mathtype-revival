@@ -39,7 +39,7 @@ private func editor(_ name: String = #function) throws -> (EditorWindowControlle
 }
 
 @MainActor
-private func text(_ c: EditorWindowController) -> String? { c.equationView.accessibilityValue() as? String }
+private func text(_ c: EditorWindowController) -> String? { c.equationView.state.equation.linearText }
 
 @Suite(.noVisibleWindows, .ownDefaults) struct ToolbarFocusTests {}
 

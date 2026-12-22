@@ -178,6 +178,7 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
             table.addTableColumn(col)
         }
         table.headerView = nil
+        table.setAccessibilityName("Colors")
         table.dataSource = self
         table.delegate = self
         let scroll = NSScrollView(frame: NSRect(x: 20, y: top - 220, width: 220, height: 220))
@@ -277,7 +278,10 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let c = colors[row]
         switch tableColumn?.identifier.rawValue {
-        case "check": return NSTextField(labelWithString: c.color == defaultColor ? "✓" : "")
+        case "check":
+            let check = NSTextField(labelWithString: c.color == defaultColor ? "✓" : "")
+            if c.color == defaultColor { check.setAccessibilityName("Default color") }
+            return check
         case "swatch":
             let v = NSView()
             v.wantsLayer = true
@@ -297,14 +301,37 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
         field.frame = NSRect(x: 0, y: 34, width: 200, height: 22)
         let well = NSColorWell(frame: NSRect(x: 0, y: 0, width: 60, height: 28))
         well.color = NSColor(cgColor: Renderer.cgColor(start.color)) ?? .black
+        field.setAccessibilityName("Name")
+        well.setAccessibilityName("Color")
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 56))
         box.addSubview(field)
         box.addSubview(well)
         alert.accessoryView = box
         alert.window.initialFirstResponder = field
+        defer { ColorsPanel.close(for: box) }
         guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
         return MenuColor(name: name.isEmpty ? start.name : name, color: ColorMenu.rgb(well.color))
+    }
+}
+
+/// The Colors panel of macOS. A click on a color well opens it, and it stays open without the dialog of the well: each
+/// dialog with a well closes it (#248, #574).
+@MainActor
+enum ColorsPanel {
+    /// The user opened it at least once. Tests replace this and `hide`: they do not show the panel.
+    static var exists: () -> Bool = { NSColorPanel.sharedColorPanelExists }
+    static var hide: ([NSColorWell]) -> Void = { wells in
+        wells.forEach { $0.deactivate() }
+        NSColorPanel.shared.orderOut(nil)
+    }
+
+    /// The dialog that shows `view` closes.
+    static func close(for view: NSView?) {
+        func wells(_ v: NSView) -> [NSColorWell] { (v as? NSColorWell).map { [$0] } ?? v.subviews.flatMap(wells) }
+        let all = view.map(wells) ?? []
+        // Not if the user did not open the panel: `hide` makes it (13 to 49 MB).
+        if !all.isEmpty, exists() { hide(all) }
     }
 }
 
@@ -329,11 +356,13 @@ public final class OtherColorDialog: NSObject {
         super.init()
         let c = start ?? .black
         well.color = NSColor(cgColor: Renderer.cgColor(c)) ?? .black
+        well.setAccessibilityName("Color")
         well.target = self
         well.action = #selector(wellChanged(_:))
         hexField.stringValue = c.hex
         hexField.placeholderString = "#RRGGBB"
         hexField.setAccessibilityIdentifier("color.hex")
+        hexField.setAccessibilityName("Color as #RRGGBB")
         hexField.frame = NSRect(x: 70, y: 3, width: 100, height: 22)
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 180, height: 28))
         box.addSubview(well)
@@ -360,11 +389,7 @@ public final class OtherColorDialog: NSObject {
         current = d
         defer {
             current = nil
-            // Not if the user did not open the panel: each of these calls makes it (13 to 49 MB).
-            if NSColorPanel.sharedColorPanelExists {
-                d.well.deactivate()
-                NSColorPanel.shared.orderOut(nil)
-            }
+            ColorsPanel.close(for: d.well)
         }
         guard Presentation.presenter.runModal(d.alert) == .alertFirstButtonReturn else { return nil }
         return d.color

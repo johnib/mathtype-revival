@@ -92,7 +92,10 @@ private func press(_ events: [NSEvent], in d: CustomizeKeyboardDialog) -> String
     let d = CustomizeKeyboardDialog(settings: fresh())
     d.show(on: nil)
     for b in KeyBindingTable.standard.bindings {
-        let text = press(b.sequence.map(Keys.event(for:)), in: d)
+        // Tab leaves the field (#581), so the keys with Tab go in directly.
+        let hasTab = b.sequence.contains { $0.key == .code(KeyCodes.tab) }
+        if hasTab { d.enterShortcut(b.sequence) }
+        let text = hasTab ? d.assignedToLabel.stringValue : press(b.sequence.map(Keys.event(for:)), in: d)
         #expect(d.shortcutField.strokes == b.sequence, "\(PaletteShortcuts.format(b.sequence))")
         #expect(text == "Assigned to: \(d.entries.first { $0.command == b.command }!.name)", "\(PaletteShortcuts.format(b.sequence))")
     }
@@ -208,6 +211,310 @@ private func press(_ events: [NSEvent], in d: CustomizeKeyboardDialog) -> String
     let palette = try #require(PaletteCatalog.templatePalettes.first { $0.items.contains { $0.action == .command(.fraction) } })
     let popup = PalettePopup(palette: palette, shortcuts: next.shortcuts, onPick: { _ in }, onHover: { _ in })
     #expect(popup.cells.first { $0.item.action == .command(.fraction) }?.toolTip?.hasSuffix("⌘P") == true)
+}
+
+// #566: Reset Selection takes the standard keys back from the command that has them.
+
+@MainActor
+private func keys(of command: EditorCommand, in settings: EditorSettings) -> [String] {
+    settings.keyTable.bindings.filter { $0.command == command }.map { PaletteShortcuts.format($0.sequence) }
+}
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func resetSelectionTakesAStandardKeyBack() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.squareRoot)
+    d.enterShortcut([cmdF])
+    d.assign()
+    d.select(.fraction)
+    #expect(d.currentKeys.isEmpty)
+    d.resetSelection()
+    #expect(d.currentKeys == ["⌘F"])
+    #expect(d.assignedToLabel.stringValue == "⌘F was taken from Square root.")
+    #expect(keys(of: .squareRoot, in: settings) == ["⌘R"])
+    #expect(settings.keyCustomization.isEmpty)
+    // The editor uses it.
+    let c = EditorWindowController(settings: settings)
+    c.window?.makeFirstResponder(c.equationView)
+    #expect(c.equationView.performKeyEquivalent(with: Keys.letter("f", .command)))
+    #expect(c.equationView.state.equation.root.items.first?.template?.kind == .fraction)
+    // Nothing to take: no message.
+    d.resetSelection()
+    #expect(d.assignedToLabel.stringValue.isEmpty)
+}
+
+/// The command that loses its last key gets its own standard key, if that one is free.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theOtherCommandOfAResetGetsItsFreeStandardKey() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    func give(_ key: KeyStroke, to command: EditorCommand, inPlaceOf old: String? = nil) {
+        d.select(command)
+        if let old { d.selectCurrentKey(old); d.removeKey() }
+        d.enterShortcut([key])
+        d.assign()
+    }
+    give(cmdF, to: .squareRoot, inPlaceOf: "⌘R")
+    d.select(.fraction)
+    d.resetSelection()
+    #expect(keys(of: .squareRoot, in: settings) == ["⌘R"])
+    #expect(d.assignedToLabel.stringValue == "⌘F was taken from Square root. Square root has ⌘R again.")
+
+    // Somebody else has ⌘R: it stays there.
+    d.pressFactorySettings()
+    give(cmdF, to: .squareRoot, inPlaceOf: "⌘R")
+    give(.letter("r", .command), to: .superscript)
+    d.select(.fraction)
+    d.resetSelection()
+    #expect(keys(of: .fraction, in: settings) == ["⌘F"] && keys(of: .squareRoot, in: settings).isEmpty)
+    #expect(keys(of: .superscript, in: settings) == ["⌘E", "⌘R"])
+    #expect(d.assignedToLabel.stringValue == "⌘F was taken from Square root.")
+
+    // It has another key: the key that the user removed stays removed.
+    d.pressFactorySettings()
+    give(cmdF, to: .squareRoot, inPlaceOf: "⌘R")
+    give(.letter("p", .command), to: .squareRoot)
+    d.select(.fraction)
+    d.resetSelection()
+    #expect(keys(of: .squareRoot, in: settings) == ["⌘P"])
+}
+
+/// A first key that another command has alone makes the two-key shortcut dead, and the other way round.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func resetSelectionTakesTheFirstKeyOfATwoKeyShortcutBack() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    // From an older version: the dialog does not take it any more (#577).
+    var k = KeyCustomization()
+    k.assign([.letter("t", .command)], to: .squareRoot)
+    settings.setKeyCustomization(k)
+    d.select(.nthRoot)
+    d.resetSelection()
+    #expect(d.assignedToLabel.stringValue == "⌘T was taken from Square root.")
+    var m = KeySequenceMatcher(table: settings.keyTable)
+    #expect([Keys.letter("t", .command), Keys.letter("n")].map { m.feed(KeyInput($0)) } == [.pending, .command(.nthRoot)])
+
+    d.select(.fraction)
+    d.selectCurrentKey("⌘F")
+    d.removeKey()
+    d.select(.squareRoot)
+    d.enterShortcut([cmdF, .letter("x")])
+    d.assign()
+    #expect(keys(of: .squareRoot, in: settings) == ["⌘R", "⌘F, X"])
+    d.select(.fraction)
+    d.resetSelection()
+    #expect(keys(of: .squareRoot, in: settings) == ["⌘R"] && keys(of: .fraction, in: settings) == ["⌘F"])
+}
+
+/// A reset gives back what the command took: the dialog says so too.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func resetSelectionSaysWhichKeyGoesBack() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.squareRoot)
+    d.enterShortcut([cmdF])
+    d.assign()
+    d.resetSelection()
+    #expect(d.assignedToLabel.stringValue == "Full-size fraction has ⌘F again.")
+    #expect(settings.keyCustomization.isEmpty)
+}
+
+// #567: the first key of a shortcut does not type a character.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aFirstKeyThatTypesIsNotAssigned() throws {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.fraction)
+    let refused: [([NSEvent], String)] = [
+        ([Keys.letter("a")], "A"), ([Keys.letter("a", .shift)], "⇧A"), ([Keys.letter("a", .option)], "⌥A"),
+        ([Keys.digit("1")], "1"), ([Keys.punct("+")], "+"), ([Keys.space()], "Space"),
+        ([Keys.letter("a"), Keys.letter("b")], "A"), ([Keys.letter("a"), Keys.letter("b", .command)], "A"),
+        ([Keys.arrow(KeyCodes.leftArrow)], "←"), ([Keys.arrow(KeyCodes.leftArrow, .option)], "⌥←"),
+    ]
+    for (events, key) in refused {
+        _ = press(events, in: d)
+        d.assign()
+        #expect(d.assignedToLabel.stringValue == "\(key) cannot be the first key. Use a key with ⌘ or ⌃, or a function key.")
+        #expect(settings.keyCustomization.isEmpty && !d.shortcutField.strokes.isEmpty)
+    }
+    // Cmd, Control, a function key, and a plain letter as the second key work, in the dialog and in the editor.
+    let c = EditorWindowController(settings: settings), v = c.equationView
+    c.window?.makeFirstResponder(v)
+    let f1 = Keys.event(code: 122, [], chars: "\u{F704}", ignoring: "\u{F704}", extraFlags: .function)
+    let f5 = Keys.function(KeyCodes.f5, .shift)
+    for (events, key) in [([Keys.letter("p", .command)], "⌘P"), ([Keys.letter("p", .control)], "⌃P"), ([f1], "F1"), ([f5], "⇧F5"),
+                          ([Keys.letter("t", .command), Keys.letter("a")], "⌘T, A"), ([Keys.letter("y", .control), Keys.letter("a")], "⌃Y, A")] {
+        _ = press(events, in: d)
+        d.assign()
+        #expect(d.currentKeys.last == key)
+        v.state = EditorState()
+        for e in events where !v.performKeyEquivalent(with: e) { v.keyDown(with: e) }
+        #expect(v.state.equation.root.items.first?.template?.kind == .fraction, "\(key)")
+    }
+}
+
+/// Shift+Space is a standard key with no Cmd: its own command can get it back, no other one.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aStandardKeyWithNoCmdGoesBackToItsCommandOnly() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.zeroSpace)
+    let standard = d.currentKeys
+    d.selectCurrentKey("⇧Space")
+    d.removeKey()
+    #expect(!d.currentKeys.contains("⇧Space"))
+    d.select(.fraction)
+    _ = press([Keys.space(.shift)], in: d)
+    d.assign()
+    #expect(d.currentKeys == ["⌘F"])
+    d.select(.zeroSpace)
+    _ = press([Keys.space(.shift)], in: d)
+    d.assign()
+    #expect(Set(d.currentKeys) == Set(standard))
+}
+
+// #581: Tab and Shift+Tab go to the next and the previous control. The field recorded them, and the keyboard stayed in it.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func tabLeavesTheKeyField() throws {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings), f = d.shortcutField
+    d.show(on: nil)
+    d.panel.recalculateKeyViewLoop() // AppKit does this when the panel comes on the screen
+    let next = try #require(f.nextValidKeyView), previous = try #require(f.previousValidKeyView)
+    let backTab = Keys.event(code: KeyCodes.tab, .shift, chars: "\u{19}", ignoring: "\u{19}")
+    // Empty, with one key, and with two: what is in the field stays.
+    for keys in [[], [Keys.letter("p", .command)], [Keys.letter("t", .command), Keys.letter("z")]] as [[NSEvent]] {
+        for (event, target) in [(Keys.tab(), next), (backTab, previous)] {
+            d.panel.makeFirstResponder(f)
+            _ = press(keys, in: d)
+            let strokes = f.strokes
+            #expect(strokes.count == keys.count && d.panel.firstResponder === f)
+            f.keyDown(with: event)
+            #expect(f.strokes == strokes)
+            #expect(d.panel.firstResponder !== f && (d.panel.firstResponder as? NSView)?.isDescendant(of: target) == true)
+        }
+    }
+    // Control+Tab is a key as before.
+    d.panel.makeFirstResponder(f)
+    _ = press([Keys.tab(.control)], in: d)
+    #expect(f.strokes == [.code(KeyCodes.tab, .control)] && d.panel.firstResponder === f)
+}
+
+/// Tab goes back to Next slot, and Tab after ⌘K to its symbol, with Reset Selection.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func resetSelectionBringsTabBack() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    for (command, key) in [(EditorCommand.nextSlot, "Tab"), (.previousSlot, "⇧Tab"), (.symbol("\u{21A6}", style: nil), "⌘K, Tab")] {
+        d.select(command)
+        d.selectCurrentKey(key)
+        d.removeKey()
+        #expect(d.currentKeys.isEmpty, "\(key)")
+        d.resetSelection()
+        #expect(d.currentKeys == [key])
+    }
+}
+
+/// What an older version saved: a letter types again, other keys go on as they are.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aLetterThatAnOlderVersionAssignedTypesAgain() {
+    let settings = fresh()
+    var k = KeyCustomization()
+    k.assign([.letter("a")], to: .fraction)
+    k.assign([.letter("b", .option)], to: .fraction)
+    k.assign([.char("+")], to: .fraction)
+    k.assign([.letter("c"), .letter("d")], to: .fraction)
+    k.assign([.code(KeyCodes.rightArrow, .option)], to: .superscript)
+    k.assign([.char("\u{F704}")], to: .subscript) // F1 of an older version
+    k.assign([.letter("p", .command)], to: .squareRoot)
+    settings.setKeyCustomization(k)
+    #expect(keys(of: .fraction, in: settings) == ["⌘F"])
+    #expect(keys(of: .superscript, in: settings) == ["⌘E", "⌥→"] && keys(of: .squareRoot, in: settings) == ["⌘R", "⌘P"])
+    let c = EditorWindowController(settings: settings), v = c.equationView
+    c.window?.makeFirstResponder(v)
+    for e in [Keys.letter("a"), Keys.punct("+"), Keys.letter("c")] { v.keyDown(with: e) }
+    #expect(v.state.equation.linearText == "a+c")
+    v.keyDown(with: Keys.event(code: 122, [], chars: "\u{F704}", ignoring: "\u{F704}", extraFlags: .function))
+    #expect(v.state.equation.linearText == "a+c_()")
+}
+
+// #577: a key alone would stop each two-key shortcut that starts with it.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theFirstKeyOfATwoKeyShortcutIsNotAssignedAlone() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.squareRoot)
+    func refused(_ keys: [KeyStroke], _ text: String) {
+        let before = settings.keyCustomization
+        d.enterShortcut(keys)
+        d.assign()
+        #expect(d.assignedToLabel.stringValue == text)
+        #expect(settings.keyCustomization == before && d.shortcutField.strokes == keys, "\(text)")
+    }
+    // Each first key of the app.
+    for first in KeyBindingTable.standard.prefixes {
+        let before = settings.keyCustomization
+        d.enterShortcut([first])
+        d.assign()
+        #expect(settings.keyCustomization == before, "\(first)")
+    }
+    refused([KeyBindingTable.templatePrefix], "⌘T is the first key of other shortcuts, such as ⌘T, ⇧F. Use a different key.")
+    refused([.letter("g", .command)], "⌘G is Greek letter (then a letter). Use a different key.")
+    refused([.letter("b", .command)], "⌘B is Vector-Matrix (then one key). Use a different key.")
+
+    // A two-key shortcut that the user made, also of the same command.
+    d.enterShortcut([.letter("y", .control), .letter("a")])
+    d.assign()
+    #expect(d.currentKeys == ["⌘R", "⌃Y, A"])
+    refused([.letter("y", .control)], "⌃Y is the first key of other shortcuts, such as ⌃Y, A. Use a different key.")
+    // It is free again without that shortcut.
+    d.selectCurrentKey("⌃Y, A")
+    d.removeKey()
+    d.enterShortcut([.letter("y", .control)])
+    d.assign()
+    #expect(d.currentKeys == ["⌘R", "⌃Y"])
+
+    // The other direction: the first key is a shortcut alone, of the app or of the user.
+    refused([.letter("y", .control), .letter("a")], "⌃Y alone is Square root. Use a different first key.")
+    refused([cmdF, .letter("a")], "⌘F alone is Full-size fraction. Use a different first key.")
+}
+
+/// An older version could save ⌘T alone. Another command does not get it.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aFirstKeyThatAnOlderVersionAssignedAloneIsNotAssignedAgain() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    var k = KeyCustomization()
+    k.assign([KeyBindingTable.templatePrefix], to: .squareRoot)
+    settings.setKeyCustomization(k)
+    d.show(on: nil)
+    d.select(.fraction)
+    d.enterShortcut([KeyBindingTable.templatePrefix])
+    d.assign()
+    #expect(d.currentKeys == ["⌘F"])
+}
+
+// #580: the key field shows that it has the keyboard.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theKeyFieldHasAFocusRing() throws {
+    let d = CustomizeKeyboardDialog(settings: fresh()), f = d.shortcutField
+    d.show(on: nil)
+    #expect(f.acceptsFirstResponder && f.focusRingType != .none)
+    #expect(f.focusRingMaskBounds == f.bounds, "AppKit draws no ring around an empty mask")
+    // The mask covers the field: AppKit draws the ring around what this draws.
+    let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(f.bounds.width), pixelsHigh: Int(f.bounds.height),
+                                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+    f.drawFocusRingMask()
+    for (x, y) in [(1, 1), (image.pixelsWide - 2, image.pixelsHigh - 2), (image.pixelsWide / 2, image.pixelsHigh / 2)] {
+        #expect(image.colorAt(x: x, y: y)?.alphaComponent == 1)
+    }
 }
 
 // #548: 0.2.1 kept the place of a key, with no version.

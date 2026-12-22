@@ -159,6 +159,27 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   view, and no scroll got there. The picture in Pages was right.
 - A click in the equation ends the first key of a two-key shortcut: Cmd+T, a click and n types an n. It gave an nth
   root.
+- Change Matrix keeps the partition lines when you type a size with two digits, such as 12.
+- An open dialog, such as Define Sizes, closes with its editor, as with Cancel. It stayed open and changed the next
+  equation.
+- Reset Selection in Customize Keyboard brings a standard key back also when another command has it now, and says which
+  one.
+- Customize Keyboard does not take a letter alone as a shortcut: the letter could then not be typed. The first key needs
+  Cmd or Control, or it is a function key. A letter that you assigned before types again.
+- A click on Simple or Advanced in Define Styles keeps your changes when that form shows already.
+- The Colors panel of macOS closes with Workspace Preferences and with New… and Edit… of Edit Color Menu, as it does with
+  Color > Other….
+- A recent preferences file that was moved or deleted leaves the Preferences menu when you choose it, and the message
+  says that the file is not there.
+- VoiceOver reads the equation as words, such as "x to the power of 2" or "fraction, a over b", with the insertion point
+  and the selection. It reads the name of each field, popup and button in the dialogs, and the keys in Customize Keyboard.
+- Customize Keyboard does not take the first key of a two-key shortcut, such as Cmd+T, alone, and says which shortcut
+  needs it. It stopped all shortcuts that start with that key.
+- A preferences file that cannot be opened, for example with no read permission, has a message with the reason, and stays
+  in the Preferences menu.
+- An open dialog also closes when the editor hides: for Insert as Pages Equation, and when you go to a dialog in Pages.
+- The key field of Customize Keyboard has a focus ring when it has the keyboard.
+- Tab and Shift+Tab leave the key field of Customize Keyboard. The field took them as a shortcut.
 
 ## [0.2.1] - 2026-12-22
 

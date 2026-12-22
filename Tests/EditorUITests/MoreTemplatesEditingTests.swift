@@ -79,7 +79,7 @@ func formerlyPendingPaletteItemInsertsItsTemplate(name: String, kind: TemplateKi
     type(v, "14")
     v.doCommand(by: #selector(NSResponder.moveRight(_:)))
     type(v, "C")
-    #expect(v.accessibilityValue() as? String == "pre_(6)^(14)C")
+    #expect(v.state.equation.linearText == "pre_(6)^(14)C")
     let sup = try #require(v.row.frame(for: SlotPath([.init(item: 0, slot: 1)])))
     let c = try #require(v.row.frame(for: .root)).caretX[1]
     #expect(sup.origin.x + sup.width <= c + 0.01, "the scripts end before C")
@@ -93,7 +93,7 @@ func formerlyPendingPaletteItemInsertsItsTemplate(name: String, kind: TemplateKi
     #expect(v.state.equation.root.items[0].template?.slots[0].size == .symbol)
     v.perform(EditorCommand.nextSlot); type(v, "i")
     v.perform(EditorCommand.nextSlot); type(v, "n")
-    #expect(v.accessibilityValue() as? String == "op(⊕)__(i)^^(n)")
+    #expect(v.state.equation.linearText == "op(⊕)__(i)^^(n)")
 }
 
 @Test(.noVisibleWindows) func longDivisionAndGenericOperatorShortcutsHavePaletteItems() {

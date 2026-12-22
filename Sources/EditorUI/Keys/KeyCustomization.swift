@@ -84,12 +84,28 @@ public struct KeyCustomization: Codable, Equatable, Sendable {
         if assigned.contains(s) { assigned.removeAll { $0 == s } } else if !removed.contains(s) { removed.append(s) }
     }
 
-    /// Reset selection: the command's standard keys again.
+    /// Reset selection: the command's standard keys again, also those that another command has now (#566). If that
+    /// one has no key left, it gets its own standard keys again, but not one that somebody else has.
     public mutating func reset(_ command: EditorCommand) {
+        let standard = KeyBindingTable.standard
+        func keys(of id: String) -> [[Stroke]] {
+            standard.bindings.filter { Self.id($0.command) == id }.map { $0.sequence.map(Stroke.init) }
+        }
         let id = Self.id(command)
         assigned.removeAll { $0.command == id }
         removed.removeAll { $0.command == id }
+        let own = keys(of: id)
+        let taken = assigned.filter { a in own.contains { Self.collide($0, a.strokes) } }
+        assigned.removeAll(where: taken.contains)
+        for other in Set(taken.map(\.command)) {
+            guard !standard.customized(with: self).bindings.contains(where: { Self.id($0.command) == other }) else { continue }
+            let free = keys(of: other).filter { key in !assigned.contains { Self.collide($0.strokes, key) } }
+            removed.removeAll { $0.command == other && free.contains($0.strokes) }
+        }
     }
+
+    /// Only one of the two can work: they are the same, or one is the first key of the other.
+    private static func collide(_ a: [Stroke], _ b: [Stroke]) -> Bool { a.starts(with: b) || b.starts(with: a) }
 
     /// The command `sequence` gives in `table`, if any.
     public static func owner(of sequence: [KeyStroke], in table: KeyBindingTable) -> EditorCommand? {
@@ -99,7 +115,8 @@ public struct KeyCustomization: Codable, Equatable, Sendable {
 
 extension KeyBindingTable {
     /// This table with `k` applied: removed keys out, assigned keys in (in place of a binding with
-    /// the same keys). Commands are found by name among this table's commands.
+    /// the same keys). Commands are found by name among this table's commands. An assigned first key that types a
+    /// character is left out: older versions took it, and then it could not be typed (#567).
     public func customized(with k: KeyCustomization) -> KeyBindingTable {
         guard !k.isEmpty else { return self }
         var byID: [String: EditorCommand] = [:]
@@ -110,7 +127,7 @@ extension KeyBindingTable {
             return KeyBinding(strokes, command)
         }
         let removed = Set(k.removed.compactMap(binding))
-        let added = k.assigned.compactMap(binding)
+        let added = k.assigned.compactMap(binding).filter { !$0.sequence[0].typesCharacter }
         let taken = Set(added.map(\.sequence))
         var t = self
         t.bindings = bindings.filter { !removed.contains($0) && !taken.contains($0.sequence) } + added

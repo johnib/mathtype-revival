@@ -31,9 +31,11 @@ public final class LineSpacingDialog {
         valueField = NSTextField(string: FieldValue.text(percent))
         valueField.widthAnchor.constraint(equalToConstant: 70).isActive = true
         valueField.setAccessibilityIdentifier("lineSpacing.value")
+        valueField.setAccessibilityName("Line spacing")
         unitPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         unitPopup.addItems(withTitles: Self.units.map(\.title))
         unitPopup.selectItem(withTitle: "%")
+        unitPopup.setAccessibilityName("Unit")
         defaultButton = NSButton(title: "Default Settings", target: nil, action: nil)
         let row = NSStackView(views: [valueField, unitPopup])
         let stack = NSStackView(views: [row, defaultButton])
@@ -129,10 +131,10 @@ public final class FenceAlignmentDialog {
         }
         pointyPopup = popup(defaults.pointy)
         otherPopup = popup(defaults.other)
-        let grid = NSGridView(views: [
-            [NSTextField(labelWithString: "New pointy fences (⟨ ⟩):"), pointyPopup],
-            [NSTextField(labelWithString: "Other new fences:"), otherPopup],
-        ])
+        let grid = NSGridView(views: [("New pointy fences (⟨ ⟩):", pointyPopup), ("Other new fences:", otherPopup)].map { title, p in
+            p.setAccessibilityName(title)
+            return [NSTextField(labelWithString: title), p]
+        })
         let stack = NSStackView(views: radios + [grid])
         stack.orientation = .vertical
         stack.alignment = .leading

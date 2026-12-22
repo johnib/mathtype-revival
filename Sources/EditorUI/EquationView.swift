@@ -971,11 +971,75 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         window?.convertToScreen(convert(caretRect, to: nil)) ?? .zero
     }
 
-    // MARK: Accessibility
+    // MARK: Accessibility (#570)
 
-    public override func accessibilityValue() -> Any? {
-        state.equation.linearText
+    /// The equation as words, made again when it changed.
+    private var spoken: SpokenEquation {
+        let functions = layoutEngine.functionNames
+        if let last = lastSpoken, last.equation == state.equation, last.functions == functions { return last.words }
+        let words = SpokenEquation(state.equation, functions: functions)
+        lastSpoken = (state.equation, functions, words)
+        return words
     }
+    private var lastSpoken: (equation: Equation, functions: [String], words: SpokenEquation)?
+
+    /// The words, such as "x to the power of 2".
+    public override func accessibilityValue() -> Any? { spoken.text }
+    public override func accessibilityNumberOfCharacters() -> Int { spoken.length }
+    public override func accessibilityVisibleCharacterRange() -> NSRange { NSRange(location: 0, length: spoken.length) }
+
+    /// The selection, or the insertion point with the length 0.
+    public override func accessibilitySelectedTextRange() -> NSRange {
+        if let items = state.selection { return spoken.range(of: items, in: state.cursor.path) }
+        return NSRange(location: spoken.offset(of: state.cursor), length: 0)
+    }
+    public override func accessibilitySelectedTextRanges() -> [NSValue]? { [NSValue(range: accessibilitySelectedTextRange())] }
+    public override func accessibilitySelectedText() -> String? { accessibilityString(for: accessibilitySelectedTextRange()) }
+
+    /// VoiceOver moves the insertion point, or selects whole items. Not during TeX entry, as only a click or a key puts it in.
+    public override func setAccessibilitySelectedTextRange(_ range: NSRange) {
+        guard texEntry == nil, range.location != NSNotFound else { return }
+        var s = state
+        let start = spoken.cursor(at: range.location)
+        if range.length > 0 { s.select(from: start, to: spoken.cursor(at: NSMaxRange(range))) } else { s.setCursor(start) }
+        state = s
+    }
+
+    public override func accessibilityString(for range: NSRange) -> String? {
+        let text = spoken.text as NSString
+        let start = min(max(range.location, 0), text.length)
+        return text.substring(with: NSRange(location: start, length: min(max(range.length, 0), text.length - start)))
+    }
+    public override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
+        accessibilityString(for: range).map { NSAttributedString(string: $0) }
+    }
+
+    // The words are one line, also those of a pile.
+    public override func accessibilityInsertionPointLineNumber() -> Int { 0 }
+    public override func accessibilityLine(for index: Int) -> Int { 0 }
+    public override func accessibilityRange(forLine line: Int) -> NSRange { accessibilityVisibleCharacterRange() }
+
+    /// Where the words of `range` are on the screen: from the insertion point at its start to the one at its end.
+    public override func accessibilityFrame(for range: NSRange) -> NSRect {
+        let bars = [range.location, NSMaxRange(range)].map { at -> CGRect in
+            let c = spoken.cursor(at: at)
+            guard let f = row.frame(for: c.path), f.caretX.indices.contains(c.index) else { return caretRect }
+            return viewRect(CGRect(x: f.caretX[c.index], y: Double(f.rect.minY), width: 0, height: Double(f.rect.height)))
+        }
+        return window?.convertToScreen(convert(bars[0].union(bars[1]), to: nil)) ?? .zero
+    }
+
+    /// Tells VoiceOver of an edit or a move, after each one.
+    func postAccessibilityChanges() {
+        let now = (state.equation, state.cursor, state.selectionStart)
+        defer { lastPosted = now }
+        let edited = lastPosted?.0 != now.0
+        if edited { Self.postAccessibility(self, .valueChanged) }
+        if edited || lastPosted?.1 != now.1 || lastPosted?.2 != now.2 { Self.postAccessibility(self, .selectedTextChanged) }
+    }
+    private var lastPosted: (Equation, Cursor, Cursor)?
+    /// Tests replace it.
+    static var postAccessibility: (EquationView, NSAccessibility.Notification) -> Void = { NSAccessibility.post(element: $0, notification: $1) }
 }
 
 /// The equation area: scrolls the equation view when the equation is wider or taller than the

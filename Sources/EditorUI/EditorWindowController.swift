@@ -120,9 +120,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         window.center()
         super.init(window: window)
 
-        equationView.onChange = { [weak self] _ in
+        equationView.onChange = { [weak self] view in
             self?.updateStatus()
             self?.syncRulerOrigin()
+            view.postAccessibilityChanges()
         }
         equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
         equationView.onUndo = { [weak self] in self?.usage.undo() }
@@ -208,8 +209,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Out of the way, with its equation, not closed (#192): the next open shows it again.
     public private(set) var isParked = false
 
-    /// Hides the window without a close or commit, so a Pages dialog behind it can be seen.
+    /// Hides the window without a close or commit, so a Pages dialog behind it can be seen. An open dialog of the editor
+    /// goes away as with Cancel: a Define panel would stay over Pages (#579).
     public func park() {
+        openDialog?.pressCancel()
         isParked = true
         window?.orderOut(nil)
     }
@@ -566,17 +569,29 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func loadPreferences(from url: URL, forNewEquations: Bool) {
-        guard let data = try? Data(contentsOf: url),
-              (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile {
+            settings.forgetRecentPreferenceFile(url)
+            showError("The file “\(url.lastPathComponent)” is not there.",
+                      "It was moved, renamed or deleted. It is not in the Preferences menu any more.")
+            return
+        } catch {
+            // It stays in the list: the user can give the permission back (#578).
+            showError("The file “\(url.lastPathComponent)” cannot be opened.",
+                      (error as NSError).localizedFailureReason ?? error.localizedDescription)
+            return
+        }
+        guard (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
             showError("This file is not an equation preferences file.")
             return
         }
         settings.noteRecentPreferenceFile(url)
     }
 
-    private func showError(_ text: String) {
+    private func showError(_ text: String, _ more: String = "") {
         let alert = AppAlert.editorDialog()
         alert.messageText = text
+        alert.informativeText = more
         alert.addButton(withTitle: "OK")
         _ = Presentation.presenter.runModal(alert)
     }
@@ -856,6 +871,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Runs `work` as the running commit, after any before it: Cmd+E's edit-again, File >
     /// Update and a close wait for it (the native Pages insert, #243).
     public func runAsCommit(_ work: @escaping @MainActor () async throws -> Void) async throws {
+        openDialog?.pressCancel() // the editor hides for the insert: no panel stays over Pages (#579)
         let previous = commitTask
         commitGeneration += 1
         let generation = commitGeneration
@@ -943,6 +959,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         isOpen = false
         isParked = false
         unbindMenuTargets()
+        openDialog?.pressCancel() // a Define panel would change the next equation (#565)
         paletteToolbar?.closePopup() // Cmd+W with a palette open: its event monitors stayed (#458)
         let picture = currentPicture()
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).

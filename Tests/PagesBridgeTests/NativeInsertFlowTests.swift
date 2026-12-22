@@ -13,6 +13,7 @@ private final class FakeInserter: NativeEquationInserter {
     var inserted: [Equation] = []
     var editorEquationDuringInsert: Equation?
     var commitRunningDuringInsert: Bool?
+    var dialogOpenDuringInsert: Bool?
     weak var editor: EditorWindowController?
 
     init(failingWith error: Error? = nil) { self.error = error }
@@ -20,6 +21,7 @@ private final class FakeInserter: NativeEquationInserter {
     func insertNative(_ equation: Equation) async throws {
         editorEquationDuringInsert = editor?.equationView.state.equation
         commitRunningDuringInsert = editor?.commitTask != nil
+        dialogOpenDuringInsert = editor?.openDialog != nil
         if let error { throw error }
         inserted.append(equation)
     }
@@ -112,5 +114,29 @@ extension NativeInsertFlowTests {
     try await NativeInsertFlow.run(c, inserter: fake)
     #expect(fake.inserted.map(\.linearText) == ["x+1(a)/(b)"])
     #expect(!c.isOpen)
+}
+}
+
+extension NativeInsertFlowTests {
+
+/// #579: the editor hides for the insert. A Define panel stayed over Pages, and with Fast Insert it can have the keyboard that
+/// Pages needs.
+@MainActor
+@Test(arguments: [false, true], [false, true]) func nativeInsertClosesAnOpenDefinePanel(fastInsert: Bool, failing: Bool) async {
+    _ = NSApplication.shared
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let c = EditorWindowController(host: StandaloneHost(pasteboard: pb), keepsHostInFront: fastInsert)
+    c.showWindow(nil)
+    c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    c.defineSizes(nil)
+    var applied = 0
+    c.openDialog?.onApplied = { applied += 1 }
+    let fake = FakeInserter(failingWith: failing ? PagesBridgeError.pagesShowsDialog : nil)
+    fake.editor = c
+    try? await NativeInsertFlow.run(c, inserter: fake)
+    #expect(fake.dialogOpenDuringInsert == false && applied == 0)
+    #expect(c.isOpen == failing && c.openDialog == nil)
+    if c.isOpen { c.closeWithoutCommit() }
 }
 }

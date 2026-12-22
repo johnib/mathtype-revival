@@ -428,7 +428,7 @@ extension Slot {
     /// True when the slot has no items.
     public var isEmpty: Bool { items.isEmpty }
 
-    /// A plain-text form for tests and accessibility, e.g. `x^(2)+(1)/(2)`.
+    /// A plain-text form for tests, e.g. `x^(2)+(1)/(2)`. VoiceOver gets words (`SpokenEquation` in EditorUI).
     public var linearText: String {
         items.map { item -> String in
             switch item {

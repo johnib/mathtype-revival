@@ -83,3 +83,62 @@ private func changeMatrix(_ v: EquationView, _ change: @escaping (MatrixDialog) 
     v.redo(nil)
     #expect(v.state.equation == changed && !v.state.canRedo)
 }
+
+// #564: the size in Change Matrix, key by key.
+
+/// Types `text` in place of the value of `field`: the field has each beginning of it for a moment.
+@MainActor
+private func type(_ text: String, in field: NSTextField) {
+    for n in 1...text.count {
+        field.stringValue = String(text.prefix(n))
+        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+    }
+}
+
+/// A 3 x 3 matrix with lines, and an alignment of its own in each row and column.
+@MainActor
+private func matrixWithLines() -> EquationView {
+    let v = EquationView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    var t = Template(.matrix(rows: 3, columns: 3))
+    t.alignments = [.left, .center, .right]
+    t.rowAlignments = [.top, .baseline, .bottom]
+    t.columnLines = [.dotted, .solid]
+    t.rowLines = [.solid, .dashed]
+    v.load(Equation(root: Slot(items: [.template(t)])))
+    v.state.setCursor(Cursor(path: SlotPath([.init(item: 0, slot: 0)]), index: 0))
+    return v
+}
+
+@MainActor
+@Test(.noVisibleWindows) func aSizeWithTwoDigitsKeepsTheLinesAndAlignments() {
+    let v = matrixWithLines()
+    #expect(changeMatrix(v) { type("12", in: $0.rowsField); type("11", in: $0.columnsField) })
+    let m = v.currentMatrix
+    #expect(m?.kind == .matrix(rows: 12, columns: 11))
+    #expect(m?.rowLines == [.solid, .dashed] + Array(repeating: .none, count: 9))
+    #expect(m?.columnLines == [.dotted, .solid] + Array(repeating: .none, count: 8))
+    #expect(m?.alignments.prefix(3) == [.left, .center, .right] && m?.rowAlignments.prefix(3) == [.top, .baseline, .bottom])
+}
+
+@MainActor
+@Test(.noVisibleWindows) func thePreviewCutsTheLinesOnlyAtOK() {
+    let v = matrixWithLines()
+    var shown: [MatrixLine] = []
+    changeMatrix(v) {
+        type("2", in: $0.rowsField)
+        shown = $0.linesPreview.rowLines
+    }
+    #expect(shown == [.solid], "the preview shows the lines of its size")
+    #expect(v.currentMatrix?.rowLines == [.solid])
+    // The next use starts from the matrix: a line that is gone does not come back.
+    #expect(changeMatrix(v) { type("3", in: $0.rowsField) })
+    #expect(v.currentMatrix?.rowLines == [.solid, .none])
+    // Clear all lines also clears those that the preview does not show at that moment.
+    let w = matrixWithLines()
+    changeMatrix(w) {
+        type("1", in: $0.rowsField)
+        $0.clearLinesButton.performClick(nil)
+        type("3", in: $0.rowsField)
+    }
+    #expect(w.currentMatrix?.rowLines == [] && w.currentMatrix?.columnLines == [])
+}
