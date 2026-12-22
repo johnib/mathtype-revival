@@ -23,6 +23,10 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- Quit, a log out and a shut down do not throw the equation in the editor away: when it is not in a document, the app
+  asks, and Cancel keeps the editor open. An insert into Pages that runs comes to its end first.
+- Cmd+E in Pages with an editor from New Equation open: the close puts its equation into Pages and keeps your
+  clipboard. It put the equation on the clipboard, with no message.
 - An equation in an empty line keeps the paragraph style, font, size and color of the line, also for the text after
   it. Pages changed the line to "Default", Helvetica 12. The same for an equation that you edit alone in its line.
 - An insert in a list item sets the equation on the baseline. It stopped with MTR-401.

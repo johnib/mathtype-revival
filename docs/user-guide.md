@@ -161,6 +161,24 @@ Pages gets the keyboard while the equation goes in, and the editor gets it back 
 app keeps the keys you type in that time and puts them into the editor. If you switch to another app
 in that time, that app keeps the keyboard; click the editor to go on.
 
+## New Equation
+
+New Equation in the menu of the menu bar icon opens an editor that belongs to no document. Its close (Cmd+W) puts the
+equation on the clipboard, in place of what was there, for a paste into any app. File > Update (Cmd+S) does the same
+and keeps the editor open. An empty editor changes nothing.
+
+To put the equation into Pages, click in the text there and press Cmd+E. The editor comes back with your equation, and
+its close puts the equation in at the insertion point and keeps your clipboard. What is selected in Pages stays: the
+equation goes in after selected text, and with an equation clicked, nothing goes in (MTR-206). With nothing in the
+editor, Cmd+E works as always: it opens the equation that is selected in Pages, or a new one.
+
+## Quit with an equation in the editor
+
+When the editor has an equation that is not in a document, Quit asks first. Cancel (Esc) keeps the editor open, and Quit
+Anyway throws the equation away. The same at a log out or a shut down, which Cancel stops, and when another program
+quits the app. An insert that runs comes to its end first. The app does not ask for an empty editor, or for an
+equation that you opened and did not change. An equation that New Equation put on the clipboard counts as safe.
+
 ## Zoom
 
 View > Zoom sets how big the equation shows in the editor: 100% (Cmd+1), 200% (Cmd+2),
@@ -477,7 +495,7 @@ too, and ” is two.
 - Pages must show English menus and labels. The app finds the Baseline Shift field, the
   Insert > Equation dialog and its Insert button by their English names.
 - Only Pages gets Cmd+E. Other apps keep their own Cmd+E. In other apps, choose New Equation in
-  the menu bar icon, then Edit > Copy and paste.
+  the menu bar icon, close the editor and paste.
 - The app cannot edit a native Pages equation (the fallback).
 - If Pages does not take the LaTeX of Insert as Pages Equation in time, the equation comes back to
   the editor and Pages' Insert Equation dialog can stay open. The LaTeX stays on the clipboard until
