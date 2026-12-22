@@ -176,3 +176,19 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `mtr.locale.language` | string | Language code of the user's locale (for example en). | locale |
 | `mtr.locale.region` | string | Region code of the user's locale (for example US). | locale |
 | `event.name` | event | The event name on each log record (OpenTelemetry). | closed-token |
+
+## Release downloads (from GitHub, not from the app)
+
+`scripts/release-stats.sh` reads these public counts, and sends them with `--send`. The app and
+its users have no part in it.
+
+| Event | Status | Attributes | Description |
+|---|---|---|---|
+| `mtr.release.downloads` | not sent yet (no scheduled job has a key, #330) | `mtr.release.tag`, `mtr.release.asset_name`, `mtr.release.asset_kind`, `mtr.release.download_count` | The download count of one asset of one GitHub release, at the time of the run. |
+
+| Attribute | Type | Values | Unit | On | Absent when | Privacy | Source |
+|---|---|---|---|---|---|---|---|
+| `mtr.release.tag` | string | - | - | `mtr.release.downloads` | Never absent. | build | `scripts/release-stats.sh` |
+| `mtr.release.asset_name` | string | - | - | `mtr.release.downloads` | Never absent. | build | `scripts/release-stats.sh` |
+| `mtr.release.asset_kind` | token | `app_zip` `dsym` `checksums` `other` | - | `mtr.release.downloads` | Never absent. | closed-token | `scripts/release-stats.sh` |
+| `mtr.release.download_count` | int | integer | - | `mtr.release.downloads` | Never absent. | number | `scripts/release-stats.sh` |

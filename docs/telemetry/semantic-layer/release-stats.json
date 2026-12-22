@@ -1,0 +1,73 @@
+{
+  "events": [
+    {
+      "name": "mtr.release.downloads",
+      "description": "The download count of one asset of one GitHub release, at the time of the run.",
+      "attributes": [
+        "mtr.release.tag",
+        "mtr.release.asset_name",
+        "mtr.release.asset_kind",
+        "mtr.release.download_count"
+      ],
+      "status": "planned",
+      "source": "scripts/release-stats.sh",
+      "note": "not sent yet (no scheduled job has a key, #330)"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "mtr.release.tag",
+      "type": "string",
+      "description": "The tag of the release, for example v0.2.0.",
+      "source": "scripts/release-stats.sh",
+      "on": [
+        "mtr.release.downloads"
+      ],
+      "absent": "Never absent.",
+      "privacy": "build",
+      "status": "planned"
+    },
+    {
+      "name": "mtr.release.asset_name",
+      "type": "string",
+      "description": "The file name of the asset.",
+      "source": "scripts/release-stats.sh",
+      "on": [
+        "mtr.release.downloads"
+      ],
+      "absent": "Never absent.",
+      "privacy": "build",
+      "status": "planned"
+    },
+    {
+      "name": "mtr.release.asset_kind",
+      "type": "token",
+      "description": "The kind of the asset. app_zip counts the installs of the app and of mtr.",
+      "source": "scripts/release-stats.sh",
+      "on": [
+        "mtr.release.downloads"
+      ],
+      "absent": "Never absent.",
+      "privacy": "closed-token",
+      "status": "planned",
+      "values": [
+        "app_zip",
+        "dsym",
+        "checksums",
+        "other"
+      ]
+    },
+    {
+      "name": "mtr.release.download_count",
+      "type": "int",
+      "description": "All downloads of the asset since the release (a total, not a change).",
+      "source": "scripts/release-stats.sh",
+      "on": [
+        "mtr.release.downloads"
+      ],
+      "absent": "Never absent.",
+      "privacy": "number",
+      "status": "planned"
+    }
+  ]
+}
