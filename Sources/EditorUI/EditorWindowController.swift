@@ -169,6 +169,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         restorePosition()
         tracksPosition = true
         bindMenuTargets()
+        kept = withDefinitions(equationView.state.equation)
     }
 
     // MARK: Window position (#430)
@@ -207,6 +208,16 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// window offscreen, where `window.isVisible` stays false (#86).
     public private(set) var isOpen = false
 
+    /// The equation as it is in the document (with no document: on the clipboard). nil: not known, after a
+    /// commit that failed.
+    private var kept: Equation?
+
+    /// The editor, open or parked, has an equation that is nowhere else: a quit of the app would lose it (#612).
+    public var hasUnsavedEquation: Bool {
+        guard isOpen, equationView.hasContent else { return false }
+        return equationView.texEntry != nil || withDefinitions(equationView.state.equation) != kept
+    }
+
     /// Out of the way, with its equation, not closed (#192): the next open shows it again.
     public private(set) var isParked = false
 
@@ -224,7 +235,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// This window's feature use, as counts (#322): reported when it closes.
     public private(set) var usage = EditorUsage()
 
-    public override func showWindow(_ sender: Any?) {
+    public override func showWindow(_ sender: Any?) { open { show($0) } }
+
+    private func open(_ show: (NSWindow) -> Void) {
         if !isOpen { usage = EditorUsage() } // a new open, not a parked editor coming back
         isOpen = true
         isParked = false
@@ -890,7 +903,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Shows the editor again after a failed close. Another app in front (the user switched):
     /// without taking the keyboard from that app (#195).
     private func reopen() {
-        if mayTakeKeyboard?() == false { window?.orderFront(nil) } else { showWindow(nil) }
+        if mayTakeKeyboard?() == false { open { $0.orderFront(nil) } } else { showWindow(nil) }
     }
 
     /// The trace of the last commit or removal that failed, for the alert's reference (#321).
@@ -907,6 +920,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let task = Task { @MainActor in
             await previous?.value
             do { try await work() } catch { failure = error }
+            self.kept = failure == nil ? self.withDefinitions(self.equationView.state.equation) : nil
         }
         commitTask = task
         await task.value
@@ -923,7 +937,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     private func startCommit(_ pdf: EquationPDF, reopenOnError: Bool,
                              then done: @escaping @MainActor (EditorWindowController) -> Void) {
         let host = host
-        let itemCount = equationView.state.equation.root.items.count
+        let equation = withDefinitions(equationView.state.equation)
+        let itemCount = equation.root.items.count
         let fastInsert = keepsHostInFront
         let previous = commitTask
         commitGeneration += 1
@@ -945,6 +960,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             }
             flow.end(error: failure)
             guard let self else { return }
+            self.kept = failure == nil ? equation : nil
             // Another app in front: the host did not ask for the keyboard back. A click takes it.
             self.updateIsOver()
             // Over before the callbacks: the app's alert must not keep the commit busy (#99).

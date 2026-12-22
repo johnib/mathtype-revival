@@ -10,7 +10,10 @@ import Telemetry
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, PrivacyMenuTarget {
     private var statusItem: NSStatusItem?
-    private var editor: EditorWindowController?
+    private(set) var editor: EditorWindowController?
+    /// Editors before `editor` whose commit still ran when the next one opened. A commit that fails opens its
+    /// editor again, with the equation.
+    private var earlier: [EditorWindowController] = []
     /// Start of the last open request, for the open-time log.
     private var openStart: ContinuousClock.Instant?
     /// The open's trace (#311), from Cmd+E or New Equation until the editor window is key.
@@ -24,6 +27,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var reportRetry: Timer?
     /// The hourly check for a new UTC day (#318).
     private var activeDayTimer: Timer?
+
+    private let system: AppSystem
+    private let settings: EditorSettings
+
+    init(system: AppSystem = AppSystem(), settings: EditorSettings = .shared) {
+        self.system = system
+        self.settings = settings
+    }
 
     /// From the process start to now, for `mtr.launch.ms` (#318).
     static func millisecondsSinceProcessStart() -> Int {
@@ -67,11 +78,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Without STIX Two Math no template can be laid out: say so and stop, do not crash (#294).
         // The check runs off the main thread with a time limit: it can wait on the font server,
         // and an answer that never comes must not freeze the launch (#389).
-        MathFont.checkAtLaunch { [weak self] result in
+        MathFont.checkAtLaunch { [weak self, system] result in
             switch result {
             case .problem(let problem):
                 Diag.log(.app, .error, "math font missing")
-                NSApp.activate()
+                system.activate()
                 let alert = AppAlert.make()
                 alert.messageText = "\(AppInfo.name) cannot start"
                 alert.informativeText = problem
@@ -198,16 +209,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         gate.start()
         hotKey = gate
         if let error = gate.lastError { Diag.log(.hotkey, .error, "hot key: \(error)") }
-        Diag.log(.app, .notice, "Accessibility: \(AccessibilityPermission.isGranted ? "granted" : "not granted")")
+        Diag.log(.app, .notice, "Accessibility: \(system.hasAccessibility() ? "granted" : "not granted")")
         // Install, update, launch, the Accessibility state and the day's first use (#318). The
         // app runs for days: an hourly check records each new UTC day.
         Lifecycle.shared.launch(version: BuildInfo.current.version, launchMs: Self.millisecondsSinceProcessStart(),
-                                axGranted: AccessibilityPermission.isGranted, hotkeyOK: gate.lastError == nil,
+                                axGranted: system.hasAccessibility(), hotkeyOK: gate.lastError == nil,
                                 fastInsert: Self.fastInsert)
         activeDayTimer = Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true) { _ in Lifecycle.shared.activeDay() }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
-                                               queue: .main) { _ in
-            Lifecycle.shared.axChecked(granted: AccessibilityPermission.isGranted)
+                                               queue: .main) { [system] _ in
+            Lifecycle.shared.axChecked(granted: MainActor.assumeIsolated { system.hasAccessibility() })
             Lifecycle.shared.activeDay()
             // Back after granting Accessibility: a calm moment for the telemetry notice (#316).
             MainActor.assumeIsolated { self.askConsentIfCalm() }
@@ -245,21 +256,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return false
     }
 
-    /// The user's clipboard is not lost with the app: Pages can still have to paste our equation, and
-    /// then the clipboard is only in our memory.
+    /// Nothing is lost with the app: a commit that runs comes to its end, an equation that is only in the
+    /// editor is asked for, and the user's clipboard goes back (Pages can still have to paste our equation, and
+    /// then the clipboard is only in our memory).
     ///
     /// Call `terminate` from an event (a menu, an alert) or a run loop block (`ModalQueue`). From a
     /// `DispatchQueue.main.async` block or a Task, "answer later" hangs the app: `terminate` waits inside
     /// the main queue, and the Task below never runs. `applicationDidFinishLaunching` does that only
-    /// before the app has used the clipboard.
+    /// before the app has an editor or has used the clipboard. The question itself needs no later answer.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard ClipboardAtQuit.isNeeded else { return .terminateNow }
-        Diag.log(.app, .notice, "quit: waits for Pages, to give the clipboard back")
+        let commitRuns = editors.contains { $0.commitTask != nil }
+        guard commitRuns || mayLoseTheEquation() else { return .terminateCancel }
+        guard commitRuns || system.hasTheClipboard() else { return .terminateNow }
+        Diag.log(.app, .notice, commitRuns ? "quit: waits for the commit that runs" : "quit: waits for Pages, to give the clipboard back")
         Task {
-            await ClipboardAtQuit.giveBack()
-            sender.reply(toApplicationShouldTerminate: true)
+            if commitRuns {
+                await commitsAreOver()
+                // The commit can have failed: its editor is open again.
+                guard await ModalQueue.result({ self.mayLoseTheEquation() }) else { return system.answerQuit(false) }
+            }
+            await system.giveClipboardBack()
+            system.answerQuit(true)
         }
         return .terminateLater
+    }
+
+    private var editors: [EditorWindowController] { earlier + (editor.map { [$0] } ?? []) }
+
+    private func commitsAreOver() async {
+        while let task = editors.lazy.compactMap(\.commitTask).first {
+            await task.value
+            await Task.yield() // a task that is over can still be there for a moment
+        }
+    }
+
+    /// Asks when an open or parked editor has an equation that is nowhere else (#612). No: the editor is in
+    /// front again.
+    private func mayLoseTheEquation() -> Bool {
+        guard let unsaved = editors.last(where: \.hasUnsavedEquation) else { return true }
+        system.activate()
+        let alert = AppAlert.make()
+        alert.messageText = "The equation is not in a document."
+        alert.informativeText = "If you quit \(AppInfo.name) now, the equation in the editor is lost."
+        let quit = alert.addButton(withTitle: "Quit Anyway"), cancel = alert.addButton(withTitle: "Cancel")
+        // Return does not lose the equation: only a click does.
+        quit.keyEquivalent = ""
+        quit.hasDestructiveAction = true
+        cancel.keyEquivalent = "\u{1b}"
+        let quits = system.runModal(alert) == .alertFirstButtonReturn
+        Diag.log(.app, .notice, "quit with an equation that is not in a document", fields: ["quits": .bool(quits)])
+        if !quits {
+            if unsaved === editor { openEditor(returnTo: nil, host: unsaved.host) } else { unsaved.showWindow(nil) }
+        }
+        return quits
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -269,8 +318,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     /// Cmd+E in Pages: edit the selected equation, or a new one.
-    private func hotKeyPressed() {
-        let front = NSWorkspace.shared.frontmostApplication
+    func hotKeyPressed() {
+        let front = system.front()
         Diag.log(.hotkey, .notice, "hot key Cmd+E",
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
         let flow = Flow.begin(.open)
@@ -278,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let front, front.bundleIdentifier == Pages.bundleID {
             flow.setPages(version: Pages.version(at: front.bundleURL), variant: Pages.variant(at: front.bundleURL))
         }
-        if let editor, editor.window?.isVisible == true || editor.isParked {
+        if let editor, system.isShown(editor) || editor.isParked {
             Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
             flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
             openKeys.cancel()
@@ -294,10 +343,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         // While Pages is in front it answers at once (#135).
         readDocumentName(of: front, in: flow)
-        guard AccessibilityPermission.isGranted else {
+        guard system.hasAccessibility() else {
             openKeys.cancel()
             flow.refuseOpen(.noAX, error: .noAccessibilityPermission)
-            Activation.activateSelf()
+            system.takeFront { true }
             showAccessibilityAlert(flow: flow)
             return
         }
@@ -309,7 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             defer { self.openKeys.opened() }
             // A Close and Return may still be pasting into Pages: let it finish first.
             await self.editor?.commitTask?.value
-            if let editor = self.editor, editor.window?.isVisible == true || editor.isParked {
+            if let editor = self.editor, self.system.isShown(editor) || editor.isParked {
                 // That commit failed and the editor came back (#75).
                 flow.set(.openMode, .token(OpenMode.resumeParked))
                 self.openEditor(returnTo: front, host: editor.host)
@@ -318,7 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             var host = PagesHost(app: front)
             let read = flow.child(.editAgainRead)
             do {
-                let found = try await Flow.$current.withValue(read) { try await PagesHost.editSelection(in: front) }
+                let found = try await Flow.$current.withValue(read) { try await self.system.readSelection(front) }
                 read.end()
                 flow.set(.openMode, .token(found == nil ? OpenMode.new
                                            : found?.original == nil ? .selectionUnreadable : .editAgain))
@@ -395,12 +444,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     /// A new equation from the menu bar, a reopen or the launch hook.
-    private func openNew(source: OpenSource) {
+    func openNew(source: OpenSource) {
         // A status menu click does not activate us, so the front app is the one to return to.
-        let front = NSWorkspace.shared.frontmostApplication
+        let front = system.front()
         let flow = Flow.begin(.open)
         flow.setOpen(source: source, appActive: NSApp.isActive)
-        if let editor, editor.window?.isVisible == true || editor.isParked {
+        if let editor, system.isShown(editor) || editor.isParked {
             flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
             openEditor(returnTo: nil, host: editor.host)
             flow.end()
@@ -412,7 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         openEditor(returnTo: front == .current ? nil : front, host: StandaloneHost())
     }
 
-    private func openEditor(returnTo front: NSRunningApplication?, host: EquationHost) {
+    func openEditor(returnTo front: NSRunningApplication?, host: EquationHost) {
         openStart = .now
         if let front, front != .current { returnApp = front }
         let controller: EditorWindowController
@@ -420,7 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             controller = editor
         } else {
             let pagesInFront = front?.bundleIdentifier == Pages.bundleID
-            controller = EditorWindowController(host: host, keepsHostInFront: Self.fastInsert && pagesInFront)
+            controller = EditorWindowController(host: host, settings: settings, keepsHostInFront: Self.fastInsert && pagesInFront)
             // A new editor on the selection just read; a reopened one may have lost the
             // keyboard to Pages before.
             editorKeptKeyboard = true
@@ -431,6 +480,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             EditorFocus.connect(controller, pages: { [weak controller] in
                 (controller?.host as? PagesHost)?.app.processIdentifier
             })
+            earlier.removeAll { $0.commitTask == nil && !$0.isOpen }
+            if let editor, editor.commitTask != nil { earlier.append(editor) }
             editor = controller
         }
         if controller.keepsHostInFront {
@@ -440,14 +491,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             hotKey?.suspended = true
         } else {
             // Regular policy while the editor is open, so the main menu shows.
-            NSApp.setActivationPolicy(.regular)
+            system.setPolicy(.regular)
             // The bundle has no icon file, so the Dock shows a blank icon unless we set one
             // after each switch to .regular; a value set at launch is not used (#10).
             NSApp.applicationIconImage = appIcon
-            Activation.activateSelf { [weak controller] in controller?.window?.isVisible == true }
+            system.takeFront { [weak controller] in controller?.window?.isVisible == true }
         }
         controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
+        if let window = controller.window { Presentation.presenter.show(window) }
         // "Equation in <document>" when opened from Pages (#41). Read in the background:
         // Pages answers slowly right after it loses the front, and the open must not wait
         // for it (#135, #136). The read started at Cmd+E, while Pages was still in front.
@@ -547,7 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             arch: SigningInfo.arch,
             pagesVersion: pages, pagesLanguage: pages == nil ? nil : pagesLanguage,
             pagesRunning: !NSRunningApplication.runningApplications(withBundleIdentifier: Pages.bundleID).isEmpty,
-            accessibility: AccessibilityPermission.isGranted, hotKey: hot,
+            accessibility: system.hasAccessibility(), hotKey: hot,
             lastErrorReference: lastErrorReference, fastInsert: Self.fastInsert)
     }
 
@@ -572,7 +623,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func showFirstRunMessages() {
         if FirstRun.shouldShowWelcome() {
             FirstRun.markWelcomeShown()
-            let w = FirstRun.welcome(appName: AppInfo.name, accessibilityGranted: AccessibilityPermission.isGranted,
+            let w = FirstRun.welcome(appName: AppInfo.name, accessibilityGranted: system.hasAccessibility(),
                                      telemetryOn: TelemetryController.shared?.sink.isEnabled == true)
             let alert = AppAlert.make()
             alert.messageText = w.title
@@ -615,7 +666,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// The telemetry notice, at a calm moment only. Telemetry is on until the user turns it off.
     private func askConsentIfCalm() {
         guard let controller = TelemetryController.shared else { return }
-        guard ConsentPrompt.isCalm(shouldNotify: controller.shouldNotify, accessibilityGranted: AccessibilityPermission.isGranted,
+        guard ConsentPrompt.isCalm(shouldNotify: controller.shouldNotify, accessibilityGranted: system.hasAccessibility(),
                                    editorOpen: editor?.window?.isVisible == true || editor?.isParked == true,
                                    commitRunning: editor?.commitTask != nil, modalOpen: NSApp.modalWindow != nil,
                                    alreadyShown: consentShown) else { return }
@@ -631,7 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             self?.consentWindow = nil
         }
         consentWindow = w
-        NSApp.activate()
+        system.activate()
         w.show()
     }
 
@@ -640,7 +691,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         guard let backend = privacyBackend else { return }
         let d = privacyDialog ?? PrivacyDialog(backend: backend)
         privacyDialog = d
-        NSApp.activate()
+        system.activate()
         d.show()
     }
 
@@ -755,13 +806,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let c, c.window?.isVisible == true, NSApp.activationPolicy() != .regular {
             // A failed Close and Return: the editor is back with the equation (#75). Menu bar
             // and Dock icon as at open; the next close returns to Pages again.
-            NSApp.setActivationPolicy(.regular)
+            system.setPolicy(.regular)
             NSApp.applicationIconImage = appIcon
             if let pages = (c.host as? PagesHost)?.app, !pages.isTerminated { returnApp = pages }
         }
         let pages = (c?.host as? PagesHost)?.app
         // Not from an app that the user switches to now (#195).
-        Activation.activateSelf { EditorFocus.userIsHere(pages: (pages ?? Pages.running)?.processIdentifier) }
+        system.takeFront { EditorFocus.userIsHere(pages: (pages ?? Pages.running)?.processIdentifier) }
         if case PagesBridgeError.noAccessibilityPermission = error {
             showAccessibilityAlert(trace: span?.traceID, alert: span)
             return
@@ -786,7 +837,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             if spec.firstButtonShowsPages, r == .alertFirstButtonReturn, let pages, !pages.isTerminated {
                 // Out of the way, with its equation; Cmd+E brings it back (#192).
                 if isOpen { c?.park() }
-                Activation.yieldAndActivate(pages, allWindows: true)
+                self.system.giveFront(pages, true)
                 Diag.log(.open, .info, "editor parked to show the Pages dialog")
             }
         }
@@ -801,7 +852,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let spec = CommitAlert.refusedOpen(error, trace: flow.traceID)
         span.set(.alertShown, .bool(true))
         Diag.log(.open, .notice, "alert shown: " + ErrorReference.line(code: error.code, trace: flow.traceID))
-        Activation.activateSelf { EditorFocus.userIsHere(pages: pages.processIdentifier) }
+        system.takeFront { EditorFocus.userIsHere(pages: pages.processIdentifier) }
         let alert = AppAlert.make()
         alert.messageText = spec.message
         alert.informativeText = spec.info
@@ -809,7 +860,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         present(alert) { _ in
             span.set(.alertAction, .token(AlertAction.ok))
             span.end()
-            if !pages.isTerminated { Activation.yieldAndActivate(pages) }
+            if !pages.isTerminated { self.system.giveFront(pages, false) }
         }
     }
 
@@ -818,15 +869,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// the editor keep working while it is up.
     private func present(_ alert: NSAlert, on c: EditorWindowController? = nil,
                          then done: @escaping @MainActor (NSApplication.ModalResponse) -> Void = { _ in }) {
-        if let window = c?.window, window.isVisible {
-            window.makeKeyAndOrderFront(nil)
-            alert.beginSheetModal(for: window) { r in MainActor.assumeIsolated { done(r) } }
-            return
-        }
-        NSApp.activate()
+        if let c, let window = c.window, system.isShown(c) { return system.showSheet(alert, window, done) }
+        system.activate()
         // From a run loop block, in order (#417): present is often called inside a main-queue job
         // (a commit's task, the first-run block), where runModal held up all main-actor work.
-        ModalQueue.run { done(alert.runModal()) }
+        ModalQueue.run { [system] in done(system.runModal(alert)) }
     }
 
     /// PagesHost needs Accessibility (key events and the Baseline Shift field). macOS does not
@@ -886,7 +933,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Pages stall after the activation change costs that time anyway, and the check keeps
         // a changed selection safe (#175). An Update gave Pages the keyboard for a moment.
         (c.host as? PagesHost)?.selectionUnchanged = c.keepsHostInFront && editorKeptKeyboard && !c.gaveKeyboardToHost
-        if c.keepsHostInFront, returnApp.map({ NSWorkspace.shared.frontmostApplication == $0 }) == true {
+        if c.keepsHostInFront, returnApp.map({ system.front() == $0 }) == true {
             // Fast insert: Pages never left the front; nothing to hand back.
             Diag.log(.app, .info, "return (kept in front)",
                      fields: ["to": .token(FrontApp.of(bundleID: returnApp?.bundleIdentifier, pages: Pages.bundleID))])
@@ -894,19 +941,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return
         }
         // Back to menu-bar-only.
-        NSApp.setActivationPolicy(.accessory)
+        system.setPolicy(.accessory)
         // Close and Return: give the caret back to the app we came from.
         if let app = returnApp, !app.isTerminated {
-            Activation.yieldAndActivate(app)
+            system.giveFront(app, false)
             Diag.log(.app, .info, "return", fields: ["to": .token(FrontApp.of(bundleID: app.bundleIdentifier, pages: Pages.bundleID))])
             // A close right after the open (a held Cmd+W, #176) can lose the race with the
             // open's activation: we would stay in front with no window, keys going nowhere.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                guard NSWorkspace.shared.frontmostApplication == .current,
-                      self?.editor?.window?.isVisible != true, !app.isTerminated else { return }
+                guard let self, system.front() == .current, !(editor.map(system.isShown) ?? false), !app.isTerminated else { return }
                 Diag.log(.app, .notice, "still in front with no editor: return again",
                          fields: ["to": .token(FrontApp.of(bundleID: app.bundleIdentifier, pages: Pages.bundleID))])
-                Activation.yieldAndActivate(app)
+                system.giveFront(app, false)
             }
         }
         returnApp = nil

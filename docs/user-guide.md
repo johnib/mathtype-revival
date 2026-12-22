@@ -161,6 +161,13 @@ Pages gets the keyboard while the equation goes in, and the editor gets it back 
 app keeps the keys you type in that time and puts them into the editor. If you switch to another app
 in that time, that app keeps the keyboard; click the editor to go on.
 
+## Quit with an equation in the editor
+
+When the editor has an equation that is not in a document, Quit asks first. Cancel (Esc) keeps the editor open, and Quit
+Anyway throws the equation away. The same at a log out or a shut down, which Cancel stops, and when another program
+quits the app. An insert that runs comes to its end first. The app does not ask for an empty editor, or for an
+equation that you opened and did not change.
+
 ## Zoom
 
 View > Zoom sets how big the equation shows in the editor: 100% (Cmd+1), 200% (Cmd+2),
