@@ -348,3 +348,42 @@ func aHeldShortcutStaysTheSameForTheEditor(_ name: String) throws {
         }
     }
 }
+
+/// A key press with no modifiers, as the keyboard makes it. Its string `text` is of the modifiers that the session
+/// has, not of its own, and after a Cmd+W that can still be Cmd. Seen on screen with Hebrew - PC: the first letter
+/// after Cmd+W came out as "a", not as the Hebrew letter.
+@MainActor
+private func pressOfTheKeyboard(_ code: UInt16, _ text: String) throws -> CGEvent {
+    let e = try press(code, text)
+    e.setIntegerValueField(.eventSourceUnixProcessID, value: 0) // no program sent it
+    return e
+}
+
+@MainActor
+@Test(arguments: ["Hebrew", "Hebrew-PC", "Hebrew-QWERTY", "Russian", "Greek", "Arabic", "DVORAK-QWERTYCMD"])
+func aHeldLetterIsNotTheOneThatTheKeyHasWithCmd(_ name: String) throws {
+    let layout = try #require(MacLayouts.all[name]), data = try #require(layout.data)
+    var checked = 0
+    for (code, key) in layout.keys where HeldKey.isPrintable(key.plain) && ![key.plain, key.shift].contains(key.command) {
+        var dead: UInt32 = 0
+        if HeldKey.translate(code, flags: [], layout: data, deadKeys: true, state: &dead) == "" { continue }
+        checked += 1
+        let hold = KeyboardHold()
+        hold.use(layout: data)
+        hold.take(try pressOfTheKeyboard(code, key.command))
+        #expect(hold.kept.map(\.text) == [key.plain], "\(name) \(code) \(key.command)")
+    }
+    #expect(checked > 20)
+}
+
+/// The same letters from a program (a text expander: any key code, mostly 0, and a string that it has set) stay
+/// what they are, also when the key has that character with Cmd or with Shift.
+@MainActor
+@Test(arguments: ["US", "Hebrew-PC", "Russian", "Dvorak"])
+func theTextOfAProgramStaysExact(_ name: String) throws {
+    let hold = KeyboardHold()
+    hold.use(layout: try #require(MacLayouts.all[name]?.data))
+    let texts = ["a", "A", "\u{E5}", "\u{5E9}", "b", "Dear Sir,"]
+    for text in texts { hold.take(try press(0, text)) }
+    #expect(hold.kept.map(\.text) == texts)
+}

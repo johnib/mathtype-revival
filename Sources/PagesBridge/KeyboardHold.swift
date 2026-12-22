@@ -103,16 +103,36 @@ public struct HeldKey: Equatable, Sendable {
         return String(utf16CodeUnits: chars, count: n)
     }
 
-    /// The event's own string when its key does not type that on `layout`: a program gave the event
-    /// its text, with any key code (a text expander, and our own keys typed again). Else nil: the
-    /// string of a real key follows the session's modifier state, which has our Shift while we send
-    /// Shift+Left ("a" came out as "A"), so the key and the event's own modifiers count.
+    /// The text that a program gave the event, with any key code (a text expander, and our own keys typed again).
+    /// nil: the key and the event's own modifiers count.
+    ///
+    /// The string of a real key is no proof. It follows the modifier state of the session: with our Shift+Left
+    /// under way "a" came as "A", and after a Cmd+W the first letter of a Hebrew layout came as the "a" that its
+    /// key has with Cmd. So when the key has that character with other modifiers, the string counts only if a
+    /// program has set it.
+    ///
+    /// Not known: a program that passes on a press of the keyboard with a string of its own. When that is another
+    /// character of the same key, the key counts.
     static func ownText(of e: CGEvent, layout: Data) -> String? {
         let s = string(of: e)
         let code = CGKeyCode(e.getIntegerValueField(.keyboardEventKeycode))
-        let typed = [e.flags.union(.maskShift), e.flags.subtracting(.maskShift)]
-            .map { translate(code, flags: $0, layout: layout) }
-        return isPrintable(s) && !typed.contains(s) ? s : nil
+        guard isPrintable(s), translate(code, flags: e.flags, layout: layout) != s else { return nil }
+        let modifiers: [CGEventFlags] = [.maskShift, .maskAlternate, .maskCommand, .maskControl]
+        let isOfTheKey = (0..<16).contains { n in
+            let flags = CGEventFlags(modifiers.enumerated().filter { n & 1 << $0.offset != 0 }.map(\.element))
+            return translate(code, flags: flags.union(e.flags.intersection(.maskAlphaShift)), layout: layout) == s
+        }
+        return isOfTheKey && !hasStringOfAProgram(e) ? nil : s
+    }
+
+    /// A program sent the event, and with a string that it has set. macOS puts a string in each key event; to set
+    /// the same one again changes only an event with that one.
+    private static func hasStringOfAProgram(_ e: CGEvent) -> Bool {
+        guard e.getIntegerValueField(.eventSourceUnixProcessID) != 0, let again = e.copy() else { return false }
+        let s = Array(string(of: e).utf16)
+        again.keyboardSetUnicodeString(stringLength: s.count, unicodeString: s)
+        guard let a = e.data as Data?, let b = again.data as Data? else { return false }
+        return a == b
     }
 
     /// A Cmd or Control shortcut.
@@ -146,6 +166,8 @@ public struct HeldKey: Equatable, Sendable {
         if flags.contains(.maskShift) { mods |= UInt32(shiftKey >> 8) }
         if flags.contains(.maskAlphaShift) { mods |= UInt32(alphaLock >> 8) }
         if flags.contains(.maskAlternate) { mods |= UInt32(optionKey >> 8) }
+        if flags.contains(.maskCommand) { mods |= UInt32(cmdKey >> 8) }
+        if flags.contains(.maskControl) { mods |= UInt32(controlKey >> 8) }
         var length = 0
         var chars = [UniChar](repeating: 0, count: 8)
         let options = deadKeys ? OptionBits(0) : OptionBits(kUCKeyTranslateNoDeadKeysBit)
