@@ -7,16 +7,17 @@ import MathCore
 public struct MatrixSpec: Equatable, Sendable {
     public var rows: Int
     public var columns: Int
-    public var columnAlignment: HAlignment
-    public var rowAlignment: RowAlignment
+    /// Nil: the columns (rows) do not have the same alignment, and each keeps its own (#506).
+    public var columnAlignment: HAlignment?
+    public var rowAlignment: RowAlignment?
     public var equalColumnWidths: Bool
     public var equalRowHeights: Bool
     /// `columnLines[i]`: the line between columns i and i+1; `rowLines[i]` between rows i and i+1.
     public var columnLines: [MatrixLine]
     public var rowLines: [MatrixLine]
 
-    public init(rows: Int, columns: Int, columnAlignment: HAlignment = Template.defaultColumnAlignment,
-                rowAlignment: RowAlignment = .baseline, equalColumnWidths: Bool = false,
+    public init(rows: Int, columns: Int, columnAlignment: HAlignment? = Template.defaultColumnAlignment,
+                rowAlignment: RowAlignment? = .baseline, equalColumnWidths: Bool = false,
                 equalRowHeights: Bool = false, columnLines: [MatrixLine] = [], rowLines: [MatrixLine] = []) {
         self.rows = rows
         self.columns = columns
@@ -28,11 +29,13 @@ public struct MatrixSpec: Equatable, Sendable {
         self.rowLines = rowLines
     }
 
-    /// The values of a matrix (Change Matrix…): the alignment of its first column and row.
+    /// The values of a matrix (Change Matrix…).
     public init(_ t: Template) {
         var rows = 1, columns = 1
         if case .matrix(let r, let c) = t.kind { (rows, columns) = (r, c) }
-        self.init(rows: rows, columns: columns, columnAlignment: t.alignment(column: 0), rowAlignment: t.rowAlignment(0),
+        let columnAlignments = Set((0..<columns).map(t.alignment(column:))), rowAlignments = Set((0..<rows).map(t.rowAlignment))
+        self.init(rows: rows, columns: columns, columnAlignment: columnAlignments.count == 1 ? columnAlignments.first : nil,
+                  rowAlignment: rowAlignments.count == 1 ? rowAlignments.first : nil,
                   equalColumnWidths: t.equalColumnWidths, equalRowHeights: t.equalRowHeights,
                   columnLines: Template.normalized(t.columnLines, count: columns - 1),
                   rowLines: Template.normalized(t.rowLines, count: rows - 1))
@@ -53,6 +56,8 @@ public final class MatrixDialog {
     public static let alignments: [(HAlignment, String)] = [
         (.left, "Left"), (.center, "Center"), (.right, "Right"), (.equals, "At ="), (.decimal, "At ."),
     ]
+    /// After the choices, only when Change Matrix opens on such a matrix: each column (row) keeps its alignment (#506).
+    public static let mixedTitle = "Mixed"
     /// The row alignment choices, in popup order.
     public static let rowAlignments: [(RowAlignment, String)] = [(.top, "Top"), (.baseline, "Baseline"), (.bottom, "Bottom")]
 
@@ -78,11 +83,11 @@ public final class MatrixDialog {
         columnsField = NSTextField(string: "\(spec.columns)")
         alignmentPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         alignmentPopup.addItems(withTitles: Self.alignments.map(\.1))
-        alignmentPopup.selectItem(at: Self.alignments.firstIndex { $0.0 == spec.columnAlignment } ?? 1)
+        Self.select(Self.alignments.firstIndex { $0.0 == spec.columnAlignment }, in: alignmentPopup)
         alignmentPopup.setAccessibilityIdentifier("matrix.columnAlignment")
         rowAlignmentPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         rowAlignmentPopup.addItems(withTitles: Self.rowAlignments.map(\.1))
-        rowAlignmentPopup.selectItem(at: Self.rowAlignments.firstIndex { $0.0 == spec.rowAlignment } ?? 1)
+        Self.select(Self.rowAlignments.firstIndex { $0.0 == spec.rowAlignment }, in: rowAlignmentPopup)
         rowAlignmentPopup.setAccessibilityIdentifier("matrix.rowAlignment")
         equalColumnsCheckbox = NSButton(checkboxWithTitle: "Equal column widths", target: nil, action: nil)
         equalColumnsCheckbox.state = spec.equalColumnWidths ? .on : .off
@@ -129,6 +134,12 @@ public final class MatrixDialog {
         }
     }
 
+    /// Nil: mixed.
+    private static func select(_ index: Int?, in popup: NSPopUpButton) {
+        if index == nil { popup.addItem(withTitle: mixedTitle) }
+        popup.selectItem(at: index ?? popup.numberOfItems - 1)
+    }
+
     isolated deinit {
         for o in observers { NotificationCenter.default.removeObserver(o) }
     }
@@ -143,9 +154,9 @@ public final class MatrixDialog {
     public var spec: MatrixSpec? {
         guard let size = Self.parse(rows: rowsField.stringValue, columns: columnsField.stringValue) else { return nil }
         let i = alignmentPopup.indexOfSelectedItem
-        let a = Self.alignments.indices.contains(i) ? Self.alignments[i].0 : Template.defaultColumnAlignment
+        let a = Self.alignments.indices.contains(i) ? Self.alignments[i].0 : nil
         let r = rowAlignmentPopup.indexOfSelectedItem
-        let row = Self.rowAlignments.indices.contains(r) ? Self.rowAlignments[r].0 : .baseline
+        let row = Self.rowAlignments.indices.contains(r) ? Self.rowAlignments[r].0 : nil
         return MatrixSpec(rows: size.rows, columns: size.columns, columnAlignment: a, rowAlignment: row,
                           equalColumnWidths: equalColumnsCheckbox.state == .on,
                           equalRowHeights: equalRowsCheckbox.state == .on,
