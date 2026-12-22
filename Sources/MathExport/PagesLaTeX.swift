@@ -45,7 +45,7 @@ public enum PagesLaTeX {
     static func splitPile(_ t: Template) -> String? {
         guard case .pile = t.kind, t.alignment().splits else { return nil }
         let lines = t.slots.map { LaTeXWriter.splitCell($0, t.alignment(), pages: true).joined(separator: "&") }
-        return "\\begin{aligned}" + lines.joined(separator: "\\\\") + "\\end{aligned}"
+        return "\\begin{aligned}" + LaTeXWriter.rowStart(LaTeXWriter.joinRows(lines)) + "\\end{aligned}"
     }
 
     /// Templates Pages needs in another form, or nil for the normal one.
@@ -55,8 +55,10 @@ public enum PagesLaTeX {
             // No array: aligned (& before a line: left; after: right); a centered pile is a matrix.
             switch t.alignment() {
             case .left: return "\\begin{aligned}" + s.map { "&" + $0 }.joined(separator: "\\\\") + "\\end{aligned}"
-            case .right: return "\\begin{aligned}" + s.map { $0 + "&" }.joined(separator: "\\\\") + "\\end{aligned}"
-            case .center: return "\\begin{matrix}" + s.joined(separator: "\\\\") + "\\end{matrix}"
+            case .right:
+                let rows = LaTeXWriter.joinRows(s.map { $0 + "&" })
+                return "\\begin{aligned}" + LaTeXWriter.rowStart(rows) + "\\end{aligned}"
+            case .center: return "\\begin{matrix}" + LaTeXWriter.joinRows(s) + "\\end{matrix}"
             case .equals, .decimal: return nil // splitPile
             }
         case .box(let sides):

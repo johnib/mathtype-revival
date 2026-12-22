@@ -269,7 +269,6 @@ extension StyleSizeMenuTests {
     #expect(d.fields[.lineSpacing]?.stringValue == "150")
     #expect(d.fields[.subfractionBarThickness]?.stringValue == "2.5")
     d.fields[.fractionBarOverhang]?.stringValue = "20"
-    d.fields[.fenceOverhang]?.stringValue = "abc" // not a number: ignored
     d.pressOK()
     #expect(settings.spacing[.fractionBarOverhang] == 20)
     #expect(settings.spacing[.fenceOverhang] == 8)

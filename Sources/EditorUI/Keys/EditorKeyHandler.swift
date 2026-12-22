@@ -61,7 +61,8 @@ public final class EditorKeyHandler {
             keyCode: event.keyCode,
             modifiers: KeyStroke.Modifiers(event.modifierFlags),
             characters: event.characters ?? "",
-            charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "")
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "",
+            layout: .current)
         switch matcher.feed(input) {
         case .command(let c): return .command(c)
         case .pending: return .prefixPending

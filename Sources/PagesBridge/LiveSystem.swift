@@ -136,6 +136,7 @@ public enum LiveSystem {
     public static func turnOn() {
         lock.withLock { live = LiveInput() }
         UserClipboard.useGeneral()
+        KeyLayout.followTheMac()
         ClipboardLoan.liveFetch = ClipboardFetch.start
         OtherDevice.live = ClipboardLoan.forThePaste
         // The first look at the window list of a process takes 40 ms, too long for the first press.

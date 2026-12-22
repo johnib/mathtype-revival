@@ -60,7 +60,7 @@ are the start of the trace ID of that flow.
 **From the text of Copy Diagnostics.**
 
 - `Last error:` has the MTR code of the last failure that the user saw.
-- `Session ID` is `service.instance.id`. It is new at each launch. `Install ID` is
+- `Session ID` is `service.instance.id`. It is new at each launch, and with each new install ID. `Install ID` is
   `mtr.install.id`. Both show `none` when telemetry is off. Filter on one of them to find all
   events of that launch or that install.
 - The lists `Last 20 flows` and `Last 10 errors` show time, span name, outcome, duration and

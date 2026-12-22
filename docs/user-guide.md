@@ -197,13 +197,18 @@ Each equation keeps the styles, sizes and spacing that it was made with, also wh
 equations later. To give an old equation the new ones, open it and choose Preferences > Equation Preferences >
 Load from Preferences for New Equations. An equation from version 0.2.1 or older can have no such data:
 it opens with the ones for new equations.
+
+A size or a spacing can have the decimal sign of your region or a point (10,5 or 10.5). With a value that
+a dialog cannot take, OK keeps the dialog open, marks the field and says what the field takes: a size
+from 1 to 1000 pt or %, a spacing from 0 to 10000 %.
+
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
 or saves the current ones as the preferences for new equations. Load from File… and Save to File…
 read and write the styles, sizes and spacing as a `.mtrprefs` file (this app's format, not MathType's
 .eqp); a loaded file is also kept for new equations.
 
 Preferences > Functions Recognized… lists the names the Math style sets upright (sin, cos, log…):
-Add a name (1 to 15 letters) or Remove one; Reset gives the factory list. Copy as LaTeX writes a
+Add a name (1 to 15 Latin letters) or Remove one; Reset gives the factory list. Copy as LaTeX writes a
 name TeX does not know as `\mathrm{...}`. Preferences > Cut and Copy Preferences… chooses what
 Cut and Copy put on the clipboard: the equation picture (default), or LaTeX or MathML text, with
 an optional translator-name comment and the equation data in a comment, so Paste in the editor gets
@@ -244,7 +249,7 @@ first line, the middle, or the last line of the pile or matrix on the baseline; 
 current one.
 
 Format > Line Spacing… sets the spacing of the pile line with the insertion point (from the line
-above; in, cm, pt, pi or % of Full; Default Settings is 150%). It is on only when the insertion
+above; in, cm, pt, pi or % of Full, also typed after the number, as in 18 pt; Default Settings is 150%). It is on only when the insertion
 point is in a pile line (start one with Return). Format > Fence Alignment… sets how the
 selected fence (or the one around the insertion point) lines up: centered on the math axis (the
 default), fitted to its contents, or fitted and then centered; it also sets the default for new
@@ -296,7 +301,9 @@ When the status bar says "Not pasted", press Cmd+V again.
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
 `x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. With a selection, both take only the
 selection. ℝ ℤ ℂ ℚ ℕ are written as
-`\mathbb{R}` ... (needs the amssymb package). Every toolbar symbol is written as a command, not raw
+`\mathbb{R}` ... (needs the amssymb package). A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
+amsmath package). A mark from the Embellishments palette is around its character: `\vec{\mathbf{v}}`, and for a
+repeating decimal `0.\bar{3}`. Every toolbar symbol is written as a command, not raw
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
 XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column that is not centered, and a
 pile, are written as `\begin{array}{lc}...` (MathML: `<mtable columnalign="left center">`) so
@@ -319,6 +326,15 @@ opened the editor with Cmd+E from Pages. Pages owns that equation: edit it with 
 Cmd+E.
 
 ## Shortcuts
+
+The shortcuts follow the keyboard layout, as the menus of macOS do:
+
+- The letter counts, not the place of the key: on Dvorak, Cmd+F is the key that types f.
+- On a layout with no Latin letters (Hebrew, Russian, Greek), use the Latin letter or sign of the key, for
+  the second key too: Cmd+T, then the N key.
+- If a character needs Option, hold Option too. On a German keyboard, `[` is Option+5, so Cmd+Option+5 gives
+  brackets. The key at the place of `[` on a U.S. keyboard (Cmd+Ü) does the same.
+- Cmd+Q, W, S, X, C, V, Z, Y, A, H and M are always the menu commands.
 
 | Keys | What it does |
 |---|---|

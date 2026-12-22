@@ -47,9 +47,11 @@ func spaceOnlySlotsHaveFiniteLayout(space: Char) throws {
 
 @Test func vectorMatrixLaTeXSeparatesControlWords() {
     let eq = Equation(root: Slot(items: [.char(Char("\u{3B1}", style: .vectorMatrix)), .char(Char("x", style: .vectorMatrix))]))
-    #expect(LaTeXWriter.latex(eq) == "\\mathbf{\\alpha x}")
+    #expect(LaTeXWriter.latex(eq) == "\\boldsymbol{\\alpha}\\mathbf{x}", "\\mathbf has no small Greek (#502)")
+    let capital = Equation(root: Slot(items: [.char(Char("\u{393}", style: .vectorMatrix)), .char(Char("x", style: .vectorMatrix))]))
+    #expect(LaTeXWriter.latex(capital) == "\\mathbf{\\Gamma x}")
     let in2 = Equation(root: Slot(items: [.char(Char("\u{2208}", style: .vectorMatrix)), .char(Char("A", style: .vectorMatrix))]))
-    #expect(LaTeXWriter.latex(in2) == "\\mathbf{\\in A}")
+    #expect(LaTeXWriter.latex(in2) == "\\boldsymbol{\\in}\\mathbf{A}")
     // No space where none is needed.
     let ab = Equation(root: Slot(items: [.char(Char("a", style: .vectorMatrix)), .char(Char("b", style: .vectorMatrix))]))
     #expect(LaTeXWriter.latex(ab) == "\\mathbf{ab}")

@@ -214,3 +214,143 @@ private func recordAndSend(_ c: TelemetryController) async {
     #expect(rig.stub.requests.map(\.url.lastPathComponent) == ["traces"])
     #expect(!FileManager.default.fileExists(atPath: queue.path))
 }
+
+/// The string value of resource attribute `key` in a request body.
+private func resourceValue(_ key: String, in body: Data) -> String? {
+    let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+    let list = (root?["resourceLogs"] ?? root?["resourceSpans"]) as? [[String: Any]]
+    let attributes = (list?.first?["resource"] as? [String: Any])?["attributes"] as? [[String: Any]]
+    let value = attributes?.first { $0["key"] as? String == key }?["value"] as? [String: Any]
+    return value?["stringValue"] as? String
+}
+
+/// The files in the telemetry folder.
+@MainActor
+private func queueFiles(_ rig: Rig) -> [String] {
+    (try? FileManager.default.contentsOfDirectory(atPath: rig.folder.path)) ?? []
+}
+
+/// #508: Reset ID joins nothing. The events that wait are deleted, and no ID of a request before the
+/// reset is in a request after it: not the install ID, and not the ID of this launch.
+@MainActor
+@Test func resetIDDeletesWhatWaitsAndJoinsNoIDs() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    await recordAndSend(c)
+    let before = rig.stub.requests
+    #expect(before.count == 2)
+    let old = try #require((c.sink as? ExporterSink)?.exporter)
+    await old.add([ExportItem(event: TelemetryRecord(event: .hotkeyRegisterFailed, attributes: [:], time: Date()))])
+    #expect(queueFiles(rig).count == 1)
+
+    await c.resetInstallID()
+    #expect(queueFiles(rig).isEmpty)
+    _ = await old.flush() // for example the timer, or the wake of the Mac
+    #expect(c.sink.isEnabled)
+    await recordAndSend(c)
+    let after = rig.stub.requests.dropFirst(before.count)
+    #expect(after.count == 2)
+    for key in ["mtr.install.id", "service.instance.id"] {
+        let a = Set(before.map { resourceValue(key, in: $0.body) }), b = Set(after.map { resourceValue(key, in: $0.body) })
+        #expect(a.count == 1 && b.count == 1 && !a.contains(nil) && !b.contains(nil), "\(key)")
+        #expect(a.isDisjoint(with: b), "\(key) joins the requests before and after Reset ID")
+    }
+    #expect(!rig.stub.requests.contains { String(decoding: $0.body, as: UTF8.self).contains("hotkey") }, "a waiting event went out")
+}
+
+/// #508: a flow or an event from before the reset, that ends after it, does not go out either.
+@MainActor
+@Test func whatBeganBeforeResetIDDoesNotGoOutAfterIt() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    let old = c.sink
+    let flow = Flow.$sinkOverride.withValue(old) { Flow.begin(.commit) }
+    Telemetry.$sinkOverride.withValue(old) { Telemetry.record(.appLaunch) }
+    await c.resetInstallID()
+    flow.end()
+    Telemetry.flush()
+    let e = try #require((old as? ExporterSink)?.exporter)
+    await e.add([ExportItem(event: TelemetryRecord(event: .appLaunch, attributes: [:], time: Date()))])
+    _ = await e.flush()
+    #expect(await e.buffer.isEmpty)
+    #expect(rig.stub.requests.isEmpty)
+    #expect(queueFiles(rig).isEmpty)
+}
+
+/// #508: Reset ID while a request is on its way, and the server says "later": the event does not come
+/// back to the queue, with the old ID or the new one.
+@MainActor
+@Test func resetIDDuringASendDoesNotKeepTheEvents() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503)
+    let c = rig.controller()
+    let old = try #require((c.sink as? ExporterSink)?.exporter)
+    rig.stub.onRequest = { _ in
+        let reset = DispatchSemaphore(value: 0)
+        Task { @MainActor in await c.resetInstallID(); reset.signal() }
+        reset.wait()
+    }
+    await old.add([ExportItem(event: TelemetryRecord(event: .appLaunch, attributes: [:], time: Date()))])
+    _ = await old.flush()
+    #expect(rig.stub.requests.count == 1)
+    #expect(await old.buffer.isEmpty)
+    #expect(queueFiles(rig).isEmpty)
+    let new = try #require((c.sink as? ExporterSink)?.exporter)
+    await new.load()
+    #expect(await new.buffer.isEmpty)
+}
+
+/// #508: Turn Off directly after Reset ID wins.
+@MainActor
+@Test func turnOffDuringResetIDStaysOff() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    async let reset: Void = c.resetInstallID()
+    async let off: Void = c.setConsent(false)
+    _ = await (reset, off)
+    #expect(c.sink is NoopSink)
+}
+
+/// #508: Show Data Sent lists the last requests, also those from before Reset ID and Turn Off.
+@MainActor
+@Test func theDataSentStayInTheListAfterResetIDAndTurnOff() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    await recordAndSend(c)
+    await c.resetInstallID()
+    #expect(await c.dataSent().sent == rig.stub.requests.map(\.body))
+    await recordAndSend(c)
+    await c.setConsent(false)
+    #expect(rig.stub.requests.count == 4)
+    #expect(await c.dataSent().sent == rig.stub.requests.map(\.body))
+}
+
+/// Off and on again is a new start too: the ID of this launch changes with the install ID.
+@MainActor
+@Test func offAndOnAgainChangesTheIDOfThisLaunch() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let c = rig.controller()
+    let old = TelemetryIDs.instanceID
+    await c.setConsent(false)
+    await c.setConsent(true)
+    #expect(TelemetryIDs.instanceID != old)
+}
+
+/// #508: the app quit before Turn Off deleted the queue, or another switch keeps telemetry off: the
+/// next launch deletes what waits.
+@MainActor
+@Test func aLaunchWithTelemetryOffDeletesTheQueue() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    try FileManager.default.createDirectory(at: rig.folder, withIntermediateDirectories: true)
+    try Data("{}\n".utf8).write(to: rig.folder.appending(path: "queue-X.jsonl"))
+    TelemetryConsent(allowed: false).save(rig.defaults)
+    #expect(rig.controller().sink is NoopSink)
+    #expect(queueFiles(rig).isEmpty)
+}
