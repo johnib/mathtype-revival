@@ -106,10 +106,11 @@ private final class SlowPages: KeySending, SelectionReading {
     private(set) var sent: [KeySender.Key] = []
 
     func send(_ key: KeySender.Key) throws {
-        sent.append(key.asArrow)
+        guard let key = try PagesKeys.read(key)?.asArrow else { return } // Pages does nothing with it
+        sent.append(key)
         if thrownAway.contains(sent.count - 1) { return }
-        waiting.append(key.asArrow)
-        if let s = stateAfter, s.key == key.asArrow { stateAfter = nil; state = s.state; onBlocked?() }
+        waiting.append(key)
+        if let s = stateAfter, s.key == key { stateAfter = nil; state = s.state; onBlocked?() }
         handleKeys()
     }
 

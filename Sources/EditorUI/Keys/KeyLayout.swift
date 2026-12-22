@@ -19,6 +19,8 @@ public struct KeyLayout: Sendable {
     }
 
     let keys: [UInt16: Key]
+    /// The layout as macOS has it. nil: the built-in U.S. table.
+    public let data: Data?
     /// False: Hebrew, Russian, Greek… Some of these have a Latin letter or two.
     public let typesLatinLetters: Bool
     /// False: French and Czech, where the digits need Shift. The digit is then the key's place.
@@ -26,8 +28,9 @@ public struct KeyLayout: Sendable {
     /// The characters that the layout types with no Option, for a shortcut.
     private let direct: Set<String>
 
-    init(keys: [UInt16: Key]) {
+    init(keys: [UInt16: Key], data: Data? = nil) {
         self.keys = keys
+        self.data = data
         let latin = Set(keys.values.compactMap { Self.latinLetter($0.plain) }).count > 13
         typesLatinLetters = latin
         let digits = keys.values.filter { Self.digit($0.plain) != nil }.count > 5
@@ -82,7 +85,7 @@ public struct KeyLayout: Sendable {
                              optionShift: text(code, optionKey | shiftKey), command: text(code, cmdKey),
                              commandShift: text(code, cmdKey | shiftKey), control: text(code, controlKey))
         }
-        self.init(keys: keys)
+        self.init(keys: keys, data: data)
     }
 
     @MainActor static func data(of source: TISInputSource) -> Data? {
@@ -109,6 +112,9 @@ public struct KeyLayout: Sendable {
             return layout
         }
     }
+
+    /// What a key types, nil for a key that is the same on each layout.
+    public func character(_ code: UInt16, shift: Bool) -> String? { keys[code].map { shift ? $0.shift : $0.plain } }
 
     // MARK: What a key means in a shortcut
 
