@@ -439,10 +439,25 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         switch TeXReader.problem(in: tex) {
         case .notComplete?: texNote = "The TeX is not complete. Correct it, or press Esc to drop it."
         case .unknownCommand(let c)?: texNote = "\(c) is not known. Press Return to keep it as text, or Esc to drop it."
+        case .unknownColor(let c)?: texNote = Self.message(unknownColor: c)
         case nil: return finishTeXEntry()
         }
         NSSound.beep()
         return false
+    }
+
+    private static func message(unknownColor name: String) -> String {
+        "The color \(name) is not known. Press Return to go on without it, or Esc to drop the TeX."
+    }
+
+    /// Return: puts the entry in as it can be read. A color that would be lost needs a second Return (#540).
+    private func endTeXEntry() {
+        if let tex = texEntry, case .unknownColor(let c)? = TeXReader.problem(in: tex), texNote != Self.message(unknownColor: c) {
+            texNote = Self.message(unknownColor: c)
+            NSSound.beep()
+        } else {
+            finishTeXEntry()
+        }
     }
 
     /// False: the equation has no room for it (#73). The entry stays.
@@ -474,7 +489,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         guard let tex = texEntry else { return false }
         switch selector {
         case #selector(insertNewline(_:)), #selector(insertLineBreak(_:)), #selector(insertTab(_:)):
-            finishTeXEntry()
+            endTeXEntry()
         case #selector(cancelOperation(_:)):
             texEntry = nil
         case #selector(deleteBackward(_:)):
