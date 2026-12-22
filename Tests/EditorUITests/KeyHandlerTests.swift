@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
+import MathCore
 import Testing
 @testable import EditorUI
 
@@ -312,4 +313,32 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     // A shortcut after the click works.
     e.cmd("t"); e.click(e.point(EditorDriver.at(3))); e.cmd("t"); e.type("n")
     #expect(e.state.equation.root.items.last?.template?.kind == .nthRoot)
+}
+
+/// #588: Cmd+T, a pick from the toolbar or a menu with the mouse, n: the pick ends the shortcut.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aPickFromTheToolbarEndsTheFirstKeyOfAShortcut() throws {
+    let e = EditorDriver()
+    let toolbar = try #require(e.controller.paletteToolbar)
+    let alpha = try #require(PaletteCatalog.greekLower.items.first)
+    let picks: [@MainActor () throws -> Void] = [
+        { toolbar.onPick?(alpha) }, // a symbol
+        { toolbar.onPick?(PaletteCatalog.templatePalettes[0].items[0]) }, // a template
+        { try #require(toolbar.tabCells.first).pick() }, // an expression of the tabbed bar
+        { try e.choose("Larger") }, // a menu
+    ]
+    for (n, pick) in picks.enumerated() {
+        e.view.load(Equation())
+        e.cmd("t")
+        #expect(e.controller.statusText.contains("⌘T…"))
+        try pick()
+        #expect(!e.controller.statusText.contains("⌘T…"), "pick \(n)")
+        let before = e.text
+        e.type("n")
+        #expect(e.text != before && !e.text.contains("root"), "pick \(n): \(e.text)")
+    }
+    // A shortcut of two keys still works, also one that goes through the same command.
+    e.view.load(Equation())
+    e.cmd("t"); e.type("n")
+    #expect(e.state.equation.root.items.first?.template?.kind == .nthRoot)
 }

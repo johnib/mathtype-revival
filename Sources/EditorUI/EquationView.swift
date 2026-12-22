@@ -373,11 +373,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// the slot (M5 "Selecting Entire Slots"). An open TeX entry goes in first; if it cannot, the click does nothing (#556).
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        // It ends an open first key of a two-key shortcut: the next key is a letter (#575).
-        if keys.pendingPrefixDescription != nil {
-            keys.reset()
-            onChange?(self)
-        }
+        endOpenShortcut()
         let point = convert(event.locationInWindow, from: nil)
         // In the equation as the user sees it: before the TeX goes in.
         var position = position(at: point), caret = clicked(point)
@@ -486,10 +482,19 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// There is something for the document, also when it is only a TeX entry.
     public var hasContent: Bool { !state.equation.root.items.isEmpty || texEntry != nil }
 
+    /// A click and a pick from the toolbar or a menu end an open first key of a two-key shortcut: the next key is a
+    /// letter (#575, #588). A command from the keys has ended it before.
+    private func endOpenShortcut() {
+        guard keys.pendingPrefixDescription != nil else { return }
+        keys.reset()
+        onChange?(self)
+    }
+
     /// Before a command that reads or changes the equation (a close, an Update, a copy, a pick from the toolbar or a menu,
     /// #547): puts an open TeX entry in, as Return does and as an undo step of its own. False: that would not give all
     /// that was typed. The entry stays as it is, the command must not go on, and `texNote` says why (#499).
     public func completeTeXEntry() -> Bool {
+        endOpenShortcut()
         guard let tex = texEntry else { return true }
         switch TeXReader.problem(in: tex) {
         case .notComplete?: texNote = "The TeX is not complete. Correct it, or press Esc to drop it."

@@ -184,6 +184,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   Embellishments palette takes the length that is nearest to its letter, as an arrow template does.
 - An italic f in a bra-ket does not touch the brackets and the bar. An old equation gets the new space when you open it
   and put it in again.
+- A pick from the toolbar or a menu also ends the first key of a two-key shortcut, as a click in the equation does.
 
 ## [0.2.1] - 2026-12-22
 
