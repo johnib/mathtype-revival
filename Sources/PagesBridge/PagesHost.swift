@@ -170,6 +170,7 @@ public final class PagesHost: EquationHost {
         // The held keys go only to this Pages (also after a relaunch: `app` is read each
         // time) or to our own app (#186).
         if let hold = keyboardHold as? KeyboardHold {
+            hold.isStartKey = KeyboardHold.isCommitKey
             hold.allowedFront = { [weak self] pid in
                 pid == self?.app.processIdentifier || pid == ProcessInfo.processInfo.processIdentifier
             }
@@ -752,6 +753,10 @@ public final class PagesHost: EquationHost {
     public func willCommit(closing: Bool) {
         announcedHolds += 1
         keyboardHold.hold(keepAppKeys: closing)
+    }
+
+    public func editorHasKeyboard(_ has: Bool) {
+        if has { keyboardHold.arm() } else { keyboardHold.disarm() }
     }
 
     /// Holds started by `willCommit` that no commit or removal has taken yet. Each commit or

@@ -20,6 +20,8 @@ final class FakeInput: SystemInput {
 
     private(set) var taps: [Tap] = []
     private(set) var posted: [(event: CGEvent, pid: pid_t?)] = []
+    /// Gets each posted event, as macOS sends it on.
+    var onPost: ((CGEvent) -> Void)?
     private var hotKeys: Set<[UInt32]> = []
 
     nonisolated func startTap(_ handle: @escaping EventTap.Handler) -> (any EventTap)? {
@@ -30,7 +32,10 @@ final class FakeInput: SystemInput {
 
     nonisolated func post(_ event: CGEvent, to pid: pid_t?) {
         nonisolated(unsafe) let event = event
-        MainActor.assumeIsolated { posted.append((event, pid)) }
+        MainActor.assumeIsolated {
+            posted.append((event, pid))
+            onPost?(event)
+        }
     }
 
     /// As macOS: the same keys a second time are refused.

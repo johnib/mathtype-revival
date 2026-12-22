@@ -219,9 +219,15 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         isOpen = true
         isParked = false
         commitsOnClose = true
-        if let window { Presentation.presenter.show(window) }
+        if let window { show(window) }
         window?.makeFirstResponder(equationView)
         bindMenuTargets()
+    }
+
+    /// The host first: the keys can come in as soon as the window has the keyboard.
+    private func show(_ window: NSWindow) {
+        host.editorHasKeyboard(true)
+        Presentation.presenter.show(window)
     }
 
     // MARK: Menu targets
@@ -710,7 +716,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         // The live answer last, directly before the take.
         guard mayTakeKeyboard?() != false, hostHasFront() else { return true }
         willTakeKeyboardBack?()
-        Presentation.presenter.show(window)
+        show(window)
         return true
     }
 
@@ -852,7 +858,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     // MARK: NSWindowDelegate
 
+    public func windowDidResignKey(_ notification: Notification) { host.editorHasKeyboard(false) }
+
     public func windowDidBecomeKey(_ notification: Notification) {
+        host.editorHasKeyboard(true)
         // File > Close and Return carries the host's name ("Close and Return to Pages").
         for top in NSApp?.mainMenu?.items ?? [] {
             for item in top.submenu?.items ?? [] where item.action == #selector(NSWindow.performClose(_:)) {
@@ -873,6 +882,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var sendsToHost = commitsOnClose
         if case .failed = picture { sendsToHost = false }
         if sendsToHost { host.willCommit(closing: true) }
+        host.editorHasKeyboard(false) // this controller can be gone when the window resigns key
         onClose?(self)
         usage.closed(Self.outcome(standalone: host is StandaloneHost, commits: commitsOnClose, picture: picture))
         guard commitsOnClose else { return }

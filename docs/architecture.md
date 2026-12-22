@@ -47,7 +47,7 @@ MathExport: PDFWriter makes a one-page PDF with the equation data (MTRV1 payload
   v
 PagesHost commit: RTFD with the PDF + a zero-width space on the pasteboard, Cmd+V in Pages,
   select the picture, set Baseline Shift through AX, caret after it
-  |  KeyboardHold keeps the user's key presses during the commit and types them after it
+  |  KeyboardHold keeps the user's key presses from the Cmd+W or Cmd+S on and types them after it
   v
 ClipboardLoan puts the user's clipboard back, once Pages has handled the Cmd+V (a posted key
   cannot be taken back: a late one pastes what is on the pasteboard then)
