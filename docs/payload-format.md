@@ -75,16 +75,18 @@ x² + 1/2:
 - An item is a `char` (`ch`, the character, and optional keys such as `style`, `size`, `font`,
   `emb` for embellishments, `color` as `"#RRGGBB"` and `nudge`) or a
   `template` (a `kind` and its `slots`).
-- `styles` (optional, version 6) is the equation's own style definitions: Style > Define with
-  "Use for new equations" off. Each key is a style name (`text`, `function`, `variable`,
-  `lcGreek`, ...), each value `{ "family": ..., "bold": ..., "italic": ... }`. Without it the
-  equation uses the styles for new equations. A reader drops style data with more than 32
+- `styles` (optional, version 6) is the equation's own style definitions (Style > Define). Each key is a
+  style name (`text`, `function`, `variable`, `lcGreek`, ...), each value
+  `{ "family": ..., "bold": ..., "italic": ... }`. A reader drops style data with more than 32
   entries or a family name over 256 characters, and keeps the equation.
 - `sizes` (optional, version 6) is the equation's own Size > Define: `{ "full": points,
   "percent": { "sub": 58, ... }, "increment": points }`. `spacing` (optional, version 6) is its
-  own Format > Define Spacing, by dimension name (`lineSpacing`, ...), in percent. Both are
-  written only with "Use for new equations" off. A reader drops a table with values out of range
-  (Full 1–1000 pt, percents 1–1000, spacing 0–10000) and keeps the equation.
+  own Format > Define Spacing, by dimension name (`lineSpacing`, ...), in percent. A reader drops a
+  table with values out of range (Full 1–1000 pt, percents 1–1000, spacing 0–10000) and keeps the equation.
+- The editor writes these three tables for each equation, with all their entries (about 1.5 KB; the example
+  above leaves them out). So an equation keeps its look when the preferences for new equations change (#498).
+- For a table that is not there, the editor uses the preferences for new equations. 0.2.0 and 0.2.1 wrote a
+  table only when it was not the same as those preferences. Older versions wrote none.
 - A reader takes a number of a character or a line that is over its limit as the limit: `pointSize`
   1000, `sizeSteps` ±10000, `lineSpacing` 0–10000. No size is drawn larger than 10000 pt.
 - Keys that a reader does not know are ignored, so later additions stay readable by older
@@ -104,6 +106,13 @@ to the current one. A reader refuses a higher version than it knows.
 | 4 | Bra-ket, reduced diagonal fraction, long division, left scripts, generic big operator. |
 | 5 | Align At = and At ., pile and matrix alignment, partition lines, colors, nudges, line spacing, fence alignment, Inline Equation. |
 | 6 | The equation's own style, size and spacing definitions (`styles`, `sizes`, `spacing`). |
+
+What an older app does with an equation of the current version:
+
+| App | Result |
+|---|---|
+| 0.2.0, 0.2.1 | Opens it with its own styles, sizes and spacing. When it writes the equation again, it leaves out a table that is the same as its own preferences for new equations. |
+| 0.1.0 | Does not open it (it knows version 4). |
 
 The full list of keys is the code: `Sources/MathCore/Model.swift` and `Template.swift`.
 

@@ -2,6 +2,7 @@
 import Diagnostics
 import Foundation
 import MachO
+import os
 
 /// Which build this is (#314). The release workflow writes the plist keys (#326); `swift run`
 /// and tests have the fallbacks.
@@ -150,12 +151,15 @@ public enum TelemetryIDs {
         return id
     }
 
+    /// A new install ID, and a new ID of this launch: that one would join the old and the new (#508).
     public static func resetInstallID(_ defaults: UserDefaults) {
         defaults.removeObject(forKey: installKey)
+        instance.withLock { $0 = UUID() }
     }
 
-    /// New at each launch.
-    public static let instanceID = UUID()
+    private static let instance = OSAllocatedUnfairLock(initialState: UUID())
+    /// New at each launch, and with each new install ID.
+    public static var instanceID: UUID { instance.withLock { $0 } }
 
     /// Sets the first-run date if there is none; local only.
     public static func firstRun(_ defaults: UserDefaults, now: Date = Date()) -> Date {

@@ -193,6 +193,11 @@ Style > Define, Size > Define and Format > Define Spacing open beside the editor
 its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
+Each equation keeps the styles, sizes and spacing that it was made with, also when you change them for new
+equations later. To give an old equation the new ones, open it and choose Preferences > Equation Preferences >
+Load from Preferences for New Equations. An equation from version 0.2.1 or older can have no such data:
+it opens with the ones for new equations.
+
 A size or a spacing can have the decimal sign of your region or a point (10,5 or 10.5). With a value that
 a dialog cannot take, OK keeps the dialog open, marks the field and says what the field takes: a size
 from 1 to 1000 pt or %, a spacing from 0 to 10000 %.
@@ -216,7 +221,12 @@ With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a 
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
 the status bar, and press Return to put it in the equation (Escape drops it). An equation takes 32
 templates inside each other; the status bar says so when TeX has more. With this option on,
-pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
+pasted text with TeX markup is read as TeX too (see Cut, Copy and Paste).
+
+A close (Cmd+W), an Update (Cmd+S), a copy or Select All puts the open TeX entry in first. If the TeX is not
+complete, or has a command that the app does not know, the editor stays open and the status bar says what to
+do. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry. Cmd+Z takes the TeX
+entry away, and Cmd+Y brings it back.
 
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
@@ -251,25 +261,39 @@ MathML `display` mode. Cmd+arrow keys nudge the selection one pixel at the curre
 Reset Nudge puts it back. Nudges are not in LaTeX or MathML.
 
 Format > Color colors the selection (characters, and the lines and signs of its templates), or the
-characters you type next and the templates you insert next. Black, Red, Green, Blue, Cyan, Magenta
-and Yellow are in the menu; Other… picks any color. The status bar shows the color at the insertion
-point (a swatch and its name). The color is kept in the PDF picture, in Copy as LaTeX
+characters you type next and the templates you insert next. That color stays until you choose another one,
+also after a click, in the next slot and after an Undo. If you did not choose one, new text gets the color of
+what is on its left, or of its template. Black, Red, Green, Blue, Cyan, Magenta
+and Yellow are in the menu; Other… picks any color. The status bar shows the color of the selection, or the
+color for new text (a swatch and its name). The color is kept in the PDF picture, in Copy as LaTeX
 (`{\color[RGB]{255,0,0}x}`, needs the xcolor package) and in Copy as MathML (`mathcolor`); the
 Pages equation dialog gets no color.
 
-## Cut, Paste and Select All
+## Select
 
-Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on
-the clipboard as an equation and removes it. Edit > Paste (Cmd+V) puts in, at the insertion point:
+Drag the mouse over a part of the equation, or hold Shift and press the arrow keys. A selection is in one slot:
+when it goes into a template, or out of one, it takes the whole template. Shift+click extends the selection to
+the click. A double-click, or Shift+Cmd+S, selects the slot. Edit > Select All (Cmd+A) selects the whole equation.
+
+Style, Size, Color, Cut, Copy and the nudge keys work on the selection. A template that you insert goes
+around it. The app cannot select a part of a template, such as the sign of a sum, and cannot move a selection
+with the mouse.
+
+## Cut, Copy and Paste
+
+Edit > Copy (Cmd+C) puts the selection on the clipboard as an equation, or the whole equation when nothing is
+selected. Edit > Cut (Cmd+X) also removes the selection. Edit > Paste (Cmd+V) puts in, at the insertion point:
 
 - an equation copied from the editor, an equation picture copied from Pages, or LaTeX or MathML
-  copied with "Include equation data" (Cut and Copy Preferences): the equation itself;
+  copied with "Include equation data" (Cut and Copy Preferences): the equation itself. In an empty editor
+  it keeps its own styles, sizes and spacing; in an equation it gets those of that equation;
 - other text with TeX markup (a backslash, `^`, `_` or `{`), when Workspace Preferences > "Allow
   TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
 - any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
 
 Paste is on when the clipboard has text or a PDF. If the editor cannot use the content, such as a PDF
-that is not an equation, Paste beeps and changes nothing.
+that is not an equation, Paste beeps and changes nothing. For an equation from a newer version of the app the
+status bar says that it is not pasted.
 
 If the copy is from your iPhone or another device, Paste waits until its content is on this Mac, up to 3
 seconds. The status bar shows this. Do not type or click in that time: the editor then does not paste.
@@ -278,8 +302,11 @@ When the status bar says "Not pasted", press Cmd+V again.
 ## Copy as LaTeX or MathML
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
-`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. ℝ ℤ ℂ ℚ ℕ are written as
-`\mathbb{R}` ... (needs the amssymb package). Every toolbar symbol is written as a command, not raw
+`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. With a selection, both take only the
+selection. ℝ ℤ ℂ ℚ ℕ are written as
+`\mathbb{R}` ... (needs the amssymb package). A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
+amsmath package). A mark from the Embellishments palette is around its character: `\vec{\mathbf{v}}`, and for a
+repeating decimal `0.\bar{3}`. Every toolbar symbol is written as a command, not raw
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
 XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column that is not centered, and a
 pile, are written as `\begin{array}{lc}...` (MathML: `<mtable columnalign="left center">`) so
@@ -319,7 +346,7 @@ The shortcuts follow the keyboard layout, as the menus of macOS do:
 | Cmd+S | Update: put the equation in, keep editing |
 | Cmd+1, Cmd+2, Cmd+4, Cmd+8 | Zoom 100%, 200%, 400%, 800% |
 | Cmd+Z; Cmd+Y (or Shift+Cmd+Z) | Undo; Redo |
-| Cmd+C | Copy the equation as a picture |
+| Cmd+C | Copy the selection as a picture, or the whole equation when nothing is selected |
 | Cmd+F | Fraction |
 | Cmd+T, then Shift+F | Reduced fraction |
 | Cmd+/ | Diagonal fraction |
@@ -338,6 +365,11 @@ The shortcuts follow the keyboard layout, as the menus of macOS do:
 | Cmd+D, then a capital | Blackboard bold: Shift+R ℝ, Shift+Z ℤ, Shift+C ℂ, Shift+Q ℚ, Shift+N ℕ |
 | Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. In the top slot: into the next (previous) template, and from the end around to the first slot (Shift+Tab: the last). |
 | Arrow keys | Move the caret. Left and Right go through a template's slots in screen order (a root's index before its radicand, a sum's limits before the summand) and leave the template after the last one. |
+| Shift+arrow keys | Select. Shift+Home and Shift+End: to the start or the end of the slot. |
+| Shift+Cmd+S, or a double-click | Select the slot |
+| Shift+Cmd+Left, Shift+Cmd+Right | Move over a template, not into it |
+| Option+Left, Option+Right | Move over a run of letters, a number or one other item (with Shift: select it) |
+| Option+Delete, Cmd+Delete | Delete the word before the caret; all before it in the slot |
 | Shift+Cmd+E | Text style |
 | Shift+Cmd+F | Function style |
 | Shift+Cmd+= | Math style (automatic) |
@@ -399,9 +431,10 @@ Help (in the editor's menu bar and in the menu-bar icon's menu, also with the ed
 |---|---|
 | MathType Revival Help | Shows this guide in a window. It ships inside the app and works offline; "This guide online" at the top opens the web page. |
 | Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. |
-| Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state, the last 20 flows and the last 10 errors (with their MTR-### references) from the diagnostics file in `~/Library/Logs/MathType Revival/`, and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
+| Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state, the crash and hang reports that macOS gave the app (time, version and numbers), the last 20 flows and the last 10 errors (with their MTR-### references) from the diagnostics file in `~/Library/Logs/MathType Revival/`, and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
 | Version 0.2.1 | Only in the menu-bar icon's menu: the version that runs. Click it to copy the text. A build that is not a release also shows its commit, for example `Version 0.2.1 (dev 72f6a48)`. About shows the same text. |
 
 The app's log: Console app, filter `subsystem:dev.barazany.mathtyperevival`, or in Terminal
-`log stream --predicate 'subsystem == "dev.barazany.mathtyperevival"'`. Crash reports are in
+`log stream --predicate 'subsystem == "dev.barazany.mathtyperevival"'`. After a crash, macOS gives the
+app a report at the next launch or later; Copy Diagnostics then shows it. macOS keeps its own crash reports in
 `~/Library/Logs/DiagnosticReports/` (files that start with `MathTypeRevival`).

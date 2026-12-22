@@ -133,6 +133,7 @@ public actor ReportOutbox {
     let transport: ReportTransport
     let limit: Int
     private var sequence = 0
+    private var flushing = false
 
     public init(directory: URL = ReportOutbox.defaultDirectory, transport: ReportTransport, limit: Int = 20) {
         self.directory = directory
@@ -164,9 +165,13 @@ public actor ReportOutbox {
     }
 
     /// Sends the queued reports, oldest first; stops at the first one worth trying again later.
-    /// Returns the numbers of the ones sent.
+    /// Returns the numbers of the ones sent. While one send runs, another one does nothing (#511): it
+    /// would send the report again that waits for its answer.
     @discardableResult
     public func flush() async -> [Int] {
+        guard !flushing else { return [] }
+        flushing = true
+        defer { flushing = false }
         var sent: [Int] = []
         for file in files() {
             guard let body = try? Data(contentsOf: file) else { remove(file); continue }

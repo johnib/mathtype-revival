@@ -42,7 +42,7 @@ extension HostFlowTests {
     #expect(closed)
     #expect(host.commits.count == 1)
     #expect(host.removals == 0)
-    #expect(PDFReader.read(try #require(host.commits.first).data)?.equation == c.equationView.state.equation)
+    #expect(PDFReader.read(try #require(host.commits.first).data)?.equation == c.withDefinitions(c.equationView.state.equation))
 }
 
 @MainActor

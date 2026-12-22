@@ -19,6 +19,24 @@ public enum TeXReader {
         return p.isTooDeep ? nil : items
     }
 
+    /// Why `items` would not give back all that was typed (#499).
+    public enum Problem: Equatable, Sendable {
+        /// Something is missing or does not fit: an argument, a brace, \left or \right, a second ^ on one base.
+        /// The reader puts in an empty slot, or drops it.
+        case notComplete
+        /// The reader keeps it as text (with its backslash).
+        case unknownCommand(String)
+    }
+
+    /// The problem in `tex`, or nil. The parser finds it on its way, so it cannot differ from `items`.
+    public static func problem(in tex: String) -> Problem? {
+        var p = Parser(tokens: tokenize(tex))
+        _ = p.sequence(stopAtBrace: false)
+        // Too deep: `items` says so. The rest of the text was not read.
+        if p.isTooDeep { return nil }
+        return p.isIncomplete ? .notComplete : p.unknown.map { .unknownCommand("\\" + $0) }
+    }
+
     /// True when `text` has TeX markup (a command, a script or a brace group), so Paste reads it
     /// as TeX when TeX entry is on.
     public static func looksLikeTeX(_ text: String) -> Bool {
@@ -96,6 +114,9 @@ public enum TeXReader {
         private(set) var isTooDeep = false
 
         init(tokens: [Token]) { self.tokens = tokens }
+        /// See `Problem`. `unknown`: the first unknown command, with no backslash.
+        var isIncomplete = false
+        var unknown: String?
 
         var next: Token? { i < tokens.count ? tokens[i] : nil }
 
@@ -118,6 +139,7 @@ public enum TeXReader {
             while let t = next {
                 if t == .char("}") {
                     if stopAtBrace { i += 1; return out }
+                    isIncomplete = true // a brace with no opening one: dropped
                     i += 1
                     continue
                 }
@@ -128,17 +150,18 @@ public enum TeXReader {
                 }
                 out += atom()
             }
+            if stopAtBrace || stopAtRight { isIncomplete = true }
             return out
         }
 
         /// One argument: a brace group, or one token (a command with its own arguments).
         mutating func argument() -> [Item] {
-            guard let t = next else { return [] }
+            guard let t = next else { isIncomplete = true; return [] }
             if t == .char("{") {
                 i += 1
                 return sequence(stopAtBrace: true)
             }
-            if t == .char("}") { return [] }
+            if t == .char("}") { isIncomplete = true; return [] }
             return atom()
         }
 
@@ -147,6 +170,7 @@ public enum TeXReader {
             var sub: [Item]?, sup: [Item]?
             while let t = next, t == .char("^") || t == .char("_") {
                 i += 1
+                if (t == .char("^") ? sup : sub) != nil { isIncomplete = true }
                 let a = argument()
                 if t == .char("^") { sup = a } else { sub = a }
             }
@@ -165,6 +189,7 @@ public enum TeXReader {
             switch t {
             case .char("{"): return sequence(stopAtBrace: true)
             case .char(let c):
+                if c == "\\" { isIncomplete = true } // the last character, with no command after it
                 return c.unicodeScalars.map { s in .char(Char(s == "-" ? AutoStyle.minus : s)) }
             case .command(let name):
                 return command(name)
@@ -182,7 +207,7 @@ public enum TeXReader {
                     i += 1
                     var idx: [Item] = []
                     while let t = next, t != .char("]") { idx += atom() }
-                    if next == .char("]") { i += 1 }
+                    if next == .char("]") { i += 1 } else { isIncomplete = true }
                     index = idx
                 }
                 let radicand = argument()
@@ -198,6 +223,7 @@ public enum TeXReader {
                 }
                 return [.template(Template(fenceKind(open, close ?? nil), [Slot(items: content)]))]
             case "right":
+                isIncomplete = true
                 _ = delimiter() // a \right without \left: dropped
                 return []
             default:
@@ -208,6 +234,7 @@ public enum TeXReader {
                     return [.char(Char(s, style: greek ? GreekLetters.style(for: s) : nil))]
                 }
                 // Unknown: its text, in the Text style.
+                if unknown == nil { unknown = name }
                 return ("\\" + name).unicodeScalars.map { .char(Char($0, style: .text)) }
             }
         }
@@ -221,6 +248,7 @@ public enum TeXReader {
             while next == .command("limits") || next == .command("nolimits") { i += 1 }
             while let t = next, t == .char("^") || t == .char("_") {
                 i += 1
+                if (t == .char("^") ? upper : lower) != nil { isIncomplete = true }
                 let a = argument()
                 if t == .char("^") { upper = a } else { lower = a }
             }
@@ -243,7 +271,7 @@ public enum TeXReader {
 
         /// A \left / \right delimiter: nil for ".".
         mutating func delimiter() -> Unicode.Scalar? {
-            guard let t = next else { return nil }
+            guard let t = next else { isIncomplete = true; return nil }
             i += 1
             switch t {
             case .char("."): return nil
@@ -254,6 +282,7 @@ public enum TeXReader {
                     "lfloor": "\u{230A}", "rfloor": "\u{230B}", "lceil": "\u{2308}", "rceil": "\u{2309}",
                     "lbrace": "{", "rbrace": "}", "lvert": "|", "rvert": "|", "Vert": "\u{2016}",
                 ]
+                if named[n] == nil, unknown == nil { unknown = n }
                 return named[n]
             }
         }

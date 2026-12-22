@@ -15,6 +15,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public internal(set) var state = EditorState() {
         didSet {
             if pasteWait == nil, pasteNote != nil, state != oldValue { pasteNote = nil }
+            if undoneTeXEntry != nil, state != oldValue { undoneTeXEntry = nil }
             relayout()
         }
     }
@@ -51,6 +52,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Adds what goes with an exported equation but is not in the editor state: its own style,
     /// size and spacing definitions (#437). The window controller sets it.
     public var withDefinitions: (Equation) -> Equation = { $0 }
+    /// The other way: a pasted equation brought its own definitions (#515). The window controller sets it.
+    var onDefinitions: ((Equation) -> Void)?
     /// A shortcut ran, an undo happened (#322: counted, never which keys).
     public var onShortcut: (() -> Void)?
     public var onUndo: (() -> Void)?
@@ -266,11 +269,44 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         needsDisplay = true; return true
     }
 
+    // MARK: Mouse (#500)
+
+    /// Where the selection of a drag starts: nil when the press was not one that a drag extends.
+    private var dragStart: Cursor?
+
+    /// A click puts the insertion point there, with Shift it extends the selection to there. A double-click selects
+    /// the slot (M5 "Selecting Entire Slots").
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        let position = position(at: convert(event.locationInWindow, from: nil))
+        dragStart = nil
         var s = state
-        s.setCursor(position(at: convert(event.locationInWindow, from: nil)))
+        if event.clickCount > 1 {
+            s.setCursor(position)
+            s.apply(.selectSlot) // false: an empty slot
+        } else {
+            dragStart = event.modifierFlags.contains(.shift) ? state.selectionStart : position
+            s.select(from: dragStart!, to: position)
+        }
         state = s
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard let dragStart else { return }
+        var s = state
+        s.select(from: dragStart, to: dragPosition(convert(event.locationInWindow, from: nil), from: dragStart))
+        if s.cursor != state.cursor || s.anchor != state.anchor { state = s }
+    }
+
+    public override func mouseUp(with event: NSEvent) { dragStart = nil }
+
+    /// A drag along a small slot is not exact: above or below it, but not past its ends and not in another slot, it
+    /// stays in the slot where it began. Else a drag in a superscript selects the superscript itself.
+    private func dragPosition(_ point: CGPoint, from start: Cursor) -> Cursor {
+        let hit = position(at: point), x = Double(layoutPoint(point).x)
+        guard start.path != hit.path, start.path.hasPrefix(hit.path), let f = row.frame(for: start.path),
+              (Double(f.rect.minX)...Double(f.rect.maxX)).contains(x) else { return hit }
+        return Cursor(path: start.path, index: RowLayout.nearest(f.caretX, x))
     }
 
     /// MathType shortcuts and key sequences (Cmd+T…, Cmd+G…).
@@ -295,13 +331,44 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// The TeX being typed (Workspace Preferences > Allow TeX language entry from the keyboard):
     /// a backslash starts it, Return reads it into the equation, Escape drops it, Delete takes
     /// back a character. Nil: not in TeX entry. The status bar shows it.
-    public internal(set) var texEntry: String? { didSet { onChange?(self) } }
+    public internal(set) var texEntry: String? { didSet { texNote = nil; undoneTeXEntry = nil; onChange?(self) } }
 
-    private func finishTeXEntry() {
-        guard let tex = texEntry else { return }
-        texEntry = nil
+    /// The TeX entry that Undo took away: Redo brings it back, until the next change (#499).
+    private var undoneTeXEntry: String?
+
+    /// Why the open TeX entry did not go into the equation, for the status bar: until the entry changes (#499).
+    private(set) var texNote: String? { didSet { if texNote != oldValue { onChange?(self) } } }
+
+    /// There is something for the document, also when it is only a TeX entry.
+    public var hasContent: Bool { !state.equation.root.items.isEmpty || texEntry != nil }
+
+    /// Before a command that reads the whole equation (a close, an Update, a copy): puts an open TeX entry in, as
+    /// Return does. False: that would not give all that was typed. The entry stays as it is,
+    /// the command must not go on, and `texNote` says why (#499).
+    public func completeTeXEntry() -> Bool {
+        guard let tex = texEntry else { return true }
+        switch TeXReader.problem(in: tex) {
+        case .notComplete?: texNote = "The TeX is not complete. Correct it, or press Esc to drop it."
+        case .unknownCommand(let c)?: texNote = "\(c) is not known. Press Return to keep it as text, or Esc to drop it."
+        case nil: return finishTeXEntry()
+        }
+        NSSound.beep()
+        return false
+    }
+
+    /// False: the equation has no room for it (#73). The entry stays.
+    @discardableResult
+    private func finishTeXEntry() -> Bool {
+        guard let tex = texEntry else { return true }
         let items = TeXReader.items(tex)
-        guard items?.isEmpty != true, insertOrSayWhyNot(items), let items else { return }
+        // Nil: too deep for the reader (#510).
+        guard let items, items.isEmpty || insert(items: items, inTypingColor: true) else {
+            texNote = "The equation has no room for this TeX: it takes \(EquationCodec.Limits.maxDepth) templates inside each other. "
+                + "Press Esc to drop it."
+            NSSound.beep()
+            return false
+        }
+        texEntry = nil
         // TeX that ends with a sum, integral or product: the insertion point goes to the end of
         // its operand, as when the template is inserted, so a superscript typed next belongs to
         // the operand (#305; best guess for the 6.x flow).
@@ -310,6 +377,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             let path = s.cursor.path.appending(item: s.cursor.index - 1, slot: 0)
             if s.setCursor(Cursor(path: path, index: t.slots[0].items.count)) { state = s }
         }
+        return true
     }
 
     /// Handles a text-input command during TeX entry. False: not in TeX entry.
@@ -442,6 +510,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .emSpace: return perform(.insertChar(Char(MathSpace.em, style: .text)))
         case .nextSlot: return perform(EditCommand.nextSlot)
         case .previousSlot: return perform(EditCommand.previousSlot)
+        case .selectSlot: return perform(EditCommand.selectSlot)
+        case .skipLeft: return perform(EditCommand.skipLeft)
+        case .skipRight: return perform(EditCommand.skipRight)
         case .embellish(let e): return perform(EditCommand.embellish(e))
         case .removeEmbellishments: return perform(EditCommand.removeEmbellishments)
         case .matrixEdit(let e): return perform(EditCommand.matrix(e))
@@ -543,13 +614,13 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         s.fenceDefaults = fenceDefaults
         let ok: Bool
         switch command {
-        case .moveUp, .moveDown:
+        case .moveUp, .moveDown, .selectUp, .selectDown:
             // Keep the caret x: the nearest gap in the target slot.
             let x = currentFrame.caretX[state.cursor.index]
             let row = self.row
-            ok = s.moveVertically(up: command == .moveUp) { path in
-                row.frame(for: path).map { RowLayout.nearest($0.caretX, x) } ?? 0
-            }
+            let index = { (path: SlotPath) in row.frame(for: path).map { RowLayout.nearest($0.caretX, x) } ?? 0 }
+            ok = command == .moveUp || command == .moveDown ? s.moveVertically(up: command == .moveUp, index: index)
+                : s.selectVertically(up: command == .selectUp, index: index)
         default:
             ok = s.apply(command)
         }
@@ -560,7 +631,14 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     // MARK: Undo
 
+    /// An open TeX entry is what the user typed last: Undo takes that away, not a part of the equation.
     @objc public func undo(_ sender: Any?) {
+        if let tex = texEntry {
+            texEntry = nil
+            undoneTeXEntry = tex
+            onUndo?()
+            return
+        }
         var s = state
         guard s.undo() else { NSSound.beep(); return }
         state = s
@@ -568,15 +646,18 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     @objc public func redo(_ sender: Any?) {
+        if let tex = undoneTeXEntry { texEntry = tex; return }
         var s = state
-        guard s.redo() else { NSSound.beep(); return }
+        guard texEntry == nil, s.redo() else { NSSound.beep(); return }
         state = s
     }
 
     // MARK: Edit menu
 
+    /// The selection, else the whole equation (#500).
     @objc public func copy(_ sender: Any?) {
-        let equation = withDefinitions(state.equation)
+        guard completeTeXEntry() else { return }
+        let equation = withDefinitions(state.selectedEquation ?? state.equation)
         guard !equation.root.items.isEmpty,
               let pdf = try? PDFWriter.make(equation, layout: layoutEngine) else {
             NSSound.beep()
@@ -590,10 +671,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         if let ok = validateStyleSize(item) { return ok }
         if let ok = validateColor(item) { return ok }
         if let ok = validateFormatItems(item) { return ok }
-        if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
+        if item.action == #selector(copy(_:)) { return hasContent }
         if let ok = validateEditMenu(item) { return ok }
-        if item.action == #selector(undo(_:)) { return state.canUndo }
-        if item.action == #selector(redo(_:)) { return state.canRedo }
+        if item.action == #selector(undo(_:)) { return state.canUndo || texEntry != nil }
+        if item.action == #selector(redo(_:)) { return state.canRedo && texEntry == nil || undoneTeXEntry != nil }
         // Align At Top / Center / Bottom: a mark on the current one (Center when outside a pile
         // or matrix: the default, the diamond in the 6.x menu).
         let vertical: [Selector: VAlignment] = [#selector(alignAtTop(_:)): .top, #selector(alignAtCenter(_:)): .center,
@@ -639,6 +720,21 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             #selector(moveDown(_:)): .moveDown,
             #selector(moveLeftAndModifySelection(_:)): .selectLeft,
             #selector(moveRightAndModifySelection(_:)): .selectRight,
+            #selector(moveUpAndModifySelection(_:)): .selectUp,
+            #selector(moveDownAndModifySelection(_:)): .selectDown,
+            #selector(moveWordLeft(_:)): .moveWordLeft,
+            #selector(moveWordRight(_:)): .moveWordRight,
+            #selector(moveWordLeftAndModifySelection(_:)): .selectWordLeft,
+            #selector(moveWordRightAndModifySelection(_:)): .selectWordRight,
+            #selector(moveToBeginningOfLineAndModifySelection(_:)): .selectHome,
+            #selector(moveToLeftEndOfLineAndModifySelection(_:)): .selectHome,
+            #selector(moveToBeginningOfDocumentAndModifySelection(_:)): .selectHome, // Shift+Home
+            #selector(moveToEndOfLineAndModifySelection(_:)): .selectEnd,
+            #selector(moveToRightEndOfLineAndModifySelection(_:)): .selectEnd,
+            #selector(moveToEndOfDocumentAndModifySelection(_:)): .selectEnd, // Shift+End
+            #selector(deleteWordBackward(_:)): .deleteWordBackward,
+            #selector(deleteWordForward(_:)): .deleteWordForward,
+            #selector(deleteToBeginningOfLine(_:)): .deleteToSlotStart,
             #selector(insertTab(_:)): .nextSlot,
             #selector(insertBacktab(_:)): .previousSlot,
             #selector(insertNewline(_:)): .newLine,

@@ -273,6 +273,9 @@ public extension KeyBindingTable {
             // Navigation
             KeyBinding([.code(KeyCodes.tab)], .nextSlot),
             KeyBinding([.code(KeyCodes.tab, .shift)], .previousSlot),
+            KeyBinding([.letter("s", [.command, .shift])], .selectSlot),
+            KeyBinding([.code(KeyCodes.leftArrow, [.command, .shift])], .skipLeft),
+            KeyBinding([.code(KeyCodes.rightArrow, [.command, .shift])], .skipRight),
             KeyBinding([.code(KeyCodes.leftArrow, .command)], .nudge(.left)),
             KeyBinding([.code(KeyCodes.rightArrow, .command)], .nudge(.right)),
             KeyBinding([.code(KeyCodes.upArrow, .command)], .nudge(.up)),

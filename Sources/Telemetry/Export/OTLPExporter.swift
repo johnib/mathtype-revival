@@ -6,8 +6,12 @@ import Foundation
 /// thread, never in the way of the Pages flow.
 ///
 /// - Memory: at most 500 items; when full the oldest go, counted as `mtr.telemetry.dropped`.
-/// - Disk: the queue is kept as JSONL in `folder` after each change (1 MB at most; a file
-///   older than 7 days is deleted), so queued items survive a quit or a crash.
+/// - Disk: the queue is kept as JSONL in `folder` after each change (1 MB at most), so queued items
+///   survive a quit or a crash. Its file name has the install ID: a queue never goes out with another
+///   ID (#508).
+/// - Age: an item is deleted after 7 days, from memory and disk (PRIVACY.md).
+/// - One time (#508): items leave the queue, on disk too, before their request, and come back only when
+///   the request failed. After a quit during a request the next run does not send them again.
 /// - Retry: a transport error, 429 or 5xx waits 60 s, then twice as long each time up to
 ///   6 h, with jitter; `Retry-After` wins. Another 4xx drops the batch.
 /// - 401 or 403: the key was revoked. Sending stops and the queue is cleared until the app
@@ -44,12 +48,11 @@ actor OTLPExporter {
     private(set) var nextAttempt: Date?
     private var failures = 0
     private var sending = false
-    /// Items of the buffer's front in the batch being sent (fewer if the cap drops some).
-    private var inFlight = 0
+    private var loaded = false
     /// Sees whether exporter work ran on the main thread (tests).
     var onWork: (@Sendable (_ onMain: Bool) -> Void)?
 
-    var queueURL: URL { folder.appending(path: "queue.jsonl") }
+    nonisolated let queueURL: URL
 
     init(config: TelemetryConfig, resource: [(key: String, value: String)], version: String, folder: URL,
          session: URLSession = OTLPExporter.makeSession(), defaults: UserDefaults = .standard,
@@ -60,6 +63,7 @@ actor OTLPExporter {
         scope = OTLP.Scope(name: "mtr", version: version)
         self.version = version
         self.folder = folder
+        queueURL = folder.appending(path: "queue-\(resource.first { $0.key == "mtr.install.id" }?.value ?? "none").jsonl")
         self.session = session
         self.defaults = defaults
         self.now = now
@@ -89,36 +93,56 @@ actor OTLPExporter {
 
     // MARK: Queue
 
-    /// Reads the queue a run before left (not older than 7 days).
+    /// Reads the queue a run before left, one time, before anything else happens to the queue. Queues
+    /// of another install ID are deleted.
     func load() {
         work()
+        guard !loaded, !closed else { return }
+        loaded = true
+        Self.deleteQueues(in: folder, except: queueURL)
         guard !stopped else { return clearDisk() }
-        let fm = FileManager.default
-        if let attrs = try? fm.attributesOfItem(atPath: queueURL.path), let date = attrs[.modificationDate] as? Date,
-           now().timeIntervalSince(date) > Self.maxAge {
-            clearDisk()
-            return
-        }
         guard let text = try? String(contentsOf: queueURL, encoding: .utf8) else { return }
-        let items = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(ExportItem.self, from: Data($0.utf8)) }
-        buffer = Array((items + buffer).suffix(Self.memoryLimit))
+        buffer = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(ExportItem.self, from: Data($0.utf8)) }
+        trim()
+        deleteOld()
+    }
+
+    /// Deletes the queue files in `folder`.
+    static func deleteQueues(in folder: URL, except keep: URL? = nil) {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name.hasPrefix("queue") && name != keep?.lastPathComponent {
+            try? fm.removeItem(at: folder.appending(path: name))
+        }
     }
 
     func add(_ items: [ExportItem]) async {
-        work()
+        load()
         guard !stopped, !closed, !items.isEmpty else { return }
         buffer += items
-        if buffer.count > Self.memoryLimit {
-            let over = buffer.count - Self.memoryLimit
-            dropped += over
-            buffer.removeFirst(over)
-            inFlight = max(0, inFlight - over)
-        }
+        trim()
         persist()
         if buffer.count >= Self.flushAt { await flush() }
     }
 
+    /// Keeps the newest `memoryLimit` items and counts the others.
+    private func trim() {
+        let over = buffer.count - Self.memoryLimit
+        guard over > 0 else { return }
+        dropped += over
+        buffer.removeFirst(over)
+    }
+
+    /// Deletes the items that are older than 7 days (or that far in the future: the clock was wrong).
+    private func deleteOld() {
+        let t = now().timeIntervalSince1970
+        let count = buffer.count
+        buffer.removeAll { abs(t - Double($0.end) / 1e9) > Self.maxAge }
+        if buffer.count != count { persist() }
+    }
+
     private func persist() {
+        guard !buffer.isEmpty else { return clearDisk() }
         let fm = FileManager.default
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         var lines: [Data] = []
@@ -140,87 +164,90 @@ actor OTLPExporter {
 
     enum Result: Equatable { case sent, retryLater, dropped, stopped, skipped }
 
-    /// Sends what is queued, unless stopped or waiting for a retry.
+    /// Sends what is queued, unless stopped or waiting for a retry: one request for the spans, one for
+    /// the events. Each has its own answer (#508).
     @discardableResult
     func flush() async -> Result {
-        work()
+        load()
         guard !stopped else { return .stopped }
         guard !closed else { return .skipped }
+        deleteOld() // also while nothing can be sent
         if let next = nextAttempt, now() < next { return .skipped }
         guard !sending, !buffer.isEmpty || dropped > 0 else { return .skipped }
         sending = true
         defer { sending = false }
-        var batch = buffer
-        inFlight = batch.count
-        let droppedSent = dropped
-        if droppedSent > 0 {
-            batch.append(ExportItem(event: TelemetryRecord(event: .telemetryDropped,
-                                                           attributes: [.count: .int(droppedSent)], time: now())))
-        }
-        let result = await send(batch)
-        work()
-        guard !closed else { return .skipped } // `close` cleared the queue: write nothing back
-        switch result {
-        case .sent, .dropped:
-            buffer.removeFirst(min(buffer.count, inFlight))
+        var result = Result.sent
+        var wait: TimeInterval?
+        for kind in [ExportItem.Kind.span, .log] {
+            let items = buffer.filter { $0.kind == kind }
+            let droppedSent = kind == .log ? dropped : 0
+            guard !items.isEmpty || droppedSent > 0 else { continue }
+            var batch = items
+            if droppedSent > 0 {
+                batch.append(ExportItem(event: TelemetryRecord(event: .telemetryDropped,
+                                                               attributes: [.count: .int(droppedSent)], time: now())))
+            }
+            buffer.removeAll { $0.kind == kind }
             dropped -= droppedSent
-            failures = 0
-            nextAttempt = nil
             persist()
-        case .retryLater(let after):
+            let answer = await send(batch, kind)
+            work()
+            guard !closed else { return .skipped } // `close` cleared the queue: nothing comes back
+            switch answer {
+            case .sent: break
+            case .dropped: if result == .sent { result = .dropped }
+            case .retryLater(let after):
+                result = .retryLater
+                wait = [wait, after].compactMap { $0 }.max()
+                buffer = items + buffer
+                dropped += droppedSent
+                trim()
+                persist()
+            case .stop:
+                stopped = true
+                buffer = []
+                dropped = 0
+                clearDisk()
+                defaults.set(version, forKey: Self.stoppedVersionKey)
+                return .stopped
+            }
+        }
+        if result == .retryLater {
             failures += 1
             let backoff = min(Self.maxDelay, Self.firstDelay * pow(2, Double(failures - 1))) * jitter()
-            nextAttempt = now().addingTimeInterval(after ?? backoff)
-        case .stop:
-            stopped = true
-            buffer = []
-            dropped = 0
-            clearDisk()
-            defaults.set(version, forKey: Self.stoppedVersionKey)
+            nextAttempt = now().addingTimeInterval(wait ?? backoff)
+        } else {
+            failures = 0
+            nextAttempt = nil
         }
-        switch result {
-        case .sent: return .sent
-        case .dropped: return .dropped
-        case .retryLater: return .retryLater
-        case .stop: return .stopped
-        }
+        return result
     }
 
     private enum SendResult { case sent, dropped, retryLater(TimeInterval?), stop }
 
-    private func send(_ batch: [ExportItem]) async -> SendResult {
-        var worst = SendResult.sent
-        let parts: [(String, (([ExportItem], OTLP.Resource, OTLP.Scope) throws -> Data))] = [
-            ("v1/traces", OTLP.traces), ("v1/logs", OTLP.logs),
-        ]
-        for (path, encode) in parts {
-            // Turned off while the request before was on its way: no more requests.
-            guard !closed else { return .dropped }
-            let kind: ExportItem.Kind = path == "v1/traces" ? .span : .log
-            guard batch.contains(where: { $0.kind == kind }), let body = try? encode(batch, resource, scope) else { continue }
-            var request = URLRequest(url: config.endpoint.appending(path: path))
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            for (k, v) in config.headers { request.setValue(v, forHTTPHeaderField: k) }
-            request.httpBody = body
-            recentBodies.append(body)
-            if recentBodies.count > Self.recentLimit { recentBodies.removeFirst(recentBodies.count - Self.recentLimit) }
-            let r: SendResult
-            do {
-                let (_, response) = try await session.data(for: request)
-                r = Self.classify(response as? HTTPURLResponse)
-            } catch {
-                r = .retryLater(nil) // offline, asleep, a timeout
-            }
-            Diag.log(.telemetry, .info, "telemetry send", fields: ["items": .int(batch.filter { $0.kind == kind }.count)])
-            switch r {
-            case .stop: return .stop
-            case .retryLater: worst = r
-            case .dropped: if case .sent = worst { worst = .dropped }
-            case .sent: break
-            }
+    /// One request with `batch`, which has items of `kind` only.
+    private func send(_ batch: [ExportItem], _ kind: ExportItem.Kind) async -> SendResult {
+        let body: Data
+        do {
+            body = try kind == .span ? OTLP.traces(batch, resource: resource, scope: scope)
+                : OTLP.logs(batch, resource: resource, scope: scope)
+        } catch { return .dropped }
+        var request = URLRequest(url: config.endpoint.appending(path: kind == .span ? "v1/traces" : "v1/logs"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (k, v) in config.headers { request.setValue(v, forHTTPHeaderField: k) }
+        request.httpBody = body
+        recentBodies.append(body)
+        if recentBodies.count > Self.recentLimit { recentBodies.removeFirst(recentBodies.count - Self.recentLimit) }
+        let result: SendResult
+        do {
+            let (_, response) = try await session.data(for: request)
+            result = Self.classify(response as? HTTPURLResponse)
+        } catch {
+            result = .retryLater(nil) // offline, asleep, a timeout
         }
-        return worst
+        Diag.log(.telemetry, .info, "telemetry send", fields: ["items": .int(batch.count)])
+        return result
     }
 
     private static func classify(_ r: HTTPURLResponse?) -> SendResult {
@@ -235,14 +262,13 @@ actor OTLPExporter {
         }
     }
 
-    /// Consent withdrawn (#316): the queue goes at once, from memory and from disk, and
-    /// nothing more is kept or sent.
+    /// Consent withdrawn (#316), or a new install ID (#508): the queue goes at once, from memory and
+    /// from disk, and nothing more is kept or sent.
     func close() {
         work()
         closed = true
         buffer = []
         dropped = 0
-        inFlight = 0
         nextAttempt = nil
         clearDisk()
     }
@@ -271,10 +297,8 @@ final class ExporterSink: TelemetrySink, @unchecked Sendable {
         self.exporter = exporter
         Task { await exporter.load() }
         timer = Task { [exporter] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(interval))
-                await exporter.flush()
-            }
+            // The sleep throws when the task is cancelled: no send after `stopTimer` (#508).
+            while (try? await Task.sleep(for: .seconds(interval))) != nil { await exporter.flush() }
         }
     }
 
@@ -304,10 +328,13 @@ final class ExporterSink: TelemetrySink, @unchecked Sendable {
 
     func flushSoon() { Task { await exporter.flush() } }
 
-    /// Replaced by a new exporter on the same queue (a new install ID): no more timer sends.
-    func retire() { timer?.cancel() }
+    /// Ends the timer, with no last send.
+    func stopTimer() async {
+        timer?.cancel()
+        await timer?.value
+    }
 
-    /// Consent withdrawn: no more timer sends, the queue cleared.
+    /// Consent withdrawn, or a new install ID: no more timer sends, the queue cleared.
     func close() async {
         timer?.cancel()
         await exporter.close()

@@ -94,10 +94,11 @@ private struct Rig {
         defaults = UserDefaults(suiteName: defaultsDir.appending(path: "settings").path)!
     }
 
-    func exporter(version: String = "1.0.0") -> OTLPExporter {
+    func exporter(version: String = "1.0.0", installID: String = "A") -> OTLPExporter {
         let clock = clock
         nonisolated(unsafe) let d = defaults
-        return OTLPExporter(config: config, resource: [("service.name", "mathtype-revival")], version: version,
+        return OTLPExporter(config: config, resource: [("service.name", "mathtype-revival"), ("mtr.install.id", installID)],
+                            version: version,
                             folder: folder, session: OTLPExporter.makeSession(protocols: [Stub.self]),
                             defaults: d, now: { clock.now }, jitter: { 1.0 })
     }
@@ -109,9 +110,12 @@ private struct Rig {
     }
 }
 
-private func event(_ n: Int, _ e: TelemetryEvent = .exportCopied) -> ExportItem {
-    ExportItem(event: TelemetryRecord(event: e, attributes: [.count: .int(n)], time: Date(timeIntervalSince1970: 1_800_000_000)))
+private func event(_ n: Int, _ e: TelemetryEvent = .exportCopied, at time: Date = Date()) -> ExportItem {
+    ExportItem(event: TelemetryRecord(event: e, attributes: [.count: .int(n)], time: time))
 }
+
+/// The `mtr.count` of each waiting item, in order.
+private func counts(_ x: OTLPExporter) async -> [ExportItem.Value?] { await x.buffer.map { $0.attributes["mtr.count"] } }
 
 private func names(in body: Data) -> [String] {
     (try? JSONSerialization.jsonObject(with: body) as? [String: Any]).flatMap {
@@ -131,6 +135,140 @@ private func names(in body: Data) -> [String] {
     await b.load()
     #expect(await b.buffer.isEmpty)
     #expect(!FileManager.default.fileExists(atPath: await b.queueURL.path))
+}
+
+/// #508: each event has its own 7 days. A newer event does not keep an older one, on disk or in
+/// memory, and a run that is offline for days deletes them too.
+@Test func eachEventIsDeletedAfterSevenDays() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503)
+    let a = rig.exporter()
+    await a.add([event(1, at: rig.clock.now)])
+    rig.clock.advance(6 * 86_400)
+    // Day 6: the next run keeps it and adds one.
+    let b = rig.exporter()
+    await b.load()
+    await b.add([event(2, at: rig.clock.now)])
+    #expect(await counts(b) == [.int(1), .int(2)])
+    #expect(await b.flush() == .retryLater)
+    // Day 8, the same run, and the retry is not due yet: the send does nothing, the old event goes.
+    rig.stub.answer(503, headers: ["Retry-After": "\(30 * 86_400)"])
+    rig.clock.advance(61)
+    #expect(await b.flush() == .retryLater)
+    rig.clock.advance(2 * 86_400)
+    #expect(await b.flush() == .skipped)
+    #expect(await counts(b) == [.int(2)])
+    let file = try String(contentsOf: await b.queueURL, encoding: .utf8)
+    #expect(file.split(separator: "\n").count == 1, "the old event is still on disk")
+    // Day 14, a new run: the second one is 8 days old.
+    rig.clock.advance(6 * 86_400)
+    let c = rig.exporter()
+    await c.load()
+    #expect(await c.buffer.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: await c.queueURL.path))
+}
+
+/// #508: the traces were taken and the logs were not: only the logs go out again.
+@Test(arguments: [("logs", [200, 503, 200]), ("traces", [503, 200, 200])])
+func onlyTheRequestThatFailedIsSentAgain(failed: String, codes: [Int]) async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.lock.withLock { rig.stub.statuses = codes.map { ($0, [:]) } }
+    let x = rig.exporter()
+    await x.add([ExportItem(span: try spanRecord()), event(1)])
+    #expect(await x.flush() == .retryLater)
+    #expect(await x.buffer.count == 1)
+    rig.clock.advance(61)
+    #expect(await x.flush() == .sent)
+    #expect(rig.stub.requests.map(\.url.lastPathComponent) == ["traces", "logs", failed])
+    #expect(await x.buffer.isEmpty)
+}
+
+/// #508: the app quits (or crashes) while a request waits for its answer. The server can have the
+/// events already, so the next run does not send them again. What came after them is still there.
+@Test func aQuitDuringASendDoesNotSendTheEventsAgain() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let x = rig.exporter()
+    let folder = rig.folder, seen = LockedLines()
+    // The disk as a quit at this moment leaves it.
+    rig.stub.onRequest = { _ in
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        seen.append(files.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined())
+    }
+    await x.add([event(1)])
+    #expect(await x.flush() == .sent)
+    #expect(seen.all == [""], "a quit here leaves the event on disk, and it goes out two times")
+    // The answer was no: the event is on disk again.
+    rig.stub.answer(503)
+    await x.add([event(2)])
+    #expect(await x.flush() == .retryLater)
+    #expect(try String(contentsOf: await x.queueURL, encoding: .utf8).contains("mtr.export.copied"))
+}
+
+/// #508: events that come while a request is on its way wait for the next one, and two sends at
+/// once give one request.
+@Test func twoSendsAtOnceSendEachEventOneTime() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let x = rig.exporter()
+    rig.stub.onRequest = { _ in
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            await x.add([event(2)])
+            _ = await x.flush()
+            done.signal()
+        }
+        done.wait()
+    }
+    await x.add([event(1)])
+    _ = await x.flush()
+    #expect(rig.stub.requests.count == 1)
+    #expect(await counts(x) == [.int(2)])
+    rig.stub.onRequest = nil
+    _ = await x.flush()
+    #expect(rig.stub.requests.count == 2)
+    #expect(await x.buffer.isEmpty)
+}
+
+/// #508: the queue of a run before is read one time, also when an event comes first.
+@Test func theQueueOfTheRunBeforeIsReadOneTime() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    await rig.exporter().add([event(1)])
+    let b = rig.exporter()
+    await b.add([event(2)])
+    await b.load()
+    await b.load()
+    #expect(await counts(b) == [.int(1), .int(2)])
+}
+
+/// #508: the queue of one install ID never goes out with another one: an app that quit in the
+/// middle of Reset ID, or an older version's queue, which does not say its ID.
+@Test func aQueueOfAnotherInstallIDIsDeletedNotSent() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    await rig.exporter(installID: "A").add([event(1)])
+    try Data("{}\n".utf8).write(to: rig.folder.appending(path: "queue.jsonl"))
+    let b = rig.exporter(installID: "B")
+    await b.load()
+    #expect(await b.buffer.isEmpty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: rig.folder.path).isEmpty)
+    #expect(await b.flush() == .skipped)
+    #expect(rig.stub.requests.isEmpty)
+}
+
+/// #508: the end of a sink (Reset ID, Turn Off) ends its timer with no last send.
+@Test func aStoppedTimerSendsNothing() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    let x = rig.exporter()
+    let sink = ExporterSink(exporter: x)
+    await x.add([event(1)])
+    await sink.stopTimer()
+    #expect(rig.stub.requests.isEmpty)
+    #expect(await x.recentBodies.isEmpty, "a last request was made")
 }
 
 /// Queued events survive a restart: a new exporter on the same folder sends them.

@@ -196,31 +196,13 @@ public final class EditorSettings {
         onChange?()
     }
 
-    /// The styles for new equations: the factory ones with the saved Define Styles.
-    public var stylesForNewEquations: [Style: StyleFont] {
-        var out = Self.factoryStyles
-        if let data = defaults.data(forKey: Self.stylesKey),
-           let d = try? JSONDecoder().decode([String: StyleFont].self, from: data) {
-            for (k, v) in d { if let st = Style(rawValue: k) { out[st] = v } }
-        }
-        return out
-    }
+    // The look of the equation for its payload (#429, #436): always all of it. Left out when it was the same as
+    // the preferences for new equations, an old equation got the new ones at the next open (#498).
 
-    /// The equation's own styles for its payload (#429): nil when they are the styles for new
-    /// equations.
-    public var equationStyles: [String: StyleDefinition]? {
-        guard styles != stylesForNewEquations else { return nil }
-        return Dictionary(uniqueKeysWithValues: styles.map {
+    public var equationStyles: [String: StyleDefinition] {
+        Dictionary(uniqueKeysWithValues: styles.map {
             ($0.key.rawValue, StyleDefinition($0.value.family, bold: $0.value.bold, italic: $0.value.italic))
         })
-    }
-
-    /// The sizes for new equations: the factory ones with the saved Define Sizes.
-    public var sizesForNewEquations: SizeTable {
-        guard let data = defaults.data(forKey: Self.sizesKey), let d = try? JSONDecoder().decode(Stored.self, from: data) else {
-            return Self.factorySizes
-        }
-        return Self.sizes(from: d)
     }
 
     /// The factory sizes with those of the preferences or a file. One out of the limits is not taken: a Full
@@ -240,25 +222,14 @@ public final class EditorSettings {
         return out
     }
 
-    /// The spacing for new equations: the factory values with the saved Define Spacing.
-    public var spacingForNewEquations: [SpacingDimension: Double] {
-        guard let data = defaults.data(forKey: Self.spacingKey),
-              let d = try? JSONDecoder().decode([String: Double].self, from: data) else { return Self.factorySpacing }
-        return Self.spacing(from: d)
+    public var equationSizes: SizeDefinition {
+        SizeDefinition(full: sizes.fullPoints,
+                       percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
+                       increment: sizes.increment)
     }
 
-    /// The equation's own sizes for its payload (#436): nil when they are the sizes for new equations.
-    public var equationSizes: SizeDefinition? {
-        guard sizes != sizesForNewEquations else { return nil }
-        return SizeDefinition(full: sizes.fullPoints,
-                              percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
-                              increment: sizes.increment)
-    }
-
-    /// The equation's own spacing for its payload (#436): nil when it is the spacing for new equations.
-    public var equationSpacing: [String: Double]? {
-        guard spacing != spacingForNewEquations else { return nil }
-        return Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) })
+    public var equationSpacing: [String: Double] {
+        Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) })
     }
 
     /// An equation opened again: its own sizes and spacing, for it only (#436).
@@ -488,8 +459,11 @@ public final class EditorSettings {
            let d = try? JSONDecoder().decode([String: StyleFont].self, from: data) {
             for (k, v) in d { if let s = Style(rawValue: k) { styles[s] = v } }
         }
-        sizes = sizesForNewEquations
-        spacing = spacingForNewEquations
+        if let data = defaults.data(forKey: Self.sizesKey), let d = try? JSONDecoder().decode(Stored.self, from: data) {
+            sizes = Self.sizes(from: d)
+        }
+        if let data = defaults.data(forKey: Self.spacingKey),
+           let d = try? JSONDecoder().decode([String: Double].self, from: data) { spacing = Self.spacing(from: d) }
         if let z = defaults.object(forKey: Self.zoomKey) as? Double, z.isFinite, Self.zoomRange.contains(CGFloat(z)) {
             zoom = CGFloat(z)
         }

@@ -70,6 +70,10 @@ public enum EditorCommand: Hashable, Sendable {
     // Navigation and spacing
     case nextSlot
     case previousSlot
+    /// Navigation in K7 (#500): Cmd+Shift+S or a double-click, and Cmd+Shift+Left / Right.
+    case selectSlot
+    case skipLeft
+    case skipRight
     case nudge(NudgeDirection)
     case thinSpace
     case thickSpace
