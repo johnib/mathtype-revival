@@ -25,7 +25,7 @@ public class DefineDialog: NSObject {
     public var helpText: String { "" }
     /// Shows the help text. Tests replace it; the default is an alert over the panel.
     public var showHelp: (String) -> Void = { text in
-        let alert = AppAlert.make()
+        let alert = AppAlert.editorDialog()
         alert.messageText = "Help"
         alert.informativeText = text
         alert.addButton(withTitle: "OK")
@@ -141,10 +141,19 @@ public class DefineDialog: NSObject {
     // MARK: Buttons
 
     @objc func factoryPressed(_ sender: Any?) { fillFactory() }
-    @objc func applyPressed(_ sender: Any?) { if accepted() { apply() } }
+    /// After OK or Apply took the values (#322: the change is counted, not its values).
+    public var onApplied: (() -> Void)?
+
+    @objc func applyPressed(_ sender: Any?) {
+        if accepted() {
+            apply()
+            onApplied?()
+        }
+    }
     @objc func okPressed(_ sender: Any?) {
         guard accepted() else { return }
         apply()
+        onApplied?()
         close()
     }
 
@@ -164,14 +173,17 @@ public class DefineDialog: NSObject {
 
     /// Opens the dialog: a sheet on `window`, or for a Define dialog a panel beside it, so the
     /// equation shows the effect of Apply. With no window, a centered panel.
-    public func show(on window: NSWindow?) {
+    /// `toolbarHeight`: the height of the editor's top part (title bar and toolbar) that the
+    /// panel keeps clear when it must cover some of the editor (#451).
+    public func show(on window: NSWindow?, toolbarHeight: CGFloat = 0) {
         fill()
         if let window, presentsAsSheet {
             Presentation.presenter.beginSheet(panel, on: window)
             return
         }
         if let window {
-            panel.setFrameOrigin(Self.origin(for: panel.frame.size, beside: window.frame, in: window.screen?.visibleFrame))
+            panel.setFrameOrigin(Self.origin(for: panel.frame.size, beside: window.frame, in: Self.screenFrame(window),
+                                             toolbarHeight: toolbarHeight))
             followLevel(of: window)
         } else {
             panel.center()
@@ -190,16 +202,35 @@ public class DefineDialog: NSObject {
         panel.isFloatingPanel = true
     }
 
+    /// The visible frame of the screen `window` is on (tests set a screen of their own, #448).
+    nonisolated(unsafe) static var screenFrame: @MainActor (NSWindow) -> NSRect? = { $0.screen?.visibleFrame }
+
     /// Where a panel of `size` goes so it does not cover `editor`: to its right, else to its
     /// left, else below it, else above; top aligned with the editor when beside it.
-    nonisolated static func origin(for size: NSSize, beside editor: NSRect, in screen: NSRect?, gap: CGFloat = 8) -> NSPoint {
+    /// With no free room (a small screen, #451): at a screen corner or edge, where it covers
+    /// the least of the editor, and never its top `toolbarHeight` (title bar and palettes) when
+    /// another place avoids it.
+    nonisolated static func origin(for size: NSSize, beside editor: NSRect, in screen: NSRect?, gap: CGFloat = 8,
+                                   toolbarHeight: CGFloat = 0) -> NSPoint {
         let s = screen ?? NSRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6)
         let y = min(max(editor.maxY - size.height, s.minY), s.maxY - size.height)
         if editor.maxX + gap + size.width <= s.maxX { return NSPoint(x: editor.maxX + gap, y: y) }
         if editor.minX - gap - size.width >= s.minX { return NSPoint(x: editor.minX - gap - size.width, y: y) }
         let x = min(max(editor.minX, s.minX), s.maxX - size.width)
         if editor.minY - gap - size.height >= s.minY { return NSPoint(x: x, y: editor.minY - gap - size.height) }
-        return NSPoint(x: x, y: min(editor.maxY + gap, s.maxY - size.height))
+        if editor.maxY + gap + size.height <= s.maxY { return NSPoint(x: x, y: editor.maxY + gap) }
+        // No free room: the screen's corners and the middles of its edges.
+        let xs = [s.minX, s.maxX - size.width, min(max(editor.midX - size.width / 2, s.minX), s.maxX - size.width)]
+        let ys = [s.minY, s.maxY - size.height, y]
+        let toolbar = NSRect(x: editor.minX, y: editor.maxY - toolbarHeight, width: editor.width, height: toolbarHeight)
+        func covered(_ p: NSPoint) -> CGFloat {
+            let r = NSRect(origin: p, size: size).intersection(editor)
+            return r.isNull ? 0 : r.width * r.height
+        }
+        let candidates = xs.flatMap { cx in ys.map { NSPoint(x: cx, y: $0) } }
+        let clear = candidates.filter { toolbarHeight <= 0 || !NSRect(origin: $0, size: size).intersects(toolbar) }
+        let pool = clear.isEmpty ? candidates : clear
+        return pool.min { covered($0) < covered($1) } ?? NSPoint(x: x, y: y)
     }
 
     func close() {

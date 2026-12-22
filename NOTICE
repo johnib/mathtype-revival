@@ -1,0 +1,28 @@
+MathType Revival
+Copyright (c) 2026 Jonathan Barazany
+
+This product is licensed under the terms in the LICENSE file.
+
+-----------------------------------------------------------------------
+Fonts
+-----------------------------------------------------------------------
+
+STIX Two Math
+Copyright 2001-2021 The STIX Fonts Project Authors
+(https://github.com/stipub/stixfonts)
+Licensed under the SIL Open Font License, Version 1.1
+(https://scripts.sil.org/OFL).
+
+The app draws equations with the copy of STIX Two Math that comes with
+macOS. The app and this repository do not include the font files.
+
+-----------------------------------------------------------------------
+Trademarks
+-----------------------------------------------------------------------
+
+MathType is a trademark of its owner. This project is not related to,
+or endorsed by, WIRIS or Design Science. This project uses no code,
+fonts or artwork from MathType.
+
+Apple, macOS and Pages are trademarks of Apple Inc., registered in the
+U.S. and other countries.

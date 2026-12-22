@@ -6,7 +6,7 @@ import Testing
 /// app and the close causes no activation change (no 2.5 s Pages stall). The panel must take
 /// the keyboard. The normal editor stays a regular window.
 @MainActor
-@Test func fastInsertEditorIsANonActivatingPanelThatTakesTheKeyboard() throws {
+@Test(.noVisibleWindows) func fastInsertEditorIsANonActivatingPanelThatTakesTheKeyboard() throws {
     let fast = EditorWindowController(keepsHostInFront: true)
     let panel = try #require(fast.window as? EditorPanel)
     #expect(panel.styleMask.contains(.nonactivatingPanel))

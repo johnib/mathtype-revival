@@ -98,7 +98,7 @@ private let demo: [Op] = [.type("x"), .tpl(.superscript), .type("2"), .cmd(.move
 }
 
 @Test func tabInTheTopSlotCyclesToTheFirstSlot() {
-    // Issue case 6: at the end of the main line Tab "cycles through every slot" (M5 p.16):
+    // Issue case 6: at the end of the main line Tab goes around through all the slots (M5 p.16):
     // to the end of the first slot of the equation, not to a later nested slot.
     var s = run([.type("x"), .tpl(.subscript), .type("i"), .cmd(.moveRight), .type("+"),
                  .tpl(.fraction), .type("1"), .cmd(.nextSlot), .type("2"), .cmd(.nextSlot), .type("y")])
@@ -438,4 +438,51 @@ func rightAndLeftWalkTheSlotsLeftToRightAndLeave(kind: TemplateKind) {
     #expect(s.equation.linearText == "e^(x)=∑_()^()(x^(n))=1")
     s.apply(.moveHome)
     #expect(s.cursor.path == .root)
+}
+
+// MARK: A pile made by Return fills its slot (#424)
+
+/// Cmd+9, a, Return, b, Tab, c: as in MathType 6 the slot is the pile, so Tab from its last
+/// line leaves the parentheses: (a over b) then c. It used to leave only the pile, and c went
+/// inside the parentheses after it.
+@Test func tabFromTheLastPileLineLeavesTheParentheses() {
+    let s = run([.tpl(.parentheses), .type("a"), .cmd(.newLine), .type("b"), .cmd(.nextSlot), .type("c")])
+    #expect(s.equation.linearText == "({a;b})c")
+}
+
+/// Right at the end of the last line does the same: c and d after the parentheses.
+@Test func rightFromTheEndOfTheLastPileLineLeavesTheParentheses() {
+    let s = run([.tpl(.parentheses), .type("a"), .cmd(.newLine), .type("b"), .cmd(.moveRight), .type("c"),
+                 .cmd(.moveRight), .type("d")])
+    #expect(s.equation.linearText == "({a;b})cd")
+}
+
+/// A pile in a numerator: Tab from its last line goes on to the denominator.
+@Test func tabFromAPileInANumeratorGoesToTheDenominator() {
+    let s = run([.tpl(.fraction), .type("a"), .cmd(.newLine), .type("b"), .cmd(.nextSlot), .type("c")])
+    #expect(s.equation.linearText == "({a;b})/(c)")
+}
+
+/// Shift+Tab and Left from the start of the first line mirror it: before the parentheses.
+@Test func shiftTabAndLeftFromTheFirstPileLineLeaveThePileSlot() {
+    let start: [Op] = [.type("x"), .tpl(.parentheses), .type("a"), .cmd(.newLine), .type("b"), .cmd(.moveUp), .cmd(.moveHome)]
+    let back = run(start + [.cmd(.previousSlot), .type("y")])
+    #expect(back.equation.linearText == "xy({a;b})")
+    let left = run(start + [.cmd(.moveLeft), .type("y")])
+    #expect(left.equation.linearText == "xy({a;b})")
+}
+
+/// Arrows go into the pile's lines, not to a stop beside the pile: Right from before the
+/// parentheses is at the start of line 1, Left from after them at the end of the last line.
+@Test func arrowsEnterAPileSlotAtItsLines() {
+    let built = run([.tpl(.parentheses), .type("a"), .cmd(.newLine), .type("b"), .cmd(.nextSlot)])
+    var s = built
+    s.apply(.moveLeft)
+    s.insert(text: "c")
+    #expect(s.equation.linearText == "({a;bc})")
+    s = built
+    s.apply(.moveHome)
+    s.apply(.moveRight)
+    s.insert(text: "d")
+    #expect(s.equation.linearText == "({da;b})")
 }

@@ -17,7 +17,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func texEntryStartsWithBackslashAndEndsWithReturn() throws {
+@Test(.noVisibleWindows, .ownDefaults) func texEntryStartsWithBackslashAndEndsWithReturn() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let v = c.equationView
@@ -51,7 +51,7 @@ private func type(_ v: EquationView, _ s: String) {
 }
 
 @MainActor
-@Test(.ownDefaults) func pastedTeXIsReadWhenTeXEntryIsOn() throws {
+@Test(.noVisibleWindows, .ownDefaults) func pastedTeXIsReadWhenTeXEntryIsOn() throws {
     let settings = fresh()
     _ = NSApplication.shared
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
@@ -71,4 +71,31 @@ private func type(_ v: EquationView, _ s: String) {
     d.show(on: nil)
     #expect(d.texEntryBox.title == "Allow TeX language entry from the keyboard" && d.texEntryBox.state == .on)
     d.pressCancel()
+}
+
+/// #305: TeX that ends with a sum, integral or product leaves the insertion point at the end of
+/// its operand, as inserting the template does; Cmd+E (superscript) then raises the operand's
+/// last character, not the whole operator.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func texEntryEndingWithABigOperatorLeavesTheCaretInItsOperand() throws {
+    let settings = fresh()
+    let c = EditorWindowController(settings: settings)
+    let v = c.equationView
+    var w = settings.workspacePreferences
+    w.allowTeXEntry = true
+    settings.setWorkspacePreferences(w)
+    type(v, "\\sum_{i=1}^{n} i")
+    v.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    #expect(v.state.cursor.path == SlotPath([.init(item: 0, slot: 0)]))
+    #expect(v.state.cursor.index == 1)
+    v.perform(EditorCommand.superscript)
+    type(v, "2")
+    let sum = try #require(v.state.equation.root.items.first?.template)
+    #expect(sum.slots[0].linearText == "i^(2)")
+    #expect(v.state.equation.root.items.count == 1, "nothing after the operator")
+    // TeX that ends with something else keeps the caret after it.
+    v.state = EditorState()
+    type(v, "\\frac{a}{b}")
+    v.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    #expect(v.state.cursor.path == .root && v.state.cursor.index == 1)
 }

@@ -1,0 +1,219 @@
+[
+  {
+    "name": "mtr.app.install",
+    "description": "The first launch (no version stored before).",
+    "attributes": [],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.app.update",
+    "description": "The first launch of a new version.",
+    "attributes": [
+      "mtr.update.from_version"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.app.launch",
+    "description": "A launch.",
+    "attributes": [
+      "mtr.launch.ms",
+      "mtr.ax.granted",
+      "mtr.hotkey.ok",
+      "mtr.fast_insert"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.app.active_day",
+    "description": "The first use on a UTC day (at launch, at activation, and hourly while the app runs).",
+    "attributes": [],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.app.second_instance",
+    "description": "A second copy of the app handed over to this one.",
+    "attributes": [],
+    "status": "planned",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": "not sent yet (no way yet to tell a hand-over from a reopen)"
+  },
+  {
+    "name": "mtr.permission.ax",
+    "description": "The Accessibility permission: its state at launch, the alert, Open System Settings, granted later.",
+    "attributes": [
+      "mtr.ax.change",
+      "mtr.ax.granted",
+      "mtr.ax.trigger",
+      "mtr.ax.granted_after"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.hotkey.register_failed",
+    "description": "Cmd+E could not be set up (another app holds it).",
+    "attributes": [
+      "mtr.os_status"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.keyhold.tap_unavailable",
+    "description": "The keyboard event tap could not be made.",
+    "attributes": [],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.editor.closed",
+    "description": "An editor window closed: its outcome, open time and feature counts.",
+    "attributes": [
+      "mtr.editor.outcome",
+      "mtr.editor.open_seconds",
+      "mtr.editor.shortcut_count",
+      "mtr.editor.undo_count",
+      "mtr.palette.picks.relational",
+      "mtr.palette.picks.spaces",
+      "mtr.palette.picks.embellishments",
+      "mtr.palette.picks.operators",
+      "mtr.palette.picks.arrows",
+      "mtr.palette.picks.logical",
+      "mtr.palette.picks.setTheory",
+      "mtr.palette.picks.miscellaneous",
+      "mtr.palette.picks.greekLower",
+      "mtr.palette.picks.greekUpper",
+      "mtr.palette.picks.fences",
+      "mtr.palette.picks.fractions",
+      "mtr.palette.picks.scripts",
+      "mtr.palette.picks.sums",
+      "mtr.palette.picks.integrals",
+      "mtr.palette.picks.bars",
+      "mtr.palette.picks.labeledArrows",
+      "mtr.palette.picks.products",
+      "mtr.palette.picks.matrices",
+      "mtr.palette.picks.boxes",
+      "mtr.palette.picks.small_bar",
+      "mtr.palette.picks.tabbed_bar"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.export.copied",
+    "description": "Edit > Copy or Copy as LaTeX / MathML.",
+    "attributes": [
+      "mtr.export.format"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.prefs.changed",
+    "description": "A counted preference changed (fast insert, the View toggles, zoom, the preference dialogs).",
+    "attributes": [
+      "mtr.prefs.key",
+      "mtr.prefs.value"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.error",
+    "description": "An error outside a flow, once per code and source per UTC day.",
+    "attributes": [
+      "error.type",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.error.source",
+      "mtr.severity"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/Lifecycle.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.crash",
+    "description": "A crash from MetricKit.",
+    "attributes": [
+      "mtr.crash.exception_type",
+      "mtr.crash.exception_code",
+      "mtr.crash.signal",
+      "mtr.crash.app_version",
+      "mtr.stack.hash",
+      "mtr.stack.top_frames"
+    ],
+    "status": "emitted",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.hang",
+    "description": "A hang from MetricKit.",
+    "attributes": [
+      "mtr.hang.ms",
+      "mtr.crash.app_version",
+      "mtr.stack.hash",
+      "mtr.stack.top_frames"
+    ],
+    "status": "emitted",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.stall",
+    "description": "The main thread did not answer for more than 1 s.",
+    "attributes": [
+      "mtr.stall.ms",
+      "mtr.stall.phase"
+    ],
+    "status": "emitted",
+    "source": "Sources/Diagnostics/StallWatchdog.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.daily_metrics",
+    "description": "One day's MetricKit metrics.",
+    "attributes": [
+      "mtr.daily.launch_ms",
+      "mtr.daily.hang_count",
+      "mtr.daily.app_version"
+    ],
+    "status": "emitted",
+    "source": "Sources/Telemetry/CrashReports.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.telemetry.dropped",
+    "description": "Events the exporter dropped because its memory was full.",
+    "attributes": [
+      "mtr.count"
+    ],
+    "status": "emitted",
+    "source": "Sources/Telemetry/Export/OTLPExporter.swift",
+    "note": ""
+  },
+  {
+    "name": "mtr.telemetry.enabled",
+    "description": "The user turned telemetry on again in Privacy settings (sent once, then; a no sends nothing).",
+    "attributes": [],
+    "status": "emitted",
+    "source": "Sources/Telemetry/TelemetryController.swift",
+    "note": ""
+  }
+]

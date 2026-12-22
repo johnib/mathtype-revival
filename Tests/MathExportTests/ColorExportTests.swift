@@ -18,7 +18,8 @@ private func eq(_ items: [Item]) -> Equation { Equation(root: Slot(items: items)
     #expect(LaTeXWriter.latex(eq(sin)) == "\\mathop{{\\color[RGB]{255,0,0}\\sin}}{\\color[RGB]{255,0,0}x}")
     var f = Template(.fraction, [Slot(text: "a"), Slot(text: "b")])
     f.color = red
-    #expect(LaTeXWriter.latex(eq([.template(f)])) == "{\\color[RGB]{255,0,0}\\frac{a}{b}}")
+    // The slots are black in the picture: explicit black inside the red group (#443).
+    #expect(LaTeXWriter.latex(eq([.template(f)])) == "{\\color[RGB]{255,0,0}\\frac{{\\color[RGB]{0,0,0}a}}{{\\color[RGB]{0,0,0}b}}}")
     // A script is not grouped: it stays attached to its base.
     var sup = Template(.superscript, [Slot(text: "2")])
     sup.color = red
@@ -57,4 +58,36 @@ private func eq(_ items: [Item]) -> Equation { Equation(root: Slot(items: items)
     }
     #expect(try redPixels(red) > 10)
     #expect(try redPixels(nil) == 0)
+}
+
+// #443: a black slot inside a colored template is drawn black; the exports said the template's
+// color (a LaTeX \color group and a MathML mathcolor reach the slots). It gets an explicit black.
+
+private let green = EquationColor(red: 0, green: 255, blue: 0)
+
+@Test func aBlackSlotInsideAColoredTemplateStaysBlackInLaTeX() {
+    // As in the issue: Format > Color > Green, Cmd+F, p (green), Tab, q (black).
+    var f = Template(.fraction, [Slot(items: [.char(Char("p", color: green))]), Slot(text: "q")])
+    f.color = green
+    #expect(LaTeXWriter.latex(eq([.template(f)]))
+            == "{\\color[RGB]{0,255,0}\\frac{{\\color[RGB]{0,255,0}p}}{{\\color[RGB]{0,0,0}q}}}")
+    // A black template inside the colored one: its bar is black too.
+    var inner = Template(.fraction, [Slot(text: "a"), Slot(text: "b")])
+    inner.color = nil
+    var outer = Template(.squareRoot, [Slot(items: [.template(inner)])])
+    outer.color = green
+    #expect(LaTeXWriter.latex(eq([.template(outer)]))
+            == "{\\color[RGB]{0,255,0}\\sqrt{{\\color[RGB]{0,0,0}\\frac{a}{b}}}}")
+    // Without colors nothing changes.
+    #expect(LaTeXWriter.latex(eq([.template(Template(.fraction, [Slot(text: "a"), Slot(text: "b")]))])) == "\\frac{a}{b}")
+}
+
+@Test func aBlackSlotInsideAColoredTemplateStaysBlackInMathML() {
+    var f = Template(.fraction, [Slot(items: [.char(Char("p", color: green))]), Slot(text: "q")])
+    f.color = green
+    let out = MathMLWriter.mathML(eq([.template(f)]))
+    #expect(out.contains("<mfrac mathcolor=\"#00FF00\">"), "\(out)")
+    #expect(out.contains("<mi mathcolor=\"#00FF00\">p</mi>"), "\(out)")
+    #expect(out.contains("<mi mathcolor=\"#000000\">q</mi>"), "\(out)")
+    #expect(!MathMLWriter.mathML(eq([.template(Template(.fraction, [Slot(text: "a"), Slot(text: "b")]))])).contains("mathcolor"))
 }

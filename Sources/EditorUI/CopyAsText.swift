@@ -1,3 +1,4 @@
+import Diagnostics
 import AppKit
 import MathExport
 
@@ -30,11 +31,13 @@ extension EditorWindowController {
         let eq = equationView.state.equation
         guard !eq.root.items.isEmpty else { NSSound.beep(); return }
         CopyAsText.write(LaTeXWriter.latex(eq, functions: settings.functionNames), to: host.copyPasteboard)
+        FeatureUse.exportCopied(.latex)
     }
 
     @objc public func copyAsMathML(_ sender: Any?) {
         let eq = equationView.state.equation
         guard !eq.root.items.isEmpty else { NSSound.beep(); return }
         CopyAsText.write(MathMLWriter.mathML(eq, functions: settings.functionNames), to: host.copyPasteboard)
+        FeatureUse.exportCopied(.mathml)
     }
 }

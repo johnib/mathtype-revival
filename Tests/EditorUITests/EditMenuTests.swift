@@ -42,7 +42,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test(.ownDefaults) func selectAllSelectsTheWholeEquation() throws {
+@Test(.noVisibleWindows, .ownDefaults) func selectAllSelectsTheWholeEquation() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -55,7 +55,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test(.ownDefaults) func cutPutsTheSelectionOnThePasteboardAndRemovesIt() throws {
+@Test(.noVisibleWindows, .ownDefaults) func cutPutsTheSelectionOnThePasteboardAndRemovesIt() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -71,7 +71,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test(.ownDefaults) func pasteInsertsOurEquationAtTheCaret() throws {
+@Test(.noVisibleWindows, .ownDefaults) func pasteInsertsOurEquationAtTheCaret() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -85,7 +85,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test(.ownDefaults) func pasteInsertsPlainTextAsCharacters() throws {
+@Test(.noVisibleWindows, .ownDefaults) func pasteInsertsPlainTextAsCharacters() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -98,7 +98,7 @@ private struct Editor {
 }
 
 @MainActor
-@Test(.ownDefaults) func pasteReplacesTheSelection() throws {
+@Test(.noVisibleWindows, .ownDefaults) func pasteReplacesTheSelection() throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }
     let e = try Editor(#function)
@@ -115,7 +115,7 @@ private struct Editor {
 /// the original PDF rides under a Pages type (object selection: content-language resource;
 /// text selection: TSPData). Paste rebuilds the equation from it (#70).
 @MainActor
-@Test(.ownDefaults, arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
+@Test(.noVisibleWindows, .ownDefaults, arguments: ["com.apple.apps.content-language.resource-0123abcd", "com.apple.iWork.TSPData.12"])
 func pasteRebuildsAnEquationCopiedFromPages(pagesType: String) throws {
     let saved = NSApplication.shared.mainMenu
     defer { NSApplication.shared.mainMenu = saved }

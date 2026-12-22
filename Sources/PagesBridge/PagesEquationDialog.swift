@@ -3,6 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import MathCore
 import MathExport
+import Diagnostics
 
 /// The fallback (docs/spec.md): put the equation into Pages as a native Pages equation.
 /// Opens Insert > Equation (Cmd+Option+E), puts the LaTeX in its text box and presses Insert,
@@ -30,7 +31,6 @@ public struct PagesEquationDialog: NativeEquationDialog {
     /// with another app in front the key would go there (#196).
     public var isFront: @MainActor (pid_t) -> Bool = { KeyboardFocus.pid() == $0 }
     public var timeout: TimeInterval = 3.0
-    public var log: (@MainActor (String) -> Void)?
 
     public init() {}
 
@@ -39,27 +39,33 @@ public struct PagesEquationDialog: NativeEquationDialog {
         guard isFront(pid) else { throw PagesBridgeError.pagesLostFront(pasted: false) }
         guard AccessibilityPermission.isGranted else { throw PagesBridgeError.noAccessibilityPermission }
         let app = AXElement.application(pid: pid, messagingTimeout: Float(timeout))
-        try send(Self.openKey, to: pid)
-        var dialog = try? await wait("equation dialog", timeout: timeout) { Self.findDialog(in: app) }
-        if dialog == nil {
-            // The shortcut can be changed by the user: use the menu.
-            log?("Cmd+Option+E did not open the dialog; trying Insert > Equation…")
-            try Self.pressMenu(app)
-            dialog = try await wait("equation dialog", timeout: timeout) { Self.findDialog(in: app) }
+        // Each dialog step is a child span of the native insert (#321).
+        let dialog = try await Flow.child(.nativeOpenDialog) { () -> (text: AXElement, insert: AXElement?) in
+            try send(Self.openKey, to: pid)
+            var dialog = try? await wait(.equationDialog, timeout: timeout) { Self.findDialog(in: app) }
+            if dialog == nil {
+                // The shortcut can be changed by the user: use the menu.
+                Diag.log(.native, .info, "Cmd+Option+E did not open the dialog; trying Insert > Equation…")
+                try Self.pressMenu(app)
+                dialog = try await wait(.equationDialog, timeout: timeout) { Self.findDialog(in: app) }
+            }
+            guard let dialog else { throw PagesBridgeError.axElementNotFound(.insertEquationDialog) }
+            return (dialog.text, dialog.insert)
         }
-        guard let dialog else { throw PagesBridgeError.axElementNotFound("Insert > Equation dialog") }
-        try await fill(dialog.text, with: latex, pid: pid)
-        // Pages renders the preview and enables Insert once the LaTeX parses.
-        let insert = try await wait("Insert button enabled", timeout: timeout) { () -> AXElement? in
-            let b = Self.findDialog(in: app)?.insert
-            return (b?.value(kAXEnabledAttribute) as? Bool) == true ? b : nil
+        try await Flow.child(.nativeFillText) { try await fill(dialog.text, with: latex, pid: pid) }
+        try await Flow.child(.nativePressInsert) {
+            // Pages renders the preview and enables Insert once the LaTeX parses.
+            let insert = try await wait(.insertButtonEnabled, timeout: timeout) { () -> AXElement? in
+                let b = Self.findDialog(in: app)?.insert
+                return (b?.value(kAXEnabledAttribute) as? Bool) == true ? b : nil
+            }
+            try await Self.pressInsert(press: { try insert.perform(.press, .insertButton) },
+                                       dialogClosed: { seconds in
+                (try? await wait(.equationDialogClose, timeout: seconds) { Self.findDialog(in: app) == nil ? true : nil }) != nil
+            }, timeout: timeout)
         }
-        try await Self.pressInsert(press: { try insert.perform(kAXPressAction, "Insert") },
-                                   dialogClosed: { seconds in
-            (try? await wait("equation dialog to close", timeout: seconds) { Self.findDialog(in: app) == nil ? true : nil }) != nil
-        }, timeout: timeout)
         // Never the LaTeX itself: the log is for the steps, not the user's content (#189).
-        log?("native equation inserted: \(latex.count) characters of LaTeX")
+        Diag.log(.native, .notice, "native equation inserted: \(latex.count) characters of LaTeX")
     }
 
     /// The wait for the dialog to close after Pages gave no answer to the Insert press: it is
@@ -76,12 +82,12 @@ public struct PagesEquationDialog: NativeEquationDialog {
         var answered = true
         do {
             try press()
-        } catch PagesBridgeError.axCall(_, .cannotComplete) {
+        } catch PagesBridgeError.axCall(_, _, .cannotComplete) {
             answered = false // no answer in time; the press may still have been done
         }
         guard await dialogClosed(answered ? timeout : max(timeout, closeTimeoutAfterNoAnswer)) else {
             if !answered { throw PagesBridgeError.insertNotConfirmed }
-            throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
+            throw PagesBridgeError.axElementNotFound(.closedEquationDialog)
         }
     }
 
@@ -94,11 +100,11 @@ public struct PagesEquationDialog: NativeEquationDialog {
         guard let sheet = Self.findSheet(in: app) else { return }
         if let b = sheet.find(maxDepth: 2, {
             $0.role == kAXButtonRole && $0.string(kAXTitleAttribute) == Self.cancelButtonTitle
-        }), (try? b.perform(kAXPressAction, "Cancel")) != nil {
-            log?("equation dialog cancelled")
+        }), (try? b.perform(.press, .cancelButton)) != nil {
+            Diag.log(.native, .notice, "equation dialog cancelled")
             return
         }
-        try? sheet.perform(kAXCancelAction, "equation dialog")
+        try? sheet.perform(.cancel, .equationDialog)
     }
 
     /// Puts the text in the dialog's text box: AX value first; if Pages does not take it,
@@ -106,18 +112,18 @@ public struct PagesEquationDialog: NativeEquationDialog {
     /// Sends `key` only while Pages is in front; else stops (nothing goes into another app).
     private func send(_ key: KeySender.Key, to pid: pid_t) throws {
         guard isFront(pid) else {
-            log?("Pages is no longer in front: stop")
+            Diag.log(.native, .error, "Pages is no longer in front: stop")
             throw PagesBridgeError.pagesLostFront(pasted: false)
         }
         if let k = keys as? KeySender { try k.posting(to: pid).send(key) } else { try keys.send(key) }
     }
 
     private func fill(_ text: AXElement, with latex: String, pid: pid_t) async throws {
-        try? text.set(kAXFocusedAttribute, kCFBooleanTrue, "equation text focus")
-        try? text.set(kAXValueAttribute, latex as CFString, "equation text")
+        try? text.set(.focused, kCFBooleanTrue, .equationTextFocus)
+        try? text.set(.value, latex as CFString, .equationText)
         try await Task.sleep(for: .milliseconds(150))
         if text.string(kAXValueAttribute) == latex { return }
-        log?("AX value not taken; pasting the LaTeX")
+        Diag.log(.native, .info, "AX value not taken; pasting the LaTeX")
         let saved = PasteboardSnapshot()
         defer { saved.restore() }
         NSPasteboard.general.clearContents()
@@ -164,18 +170,18 @@ public struct PagesEquationDialog: NativeEquationDialog {
               let item = menu.find(maxDepth: 3, {
                   $0.role == kAXMenuItemRole && $0.string(kAXTitleAttribute) == equationMenuTitle
               })
-        else { throw PagesBridgeError.axElementNotFound("Insert > \(equationMenuTitle)") }
-        try item.perform(kAXPressAction, "Insert > \(equationMenuTitle)")
+        else { throw PagesBridgeError.axElementNotFound(.insertEquationMenu) }
+        try item.perform(.press, .insertEquationMenu)
     }
 
     @discardableResult
-    private func wait<T>(_ what: String, timeout: TimeInterval, _ f: () -> T?) async throws -> T {
+    private func wait<T>(_ step: AXStep, timeout: TimeInterval, _ f: () -> T?) async throws -> T {
         let end = ContinuousClock.now + .seconds(timeout)
         repeat {
             if let v = f() { return v }
             try await Task.sleep(for: .milliseconds(50))
         } while ContinuousClock.now < end
-        throw PagesBridgeError.axTimeout(what)
+        throw PagesBridgeError.axTimeout(step)
     }
 }
 
@@ -189,6 +195,8 @@ extension PagesHost {
                                      unsupported: Set<String> = PagesLaTeX.unsupportedCommands) async throws {
         // Refuse what Pages cannot take before anything is sent to Pages (#130).
         let pages = PagesLaTeX.make(equation, unsupported: unsupported)
+        // A count only, never the command names (#321).
+        Flow.current?.set(.nativeUnsupportedCount, .int(Telemetry.count(pages.unsupported.count)))
         guard pages.unsupported.isEmpty else { throw PagesBridgeError.unsupportedInPagesEquation(pages.unsupported) }
         // The same guards as `commit`: the Pages that runs (#182), no keys into a sheet (#180, #212).
         try usePagesThatRuns()

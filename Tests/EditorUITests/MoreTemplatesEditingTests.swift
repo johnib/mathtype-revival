@@ -19,7 +19,7 @@ private func item(_ name: String) throws -> PaletteItem {
 }
 
 @MainActor
-@Test(arguments: [
+@Test(.noVisibleWindows, arguments: [
     ("Bra-ket", TemplateKind.braKet),
     ("Reduced-size diagonal fraction", .reducedDiagonalFraction),
     ("Long division", .longDivision),
@@ -45,7 +45,7 @@ func formerlyPendingPaletteItemInsertsItsTemplate(name: String, kind: TemplateKi
 }
 
 @MainActor
-@Test func variableRowAndColumnAskForTheLength() throws {
+@Test(.noVisibleWindows) func variableRowAndColumnAskForTheLength() throws {
     let v = view()
     var asked: [Bool] = []
     v.vectorLengthPrompt = { row, start in asked.append(row); #expect(start == 3); return row ? 5 : 2 }
@@ -62,7 +62,7 @@ func formerlyPendingPaletteItemInsertsItsTemplate(name: String, kind: TemplateKi
     #expect(v.state == before)
 }
 
-@Test func vectorDialogParsesItsField() {
+@Test(.noVisibleWindows) func vectorDialogParsesItsField() {
     #expect(MatrixDialog.parse(length: " 4 ") == 4)
     #expect(MatrixDialog.parse(length: "0") == nil)
     #expect(MatrixDialog.parse(length: "x") == nil)
@@ -70,7 +70,7 @@ func formerlyPendingPaletteItemInsertsItsTemplate(name: String, kind: TemplateKi
 }
 
 @MainActor
-@Test func carbonFourteenWithLeftScripts() throws {
+@Test(.noVisibleWindows) func carbonFourteenWithLeftScripts() throws {
     let v = view()
     #expect(PaletteRouter.perform(try item("Left subscript and superscript").action, on: v))
     type(v, "6")
@@ -85,7 +85,7 @@ func formerlyPendingPaletteItemInsertsItsTemplate(name: String, kind: TemplateKi
 }
 
 @MainActor
-@Test func genericOperatorTakesAnyCharacterAtTheSymbolSize() throws {
+@Test(.noVisibleWindows) func genericOperatorTakesAnyCharacterAtTheSymbolSize() throws {
     let v = view()
     #expect(PaletteRouter.perform(try item("Big operator, upper and lower limits").action, on: v))
     type(v, "\u{2295}")
@@ -95,7 +95,7 @@ func formerlyPendingPaletteItemInsertsItsTemplate(name: String, kind: TemplateKi
     #expect(v.accessibilityValue() as? String == "op(⊕)__(i)^^(n)")
 }
 
-@Test func longDivisionAndGenericOperatorShortcutsHavePaletteItems() {
+@Test(.noVisibleWindows) func longDivisionAndGenericOperatorShortcutsHavePaletteItems() {
     let commands = Set(PaletteCatalog.templatePalettes.flatMap(\.items).compactMap(\.action.command))
     for kind in [TemplateKind.longDivision, .longDivisionWithQuotient, .largeOperator(.overUnder),
                  .largeOperator(.over), .largeOperator(.under)] {

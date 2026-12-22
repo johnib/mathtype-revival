@@ -185,17 +185,21 @@ public enum TeXReader {
             }
         }
 
-        /// A big operator with the limits that follow it, and the next atom as its operand
-        /// (best guess: TeX has no operand; the operator takes one atom). \sum and \prod put
+        /// A big operator with the limits that follow it, and the next atom with its scripts as
+        /// its operand (best guess: TeX has no operand; the operator takes one atom). \sum and \prod put
         /// limits over and under, integrals at the script places, as TeX does in display style.
         mutating func bigOperator(_ op: BigOperator) -> Item {
             var lower: [Item]?, upper: [Item]?
+            // \limits / \nolimits, as the LaTeX writer puts them: the limit places come from the operator.
+            while next == .command("limits") || next == .command("nolimits") { i += 1 }
             while let t = next, t == .char("^") || t == .char("_") {
                 i += 1
                 let a = argument()
                 if t == .char("^") { upper = a } else { lower = a }
             }
-            let operand = next == nil || next == .char("}") || next == .command("right") ? [] : atom()
+            var operand = next == nil || next == .char("}") || next == .command("right") ? [] : atom()
+            // The operand's own scripts belong to it: \sum x^2 is ∑ over x², not (∑x)² (#305).
+            if !operand.isEmpty, let t = next, t == .char("^") || t == .char("_") { operand.append(scripts()) }
             let limits: Limits
             switch (lower != nil || upper != nil, upper != nil, op.isIntegral) {
             case (false, _, _): limits = .none

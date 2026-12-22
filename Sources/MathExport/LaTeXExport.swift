@@ -50,19 +50,25 @@ public enum LaTeXWriter {
     /// matrices without column alignment, labeled arrows from \overset and \underset.
     public static func latex(_ slot: Slot, pages: Bool = false) -> String {
         var out = TokenString()
+        // The color a colored template's group gives its slots (#443): an item with no color
+        // inside it is black in the picture, so it gets an explicit black.
+        let context = pages ? nil : inheritedColor
+        func own(_ color: EquationColor?) -> EquationColor? { color ?? (context == nil ? nil : .black) }
         let resolved = slot.resolved()
         var i = 0
         while i < slot.items.count {
             switch slot.items[i] {
             case .template(let t):
+                // Inside a template's group its slots start from its color (a script has no group).
+                let inner = t.kind.isScript ? context : t.color
                 // Piles and aligned matrices write their cells themselves (split at = or .), so
                 // each slot is written once (#164).
-                if let table = pages ? PagesLaTeX.splitPile(t) : alignedArray(t) {
-                    out.append(pages ? table : colored(table, t.color))
+                if let table = $inheritedColor.withValue(inner, operation: { pages ? PagesLaTeX.splitPile(t) : alignedArray(t) }) {
+                    out.append(pages ? table : colored(table, own(t.color)))
                     i += 1
                     continue
                 }
-                let slots = t.slots.map { latex($0, pages: pages) }
+                let slots = $inheritedColor.withValue(inner) { t.slots.map { latex($0, pages: pages) } }
                 if t.kind.isScript {
                     // A script needs a base: none at the start or after another script.
                     let prev = i == 0 ? nil : slot.items[i - 1].template
@@ -71,7 +77,7 @@ public enum LaTeXWriter {
                 let pagesForm = pages ? PagesLaTeX.template(t, slots) : nil
                 let form = pagesForm ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined()
                 // A script attaches to its base: no group around it; its characters keep their colors.
-                out.append(pages || t.kind.isScript ? form : colored(form, t.color))
+                out.append(pages || t.kind.isScript ? form : colored(form, own(t.color)))
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
@@ -90,7 +96,7 @@ public enum LaTeXWriter {
                     }
                     let fn = AutoStyle.functionNames.contains(name) ? "\\" + name : "\\mathrm{\(escapeText(name))}"
                     // \mathop keeps the function spacing around the colored group.
-                    out.append(pages || c.color == nil ? fn : "\\mathop{" + colored(fn, c.color) + "}")
+                    out.append(pages || own(c.color) == nil ? fn : "\\mathop{" + colored(fn, own(c.color)) + "}")
                 } else if c.style == .text || c.style == .vectorMatrix {
                     // Explicit Text or Vector-Matrix: one group for the run.
                     let s = c.style!
@@ -102,14 +108,14 @@ public enum LaTeXWriter {
                         i += 1
                     }
                     let group = s == .text ? "\\text{\(run.value)}" : "\\mathbf{\(run.value)}"
-                    out.append(pages ? group : colored(group, c.color))
+                    out.append(pages ? group : colored(group, own(c.color)))
                 } else {
                     let tok = embellished(token(for: c.scalar), c.embellishments)
-                    if pages || c.color == nil {
+                    if pages || own(c.color) == nil {
                         out.append(tok)
                     } else {
                         // The group would make + and = ordinary: \mathbin / \mathrel keep their spacing.
-                        let g = colored(tok, c.color)
+                        let g = colored(tok, own(c.color))
                         switch resolved[i].mathClass {
                         case .binary: out.append("\\mathbin{" + g + "}")
                         case .relation: out.append("\\mathrel{" + g + "}")
@@ -122,6 +128,9 @@ public enum LaTeXWriter {
         }
         return out.value
     }
+
+    /// The color of the colored template group being written, for its slots (#443).
+    @TaskLocal static var inheritedColor: EquationColor?
 
     /// Format > Color (#164): `{\color[RGB]{r,g,b}...}` (xcolor). Pages' equation dialog gets
     /// no color. No color: the LaTeX as it is.

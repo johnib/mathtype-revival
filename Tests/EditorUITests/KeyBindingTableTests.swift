@@ -2,14 +2,14 @@ import AppKit
 import Testing
 @testable import EditorUI
 
-@Test func noDuplicateBindings() {
+@Test(.noVisibleWindows) func noDuplicateBindings() {
     var seen = Set<[KeyStroke]>()
     for b in KeyBindingTable.standard.bindings {
         #expect(seen.insert(b.sequence).inserted, "duplicate \(b.sequence)")
     }
 }
 
-@Test func noCommandBoundTwice() {
+@Test(.noVisibleWindows) func noCommandBoundTwice() {
     // Only the spaces have a second key (Cmd+K, 0-3, M5 p.103).
     let alternates: Set<[KeyStroke]> = (0...3).map { [KeyBindingTable.symbolPrefix, .digit(Character("\($0)"))] }
         .reduce(into: []) { $0.insert($1) }
@@ -17,20 +17,21 @@ import Testing
     #expect(Set(commands).count == commands.count)
 }
 
-@Test func prefixesAreNotAlsoSingleShortcuts() {
+@Test(.noVisibleWindows) func prefixesAreNotAlsoSingleShortcuts() {
     let table = KeyBindingTable.standard
     #expect(table.prefixes == [KeyBindingTable.templatePrefix, KeyBindingTable.matrixPrefix,
                                KeyBindingTable.greekPrefixStroke, KeyBindingTable.integralPrefix,
                                KeyBindingTable.barPrefix, KeyBindingTable.symbolPrefix,
                                KeyBindingTable.symbolPrefix2, KeyBindingTable.doubleStruckPrefix,
-                               .letter("b", .command), .letter("u", .command), .letter("u", [.command, .option])])
+                               .letter("b", .command), .letter("u", .command), .letter("u", [.command, .option]),
+                               .code(KeyCodes.f10, .command)])
     let singles = Set(table.bindings.filter { $0.sequence.count == 1 }.map { $0.sequence[0] })
     #expect(singles.isDisjoint(with: table.prefixes))
     #expect(table.bindings.allSatisfy { (1...2).contains($0.sequence.count) })
 }
 
 @MainActor
-@Test func shortcutsDoNotCollideWithMenuKeyEquivalents() {
+@Test(.noVisibleWindows) func shortcutsDoNotCollideWithMenuKeyEquivalents() {
     var menuStrokes = Set<KeyStroke>()
     // The Style and Size menus show the same shortcuts as the table and run the
     // same commands (StyleSizeMenuTests checks that they agree).
@@ -53,7 +54,7 @@ import Testing
     #expect(firstStrokes.isDisjoint(with: menuStrokes), "\(firstStrokes.intersection(menuStrokes))")
 }
 
-@Test func spaceShortcutsAreData() {
+@Test(.noVisibleWindows) func spaceShortcutsAreData() {
     let table = KeyBindingTable.standard
     #expect(table.bindings.contains(KeyBinding([KeyBindingTable.thinSpaceStroke], .thinSpace)))
     #expect(table.bindings.contains(KeyBinding([KeyBindingTable.thickSpaceStroke], .thickSpace)))
@@ -71,14 +72,14 @@ import Testing
     #expect(m.feed(optCtrl) == .command(.thinSpace))
 }
 
-@Test func strokeDescriptionsUseMacSymbols() {
+@Test(.noVisibleWindows) func strokeDescriptionsUseMacSymbols() {
     #expect(KeyBindingTable.templatePrefix.description == "⌘T")
     #expect(KeyBindingTable.matrixPrefix.description == "⌃M")
     #expect(KeyBindingTable.thickSpaceStroke.description == "⌃⇧Space")
     #expect(KeyStroke.char("{", [.command, .shift]).description == "⌘{")
 }
 
-@Test func greekMapHas52DistinctCharacters() {
+@Test(.noVisibleWindows) func greekMapHas52DistinctCharacters() {
     #expect(GreekKeyMap.map.count == 52)
     #expect(Set(GreekKeyMap.map.values).count == 52)
     for (latin, greek) in GreekKeyMap.map {
@@ -89,7 +90,7 @@ import Testing
     }
 }
 
-@Test func greekMapFollowsMathTypeTable() {
+@Test(.noVisibleWindows) func greekMapFollowsMathTypeTable() {
     // MathType 7 shortcut table (Unicode names) for the Symbol-font letters.
     let expected: [Character: UInt32] = [
         "a": 0x03B1, "b": 0x03B2, "g": 0x03B3, "d": 0x03B4, "q": 0x03B8, "w": 0x03C9,
@@ -102,7 +103,7 @@ import Testing
 }
 
 /// #6: the K7 template shortcut families, Mac keys (best guess, not verified on 6.7h).
-@Test func templateShortcutFamiliesMatch() {
+@Test(.noVisibleWindows) func templateShortcutFamiliesMatch() {
     func input(_ code: UInt16, _ m: KeyStroke.Modifiers, _ chars: String) -> KeyInput {
         KeyInput(keyCode: code, modifiers: m, characters: chars, charactersIgnoringModifiers: chars)
     }
