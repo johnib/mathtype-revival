@@ -33,6 +33,25 @@ private func lines(of url: URL) throws -> [[String: Any]] {
     #expect(last["msg"] as? String == "commit times (ms): front 99999, total 99999")
 }
 
+/// #617: the user deletes the folder, or only the file, or puts the folder in the Trash (a move), while the app runs.
+@Test(arguments: ["folder deleted", "file deleted", "folder moved"])
+func theFileComesBackAfterItWasDeleted(_ what: String) throws {
+    let folder = tempFolder(), trash = tempFolder()
+    defer { for f in [folder, trash] { try? FileManager.default.removeItem(at: f) } }
+    let file = DiagnosticsFile(folder: folder)
+    file.record(.app, .notice, "one")
+    file.flush()
+    switch what {
+    case "folder deleted": try FileManager.default.removeItem(at: folder)
+    case "file deleted": try FileManager.default.removeItem(at: file.url)
+    default: try FileManager.default.moveItem(at: folder, to: trash)
+    }
+    file.record(.app, .notice, "two")
+    file.record(.app, .notice, "three")
+    file.flush()
+    #expect(try lines(of: file.url).map { $0["msg"] as? String } == ["two", "three"])
+}
+
 /// No file write runs on the main thread, also for lines logged from it.
 @MainActor
 @Test func noFileWriteRunsOnTheMainThread() {
