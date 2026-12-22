@@ -75,8 +75,11 @@ public final class StandaloneHost: EquationHost {
 public enum EquationClipboard {
     public static let filename = "equation.pdf"
     public static let zeroWidthSpace = "\u{200B}"
+    /// Hair space. Between a Hebrew word and the equation in a left-to-right line: with no space there, Pages draws the
+    /// two on top of each other, also with a U+200B (#630, measured). It is about 0.2 pt wide in the font of Pages.
+    public static let thinSpace = "\u{200A}"
 
-    public static func attributedString(for pdf: EquationPDF) -> NSAttributedString {
+    public static func attributedString(for pdf: EquationPDF, afterThinSpace: Bool = false) -> NSAttributedString {
         let wrapper = FileWrapper(regularFileWithContents: pdf.data)
         wrapper.preferredFilename = filename
         let attachment = NSTextAttachment(fileWrapper: wrapper)
@@ -84,17 +87,18 @@ public enum EquationClipboard {
         attachment.bounds = CGRect(x: 0, y: -pdf.descent, width: pdf.size.width, height: pdf.size.height)
         let s = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
         s.append(NSAttributedString(string: zeroWidthSpace))
+        if afterThinSpace { s.insert(NSAttributedString(string: thinSpace), at: 0) }
         return s
     }
 
-    public static func rtfd(for pdf: EquationPDF) -> Data? {
-        let s = attributedString(for: pdf)
+    public static func rtfd(for pdf: EquationPDF, afterThinSpace: Bool = false) -> Data? {
+        let s = attributedString(for: pdf, afterThinSpace: afterThinSpace)
         return s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:])
     }
 
     /// `temporary`: for a paste by the app, not a copy by the user (`ClipboardMarks`).
-    public static func write(_ pdf: EquationPDF, to pasteboard: NSPasteboard, temporary: Bool = false) {
-        let rich = rtfd(for: pdf).map { [(type: NSPasteboard.PasteboardType.rtfd, data: $0)] } ?? []
+    public static func write(_ pdf: EquationPDF, to pasteboard: NSPasteboard, temporary: Bool = false, afterThinSpace: Bool = false) {
+        let rich = rtfd(for: pdf, afterThinSpace: afterThinSpace).map { [(type: NSPasteboard.PasteboardType.rtfd, data: $0)] } ?? []
         ClipboardMarks.write(rich + [(.pdf, pdf.data)], to: pasteboard, temporary: temporary)
     }
 }

@@ -23,6 +23,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- An equation directly after a Hebrew or Arabic word in a left-to-right line is next to the word. Pages drew it over the
+  word. The app now puts a space of about 0.2 pt between them. It looks for such a word only when a right-to-left keyboard
+  is turned on. For an equation that is there already, type a space before it.
 - Cmd+E in Pages, New Equation and a click on the Dock icon bring a minimized or hidden editor back with its equation.
   A new, empty editor opened and the equation was lost.
 - Quit, a log out and a shut down do not throw the equation in the editor away: when it is not in a document, the app

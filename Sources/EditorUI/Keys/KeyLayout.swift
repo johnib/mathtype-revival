@@ -122,6 +122,22 @@ public struct KeyLayout: Sendable {
     private static let liveLock = NSLock()
     nonisolated(unsafe) private static var live: LayoutFollower?
 
+    /// The user has a keyboard for right-to-left text turned on, such as Hebrew, so the text around an equation can have
+    /// some (#630). False until the app calls `followTheMac`.
+    @MainActor public static var hasRightToLeftKeyboard: Bool {
+        if let testHasRightToLeftKeyboard { return testHasRightToLeftKeyboard }
+        guard liveLock.withLock({ live }) != nil,
+              let all = TISCreateInputSourceList([kTISPropertyInputSourceType: kTISTypeKeyboardLayout] as CFDictionary, false)?
+                  .takeRetainedValue() as? [TISInputSource] else { return false }
+        return all.contains { source in
+            guard let p = TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages),
+                  let first = (Unmanaged<CFArray>.fromOpaque(p).takeUnretainedValue() as? [String])?.first else { return false }
+            return Locale.Language(identifier: first).characterDirection == .rightToLeft
+        }
+    }
+    /// For a test: the same.
+    @TaskLocal static var testHasRightToLeftKeyboard: Bool?
+
     @MainActor public static func followTheMac() {
         let follower = LayoutFollower(read: {
             TISCopyCurrentKeyboardLayoutInputSource().flatMap { data(of: $0.takeRetainedValue()) }
