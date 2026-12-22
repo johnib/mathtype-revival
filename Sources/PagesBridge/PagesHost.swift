@@ -151,6 +151,11 @@ public final class PagesHost: EquationHost {
     public var dialogs: any DialogReading = PagesDialogReader()
     /// Whether Pages has a text insertion point (#449; tests replace it).
     public var textCaret: any TextCaretReading = MenuTextCaretReader()
+    /// The pause after the last key: see `pauseAfterTheLastKey`. nil: that of the real keys (tests replace it).
+    var pause: (@MainActor () -> Void)?
+    private var needsAPause = false
+    /// Pages may write a copy in steps (tests replace it).
+    var pauseForTheRestOfACopy: @MainActor () async throws -> Void = PagesCopy.pauseForTheRest
     /// How long to wait for Pages to answer a Cmd+C.
     public var copyTimeout: TimeInterval = 1.0
     /// The same for the checks of the picture to replace (clicked, or after Update): right
@@ -221,6 +226,7 @@ public final class PagesHost: EquationHost {
         holdKeys()
         var failure: Error?
         do { try await commitWithKeysHeld(pdf, flow: flow) } catch { failure = error }
+        pauseAfterTheLastKey()
         let toEditor = await giveKeyboardBack()
         releaseKeys(toEditor: toEditor, failed: failure != nil)
         let counts = keyboardHold.lastCounts
@@ -241,6 +247,7 @@ public final class PagesHost: EquationHost {
     /// the keys are dropped with a beep. They were typed for the text, so they never go into the
     /// editor that comes back after a failed close.
     func releaseKeys(toEditor: Bool = false, failed: Bool) {
+        pauseAfterTheLastKey()
         let mayType = if toEditor {
             true
         } else if failed {
@@ -252,6 +259,15 @@ public final class PagesHost: EquationHost {
         mouseWatch?.stop()
         mouseWatch = nil
         if mayType { keyboardHold.release(toEditor: toEditor) } else { keyboardHold.releaseWithoutTyping() }
+    }
+
+    /// Nothing in Pages' menus shows that it has handled the last key: there is a caret before and after a
+    /// Right or a Backspace. The keys of the user, held or not, come to Pages another way than ours, so
+    /// they could be handled first. And Pages must still have the keyboard for it.
+    private func pauseAfterTheLastKey() {
+        guard needsAPause else { return }
+        needsAPause = false
+        if let pause { pause() } else if let k = keys as? KeySender { Thread.sleep(forTimeInterval: k.gap) }
     }
 
     /// After a File > Update the editor takes the keyboard back; true: the held keys are for it.
@@ -413,9 +429,10 @@ public final class PagesHost: EquationHost {
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
         } catch let e as PagesBridgeError where e == .equationNotFound {
             throw e
-        } catch let e as PagesBridgeError where e == .insertNotConfirmed || e.stopsTheKeys {
-            // No more keys: Pages is busy, another app is in front, or the user used the mouse. The
-            // next close looks for the picture.
+        } catch let e as PagesBridgeError
+            where e == .insertNotConfirmed || e == .pagesShowedDialogDuringInsert || e.stopsTheKeys {
+            // No more keys: Pages is busy or shows a dialog, another app is in front, or the user used
+            // the mouse. The next close looks for the picture.
             pasteNotConfirmed(pdf)
             guard pictureIn else { throw e }
             throw PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: e)
@@ -500,10 +517,9 @@ public final class PagesHost: EquationHost {
 
     /// The shift must go on the selection, not on the caret before Shift+Left is handled.
     private func waitForTheSelectionAfterThePaste(_ pdf: EquationPDF) async throws {
-        switch try await waitForSelection(true) {
+        switch try await waitForSelection(true, stopsAtADialog: true) {
         case false:
             // Pages did not handle Shift+Left: maybe not the paste either. Not known (#191).
-            pasteNotConfirmed(pdf)
             throw PagesBridgeError.insertNotConfirmed
         case nil:
             try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
@@ -571,8 +587,10 @@ public final class PagesHost: EquationHost {
         try stopIfTheUserActed()
         if key == .copy { clipboard.keepNewCopy() }
         let posted = movesInTextOrder ? key.inTextOrder : key
-        // To Pages' process only, never to the front app (#191).
-        if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(posted) } else { try keys.send(posted) }
+        // To Pages' process only, never to the front app (#191). With no pause: Pages handles the keys in
+        // order, and each step that needs one of them handled waits until Pages shows it.
+        if let k = keys as? KeySender { try k.posting(to: app.processIdentifier, gap: 0).send(posted) } else { try keys.send(posted) }
+        needsAPause = true
         if key == .paste {
             pasteSent = true
             mustFindTheEquation = true
@@ -828,15 +846,22 @@ public final class PagesHost: EquationHost {
     /// Waits until Pages has a selection (`want` true) or a caret (false): the keys sent
     /// before are handled. nil when the state cannot be read (the step goes on as before),
     /// false on timeout.
-    func waitForSelection(_ want: Bool) async throws -> Bool? {
+    /// `stopsAtADialog`: the paste is out, and a dialog that comes now takes the keys (#180).
+    func waitForSelection(_ want: Bool, stopsAtADialog: Bool = false) async throws -> Bool? {
         guard selection.canRead else { return nil }
         let wanted = want ? Look.selection : .caret
         var time = FreeTime()
         let end = time.now + .seconds(keysTimeout)
+        var looks = 0
         while true {
             // No answer now (Pages busy, #188): keep asking; Pages has not handled the keys yet.
             let now = try look()
             if now == wanted { return true }
+            looks += 1
+            if stopsAtADialog, looks % 20 == 0, dialogs.showsDialog(pid: app.processIdentifier) == true {
+                Diag.log(.commit, .error, "Pages showed a dialog during the paste")
+                throw PagesBridgeError.pagesShowedDialogDuringInsert
+            }
             guard time.now < end else {
                 Diag.log(.commit, .error, "Pages did not handle the keys in time (\(now), expected \(wanted))")
                 return false
@@ -878,6 +903,9 @@ public final class PagesHost: EquationHost {
         var text: String
         var hasMore: Bool
         var characters: Int
+        /// The rich text and, for a picture in it, our equation: all that Pages says of selected text. Not
+        /// for a clicked picture.
+        var isWhole: Bool
         var scalars: [Unicode.Scalar] { Array(text.unicodeScalars) }
 
         @MainActor
@@ -888,6 +916,9 @@ public final class PagesHost: EquationHost {
             text = PagesHost.copiedText(pb)
             hasMore = !isObject && PagesHost.hasMoreThanThePicture(pb)
             characters = PagesHost.selectedCharacters(pb)
+            let types = pb.types ?? []
+            isWhole = !isObject && (types.contains(PagesHost.flatRTFD) || types.contains(.rtfd)) && !text.isEmpty
+                && (equation != nil || !text.unicodeScalars.contains("\u{FFFC}"))
         }
 
         /// `wanted` and nothing else, clicked or selected as text.
@@ -905,7 +936,7 @@ public final class PagesHost: EquationHost {
     /// Cmd+C on what is selected. Pages can take over a second to answer right after it comes to the
     /// front (#132).
     private func copySelection() async throws -> PagesCopy.Answer<Copied> {
-        try await copy(timeout: objectCopyTimeout) { Copied($0) }
+        try await copy(timeout: objectCopyTimeout, read: { Copied($0) }, isWhole: \.isWhole)
     }
 
     /// The same for a selection that our Shift+Left made: with no clear answer, Right leaves it.
@@ -1133,7 +1164,8 @@ public final class PagesHost: EquationHost {
     /// Cmd+C on `pasteboard`; `read` gets Pages' answer from it. With no answer in `timeout` it
     /// waits for a late one, so that decides too and cannot land on our paste (#175).
     func copy<Value>(timeout: TimeInterval,
-                     read: @MainActor (NSPasteboard) -> Value) async throws -> PagesCopy.Answer<Value> {
+                     read: @MainActor (NSPasteboard) -> Value,
+                     isWhole: @MainActor (Value) -> Bool = { _ in false }) async throws -> PagesCopy.Answer<Value> {
         // The late answer to a Cmd+C of the last commit is not the answer to this one.
         try await settleCopies()
         return try await PagesCopy(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout,
@@ -1142,7 +1174,8 @@ public final class PagesHost: EquationHost {
                                        clipboard.keepNewCopy() // the user's, while Pages is busy
                                        return try await settleCopies()
                                    },
-                                   answered: { [clipboard] in clipboard.pagesCopied() }).ask(read)
+                                   answered: { [clipboard] in clipboard.pagesCopied() },
+                                   pauseForTheRest: pauseForTheRestOfACopy).ask(read, isWhole: isWhole)
     }
 
     /// Waits until a Cmd+C with no answer is answered late, or Pages shows it will not answer

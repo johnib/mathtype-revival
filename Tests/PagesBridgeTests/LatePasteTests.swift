@@ -1503,6 +1503,125 @@ private struct Situation: CustomTestStringConvertible {
         + [PagesHost.Target.object, .selection].flatMap { t in [false, true].map { .init(target: t, zeroWidthSpace: $0) } }
 }
 
+/// The commit has no fixed pause between its keys: each step waits for what it needs. Pages handles each
+/// key late here, so the menus show the state of before for a while.
+@Suite(.noVisibleWindows) struct NoPausesTests {}
+
+extension NoPausesTests {
+
+@MainActor
+@Test(arguments: Situation.all, [1, 3])
+private func eachStepWaitsForPages(_ s: Situation, pausesForAKey: Int) async throws {
+    let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 8
+    f.host.objectCopyTimeout = 3
+    f.host.lateCopyTimeout = 10
+    let spy = SpyShift(f.pages)
+    f.host.shifter = spy
+    f.pages.oneByOne = true
+    let clock = LateClock(late: .zero) { [pages = f.pages] in if $0 % pausesForAKey == 0 { pages.handleOneKey() } }
+    try await FreeTime.$clock.withValue(clock) { try await f.host.commit(pdf("y")) }
+    f.pages.oneByOne = false
+    try f.pages.send(.letterZ) // comes after all keys of the commit
+    #expect(f.pages.items == f.document("ab", "y", "zcd"))
+    #expect(spy.on == [[.picture("y"), .zeroWidthSpace], [.picture("y")]])
+}
+
+/// The one pause is after the last key, which nothing shows: before the held keys and before the editor
+/// takes the keyboard. They go to Pages another way than our keys, so they could come first.
+@MainActor
+@Test(arguments: [false, true])
+func theOnlyPauseIsAfterTheLastKey(update: Bool) async throws {
+    let f = try await Fixture.at(.lastInsert)
+    defer { f.pasteboard.releaseGlobally() }
+    var events: [String] = []
+    let before = f.pages.sent.count
+    let hold = f.typeDuringTheCommit(), z = try letter()
+    hold.replay = { _ in events.append("held keys") }
+    hold.editorHasKeyboard = { true }
+    f.host.ourAppHasKeyboard = { true }
+    f.host.pause = { [pages = f.pages] in events.append("pause after \(pages.sent.count - before)") }
+    if update {
+        f.host.editorTakesKeyboardBack = { _ in events.append("editor"); return true }
+    }
+    f.pages.onHandled = { if $0 == .paste { hold.take(z) } }
+    try await f.host.commit(pdf("y"))
+    let keys = f.pages.sent.count - before
+    #expect(events == ["pause after \(keys)"] + (update ? ["editor"] : []) + ["held keys"])
+}
+
+/// The same after an empty close: its last key is a Backspace, and the next key is the user's letter.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection, .lastInsert])
+func anEmptyCloseAlsoPausesAfterItsLastKey(_ target: PagesHost.Target) async throws {
+    let f = try await Fixture.at(target, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    var events: [String] = []
+    let hold = f.typeDuringTheCommit(), z = try letter()
+    hold.replay = { _ in events.append("held keys") }
+    f.host.pause = { [pages = f.pages] in events.append("pause after \(pages.sent.last == .backspace ? "Backspace" : "?")") }
+    f.pages.onHandled = { if $0 == .backspace { hold.take(z) } }
+    try await f.host.removeEquation()
+    #expect(events == ["pause after Backspace", "held keys"])
+}
+
+/// The rich text of selected text, with our equation when there is a picture in it, is all there is to
+/// know: no wait for more. For a clicked picture the app waits a moment for the rest, as Pages may
+/// write in steps.
+@MainActor
+@Test(arguments: Situation.all)
+private func onlyAWholeAnswerIsTakenAtOnce(_ s: Situation) async throws {
+    let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+    defer { f.pasteboard.releaseGlobally() }
+    var pauses = 0
+    f.host.pauseForTheRestOfACopy = { pauses += 1 }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+    #expect(pauses == (s.target == .object ? 1 : 0))
+}
+
+/// The dialog comes up after the look that follows the Cmd+V. The commit sees it while it waits, not
+/// only when the time is over.
+@MainActor
+@Test func aDialogThatComesLateDuringThePaste() async throws {
+    final class LateDialog: DialogReading {
+        let pages: SlowPages
+        init(_ pages: SlowPages) { self.pages = pages }
+        func showsDialog(pid: pid_t) -> Bool? { pages.sent.contains(.shiftLeft) }
+    }
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.dialogs = LateDialog(f.pages)
+    f.host.keysTimeout = 100_000
+    f.pages.thrownAway = 0..<100 // the dialog has the keys
+    await #expect(throws: PagesBridgeError.pagesShowedDialogDuringInsert) { try await f.host.commit(pdf("x")) }
+    #expect(f.pages.sent == [.paste, .shiftLeft, .shiftLeft])
+}
+
+/// The copy comes in steps, and the first one has the equation without the text around it.
+@MainActor
+@Test func aCopyInStepsIsReadWhenItIsWhole() async throws {
+    let f = try await Fixture.at(.lastInsert)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.click(1) // "a" and what is before it: not the equation
+    let x = try pdf("x").data
+    let rest = { [pasteboard = f.pasteboard] in pagesCopy(rich: "a", plain: "a", pdf: nil, to: pasteboard) }
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .copy else { return }
+        f.pages.onHandled = nil
+        f.pasteboard.clearContents()
+        f.pasteboard.setData(x, forType: .init("com.apple.iWork.TSPData.12"))
+    }
+    var pauses = 0
+    f.host.pauseForTheRestOfACopy = { pauses += 1; if pauses == 1 { rest() } }
+    try? await f.host.commit(pdf("y"))
+    #expect(pauses > 0)
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures.contains("x"))
+}
+}
+
 /// A Baseline Shift that Pages does not do at `step`. The text before the equation has a shift.
 private struct FailingShift: BaselineShifting {
     enum Step: CaseIterable { case useDefault, picture, zeroWidthSpace }

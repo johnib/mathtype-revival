@@ -7,6 +7,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Changed
+
+- The equation goes into Pages faster: the app waits for what Pages shows, with no fixed pause after
+  each key.
+
 ### Fixed
 
 - File > Update (Cmd+S) works with Fast Insert on. It stopped with MTR-305 before.
