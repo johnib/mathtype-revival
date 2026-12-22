@@ -635,7 +635,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         if let a = item.action, Self.viewActions.contains(a) { return validateRouted(item, action: a) }
         if let a = item.action, CopyAsText.actions.contains(a) {
-            return openDialog == nil && !equationView.state.equation.root.items.isEmpty
+            return openDialog == nil && equationView.hasContent
         }
         switch item.action {
         case #selector(otherStyle(_:)):

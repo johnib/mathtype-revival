@@ -25,8 +25,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 - An equation keeps the sizes, styles and spacing that it was made with. When you had changed them for new
   equations, an old equation got the new ones when it was only opened and closed.
-- A close or an Update with an open TeX entry does not lose the typed TeX: it goes into the equation. If it is not
-  complete or has an unknown command, the editor stays open and the status bar says why.
+- A close, an Update or a copy with an open TeX entry does not lose the typed TeX: it goes into the equation. If it
+  is not complete or has an unknown command, the editor stays open and the status bar says why. Paste and Undo
+  work on the TeX entry, not on the equation behind it.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to

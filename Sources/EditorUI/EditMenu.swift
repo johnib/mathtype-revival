@@ -57,7 +57,8 @@ extension EquationView {
     /// Puts the selection on the pasteboard as an equation and removes it.
     @objc public func cut(_ sender: Any?) {
         var s = state
-        guard let items = s.cutSelection() else { NSSound.beep(); return }
+        // An open TeX entry replaces the selection, so there is nothing to cut before it is in.
+        guard texEntry == nil, let items = s.cutSelection() else { NSSound.beep(); return }
         let cutEquation = withDefinitions(Equation(root: Slot(items: items)))
         guard let pdf = try? PDFWriter.make(cutEquation, layout: layoutEngine) else {
             NSSound.beep()
@@ -111,6 +112,15 @@ extension EquationView {
     }
 
     private func insertPasted() {
+        let pasted = pasted
+        if let tex = texEntry {
+            // Into the TeX, as typed; an equation goes in after the TeX (#499).
+            if case .text(let t)? = pasted {
+                texEntry = tex + String(t.map { $0.isWhitespace ? " " : $0 })
+                return
+            }
+            guard completeTeXEntry() else { return }
+        }
         let items: [Item]
         switch pasted {
         case .equation(let eq)?: items = eq.root.items
@@ -123,6 +133,7 @@ extension EquationView {
     }
 
     @objc public override func selectAll(_ sender: Any?) {
+        guard completeTeXEntry() else { return }
         var s = state
         guard s.selectAll() else { NSSound.beep(); return }
         state = s
@@ -131,9 +142,9 @@ extension EquationView {
     /// Nil for items other than Cut, Paste and Select All.
     func validateEditMenu(_ item: NSMenuItem) -> Bool? {
         switch item.action {
-        case #selector(cut(_:)): state.selection != nil
+        case #selector(cut(_:)): state.selection != nil && texEntry == nil
         case #selector(paste(_:)): canPaste
-        case #selector(selectAll(_:)): !state.equation.root.items.isEmpty
+        case #selector(selectAll(_:)): hasContent
         default: nil
         }
     }
