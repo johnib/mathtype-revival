@@ -19,6 +19,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - After the close on a clicked equation that floats on the page, Pages has no insertion point. The
   message says so (MTR-206), not that Pages did not answer in time. An empty close removes such an
   equation with no message.
+
+## [0.2.1] - 2026-12-22
+
+### Fixed
+
 - File > Update (Cmd+S) works with Fast Insert on. It stopped with MTR-305 before.
 - Keys typed during File > Update go into the editor, also with Fast Insert off. They went into
   Pages, and the next Cmd+W could add a second equation.
@@ -142,6 +147,7 @@ sends the kept reports.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/johnib/mathtype-revival/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/johnib/mathtype-revival/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/johnib/mathtype-revival/releases/tag/v0.1.0
