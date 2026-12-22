@@ -35,7 +35,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     press(v, Keys.tab()); type(v, "2")
     v.doCommand(by: #selector(NSResponder.moveRight(_:)))
     type(v, "+"); press(v, Keys.letter("r", .command)); type(v, "y")
-    #expect(v.accessibilityValue() as? String == "x^(2)+(1)/(2)+√(y)")
+    #expect(v.state.equation.linearText == "x^(2)+(1)/(2)+√(y)")
     #expect(v.state.cursor == Cursor(path: path((5, 0)), index: 1))
 }
 
@@ -140,7 +140,7 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
     #expect(v.state.cursor.path == .root) // grew to the whole fraction
     // A template with a selection takes it into its first slot.
     press(v, Keys.digit("9", .command))
-    #expect(v.accessibilityValue() as? String == "((ab)/())")
+    #expect(v.state.equation.linearText == "((ab)/())")
 }
 
 @MainActor
@@ -150,12 +150,12 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
     let item = NSMenuItem(title: "Undo", action: #selector(EquationView.undo(_:)), keyEquivalent: "z")
     #expect(v.validateMenuItem(item))
     v.undo(nil)
-    #expect(v.accessibilityValue() as? String == "x^()")
+    #expect(v.state.equation.linearText == "x^()")
     v.undo(nil)
-    #expect(v.accessibilityValue() as? String == "x")
+    #expect(v.state.equation.linearText == "x")
     v.redo(nil)
     v.redo(nil)
-    #expect(v.accessibilityValue() as? String == "x^(2)")
+    #expect(v.state.equation.linearText == "x^(2)")
     // Cmd+Z goes to the Edit menu (the view does not consume it).
     #expect(!v.performKeyEquivalent(with: Keys.letter("z", .command)))
 }
@@ -189,9 +189,9 @@ private let m2Shortcuts: [(String, [NSEvent], TemplateKind)] = [
     type(v, "x"); press(v, Keys.letter("e", .command)); type(v, "2")
     v.undo(nil)
     v.undo(nil)
-    #expect(v.accessibilityValue() as? String == "x")
+    #expect(v.state.equation.linearText == "x")
     #expect(menu.performKeyEquivalent(with: Keys.letter("y", .command)))
-    #expect(v.accessibilityValue() as? String == "x^()")
+    #expect(v.state.equation.linearText == "x^()")
     // Shift+Cmd+Z: the hidden second Redo item keeps its key (a synthetic Shift event does
     // not reach menu key equivalents in a test, so its setup is checked).
     let edit = try #require(menu.item(withTitle: "Edit")?.submenu)

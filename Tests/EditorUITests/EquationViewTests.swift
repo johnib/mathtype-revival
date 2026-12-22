@@ -14,14 +14,14 @@ private func makeView() -> EquationView {
 @Test(.noVisibleWindows) func textInputAndCommandsEditTheEquation() {
     let v = makeView()
     v.insertText("sin x + 2y = 3", replacementRange: NSRange(location: NSNotFound, length: 0))
-    #expect(v.accessibilityValue() as? String == "sinx+2y=3")
+    #expect(v.state.equation.linearText == "sinx+2y=3")
     v.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
-    #expect(v.accessibilityValue() as? String == "sinx+2y=")
+    #expect(v.state.equation.linearText == "sinx+2y=")
     v.doCommand(by: #selector(NSResponder.scrollToBeginningOfDocument(_:))) // Home key
     #expect(v.state.cursor.index == 0)
     v.doCommand(by: #selector(NSResponder.moveRight(_:)))
     v.doCommand(by: #selector(NSResponder.deleteForward(_:)))
-    #expect(v.accessibilityValue() as? String == "snx+2y=")
+    #expect(v.state.equation.linearText == "snx+2y=")
     v.doCommand(by: #selector(NSResponder.scrollToEndOfDocument(_:))) // End key
     #expect(v.state.cursor.index == 7)
 }
@@ -97,17 +97,17 @@ private func makeView() -> EquationView {
     #expect(v.performKeyEquivalent(with: Keys.letter("g", .command)))
     #expect(c.statusLabel.stringValue.hasSuffix("…"))
     v.keyDown(with: Keys.letter("a"))
-    #expect(v.accessibilityValue() as? String == "x\u{3B1}")
+    #expect(v.state.equation.linearText == "x\u{3B1}")
     #expect(v.state.currentSlot.resolved().last?.style == .lcGreek)
     #expect(!c.statusLabel.stringValue.hasSuffix("…"))
     // Cmd+C is not a shortcut: it goes on to the Edit menu.
     #expect(!v.performKeyEquivalent(with: Keys.letter("c", .command)))
     // Plain letters still go through text input.
     v.keyDown(with: Keys.letter("b"))
-    #expect(v.accessibilityValue() as? String == "x\u{3B1}b")
+    #expect(v.state.equation.linearText == "x\u{3B1}b")
     // Cmd+I inserts an integral with limits at the script positions; the caret goes to the operand.
     #expect(v.performKeyEquivalent(with: Keys.letter("i", .command)))
     #expect(v.state.equation.root.items.last?.template?.kind == .bigOperator(.integral, .subSup))
     v.keyDown(with: Keys.letter("x"))
-    #expect(v.accessibilityValue() as? String == "x\u{3B1}b∫_()^()(x)")
+    #expect(v.state.equation.linearText == "x\u{3B1}b∫_()^()(x)")
 }

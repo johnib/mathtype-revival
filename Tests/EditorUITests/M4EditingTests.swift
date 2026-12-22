@@ -35,7 +35,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
         type(v, s)
         press(v, Keys.tab())
     }
-    #expect(v.accessibilityValue() as? String == "[a,b;c,d]")
+    #expect(v.state.equation.linearText == "[a,b;c,d]")
 }
 
 @MainActor
@@ -52,7 +52,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     #expect(v.state.equation.root.items[0].template?.kind == .matrix(rows: 2, columns: 2))
     press(v, ctrlM, Keys.letter("a"), ctrlM, Keys.letter("l")) // row above, column left
     #expect(v.state.equation.root.items[0].template?.kind == .matrix(rows: 3, columns: 3))
-    #expect(v.accessibilityValue() as? String == "[a,,;,,;,,]")
+    #expect(v.state.equation.linearText == "[a,,;,,;,,]")
     #expect(v.state.cursor.path == path((0, 4)), "new row 1, new column 1")
 }
 
@@ -90,7 +90,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     type(v, "+")
     press(v, Keys.letter("i", .command))
     type(v, "x"); press(v, Keys.tab()); type(v, "0"); press(v, Keys.tab()); type(v, "1")
-    #expect(v.accessibilityValue() as? String == "∑_(i=1)^(n)(i)+∫_(0)^(1)(x)")
+    #expect(v.state.equation.linearText == "∑_(i=1)^(n)(i)+∫_(0)^(1)(x)")
 }
 
 @MainActor
@@ -99,7 +99,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     type(v, "a")
     v.doCommand(by: #selector(NSResponder.insertNewline(_:)))
     type(v, "b")
-    #expect(v.accessibilityValue() as? String == "{a;b}")
+    #expect(v.state.equation.linearText == "{a;b}")
     // The second line is drawn below the first.
     let l0 = v.row.frame(for: path((0, 0)))!, l1 = v.row.frame(for: path((0, 1)))!
     #expect(l1.origin.y < l0.origin.y)
@@ -210,7 +210,7 @@ private func path(_ steps: (Int, Int)...) -> SlotPath { SlotPath(steps.map { .in
     press(v, Keys.letter("t", .command), Keys.letter("l", .control))
     #expect(v.state.equation.root.items.first?.template?.kind == .limit(.under))
     type(v, "lim"); press(v, Keys.tab()); type(v, "n")
-    #expect(v.accessibilityValue() as? String == "(lim)__(n)")
+    #expect(v.state.equation.linearText == "(lim)__(n)")
     // The under-script is centered under the base and below it.
     let base = v.row.frame(for: path((0, 0)))!, under = v.row.frame(for: path((0, 1)))!
     #expect(abs((base.origin.x + base.width / 2) - (under.origin.x + under.width / 2)) < 0.01)

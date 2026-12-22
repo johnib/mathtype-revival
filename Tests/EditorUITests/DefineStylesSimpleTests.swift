@@ -73,6 +73,32 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     d.pressCancel()
 }
 
+/// #573: a click on the form that shows already changes nothing. Real clicks: the button changes its state first.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aClickOnTheFormThatShowsKeepsTheChanges() throws {
+    let d = DefineStylesDialog(settings: freshSettings())
+    d.show(on: nil)
+    d.primaryFont.selectItem(withTitle: "Helvetica")
+    d.greekFonts.selectItem(withTitle: "STIX Two Math")
+    d.italicVariables.state = .off
+    d.simpleButton.performClick(nil)
+    #expect(d.isSimple && d.simpleButton.state == .on && d.advancedButton.state == .off)
+    #expect(d.primaryFont.titleOfSelectedItem == "Helvetica" && d.greekFonts.titleOfSelectedItem == "STIX Two Math")
+    #expect(d.italicVariables.state == .off)
+    // The other form takes the values over, and a second click on it keeps its changes too.
+    d.advancedButton.performClick(nil)
+    #expect(!d.isSimple && d.advancedButton.state == .on && d.simpleButton.state == .off)
+    let function = try #require(d.rows[.function])
+    #expect(function.font.titleOfSelectedItem == "Helvetica" && !function.font.isHidden)
+    function.font.selectItem(withTitle: "Courier")
+    function.bold.state = .on
+    d.advancedButton.performClick(nil)
+    #expect(function.font.titleOfSelectedItem == "Courier" && function.bold.state == .on)
+    d.simpleButton.performClick(nil)
+    #expect(d.isSimple && d.primaryFont.titleOfSelectedItem == "Helvetica" && function.font.isHidden)
+    d.pressCancel()
+}
+
 @MainActor
 @Test(.noVisibleWindows, .ownDefaults) func defineDialogsHaveAHelpButtonWithTheirHelp() throws {
     let settings = freshSettings()

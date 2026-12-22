@@ -41,7 +41,7 @@ private func linkButton(_ title: String, target: AnyObject, action: Selector) ->
         .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
     ])
     b.setAccessibilityRole(.link)
-    b.setAccessibilityLabel(title)
+    b.setAccessibilityName(title)
     return b
 }
 
@@ -95,7 +95,7 @@ public final class ConsentWindow: NSObject, NSWindowDelegate {
         for (i, b) in [declineButton!, shareButton!].enumerated() {
             b.bezelStyle = .rounded
             b.frame = NSRect(x: 20 + CGFloat(i) * 214, y: 18, width: 206, height: 32)
-            b.setAccessibilityLabel(b.title)
+            b.setAccessibilityName(b.title)
         }
         title.setAccessibilityLabel(Self.heading)
         [title, body, whatLink!, privacyLink!, declineButton!, shareButton!].forEach { c.addSubview($0) }
@@ -150,15 +150,15 @@ public final class PrivacyDialog: NSObject {
         let c = window.contentView!
         toggle = NSButton(checkboxWithTitle: Self.toggleTitle, target: self, action: #selector(toggleChanged(_:)))
         toggle.frame = NSRect(x: 20, y: 136, width: 400, height: 22)
-        toggle.setAccessibilityLabel(Self.toggleTitle)
+        toggle.setAccessibilityName(Self.toggleTitle)
         reasonLabel = wrappingLabel("", frame: NSRect(x: 38, y: 100, width: 382, height: 34))
         reasonLabel.textColor = .secondaryLabelColor
         resetButton = NSButton(title: "Reset ID", target: self, action: #selector(resetPressed(_:)))
         resetButton.frame = NSRect(x: 16, y: 56, width: 120, height: 32)
-        resetButton.setAccessibilityLabel("Reset the random install ID")
+        resetButton.setAccessibilityName("Reset the random install ID")
         showDataButton = NSButton(title: "Show Data Sent…", target: self, action: #selector(showDataPressed(_:)))
         showDataButton.frame = NSRect(x: 140, y: 56, width: 160, height: 32)
-        showDataButton.setAccessibilityLabel("Show the data sent")
+        showDataButton.setAccessibilityName("Show the data sent")
         privacyLink = linkButton("Privacy policy", target: self, action: #selector(openPrivacy(_:)))
         privacyLink.frame = NSRect(x: 16, y: 20, width: 110, height: 20)
         [toggle!, reasonLabel!, resetButton!, showDataButton!, privacyLink!].forEach { c.addSubview($0) }
@@ -239,7 +239,7 @@ public final class DataSentViewer: NSObject {
         copyButton = NSButton(title: "Copy", target: self, action: #selector(copyPressed(_:)))
         copyButton.frame = NSRect(x: 520, y: 16, width: 100, height: 32)
         copyButton.autoresizingMask = [.minXMargin, .maxYMargin]
-        copyButton.setAccessibilityLabel("Copy the data sent")
+        copyButton.setAccessibilityName("Copy the data sent")
         [scroll, copyButton!].forEach { c.addSubview($0) }
     }
 

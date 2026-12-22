@@ -177,6 +177,10 @@ as in MathType 6, and so is the picture that goes into Pages; with a dark window
 status bar text would be light gray on white (#20). In the editor, Tab moves to the next slot, as in
 MathType, so it does not move to the palette buttons; VoiceOver can press them.
 
+VoiceOver reads the equation as words, such as "x to the power of 2" or "fraction, a over b", and what the insertion
+point goes over when you move it. A part with more than one element has an end: "fraction, a plus b over c, end fraction".
+In the dialogs VoiceOver reads the name of each field, with its unit.
+
 View > Symbol Palettes (Cmd+Option+K), Template Palettes (Cmd+Option+T), Small Bar (Cmd+Option+F),
 Large Tabbed Bar (Cmd+Option+L) and Small Tabbed Bar (Cmd+Option+S) show or hide each toolbar row.
 View > Toolbar (Cmd+Option+B) hides the whole toolbar, View > Ruler (Cmd+Option+R) the ruler. The
@@ -190,7 +194,7 @@ Keyboard Shortcuts > Accessibility); the other keys still work. View > Show All 
 background, darker for deeper slots. Neither shows in the picture put in Pages.
 
 Style > Define, Size > Define and Format > Define Spacing open beside the editor, so Apply shows
-its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
+its effect on the equation. When the editor closes, an open dialog closes too, as with Cancel. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
 Each equation keeps the styles, sizes, spacing and upright function names that it was made with, also when you
@@ -216,7 +220,8 @@ an optional translator-name comment and the equation data in a comment, so Paste
 the equation back. Preferences > Workspace Preferences… sets the toolbar size (Small, Medium, Large), the insertion point and empty slot
 thickness, the selection, background, empty slot and spaces colors, and the ruler units (inches,
 centimeters, points, picas). The last 4 preference files saved or loaded are at the end of the
-Preferences menu; choose one to load it (with Shift: for this equation only).
+Preferences menu; choose one to load it (with Shift: for this equation only). A file
+that is not there any more leaves the list when you choose it, with a message.
 
 With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
@@ -267,9 +272,11 @@ symbol. An arrow key takes one more press there, and Delete removes it. With mor
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring
-the standard keys back. Changes are kept at once, and the tooltips show them. "Assigned to" also names
+the standard keys back. When another command has such a key now, Reset Selection takes it from that command, and the
+dialog says so. Changes are kept at once, and the tooltips show them. "Assigned to" also names
 the menu commands and the first keys of two-key shortcuts, such as Cmd+T. The keys that are always menu
-commands (Cmd+W, Cmd+S…) cannot be assigned. The Style and Size menus keep their own keys after a Remove.
+commands (Cmd+W, Cmd+S…) cannot be assigned. The first key of a shortcut needs Cmd or Control, or it is
+a function key: a letter alone types, also with Option. The second key can be a letter alone. The Style and Size menus keep their own keys after a Remove.
 A key with a letter goes with the letter when you change the keyboard layout. Version 0.2.1 kept the place of the key:
 the first editor window of a newer version takes the letter that this key has on the layout in use at that time.
 

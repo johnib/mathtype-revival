@@ -289,7 +289,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         let (whatScroll, what) = textArea(start.whatHappened, height: 90, name: ReportMessages.whatLabel, mono: false)
         let email = NSTextField(string: start.email)
         email.placeholderString = "name@example.com"
-        email.setAccessibilityLabel("Email")
+        email.setAccessibilityName("Email")
         let (diagScroll, diag) = textArea(start.diagnostics, height: 200, name: "Diagnostics text", mono: true)
         let stack = NSStackView(views: [label(ReportMessages.whatLabel), whatScroll,
                                         label(ReportMessages.emailLabel), email,

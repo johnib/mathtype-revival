@@ -142,6 +142,20 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A click in the equation during TeX entry puts the typed TeX in first, where you typed it. It went to the place of the
   click.
 - Report a Bug comes back with your text when a report is not accepted. The text was lost.
+- Change Matrix keeps the partition lines when you type a size with two digits, such as 12.
+- An open dialog, such as Define Sizes, closes with its editor, as with Cancel. It stayed open and changed the next
+  equation.
+- Reset Selection in Customize Keyboard brings a standard key back also when another command has it now, and says which
+  one.
+- Customize Keyboard does not take a letter alone as a shortcut: the letter could then not be typed. The first key needs
+  Cmd or Control, or it is a function key. A letter that you assigned before types again.
+- A click on Simple or Advanced in Define Styles keeps your changes when that form shows already.
+- The Colors panel of macOS closes with Workspace Preferences and with New… and Edit… of Edit Color Menu, as it does with
+  Color > Other….
+- A recent preferences file that was moved or deleted leaves the Preferences menu when you choose it, and the message
+  says that the file is not there.
+- VoiceOver reads the equation as words, such as "x to the power of 2" or "fraction, a over b", with the insertion point
+  and the selection. It reads the name of each field, popup and button in the dialogs, and the keys in Customize Keyboard.
 
 ## [0.2.1] - 2026-12-22
 

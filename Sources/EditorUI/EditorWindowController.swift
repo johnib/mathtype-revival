@@ -120,7 +120,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         window.center()
         super.init(window: window)
 
-        equationView.onChange = { [weak self] _ in self?.updateStatus() }
+        equationView.onChange = { [weak self] view in
+            self?.updateStatus()
+            view.postAccessibilityChanges()
+        }
         equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
         equationView.onUndo = { [weak self] in self?.usage.undo() }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
@@ -562,7 +565,14 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func loadPreferences(from url: URL, forNewEquations: Bool) {
-        guard let data = try? Data(contentsOf: url),
+        let data: Data?
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile {
+            settings.forgetRecentPreferenceFile(url)
+            showError("The file “\(url.lastPathComponent)” is not there.",
+                      "It was moved, renamed or deleted. It is not in the Preferences menu any more.")
+            return
+        } catch { data = nil }
+        guard let data,
               (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
             showError("This file is not an equation preferences file.")
             return
@@ -570,9 +580,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         settings.noteRecentPreferenceFile(url)
     }
 
-    private func showError(_ text: String) {
+    private func showError(_ text: String, _ more: String = "") {
         let alert = AppAlert.editorDialog()
         alert.messageText = text
+        alert.informativeText = more
         alert.addButton(withTitle: "OK")
         _ = Presentation.presenter.runModal(alert)
     }
@@ -939,6 +950,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         isOpen = false
         isParked = false
         unbindMenuTargets()
+        openDialog?.pressCancel() // a Define panel would change the next equation (#565)
         paletteToolbar?.closePopup() // Cmd+W with a palette open: its event monitors stayed (#458)
         let picture = currentPicture()
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).
