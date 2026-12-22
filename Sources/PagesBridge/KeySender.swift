@@ -82,13 +82,8 @@ public struct KeySender: Sendable {
         // KeyboardHold lets these through while it holds the user's keys (#96).
         down.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
         up.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
-        if let targetPID {
-            down.postToPid(targetPID)
-            up.postToPid(targetPID)
-        } else {
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
-        }
+        LiveSystem.input.post(down, to: targetPID)
+        LiveSystem.input.post(up, to: targetPID)
         Thread.sleep(forTimeInterval: gap)
     }
 }

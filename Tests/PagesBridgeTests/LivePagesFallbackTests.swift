@@ -12,6 +12,7 @@ import Testing
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MTR_LIVE_PAGES"] == "1"))
 func livePagesFallbackOnePerPalette() async throws {
+    LiveSystem.turnOn() // real keys and the real clipboard, for this test only
     var lines: [String] = []
     for palette in PaletteCatalog.symbolPalettes + PaletteCatalog.templatePalettes {
         var items: [Item] = []

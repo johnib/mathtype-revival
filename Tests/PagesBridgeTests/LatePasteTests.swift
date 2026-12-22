@@ -1,0 +1,2258 @@
+import AppKit
+import EditorUI
+import MathCore
+import MathExport
+import Testing
+@testable import PagesBridge
+
+/// A Cmd+V that Pages has not handled yet cannot be taken back: it pastes what is on the
+/// clipboard when Pages gets to it. The user's old clipboard must not be there then.
+@Suite(.noVisibleWindows) struct LatePasteTests {}
+
+/// A Pages document that handles its keys in order, or later. A paste reads the pasteboard
+/// when it is handled, not when it is sent.
+@MainActor
+private final class SlowPages: KeySending, SelectionReading {
+    enum Item: Equatable { case text(Character), picture(String), zeroWidthSpace }
+    enum State {
+        case working
+        /// The main thread is busy: no answer to Accessibility, the keys wait.
+        case blocked
+        /// A mouse-tracking loop: Accessibility answers, the keys wait (seen on screen).
+        case tracking
+    }
+
+    var items: [Item]
+    var selected: Range<Int>
+    var state = State.working {
+        didSet {
+            if state == .tracking, oldValue != .tracking { mousePresses += 1 }
+            handleKeys()
+        }
+    }
+    var mousePresses: UInt32 = 0
+    /// False: the app does not see the mouse, so only what Pages says is left.
+    var showsMouse = true
+    var mouse: MouseState {
+        looked()
+        return showsMouse ? MouseState(presses: mousePresses, isDown: state == .tracking) : MouseState()
+    }
+    /// Pages works again after the app has looked at it so many times.
+    var worksAfterLooks: Int?
+    private func looked() {
+        guard let n = worksAfterLooks else { return }
+        worksAfterLooks = n > 0 ? n - 1 : nil
+        if n == 0 { state = .working }
+    }
+    /// The user clicks: the caret goes to `i`.
+    func click(_ i: Int) {
+        mousePresses += 1
+        objectSelected = false
+        caret(i)
+    }
+    /// The user drags over `range`.
+    func drag(_ range: Range<Int>) {
+        mousePresses += 1
+        objectSelected = false
+        selected = range
+    }
+    /// The user clicks the picture `i`: Pages selects it as an object.
+    func clickPicture(_ i: Int) {
+        mousePresses += 1
+        selected = i..<i + 1
+        objectSelected = true
+    }
+    private(set) var objectSelected = false
+    /// Esc: nothing is selected, and there is no caret.
+    var nothingSelected = false
+    /// What Shift+arrow does on a clicked picture. Nothing, in Pages 15; the app must not need that.
+    var shiftArrowOnAnObject = ShiftArrowOnAnObject.nothing
+    enum ShiftArrowOnAnObject: CaseIterable { case nothing, selectsText, leavesACaret }
+    /// The state changes right after this key was sent.
+    var stateAfter: (key: KeySender.Key, state: State)?
+    /// Right after `stateAfter`.
+    var onBlocked: (() -> Void)?
+    var waiting: [KeySender.Key] = []
+    /// A mouse button is down on one of Pages' controls: Accessibility answers, and Pages throws
+    /// the keys away (seen on screen). The numbers of the keys (in `sent`) that it gets then.
+    var thrownAway = 0..<0
+    /// How many Cmd+C with a selection it handled.
+    var copies = 0
+    var isRunning = true
+    let pasteboard: NSPasteboard
+
+    init(_ text: String, pasteboard: NSPasteboard) {
+        items = text.map(Item.text)
+        selected = items.count..<items.count
+        self.pasteboard = pasteboard
+    }
+
+    var pictures: [String] { items.compactMap { if case .picture(let s) = $0 { s } else { nil } } }
+    var text: String { String(items.compactMap { if case .text(let c) = $0 { c } else { nil } }) }
+
+    /// Each key, handled or not.
+    private(set) var sent: [KeySender.Key] = []
+
+    func send(_ key: KeySender.Key) throws {
+        sent.append(key.asArrow)
+        if thrownAway.contains(sent.count - 1) { return }
+        waiting.append(key.asArrow)
+        if let s = stateAfter, s.key == key.asArrow { stateAfter = nil; state = s.state; onBlocked?() }
+        handleKeys()
+    }
+
+    /// How many times the wait for Pages asked.
+    private(set) var asked = 0
+    func answers() -> Bool { asked += 1; looked(); return state != .blocked }
+
+    /// How many times Edit > Copy was read.
+    var reads = 0
+    func hasSelection(pid: pid_t) -> Bool? { reads += 1; return state == .blocked ? nil : !selected.isEmpty }
+
+    /// Pages handles its keys one by one, each when a test says so.
+    var oneByOne = false
+    func handleOneKey() { if !waiting.isEmpty { handle(waiting.removeFirst()) } }
+
+    private func handleKeys() {
+        guard state == .working, !oneByOne else { return }
+        while !waiting.isEmpty { handle(waiting.removeFirst()) }
+    }
+
+    var onHandled: ((KeySender.Key) -> Void)?
+
+    private func handle(_ key: KeySender.Key) {
+        defer { onHandled?(key) }
+        if objectSelected {
+            switch key {
+            case .copy:
+                copies += 1
+                guard case .picture(let s) = items[selected.lowerBound], let pdf = pdfs[s] else { return }
+                pasteboard.clearContents()
+                pasteboard.setData(pdf, forType: .init(PagesSelection.objectTypePrefix + "0123"))
+                return
+            case .paste: return // Pages ignores a paste over an object
+            case .shiftLeft, .shiftRight:
+                switch shiftArrowOnAnObject {
+                case .nothing: return
+                case .selectsText: break
+                case .leavesACaret: objectSelected = false; return caret(selected.upperBound)
+                }
+            default: break
+            }
+            objectSelected = false
+        }
+        switch key {
+        case .paste:
+            var new: [Item] = []
+            if let d = pasteboard.data(forType: .pdf), let e = PDFReader.read(d)?.equation {
+                new = [.picture(LaTeXWriter.latex(e)), .zeroWidthSpace]
+                pdfs[LaTeXWriter.latex(e)] = d
+            } else if let s = pasteboard.string(forType: .string) {
+                new = s.map(Item.text)
+            }
+            items.replaceSubrange(selected, with: new)
+            caret(selected.lowerBound + new.count)
+        case .copy:
+            guard !selected.isEmpty else { return }
+            copies += 1
+            var pdf: Data?
+            let rich = String(items[selected].map { item -> Character in
+                switch item {
+                case .text(let c): return c
+                case .picture(let s): pdf = pdfs[s]; return "\u{FFFC}"
+                case .zeroWidthSpace: return "\u{200B}"
+                }
+            })
+            let plain = String(items[selected].compactMap { if case .text(let c) = $0 { c } else { nil } })
+            pagesCopy(rich: rich, plain: plain, pdf: pdf, to: pasteboard)
+        case .backspace:
+            if selected.isEmpty, selected.lowerBound > 0 { selected = selected.lowerBound - 1..<selected.lowerBound }
+            items.removeSubrange(selected)
+            caret(selected.lowerBound)
+        case .shiftLeft where !selected.isEmpty && !movesStart: selected = selected.lowerBound..<selected.upperBound - 1
+        case .shiftRight where !selected.isEmpty && movesStart: selected = selected.lowerBound + 1..<selected.upperBound
+        case .shiftLeft:
+            movesStart = true
+            selected = max(selected.lowerBound - 1, 0)..<selected.upperBound
+        case .shiftRight:
+            movesStart = false
+            selected = selected.lowerBound..<min(selected.upperBound + 1, items.count)
+        case .left: caret(selected.isEmpty ? max(selected.lowerBound - 1, 0) : selected.lowerBound)
+        case .right: caret(selected.isEmpty ? min(selected.upperBound + 1, items.count) : selected.upperBound)
+        case .letterZ:
+            items.replaceSubrange(selected, with: [.text("z")])
+            caret(selected.lowerBound + 1)
+        default: break
+        }
+    }
+
+    /// Shift+arrow moves the start of the selection, not its end: the first one went left.
+    private var movesStart = false
+    private var pdfs: [String: Data] = [:]
+    private func caret(_ i: Int) { selected = i..<i }
+}
+
+private struct NoShift: BaselineShifting {
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) { ("0 pt", "0 pt") }
+}
+
+private extension KeySender.Key {
+    /// A letter that the user typed during the commit.
+    static let letterZ = KeySender.Key(6)
+}
+
+@MainActor
+private final class Fixture {
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    let pages: SlowPages
+    var host: PagesHost
+    var beeps = 0
+    private(set) var menus: Menus
+
+    init(_ text: String = "ab") {
+        pasteboard.clearContents()
+        pasteboard.setString("OLD", forType: .string)
+        pages = SlowPages(text, pasteboard: pasteboard)
+        host = PagesHost(app: .current)
+        menus = Menus(pages)
+        ClipboardLoan.on(pasteboard).quiet = .zero // one look is enough: no time in these tests
+        setUp(host)
+    }
+
+    /// A host for a second editor over the same Pages.
+    func setUp(_ host: PagesHost) {
+        host.keys = pages
+        let menus = Menus(pages)
+        self.menus = menus
+        host.selection = menus
+        host.shifter = NoShift()
+        host.keyboardHold = FakeHold()
+        host.dialogs = FakeDialogs()
+        host.textCaret = menus
+        host.pasteboard = pasteboard
+        host.isTrusted = { true }
+        let pages = pages // not self: the wait for Pages can be longer than the test
+        host.isRunning = { _ in pages.isRunning }
+        host.pagesAnswers = { _ in await pages.answers() }
+        host.mouse = { pages.mouse }
+        host.pagesIsFront = { menus.isFront }
+        host.activator = {}
+        host.keysTimeout = 0.1
+        host.copyTimeout = 0.1
+        host.objectCopyTimeout = 0.1
+        host.lateCopyTimeout = 0.3
+    }
+
+    var clipboard: String? { pasteboard.string(forType: .string) }
+
+    /// A commit, and Pages does not handle its keys from the Cmd+V on: the result is not known.
+    func commitWithNoAnswer(_ pdf: EquationPDF, _ state: SlowPages.State) async {
+        pages.stateAfter = (.paste, state)
+        await #expect(throws: state == .tracking ? PagesBridgeError.mouseUsed(pasted: true) : .insertNotConfirmed) {
+            try await host.commit(pdf)
+        }
+        #expect(pages.waiting.first == .paste)
+    }
+
+    /// A close while keys of the last one wait in Pages: not one key more.
+    func closeSendsNothing(_ pdf: EquationPDF?) async {
+        let before = pages.sent.count
+        await #expect(throws: PagesBridgeError.insertNotConfirmed) {
+            if let pdf { try await host.commit(pdf) } else { try await host.removeEquation() }
+        }
+        #expect(pages.sent.count == before)
+    }
+
+    /// The end of the wait for Pages.
+    func clipboardWait() async { await ClipboardLoan.on(pasteboard).waiting?.value }
+
+    /// The wait asked Pages `n` more times, or is over.
+    func pagesAsked(_ n: Int) async {
+        let end = pages.asked + n
+        while pages.asked < end, ClipboardLoan.on(pasteboard).waiting != nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+@MainActor
+private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equation(root: Slot(text: text))) }
+
+private let stallsOfTheLook = [false, true].flatMap { copy in notHandled.map { (atTheCopy: copy, state: $0) } }
+
+/// The two ways Pages does not handle its keys.
+private let notHandled: [SlowPages.State] = [.blocked, .tracking]
+
+extension LatePasteTests {
+
+/// Pages stops before it handles the paste and wakes after the commit gave up: the old
+/// clipboard text went into the document. Now the late paste puts the equation in, and the
+/// user's clipboard is back after it.
+@MainActor
+@Test(arguments: notHandled)
+private func aLatePasteDoesNotPutTheOldClipboardIn(_ state: SlowPages.State) async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), state)
+    f.pages.state = .working
+    #expect(f.pages.text == "ab")
+    #expect(f.pages.pictures == ["x"])
+    await f.clipboardWait()
+    #expect(f.clipboard == "OLD")
+}
+
+/// As long as Pages does not handle its keys, the old clipboard stays away, also when Pages
+/// answers Accessibility all the time.
+@MainActor
+@Test(arguments: notHandled)
+private func theOldClipboardStaysAwayWhileThePasteWaits(_ state: SlowPages.State) async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), state)
+    await f.pagesAsked(5)
+    #expect(f.clipboard == nil)
+    #expect(f.pasteboard.data(forType: .pdf) != nil)
+    f.pages.isRunning = false // ends the wait
+    await f.clipboardWait()
+}
+
+/// Seen on screen: a double-click with no mouse-up. Pages answers "something is selected" (the
+/// user's word) while its keys wait. That selection is not a sign that Pages handled the paste,
+/// and the next close sends no key over it.
+@MainActor
+@Test func aSelectionOfTheUserIsNoSignThatThePasteWasHandled() async throws {
+    let f = Fixture("ab word")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 3..<7
+    await f.commitWithNoAnswer(try pdf("x"), .tracking)
+    await f.closeSendsNothing(try pdf("x"))
+    await f.pagesAsked(5)
+    #expect(f.clipboard == nil)
+    f.pages.state = .working
+    #expect(f.pages.text == "ab ") // the paste replaces the selection, as always
+    #expect(f.pages.pictures == ["x"])
+}
+
+/// Another app came to the front right after the paste, before Pages handled it.
+@MainActor
+@Test func aLatePasteAfterASwitchDoesNotPutTheOldClipboardIn() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.stateAfter = (.paste, .tracking)
+    let pages = f.pages
+    f.host.pagesIsFront = { !pages.waiting.contains(.paste) }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: true)) { try await f.host.commit(pdf("x")) }
+    #expect(f.clipboard == nil)
+    f.pages.state = .working
+    #expect(f.pages.text == "ab")
+    #expect(f.pages.pictures == ["x"])
+    await f.clipboardWait()
+    #expect(f.clipboard == "OLD")
+}
+
+/// What the user copies while the paste waits is theirs: it stays, and the old text does not
+/// come back over it.
+@MainActor
+@Test func theUsersNewCopyWins() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), .tracking)
+    f.pasteboard.clearContents()
+    f.pasteboard.setString("NEW", forType: .string)
+    await f.clipboardWait()
+    #expect(f.clipboard == "NEW")
+}
+
+/// The same for a copy during the commit itself.
+@MainActor
+@Test func aCopyDuringTheCommitWins() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [pasteboard = f.pasteboard] in
+        guard $0 == .paste else { return }
+        pasteboard.clearContents()
+        pasteboard.setString("NEW", forType: .string)
+    }
+    try await f.host.commit(pdf("x"))
+    #expect(f.pages.pictures == ["x"])
+    #expect(f.clipboard == "NEW")
+}
+
+/// Pages quit (or was force-quit): the paste cannot come any more.
+@MainActor
+@Test(arguments: notHandled)
+private func theClipboardIsBackWhenPagesQuits(_ state: SlowPages.State) async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), state)
+    f.pages.isRunning = false
+    await f.clipboardWait()
+    #expect(f.clipboard == "OLD")
+}
+
+/// The next close after a late paste replaces that picture: one equation, the new one.
+@MainActor
+@Test(arguments: notHandled)
+private func theNextCloseAfterALatePasteMakesNoDuplicate(_ state: SlowPages.State) async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), state)
+    f.pages.state = .working
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+    #expect(f.clipboard == "OLD")
+}
+
+/// The next close comes while the first paste still waits: it sends no key before Pages has handled
+/// the first ones. Pages wakes during that wait, or after it for a third close: one equation, and
+/// never the old clipboard text.
+@MainActor
+@Test(arguments: notHandled, [true, false])
+private func aCloseWhileThePasteWaitsMakesNoDuplicate(_ state: SlowPages.State, wakesDuring: Bool) async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), state)
+    if wakesDuring {
+        f.host.keysTimeout = 30 // counted in looks
+        f.pages.worksAfterLooks = 5
+        try await f.host.commit(pdf("y"))
+    } else {
+        await f.closeSendsNothing(try pdf("y"))
+        #expect(f.clipboard == nil)
+        f.pages.state = .working
+        #expect(f.pages.text == "ab")
+        #expect(f.pages.pictures == ["x"])
+        try await f.host.commit(pdf("y"))
+    }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+    #expect(f.clipboard == "OLD")
+}
+
+/// The user emptied the equation and closed while the paste still waits (seen on screen): the
+/// close cannot take the picture out, and says so. The clipboard is right, also for the next editor.
+@MainActor
+@Test(arguments: notHandled)
+private func anEmptyCloseWhileThePasteWaitsIsNotDone(_ state: SlowPages.State) async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), state)
+    await f.closeSendsNothing(nil)
+    #expect(f.clipboard == nil)
+    f.pages.state = .working
+    #expect(f.pages.text == "ab")
+    let next = PagesHost(app: .current)
+    f.setUp(next)
+    f.pages.selected = 0..<0
+    try await next.commit(pdf("z"))
+    #expect(f.pages.pictures == ["z", "x"])
+    #expect(f.clipboard == "OLD")
+}
+}
+
+/// Another program writes to the clipboard when the app reads the selection with Cmd+C. That is
+/// not "the selection is not our picture": the commit then put a second equation in.
+@Suite(.noVisibleWindows) struct ClipboardRaceTests {}
+
+extension Fixture {
+    /// The document has the equation `x` from an Update.
+    fileprivate static func afterAnUpdate() async throws -> Fixture {
+        let f = Fixture()
+        f.host.lateCopyTimeout = 30 // the wait ends when Pages is seen to be idle, not on time
+        try await f.host.commit(pdf("x"))
+        #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+        f.pages.copies = 0
+        return f
+    }
+
+    /// Another program writes `ms` after each of Pages' next `times` copies.
+    fileprivate func anotherProgramWrites(_ times: Int, after ms: Int = 0) {
+        var left = times
+        pages.onHandled = { [pasteboard] key in
+            guard key == .copy, left > 0 else { return }
+            left -= 1
+            if ms == 0 { return write("another program", to: pasteboard) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(ms))
+                write("another program", to: pasteboard)
+            }
+        }
+    }
+}
+
+@MainActor
+private func write(_ s: String, to pasteboard: NSPasteboard) {
+    pasteboard.clearContents()
+    pasteboard.setString(s, forType: .string)
+}
+
+extension ClipboardRaceTests {
+
+/// The write comes before the app sees Pages' copy, or while it waits for all of it, or as it
+/// reads it. The result is the same for each order.
+@MainActor
+@Test(arguments: [0, 20, 40, 60])
+func aWriteAfterPagesAnswerDoesNotMakeASecondEquation(ms: Int) async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.anotherProgramWrites(1, after: ms)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// Pages is busy with the Cmd+C, and another program writes first: Pages' own answer decides.
+@MainActor
+@Test func aWriteBeforePagesAnswerDoesNotMakeASecondEquation() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.stateAfter = (.copy, .blocked)
+    f.pages.onBlocked = { [pages = f.pages, pasteboard = f.pasteboard] in
+        write("another program", to: pasteboard)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            pages.state = .working
+        }
+    }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+    #expect(f.pages.copies == 2) // the old equation, and the new one after the paste
+}
+
+/// A program that writes after each copy: the app asks three times, then stops with a message.
+/// The document is as it was, and the next close replaces the equation.
+@MainActor
+@Test func aProgramThatAlwaysWritesStopsTheCommit() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.anotherProgramWrites(.max)
+    await #expect(throws: PagesBridgeError.clipboardChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+    #expect(f.pages.selected.isEmpty)
+    #expect(f.pages.copies == PagesCopy.attempts)
+    #expect(f.clipboard == "OLD")
+    f.pages.onHandled = nil
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// The same for a close with an empty equation: nothing is removed on an unclear answer.
+@MainActor
+@Test func aProgramThatAlwaysWritesStopsTheRemoval() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.anotherProgramWrites(.max)
+    await #expect(throws: PagesBridgeError.clipboardChanged) { try await f.host.removeEquation() }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+}
+
+/// A clipboard manager that writes Pages' copy again, with a type of its own: still Pages' answer.
+@MainActor
+@Test func pagesCopyWrittenAgainIsStillPagesAnswer() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [pasteboard = f.pasteboard] key in
+        guard key == .copy else { return }
+        PasteboardSnapshot(pasteboard).restore(to: pasteboard)
+        pasteboard.addTypes([.init("com.example.manager")], owner: nil)
+    }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// The caret did move: Pages' clear answer still puts the equation in at the caret.
+@MainActor
+@Test func aMovedCaretStillGetsANewEquation() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<2
+    f.anotherProgramWrites(1)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .picture("x"), .zeroWidthSpace])
+}
+
+/// The caret moved, and Pages is too busy to answer the Cmd+C: the selection was never looked at.
+/// The next close looks again, it does not delete what the app selected.
+@MainActor
+@Test func aSelectionWithNoAnswerIsNotDeletedByTheNextClose() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<2
+    f.pages.stateAfter = (.copy, .blocked)
+    f.host.lateCopyTimeout = 0.1
+    await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.host.commit(pdf("y")) }
+    f.pages.state = .working
+    f.host.lateCopyTimeout = 30
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.text == "ab")
+    #expect(f.pages.pictures == ["y", "x"])
+}
+
+/// Edit again with only the picture selected: the look at the character after it. On an unclear
+/// answer nothing is deleted, and the next close replaces the picture.
+@MainActor
+@Test func anUnclearLookAfterThePictureDeletesNothing() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    let host = PagesHost(app: .current, editing: Equation(root: Slot(text: "x")), target: .selection)
+    f.setUp(host)
+    host.lateCopyTimeout = 30
+    f.pages.selected = 2..<3
+    f.anotherProgramWrites(.max)
+    await #expect(throws: PagesBridgeError.clipboardChanged) { try await host.commit(pdf("y")) }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+    f.pages.onHandled = nil
+    try await host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// Cmd+E on a selected equation, with one write by another program: the equation opens.
+@MainActor
+@Test func editAgainFindsTheEquationAfterAWrite() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<4
+    f.anotherProgramWrites(1)
+    let host = try await PagesHost.editSelection(in: .current, keys: f.pages, pasteboard: f.pasteboard,
+                                                 selection: f.pages, isTrusted: true, copyTimeout: 30, pagesAnswers: { _ in true })
+    #expect(host?.original == Equation(root: Slot(text: "x")))
+}
+
+/// With a write after each copy, the editor opens with a new equation that never replaces what is
+/// selected.
+@MainActor
+@Test func editAgainWithNoClearAnswerReplacesNothing() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<4
+    f.anotherProgramWrites(.max)
+    let host = try #require(try await PagesHost.editSelection(in: .current, keys: f.pages, pasteboard: f.pasteboard,
+                                                              selection: f.pages, isTrusted: true, copyTimeout: 30, pagesAnswers: { _ in true }))
+    #expect(host.original == nil)
+    #expect(host.selectionUnknown)
+    f.pages.onHandled = nil
+    f.setUp(host)
+    try await host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace, .picture("y"), .zeroWidthSpace])
+}
+}
+
+/// A selection is replaced or deleted only after a look at it in the same commit. A commit that
+/// stopped before the look, or after it, leaves the next close to look again: the user's text can
+/// be selected by then, by the app's own Shift+arrow or by the user.
+@Suite(.noVisibleWindows) struct UncheckedSelectionTests {}
+
+extension Fixture {
+    /// `x` in the document, and an editor on it: edit again (Cmd+E). `after`: the text after it.
+    fileprivate static func editing(_ target: PagesHost.Target, before: String = "ab", after: String,
+                                    zeroWidthSpace: Bool = false) async throws -> Fixture {
+        let f = Fixture(before)
+        try await f.host.commit(pdf("x"))
+        let i = before.count
+        f.pages.items.replaceSubrange((i + (zeroWidthSpace ? 2 : 1))..., with: after.map(SlowPages.Item.text))
+        if target == .object { f.pages.clickPicture(i) } else { f.pages.selected = i..<i + 1 }
+        f.host = PagesHost(app: .current, editing: Equation(root: Slot(text: "x")), target: target)
+        f.setUp(f.host)
+        f.pages.copies = 0
+        return f
+    }
+
+    /// Another app comes to the front after `n` more keys, until `pagesIsBack`.
+    fileprivate func pagesLosesTheFront(afterKeys n: Int) {
+        let last = pages.sent.count + n
+        host.pagesIsFront = { [pages] in pages.sent.count < last }
+    }
+
+    fileprivate func pagesIsBack() { host.pagesIsFront = { true } }
+
+    /// Pages handles its keys again, and has the time it needs.
+    fileprivate func pagesWakes() {
+        pages.state = .working
+        host.lateCopyTimeout = 30
+    }
+
+    /// A stall of Pages from the next `key` on, too long for the commit.
+    fileprivate func pagesStalls(at key: KeySender.Key, _ state: SlowPages.State) {
+        pages.stateAfter = (key, state)
+        host.lateCopyTimeout = 0.1
+    }
+
+    fileprivate func commitThatFails(_ text: String) async throws {
+        let p = try pdf(text)
+        await #expect(throws: PagesBridgeError.self) { try await host.commit(p) }
+    }
+}
+
+/// The ways a commit stops before it sends a key.
+private enum StopBeforeThePaste: CaseIterable {
+    case permission, dialog, mouse, noCaret, otherApp
+    var error: PagesBridgeError {
+        switch self {
+        case .permission: .noAccessibilityPermission
+        case .dialog: .pagesShowsDialog
+        case .mouse: .mouseUsed(pasted: false)
+        case .noCaret: .noTextCaret
+        case .otherApp: .pagesLostFront(pasted: false)
+        }
+    }
+}
+
+/// What is selected when Pages' equation dialog opens: its Insert replaces that.
+@MainActor
+private final class SelectionAtTheDialog: NativeEquationDialog {
+    let pages: SlowPages
+    var selected: [Range<Int>] = []
+    init(_ pages: SlowPages) { self.pages = pages }
+    func insert(latex: String, pid: pid_t) async throws { selected.append(pages.selected) }
+    func cancel(pid: pid_t) {}
+}
+
+extension UncheckedSelectionTests {
+
+/// After an Update the user put the caret elsewhere, and the close's Shift+Left selects their text.
+/// Pages loses the front at each step up to the Right that takes the selection back.
+@MainActor
+@Test(arguments: 1...3)
+func aLostFrontAfterTheSelectKeepsTheUsersText(keys: Int) async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<2
+    f.pagesLosesTheFront(afterKeys: keys)
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("y")) }
+    f.pagesIsBack()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .picture("x"), .zeroWidthSpace])
+}
+
+/// The caret is still after the equation: the next close replaces it, also from the selection that
+/// the first one left.
+@MainActor
+@Test(arguments: 1...3)
+func aLostFrontAfterTheSelectStillReplacesTheEquation(keys: Int) async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pagesLosesTheFront(afterKeys: keys)
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("y")) }
+    f.pagesIsBack()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// The first close saw our equation selected, then lost the front. The user puts the caret into
+/// their text before the second close: that look says nothing of the selection now.
+@MainActor
+@Test(arguments: 1...3)
+func theUsersClickBetweenTwoClosesCounts(keys: Int) async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pagesLosesTheFront(afterKeys: keys)
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("y")) }
+    f.pagesIsBack()
+    f.pages.selected = 1..<1
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .picture("y"), .zeroWidthSpace, .text("b"), .picture("x"), .zeroWidthSpace])
+}
+
+/// Pages does not handle the Shift+Left in time. It is not "nothing to select here": handled late,
+/// it selects the user's text, and the paste (of this close or the next) went over it.
+@MainActor
+@Test(arguments: notHandled)
+private func aLateSelectNeverPutsTheEquationOverTheUsersText(_ state: SlowPages.State) async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<2
+    f.pagesStalls(at: .shiftLeft, state)
+    try await f.commitThatFails("y")
+    f.pagesWakes()
+    #expect(f.pages.text == "ab")
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.text == "ab")
+    #expect(f.pages.pictures.filter { $0 == "x" }.count == 1)
+    #expect(f.pages.pictures.contains("y"))
+}
+
+/// The same with the caret after the equation: the next close replaces it, no second one.
+@MainActor
+@Test func aLateSelectStillReplacesTheEquation() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pagesStalls(at: .shiftLeft, .blocked)
+    await #expect(throws: PagesBridgeError.keysNotHandled) { try await f.host.commit(pdf("y")) }
+    f.pagesWakes()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// The caret is at the start of the text: nothing to select, and the equation goes in there.
+@MainActor
+@Test func aCaretAtTheStartOfTheTextStillGetsTheEquation() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 0..<0
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.picture("y"), .zeroWidthSpace, .text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+}
+
+/// Edit again, and the user puts the caret elsewhere while the editor is open.
+@MainActor
+@Test(arguments: [false, true])
+func editAgainLooksBeforeItDeletes(remove: Bool) async throws {
+    let f = try await Fixture.editing(.selection, after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 0..<0
+    if remove { try await f.host.removeEquation() } else { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures == (remove ? ["x"] : ["y", "x"]))
+}
+
+/// The same with some of the user's text selected: the close says so, and the next one puts the
+/// equation in after that text.
+@MainActor
+@Test func editAgainKeepsTheTextThatTheUserSelected() async throws {
+    let f = try await Fixture.editing(.selection, after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 0..<2
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.text == "abcd")
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures == ["y", "x"])
+}
+
+/// Our equation is still selected, with or without its U+200B: it is replaced, and nothing else.
+@MainActor
+@Test(arguments: [false, true], [1, 2])
+func editAgainStillReplacesTheSelectedEquation(zeroWidthSpace: Bool, selected: Int) async throws {
+    let f = try await Fixture.editing(.selection, after: "cd", zeroWidthSpace: zeroWidthSpace)
+    defer { f.pasteboard.releaseGlobally() }
+    if zeroWidthSpace { f.pages.selected = 2..<2 + selected }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .text("c"), .text("d")])
+}
+
+/// Fast Insert, the usual edit: the close gives Pages the keyboard back, and its menu items are still off
+/// at the first look. The clicked equation is deleted after the look at the menus, with no Cmd+C on
+/// it: that one takes Pages over a second.
+@MainActor
+@Test(arguments: [0, 1, 3])
+func aClickedEquationNeedsNoCopyWithFastInsert(offForReads: Int) async throws {
+    let f = try await Fixture.editing(.object, after: "cd", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnchanged = true
+    f.host.keysTimeout = 30
+    f.menus.offForReads = offForReads
+    let before = f.pages.sent.count
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.sent[before...].first == .backspace)
+    #expect(f.pages.copies == 2) // the look at the old U+200B, and the new equation after the paste
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The same when text is selected after all: the look at the menus is not enough, and nothing is deleted.
+@MainActor
+@Test(arguments: [0, 1, 3])
+func aTextSelectionIsNotTakenForTheClickedEquation(offForReads: Int) async throws {
+    let f = try await Fixture.editing(.object, after: "cd", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnchanged = true
+    f.pages.drag(0..<2)
+    f.host.keysTimeout = 30
+    f.menus.offForReads = offForReads
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace, .text("c"), .text("d")])
+}
+
+/// The first close stops before Pages comes to the front. The user clicks another picture meanwhile: the
+/// next close does not delete it.
+@MainActor
+@Test func anotherPictureClickedAfterAStopIsNotDeleted() async throws {
+    let f = try await Fixture.editing(.object, after: "cd", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.click(0)
+    let other = PagesHost(app: .current)
+    f.setUp(other)
+    try await other.commit(pdf("z"))
+    f.setUp(f.host)
+    f.pages.clickPicture(4)
+    f.host.selectionUnchanged = true
+    f.host.isTrusted = { false }
+    await #expect(throws: PagesBridgeError.noAccessibilityPermission) { try await f.host.commit(pdf("y")) }
+    f.host.isTrusted = { true }
+    f.pages.clickPicture(0)
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.pictures == ["z", "x"])
+}
+
+/// The clicked picture is trusted with no look only while Pages got nothing since the open. After a
+/// close that failed, the user can have clicked somewhere.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection])
+func onlyTheFirstCloseTrustsTheOpensLook(_ target: PagesHost.Target) async throws {
+    let f = try await Fixture.editing(target, after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnchanged = true
+    f.pagesLosesTheFront(afterKeys: 0)
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("y")) }
+    f.pagesIsBack()
+    f.pages.click(2)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures == ["y", "x"])
+}
+
+/// Pages stalls during the look at the character after the old picture (Shift+Right or Shift+Left,
+/// then Cmd+C). That character can be the user's: this close and the next one keep it.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection], stallsOfTheLook)
+private func aStallDuringTheLookAheadKeepsTheUsersNextCharacter(
+    _ target: PagesHost.Target, _ look: (atTheCopy: Bool, state: SlowPages.State)
+) async throws {
+    let arrow = target == .object ? KeySender.Key.shiftRight : .shiftLeft
+    let stall = (key: look.atTheCopy ? .copy : arrow, state: look.state)
+    let f = try await Fixture.editing(target, after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [unowned f] in
+        // The Cmd+C of the look, not the one before it.
+        guard $0 == .right || $0 == .backspace, f.pages.stateAfter == nil, f.pages.state == .working else { return }
+        f.pages.onHandled = nil
+        f.pagesStalls(at: stall.key, stall.state)
+    }
+    try await f.commitThatFails("y")
+    f.pagesWakes()
+    #expect(f.pages.text == "abcd")
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures.contains("y"))
+}
+
+/// The old picture is deleted, and Pages stalled before the paste. What the user selects after that
+/// stays: the next close puts the equation in after it.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection])
+func aSelectionMadeAfterAStallIsKept(_ target: PagesHost.Target) async throws {
+    let f = try await Fixture.editing(target, after: "cd", zeroWidthSpace: target == .selection)
+    defer { f.pasteboard.releaseGlobally() }
+    if target == .selection {
+        f.pages.selected = 2..<4 // with its U+200B: no look-ahead
+        f.pagesStalls(at: .backspace, .blocked)
+    } else {
+        f.pages.onHandled = { [unowned f] in // the look at what is after the old picture
+            guard $0 == .backspace else { return }
+            f.pages.onHandled = nil
+            f.pagesStalls(at: .copy, .blocked)
+        }
+    }
+    try await f.commitThatFails("y")
+    f.pagesWakes()
+    #expect(f.pages.pictures.isEmpty)
+    f.pages.selected = 0..<2
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .text("c"), .text("d")])
+}
+
+/// A new equation at a caret, and a stop before the paste. Text that is selected at the next try is
+/// not what the user wanted to replace: it stays. The same for Insert as Pages Equation.
+@MainActor
+@Test(arguments: StopBeforeThePaste.allCases.map { ($0, false) } + [(.permission, true), (.dialog, true), (.mouse, true)])
+private func aSelectionAfterAStopBeforeThePasteIsKept(_ stop: StopBeforeThePaste, native: Bool) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let dialogs = FakeDialogs(), native = native ? SelectionAtTheDialog(f.pages) : nil
+    f.host.dialogs = dialogs
+    func close() async throws {
+        if let native {
+            try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: native)
+        } else {
+            try await f.host.commit(pdf("x"))
+        }
+    }
+    switch stop {
+    case .permission: f.host.isTrusted = { false }
+    case .dialog: dialogs.shows = true
+    case .mouse: f.pages.state = .tracking
+    case .noCaret: f.pages.nothingSelected = true
+    case .otherApp: f.host.pagesIsFront = { false }
+    }
+    await #expect(throws: stop.error) { try await close() }
+    #expect(f.pages.sent.isEmpty)
+    f.host.isTrusted = { true }
+    dialogs.shows = false
+    f.pages.nothingSelected = false
+    f.pages.state = .working
+    f.host.pagesIsFront = { true }
+    f.pages.drag(0..<2)
+    try await close()
+    #expect(f.pages.text == "abcd")
+    #expect(native.map { $0.selected == [2..<2] } ?? (f.pages.items == f.document("ab", "x", "cd")))
+}
+
+/// The usual document: the U+200B follows. The next close replaces the equation, no second one.
+@MainActor
+@Test(arguments: [KeySender.Key.shiftLeft, .copy])
+func aStallDuringTheLookAheadMakesNoSecondEquation(at key: KeySender.Key) async throws {
+    let f = try await Fixture.editing(.selection, after: "cd", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .right else { return }
+        f.pages.onHandled = nil
+        f.pagesStalls(at: key, .blocked)
+    }
+    try await f.commitThatFails("y")
+    f.pagesWakes()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .text("c"), .text("d")])
+}
+
+/// At the end of the document, Shift+Right over the last U+200B selects the letter before it too (#187).
+/// A stop there leaves both selected. The next close puts the equation after that letter.
+@MainActor
+@Test func aStopDuringTheLookAheadAtTheEndOfTheDocument() async throws {
+    let f = try await Fixture.editing(.object, after: "", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .shiftRight else { return }
+        f.pages.onHandled = nil
+        f.pages.selected = 1..<3
+        f.pagesLosesTheFront(afterKeys: 0)
+    }
+    try await f.commitThatFails("y")
+    #expect(f.pages.selected == 1..<3)
+    f.pagesIsBack()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .zeroWidthSpace, .picture("y"), .zeroWidthSpace])
+}
+
+/// Nothing after the old picture (the end of the text, no U+200B): the look selects nothing, and
+/// that is not a stall.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection])
+func theEndOfTheTextIsNotAStall(_ target: PagesHost.Target) async throws {
+    let f = try await Fixture.editing(target, after: "")
+    defer { f.pasteboard.releaseGlobally() }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+}
+
+/// Pages throws the keys away that come while a mouse button is down on one of its controls. The
+/// next close must find out what Pages did with the last ones: the equation stays the only one, at
+/// its place.
+@Suite(.noVisibleWindows) struct DroppedKeysTests {}
+
+extension Fixture {
+    /// The caret after `before`, with `after` behind it.
+    fileprivate convenience init(before: String, after: String) {
+        self.init(before + after)
+        pages.selected = before.count..<before.count
+        host.lateCopyTimeout = 30
+    }
+
+    /// The mouse button goes down before the key number `n` of a commit, and up after it.
+    fileprivate func commitWithADrop(from n: Int, _ pdf: EquationPDF) async {
+        pages.thrownAway = pages.sent.count + n..<Int.max
+        try? await host.commit(pdf)
+        pages.thrownAway = 0..<0
+        await pagesAsked(1) // the user needs a moment for the next close
+    }
+
+    /// The app cannot tell a Cmd+V that Pages threw away from one that came late, with the caret at
+    /// another place since: the close says so and changes nothing. The one after it puts the equation in.
+    fileprivate func closeFindsNoEquation(_ pdf: EquationPDF?) async {
+        let before = pages.items
+        await #expect(throws: PagesBridgeError.equationNotFound) {
+            if let pdf { try await host.commit(pdf) } else { try await host.removeEquation() }
+        }
+        #expect(pages.items == before)
+        #expect(pages.selected.isEmpty)
+    }
+
+    fileprivate func document(_ before: String, _ equation: String?, _ after: String) -> [SlowPages.Item] {
+        before.map(SlowPages.Item.text) + (equation.map { [.picture($0), .zeroWidthSpace] } ?? [])
+            + after.map(SlowPages.Item.text)
+    }
+}
+
+/// The first key that Pages throws away, and the text before and after the caret. At the start of
+/// the text, the drop of the Cmd+V has its own test, and a drop from the Shift+Left on the picture
+/// leaves the old U+200B, which nobody sees.
+private let drops = (0..<8).flatMap { n in
+    [("ab", "cd"), ("ab", ""), ("", "cd")].map { (key: n, before: $0.0, after: $0.1) }
+}.filter { $0.before != "" || 1...4 ~= $0.key }
+
+extension DroppedKeysTests {
+
+/// The keys of a commit: Cmd+V, Shift+Left twice, Right, Left, Shift+Left, Right, Right. Seen on
+/// screen: from the Cmd+V on, the next close put the equation at the start of the next line; from
+/// the Shift+Left on, it put a second one there.
+@MainActor
+@Test(arguments: drops)
+func theNextCloseLeavesOneEquationAtItsPlace(_ drop: (key: Int, before: String, after: String)) async throws {
+    let f = Fixture(before: drop.before, after: drop.after)
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithADrop(from: drop.key, try pdf("x"))
+    #expect(f.pages.items == f.document(drop.before, drop.key == 0 ? nil : "x", drop.after))
+    if drop.key == 0 { await f.closeFindsNoEquation(try pdf("y")) }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document(drop.before, "y", drop.after))
+    #expect(f.clipboard == "OLD")
+}
+
+/// The same with an empty equation: the close takes out the equation that is in, and nothing else.
+@MainActor
+@Test(arguments: drops)
+func anEmptyCloseAfterADropTakesOnlyTheEquationOut(_ drop: (key: Int, before: String, after: String)) async throws {
+    let f = Fixture(before: drop.before, after: drop.after)
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithADrop(from: drop.key, try pdf("x"))
+    if drop.key == 0 { await f.closeFindsNoEquation(nil) }
+    try await f.host.removeEquation()
+    #expect(f.pages.items == f.document(drop.before, nil, drop.after))
+    #expect(f.clipboard == "OLD")
+}
+
+/// The Cmd+V is thrown away with the caret at the start of the text, where Shift+Left selects
+/// nothing. Pages answers and no button is down: it has no key left, so the wait ends.
+@MainActor
+@Test func aDroppedPasteAtTheStartOfTheText() async throws {
+    let f = Fixture(before: "", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithADrop(from: 0, try pdf("x"))
+    await f.closeFindsNoEquation(try pdf("y"))
+    #expect(f.clipboard == "OLD")
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("", "y", "cd"))
+}
+}
+
+/// A mouse button down on the text: Pages keeps the keys and handles them after the release, and the
+/// release puts the caret where the mouse is (seen on screen). So the caret can move between two of
+/// our keys. The next close must not put a second equation in: it replaces the first one, or it
+/// stops with a message and changes nothing.
+@Suite(.noVisibleWindows) struct LateKeysMovedCaretTests {}
+
+extension Fixture {
+    /// "ab|cd" and a commit of `x`. The button goes down at the Cmd+V, and the app does not see it:
+    /// Pages keeps the Cmd+V and Shift+Left twice.
+    fileprivate static func commitWithTheButtonDownOnTheText() async throws -> Fixture {
+        let f = Fixture(before: "ab", after: "cd")
+        f.pages.showsMouse = false
+        f.pages.stateAfter = (.paste, .tracking)
+        try await f.commitThatFails("x")
+        f.pages.showsMouse = true
+        #expect(f.pages.waiting == [.paste, .shiftLeft, .shiftLeft])
+        return f
+    }
+
+    /// The release: Pages handles `keys` of the waiting keys, the caret goes to `place`, then the
+    /// other keys.
+    fileprivate func release(after keys: Int, caretTo place: Int) {
+        let waiting = pages.waiting
+        pages.waiting = Array(waiting.prefix(keys))
+        pages.state = .working
+        pages.selected = place..<place
+        for key in waiting.dropFirst(keys) { try? pages.send(key) }
+    }
+
+    /// Closes with `y`: one equation, or an error and no change. The user's text stays.
+    fileprivate func closeMakesNoSecondEquation() async throws {
+        let before = pages.items
+        do {
+            try await host.commit(pdf("y"))
+            #expect(pages.pictures == ["y"])
+        } catch is PagesBridgeError {
+            #expect(pages.items == before)
+        }
+        #expect(pages.text == "abcd")
+    }
+}
+
+/// Where the release puts the caret in "ab[x][U+200B]cd": before the equation (the place where the
+/// caret was), in the text before it, at the start and at the end of the text.
+private let releases = (1...3).flatMap { keys in [2, 1, 0, 6].map { (keysBefore: keys, caret: $0) } }
+
+extension LateKeysMovedCaretTests {
+
+@MainActor
+@Test(arguments: releases)
+func theNextCloseMakesNoSecondEquation(_ release: (keysBefore: Int, caret: Int)) async throws {
+    let f = try await Fixture.commitWithTheButtonDownOnTheText()
+    defer { f.pasteboard.releaseGlobally() }
+    f.release(after: release.keysBefore, caretTo: release.caret)
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+    try await f.closeMakesNoSecondEquation()
+    f.pages.isRunning = false // ends a wait for Pages
+    await f.clipboardWait()
+}
+
+/// The user closes a second time while the button is still down.
+@MainActor
+@Test(arguments: releases)
+func aSecondCloseBeforeTheReleaseMakesNoSecondEquation(_ release: (keysBefore: Int, caret: Int)) async throws {
+    let f = try await Fixture.commitWithTheButtonDownOnTheText()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.closeSendsNothing(try pdf("y"))
+    f.release(after: release.keysBefore, caretTo: release.caret)
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+    try await f.closeMakesNoSecondEquation()
+    f.pages.isRunning = false
+    await f.clipboardWait()
+}
+
+/// The release puts the caret somewhere before Pages handles any key: all of them work there.
+@MainActor
+@Test(arguments: [0, 1, 2, 4])
+func aCaretMovedBeforeThePasteLeavesOneEquationThere(caret: Int) async throws {
+    let f = try await Fixture.commitWithTheButtonDownOnTheText()
+    defer { f.pasteboard.releaseGlobally() }
+    f.release(after: 0, caretTo: caret)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document(String("abcd".prefix(caret)), "y", String("abcd".dropFirst(caret))))
+    #expect(f.clipboard == "OLD")
+}
+}
+
+// MARK: What the user does during a commit
+
+/// Pages' menus, all states as seen on screen: Edit > Copy and Insert > Line Break are both on for
+/// selected text, only Line Break for a caret, only Copy for a clicked picture, none for nothing.
+/// With Pages in the background all items are off.
+@MainActor
+private final class Menus: SelectionReading, TextCaretReading {
+    let pages: SlowPages
+    var isFront = true
+    var leavesAtTheNextRead = false
+    /// All items are off for so many reads more: Pages is in front, and its window is not key again yet.
+    var offForReads = 0
+    init(_ pages: SlowPages) { self.pages = pages }
+    func hasSelection(pid: pid_t) -> Bool? {
+        if offForReads > 0 { offForReads -= 1; return false }
+        if leavesAtTheNextRead { isFront = false }
+        leavesAtTheNextRead = false
+        return pages.hasSelection(pid: pid).map { $0 && isFront }
+    }
+    nonisolated func hasTextFocus(pid: pid_t) -> Bool? {
+        MainActor.assumeIsolated {
+            pages.state == .blocked ? nil : isFront && offForReads == 0 && !pages.objectSelected && !pages.nothingSelected
+        }
+    }
+}
+
+/// What the user does after a stop that left the old equation deleted.
+private enum AfterTheStop: CaseIterable {
+    case closesOnly, undoSelectsIt, undoAndAClickOnIt, undoLeavesTheCaretAfterIt
+}
+
+/// What each Baseline Shift step had selected.
+@MainActor
+private final class SpyShift: BaselineShifting {
+    let pages: SlowPages
+    var on: [[SlowPages.Item]] = []
+    /// After each step, with its number.
+    var after: ((Int) -> Void)?
+    init(_ pages: SlowPages) { self.pages = pages }
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        on.append(Array(pages.items[pages.selected]))
+        after?(on.count)
+        return ("0 pt", "0 pt")
+    }
+}
+
+extension Fixture {
+    /// Letters that the user typed during the commit, and a real hold for them.
+    fileprivate func typeDuringTheCommit() -> KeyboardHold {
+        let hold = KeyboardHold()
+        hold.keyboardApp = { getpid() }
+        hold.allowedFront = nil
+        hold.beep = { [unowned self] in beeps += 1 }
+        hold.replay = { [unowned self] in for _ in $0 { try? pages.send(.letterZ) } }
+        host.keyboardHold = hold
+        return hold
+    }
+}
+
+@MainActor
+private func letter() throws -> CGEvent {
+    try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 6, keyDown: true))
+}
+
+/// Pages in the background, or a switch while the commit looks: "Copy is off" is not "a caret".
+@Suite(.noVisibleWindows) struct MenusInTheBackgroundTests {}
+
+extension MenusInTheBackgroundTests {
+
+/// The user leaves Pages while the commit waits for the selection. The next close, with text selected
+/// in Pages by then or not, keeps the text.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection, .lastInsert], [false, true])
+func aSwitchDuringTheLookIsNoCaret(_ target: PagesHost.Target, userSelects: Bool) async throws {
+    let f = try await Fixture.at(target)
+    defer { f.pasteboard.releaseGlobally() }
+    let menus = f.menus
+    menus.leavesAtTheNextRead = true // Pages is in front before that read, and not after it
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("y")) }
+    #expect(f.host.target == target)
+    #expect(f.pages.sent.last != .paste)
+    menus.isFront = true
+    if userSelects { f.pages.drag(0..<2) }
+    try? await f.host.commit(pdf("y"))
+    #expect(f.pages.text == "abcd")
+}
+
+/// The same for a selection that the open could not read: it stays unknown.
+@MainActor
+@Test func aSwitchKeepsAnUnknownSelectionUnknown() async throws {
+    let f = Fixture("abcd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 0..<4
+    f.host.selectionUnknown = true
+    let menus = f.menus
+    menus.isFront = false
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: false)) { try await f.host.commit(pdf("y")) }
+    menus.isFront = true
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("abcd", "y", ""))
+}
+
+/// Pages is in front, and its menus are still off: no caret, so nothing is pasted.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection, .lastInsert, .caret])
+func menusThatAreOffAreNoCaret(_ target: PagesHost.Target) async throws {
+    let f = try await Fixture.at(target)
+    defer { f.pasteboard.releaseGlobally() }
+    let menus = f.menus
+    f.host.pagesIsFront = { true }
+    menus.isFront = false
+    let before = f.pages.sent.count
+    await #expect(throws: PagesBridgeError.noTextCaret) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.sent.count == before)
+    menus.isFront = true
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+}
+
+extension Fixture {
+    /// "ab", the equation `x` (not for `.caret`), "cd", and an editor that has it as `target`.
+    fileprivate static func at(_ target: PagesHost.Target, zeroWidthSpace: Bool = false) async throws -> Fixture {
+        switch target {
+        case .caret: return Fixture(before: "ab", after: "cd")
+        case .lastInsert:
+            let f = Fixture(before: "ab", after: "cd")
+            try await f.host.commit(pdf("x"))
+            return f
+        case .object, .selection:
+            let f = try await Fixture.editing(target, after: "cd", zeroWidthSpace: zeroWidthSpace)
+            if zeroWidthSpace, target == .selection { f.pages.selected = 2..<4 }
+            return f
+        }
+    }
+}
+
+/// A busy Mac: our app gets to its looks 0.9 s late each time, or not at all.
+@Suite(.noVisibleWindows) struct BusyMacTests {}
+
+/// A clock with no real time. Each pause ends late, and `onPause` is what happens in it. The pause itself
+/// is in time: it is the main thread that is busy then, and gets to our app after that.
+final class LateClock: WaitClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private let start = ContinuousClock.now
+    private(set) var passed: Duration = .zero
+    private(set) var pauses = 0
+    private let late: Duration
+    private let onPause: @MainActor (Int) -> Void
+
+    init(late: Duration = .milliseconds(900), onPause: @escaping @MainActor (Int) -> Void = { _ in }) {
+        self.late = late
+        self.onPause = onPause
+    }
+
+    var now: ContinuousClock.Instant { lock.withLock { start + passed } }
+
+    private func goOn(_ time: Duration) -> Int {
+        lock.withLock {
+            passed += time
+            pauses += 1
+            return pauses
+        }
+    }
+
+    func sleep(for time: Duration) async throws {
+        try Task.checkCancellation()
+        await onPause(goOn(time))
+        DispatchQueue.main.async { [self] in lock.withLock { passed += late } }
+    }
+
+    func block(for time: Duration) { _ = goOn(time + late) }
+}
+
+extension BusyMacTests {
+
+/// Pages is fine: it handles a key in each third pause of the commit. All limits are the real ones.
+@MainActor
+@Test(arguments: Situation.all)
+private func aCommitOnABusyMacWorks(_ s: Situation) async throws {
+    let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+    defer { f.pasteboard.releaseGlobally() }
+    let usual = PagesHost(app: .current)
+    f.host.keysTimeout = usual.keysTimeout
+    f.host.objectCopyTimeout = usual.objectCopyTimeout
+    f.host.lateCopyTimeout = usual.lateCopyTimeout
+    f.pages.oneByOne = true
+    try await FreeTime.$clock.withValue(LateClock { [pages = f.pages] in if $0 % 3 == 0 { pages.handleOneKey() } }) {
+        try await f.host.commit(pdf("y"))
+    }
+    f.pages.oneByOne = false
+    try f.pages.send(.letterZ) // the keys that still wait, then this one
+    #expect(f.pages.items == f.document("ab", "y", "zcd"))
+}
+
+/// Pages gives no answer for 20 looks, then it works.
+@MainActor
+@Test func pagesThatAnswersLateOnABusyMacIsWaitedFor() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 8
+    f.pages.state = .blocked
+    try await FreeTime.$clock.withValue(LateClock { [pages = f.pages] in if $0 == 20 { pages.state = .working } }) {
+        try await f.host.commit(pdf("x"))
+    }
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+}
+
+/// Pages does not come back: the wait ends, after its limit and a bounded late time.
+@MainActor
+@Test func aWaitEndsAlsoOnABusyMac() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 8
+    f.pages.state = .blocked
+    let clock = LateClock()
+    await #expect(throws: PagesBridgeError.keysNotHandled) {
+        try await FreeTime.$clock.withValue(clock) { try await f.host.commit(pdf("x")) }
+    }
+    #expect(f.pages.sent.isEmpty)
+    #expect(clock.passed <= .seconds(8 + 1) + FreeTime.mostLate)
+}
+
+/// The keys of the last commit: Pages answers after 20 looks, and has handled them.
+@MainActor
+@Test func theKeysOfTheLastCommitAreWaitedForOnABusyMac() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    let loan = ClipboardLoan.on(f.pasteboard)
+    var answers = false
+    loan.sent(.paste, to: .init(isRunning: { true }, answers: { answers }))
+    let handled = try await FreeTime.$clock.withValue(LateClock { if $0 == 20 { answers = true } }) {
+        try await loan.waitForTheKeys(8)
+    }
+    #expect(handled)
+}
+
+/// Pages must answer for a while: the late time between two looks is not that while.
+@MainActor
+@Test func twoLateLooksAreNotAQuietPages() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    let loan = ClipboardLoan.on(f.pasteboard)
+    loan.quiet = .milliseconds(500)
+    var asked = 0
+    loan.sent(.paste, to: .init(isRunning: { true }, answers: { asked += 1; return true }))
+    _ = try await FreeTime.$clock.withValue(LateClock()) { try await loan.waitForTheKeys(8) }
+    #expect(asked > 20) // 500 ms, a look each 20 ms
+}
+
+/// The waits for a Cmd+C. The answer comes in the pause after which the time is over.
+@MainActor
+@Test func anAnswerInTheLastPauseCounts() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    final class Busy: SelectionReading { func hasSelection(pid: pid_t) -> Bool? { nil } }
+    let start = f.pasteboard.changeCount
+    let clock = LateClock { [pasteboard = f.pasteboard] in
+        if $0 == 1 { pagesCopy(rich: "a", plain: "a", pdf: nil, to: pasteboard) }
+    }
+    let answered = try await FreeTime.$clock.withValue(clock) {
+        try await PagesCopy.settle(on: f.pasteboard, since: start, pid: 1, selection: Busy(), limit: 0.01)
+    }
+    #expect(answered)
+}
+
+/// The steps in Pages' menus wait on the thread itself.
+@Test func anAccessibilityStepLooksAgainOnABusyMac() throws {
+    try FreeTime.$clock.withValue(LateClock()) {
+        var looks = 0
+        let found = try AXElement.wait(.baselineMenu, timeout: 1) { looks += 1; return looks > 20 ? looks : nil }
+        #expect(found == 21)
+        // The last look comes after the last pause.
+        looks = 0
+        let last = try AXElement.wait(.baselineMenu, timeout: 0.01) { looks += 1; return looks > 1 ? looks : nil }
+        #expect(last == 2)
+        #expect(throws: PagesBridgeError.axTimeout(.baselineMenu)) {
+            try AXElement.wait(.baselineMenu, timeout: 1) { () -> Int? in nil }
+        }
+    }
+}
+}
+
+/// Clicks and drags in Pages between two keys of the commit.
+@Suite(.noVisibleWindows) struct MouseDuringACommitTests {}
+
+private struct Situation: CustomTestStringConvertible {
+    var target: PagesHost.Target
+    var zeroWidthSpace: Bool
+    var testDescription: String { "\(target)\(zeroWidthSpace ? " with U+200B" : "")" }
+    static let all = [Situation(target: .caret, zeroWidthSpace: false), .init(target: .lastInsert, zeroWidthSpace: false)]
+        + [PagesHost.Target.object, .selection].flatMap { t in [false, true].map { .init(target: t, zeroWidthSpace: $0) } }
+}
+
+/// A Baseline Shift that Pages does not do at `step`. The text before the equation has a shift.
+private struct FailingShift: BaselineShifting {
+    enum Step: CaseIterable { case useDefault, picture, zeroWidthSpace }
+    static let error = PagesBridgeError.axTimeout(.moreTextOptionsPopover)
+    let step: Step
+    init(_ step: Step) { self.step = step }
+    private func at(_ s: Step) throws -> (before: String, after: String) {
+        if s == step { throw Self.error }
+        return ("5 pt", "0 pt")
+    }
+    func reset(pid: pid_t) throws -> String { try at(.useDefault).after }
+    func applyFromDefault(points: Double, pid: pid_t) throws -> (before: String, after: String) { try at(.picture) }
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) { try at(.zeroWidthSpace) }
+}
+
+extension MouseDuringACommitTests {
+
+/// After each key of the commit, one after the other, the user clicks or drags in the text. The
+/// user's text is as it was, also after the next close; no Baseline Shift goes on it; and the commit
+/// does not say that all went well. After a stop, the next close adds no second equation.
+@MainActor
+@Test(arguments: Situation.all, [0..<0, 1..<1, 0..<2])
+private func aClickAfterAnyKeyKeepsTheText(_ s: Situation, _ mouse: Range<Int>) async throws {
+    for n in 1... {
+        let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+        defer { f.pasteboard.releaseGlobally() }
+        let spy = SpyShift(f.pages)
+        f.host.shifter = spy
+        let first = f.pages.sent.count
+        var clicked = false
+        f.pages.onHandled = { [unowned f] _ in
+            guard !clicked, f.pages.sent.count == first + n else { return }
+            clicked = true
+            f.pages.drag(mouse)
+        }
+        var error: Error?
+        do { try await f.host.commit(pdf("y")) } catch let e { error = e }
+        guard clicked else { break } // the commit has fewer keys
+        let isLastKey = f.pages.sent.count == first + n && error == nil
+        #expect(error != nil || isLastKey, "key \(n)")
+        #expect(f.pages.text == "abcd", "key \(n)")
+        #expect(spy.on.allSatisfy { $0.allSatisfy { if case .text = $0 { false } else { true } } }, "key \(n)")
+        f.pages.onHandled = nil
+        let stopped = error != nil
+        do { try await f.host.commit(pdf("y")); error = nil } catch let e { error = e }
+        #expect(f.pages.text == "abcd", "key \(n), next close")
+        let new = f.pages.pictures.filter { $0 == "y" }.count
+        if stopped { #expect(error == nil ? new == 1 : new <= 1, "key \(n), next close") }
+        await f.clipboardWait()
+        #expect(f.clipboard == "OLD", "key \(n)")
+    }
+}
+
+/// The app does not see the mouse (or it was not the mouse): what Pages answers must be enough
+/// wherever a look comes between the click and the next key that deletes or formats.
+@MainActor
+@Test(arguments: [1, 5])
+func aMovedCaretDuringTheLookDeletesNothing(to place: Int) async throws {
+    let f = try await Fixture.editing(.selection, after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .right else { return }
+        f.pages.onHandled = nil
+        f.pages.selected = place..<place
+    }
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .text("c"), .text("d")])
+}
+
+/// The Cmd+V is lost, or the caret is somewhere else after it: the text before the caret gets no
+/// Baseline Shift, and the user hears that the equation is not there.
+@MainActor
+@Test(arguments: [true, false])
+func noBaselineShiftGoesOnTheUsersText(lost: Bool) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let spy = SpyShift(f.pages)
+    f.host.shifter = spy
+    if lost {
+        f.pages.thrownAway = 0..<1
+    } else {
+        f.pages.onHandled = { [unowned f] in if $0 == .paste { f.pages.selected = 2..<2 } }
+    }
+    await #expect(throws: PagesBridgeError.equationNotFound) { try await f.host.commit(pdf("x")) }
+    #expect(spy.on.isEmpty)
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.selected.isEmpty)
+    // The user has read the message: the next close puts it in.
+    f.pages.onHandled = nil
+    if lost {
+        try await f.host.commit(pdf("x"))
+        #expect(f.pages.items == f.document("ab", "x", "cd"))
+    }
+}
+
+/// A drag while the keys wait. The user's own selection is no sign that Pages handled the paste: no
+/// Baseline Shift on it, and the old clipboard stays away.
+@MainActor
+@Test(arguments: [true, false])
+func aDragWhileTheKeysWaitIsNotOurSelection(showsMouse: Bool) async throws {
+    let f = Fixture("word")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.showsMouse = showsMouse
+    f.pages.stateAfter = (.paste, .tracking)
+    f.pages.onBlocked = { [unowned f] in f.pages.stateAfter = (.shiftLeft, .tracking); f.pages.onBlocked = { f.pages.selected = 0..<4 } }
+    let spy = SpyShift(f.pages)
+    f.host.shifter = spy
+    try await f.commitThatFails("x")
+    f.pages.showsMouse = true
+    #expect(spy.on.isEmpty)
+    await f.pagesAsked(3)
+    #expect(f.clipboard == nil)
+    f.pages.state = .working
+    #expect(!f.pages.text.contains("OLD"))
+    #expect(f.pages.pictures == ["x"])
+}
+
+/// A click between the two Baseline Shift steps.
+@MainActor
+@Test func aClickBetweenTheTwoShifts() async throws {
+    let f = Fixture("word")
+    defer { f.pasteboard.releaseGlobally() }
+    let spy = SpyShift(f.pages)
+    f.host.shifter = spy
+    spy.after = { [unowned f] in if $0 == 1 { f.pages.click(2) } }
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: .mouseUsed(pasted: true))) {
+        try await f.host.commit(pdf("x"))
+    }
+    #expect(spy.on == [[.picture("x"), .zeroWidthSpace]])
+    #expect(f.pages.text == "word")
+    // The equation is in and the caret is not after it: no second one without a word.
+    await #expect(throws: PagesBridgeError.equationNotFound) { try await f.host.commit(pdf("x")) }
+    #expect(f.pages.pictures == ["x"])
+    // As the message says: the user clicks the equation and closes again.
+    f.pages.clickPicture(4)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("word", "y", ""))
+}
+
+/// The last steps: the shift is set, and the caret goes after the equation. A click there leaves the
+/// equation finished, and the caret at another place: no second one without a word.
+@MainActor
+@Test func aClickAfterTheLastShiftMakesNoSecondEquation() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [unowned f] in
+        if $0 == .right, f.pages.sent.filter({ $0 == .shiftLeft }).count == 3 { f.pages.click(1) }
+    }
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: .mouseUsed(pasted: true))) {
+        try await f.host.commit(pdf("x"))
+    }
+    f.pages.onHandled = nil
+    await f.closeFindsNoEquation(try pdf("x"))
+    #expect(f.pages.pictures == ["x"])
+}
+
+/// Pages stalls at the Right after the shift: the equation is still selected, so the commit does not
+/// say that it is done.
+@MainActor
+@Test(arguments: notHandled)
+private func aStallAfterTheLastShiftIsNotASuccess(_ state: SlowPages.State) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.showsMouse = false
+    f.pages.onHandled = { [unowned f] _ in
+        if f.pages.sent.filter({ $0 == .shiftLeft }).count == 3 { f.pagesStalls(at: .right, state) }
+    }
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: .insertNotConfirmed)) {
+        try await f.host.commit(pdf("x"))
+    }
+    #expect(f.pages.waiting == [.right])
+    f.pages.onHandled = nil
+    f.pagesWakes()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The Baseline Shift fails: the equation is in, not finished. The user clicks at another place and
+/// closes again: the app says that it does not find the equation, and adds no second one.
+@MainActor
+@Test(arguments: FailingShift.Step.allCases)
+private func aFailedShiftAndAClickMakeNoSecondEquation(_ step: FailingShift.Step) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.shifter = FailingShift(step)
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(
+        stage: step == .zeroWidthSpace ? .zeroWidthSpaceShift : .baseline, cause: FailingShift.error)) {
+        try await f.host.commit(pdf("x"))
+    }
+    f.host.shifter = NoShift()
+    f.pages.click(1)
+    await f.closeFindsNoEquation(try pdf("y"))
+    // As the message says: the user clicks the equation and closes again.
+    f.pages.clickPicture(2)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The same with no click: the next close replaces the equation.
+@MainActor
+@Test(arguments: FailingShift.Step.allCases)
+private func theNextCloseAfterAFailedShiftReplacesTheEquation(_ step: FailingShift.Step) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.shifter = FailingShift(step)
+    try await f.commitThatFails("x")
+    f.host.shifter = NoShift()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// A press in the text just before Pages gets the key `n`: Pages keeps the key, and no other key
+/// follows. A press just before a Cmd+V or a Backspace cannot be seen in time.
+@MainActor
+@Test func aPressStopsTheKeysAfterIt() async throws {
+    let f = try await Fixture.at(.lastInsert)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.stateAfter = (.shiftLeft, .tracking)
+    let before = f.pages.sent.count
+    await #expect(throws: PagesBridgeError.mouseUsed(pasted: false)) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.sent.count == before + 1)
+    f.release(after: 0, caretTo: 1)
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures == ["x"])
+}
+
+/// Fast Insert: Cmd+S, then a click in the editor to go on. That press does not reach Pages, so it is
+/// not counted, and the button that is down does not stop the Update. The same for a click that starts
+/// the commit (the close button) when macOS tells its end late.
+@MainActor
+@Test func aPressInTheEditorDoesNotStopTheCommit() async throws {
+    let f = try await Fixture.at(.lastInsert)
+    defer { f.pasteboard.releaseGlobally() }
+    let before = f.pages.sent.count
+    f.host.mouse = { [pages = f.pages] in MouseState(presses: 7, isDown: pages.sent.count > before) }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The button goes down while the commit waits for Pages. Its release moves the caret, and only presses
+/// are counted: no key goes out before it is up.
+@MainActor
+@Test func aPressDuringTheFirstWaitIsWaitedFor() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 30
+    var looks = 0, keysWhileDown = 0
+    f.host.mouse = { [pages = f.pages] in
+        looks += 1
+        let isDown = (2...30).contains(looks) // up at the first look, then the press
+        if isDown { keysWhileDown += pages.sent.count }
+        return MouseState(presses: looks > 1 ? 1 : 0, isDown: isDown)
+    }
+    try await f.host.commit(pdf("x"))
+    #expect(looks > 30)
+    #expect(keysWhileDown == 0)
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+}
+
+/// Where a press goes. The Dock and the Notification Center have clear windows over the whole screen.
+@MainActor
+@Test func onlyPressesInOurWindowsDoNotCount() {
+    let me: pid_t = 1, pages: pid_t = 2, dock: pid_t = 3
+    let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    let editor = MousePresses.Window(pid: me, frame: CGRect(x: 100, y: 100, width: 500, height: 300))
+    let document = MousePresses.Window(pid: pages, frame: CGRect(x: 0, y: 50, width: 900, height: 700))
+    let pagesPanel = MousePresses.Window(pid: pages, frame: CGRect(x: 100, y: 100, width: 50, height: 50))
+    let overlay = MousePresses.Window(pid: dock, frame: screen)
+    let presses = MousePresses()
+    _ = presses.tapStarted()
+    func counts(_ x: Double, _ y: Double, _ windows: [MousePresses.Window], time: UInt64 = 1_000) -> Bool {
+        let before = presses.seen(isDown: true)
+        presses.press(at: CGPoint(x: x, y: y), time: time, start: 1_000, windows: windows, me: me, pages: [pages])
+        return presses.seen(isDown: true) != before
+    }
+    #expect(!counts(200, 200, [overlay, editor, document]))
+    #expect(counts(700, 200, [overlay, editor, document])) // next to the editor, in Pages
+    #expect(counts(200, 200, [overlay, document, editor])) // Pages is above the editor
+    #expect(counts(120, 120, [pagesPanel, editor, document]))
+    #expect(counts(200, 10, [overlay, editor, document])) // the menu bar
+    #expect(counts(200, 200, [])) // no list
+    #expect(!counts(700, 200, [document], time: 999)) // the click that started the commit
+    #expect(counts(700, 200, [document], time: 0)) // no time on the event
+}
+
+/// With no tap, or when macOS turned it off, a button that is down counts as one press.
+@Test func withNoTapTheButtonStateCounts() {
+    let presses = MousePresses()
+    #expect([false, true, true, false, true].map { presses.seen(isDown: $0) } == [0, 1, 1, 1, 2])
+    #expect(presses.seen(isDown: false) == 2)
+    let tap = presses.tapStarted()
+    #expect(presses.seen(isDown: true) == 2) // the tap tells where the press went
+    #expect(presses.seen(isDown: false) == 2)
+    presses.tapEnded(tap)
+    #expect(presses.seen(isDown: true) == 3)
+}
+
+/// The app looks at the mouse only while it works in Pages, also when that stops.
+@MainActor
+@Test(arguments: [false, true])
+func theMouseIsWatchedOnlyDuringACommit(fails: Bool) async throws {
+    let input = FakeInput()
+    try await LiveSystem.$testInput.withValue(input) {
+        let f = try await Fixture.at(.object)
+        defer { f.pasteboard.releaseGlobally() }
+        let dialogs = FakeDialogs()
+        f.host.dialogs = dialogs
+        dialogs.shows = fails
+        input.mouseWatches = []
+        var watched: [[Bool]] = []
+        f.host.activator = { watched.append(input.mouseWatches) }
+        try? await f.host.commit(pdf("y"))
+        try? await f.host.removeEquation()
+        try? await f.host.insertNativeEquation(Equation(root: Slot(text: "y")), dialog: SelectionAtTheDialog(f.pages))
+        #expect(watched == [[true], [true, false, true], [true, false, true, false, true]])
+        #expect(input.mouseWatches == [true, false, true, false, true, false])
+    }
+}
+
+/// A click after the first press of a Baseline Shift step: no other press goes out. The same when it
+/// comes in the wait before the first one.
+@MainActor
+@Test(arguments: [0, 1, 2])
+func aClickDuringABaselineStepStopsIt(after done: Int) throws {
+    let input = FakeInput()
+    try LiveSystem.$testInput.withValue(input) {
+        let mouse = NoClickSince()
+        var pressed = 0
+        if done == 0 { input.mouseState.presses += 1 }
+        let press = {
+            pressed += 1
+            if pressed == done { input.mouseState.presses += 1 }
+        }
+        #expect(throws: PagesBridgeError.mouseUsed(pasted: true)) { try mouse.run([press, press, press]) }
+        #expect(pressed == done)
+    }
+}
+
+/// The button is down when the commit starts: it waits, and sends nothing.
+@MainActor
+@Test func aButtonThatIsDownStopsTheCommitBeforeItsFirstKey() async throws {
+    let f = try await Fixture.at(.selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.state = .tracking
+    let before = f.pages.sent.count
+    await #expect(throws: PagesBridgeError.mouseUsed(pasted: false)) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.sent.count == before)
+    // The user lets the button go while the next close waits.
+    f.host.keysTimeout = 30
+    f.pages.worksAfterLooks = 3
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// After an Update the user clicks the new equation: an object. What Shift+arrow does then is not
+/// known; the close replaces the equation, and takes no letter of the user's.
+@MainActor
+@Test(arguments: SlowPages.ShiftArrowOnAnObject.allCases, [false, true])
+private func aClickOnTheUpdatedEquationReplacesIt(_ shiftArrow: SlowPages.ShiftArrowOnAnObject, remove: Bool) async throws {
+    let f = try await Fixture.at(.lastInsert)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.shiftArrowOnAnObject = shiftArrow
+    f.pages.clickPicture(2)
+    if remove { try await f.host.removeEquation() } else { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == f.document("ab", remove ? nil : "y", "cd"))
+}
+
+/// Opened from a text selection, then clicked, or the other way round: still the same equation.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection])
+func theEquationCanBeClickedOrSelected(_ target: PagesHost.Target) async throws {
+    let f = try await Fixture.at(target, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    if target == .selection { f.pages.clickPicture(2) } else { f.pages.drag(2..<4) }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// An equation alone in the document, with no U+200B: Shift+arrow selects nothing on both sides. That
+/// is not a busy Pages.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection], [false, true])
+func anEquationAloneInTheDocument(_ target: PagesHost.Target, remove: Bool) async throws {
+    let f = try await Fixture.editing(target, before: "", after: "")
+    defer { f.pasteboard.releaseGlobally() }
+    if remove { try await f.host.removeEquation() } else { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == f.document("", remove ? nil : "y", ""))
+}
+
+/// The user pressed Esc in Pages: a paste would make a floating object. The equation that was selected
+/// is still there.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection, .lastInsert, .caret])
+func withNothingSelectedNothingGoesIn(_ target: PagesHost.Target) async throws {
+    let f = try await Fixture.at(target)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.click(2)
+    f.pages.nothingSelected = true
+    let before = f.pages.sent.count
+    await #expect(throws: PagesBridgeError.noTextCaret) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.sent.count == before)
+}
+
+/// The user's caret in place of the selection is seen at once, not after `keysTimeout`.
+@MainActor
+@Test func aCaretIsSeenAtOnce() async throws {
+    let f = try await Fixture.editing(.selection, after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.click(0)
+    f.host.keysTimeout = 100_000
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.pictures == ["y", "x"])
+}
+
+/// A stop after the delete: the old equation is gone, the new one is not in. The message offers Edit >
+/// Undo in Pages and a new close. A user who does one or both has one equation, the new one.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection, .lastInsert], AfterTheStop.allCases)
+private func undoAndACloseGiveOneEquation(_ target: PagesHost.Target, _ user: AfterTheStop) async throws {
+    let f = try await Fixture.at(target, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    let before = f.pages.items
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .backspace, f.pages.pictures.isEmpty else { return }
+        f.pages.onHandled = nil
+        f.host.dialogs = { let d = FakeDialogs(); d.shows = true; return d }()
+    }
+    await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .pagesShowsDialog)) { try await f.host.commit(pdf("y")) }
+    f.host.dialogs = FakeDialogs()
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures.isEmpty)
+    if user != .closesOnly { f.pages.items = before } // Edit > Undo in Pages
+    switch user {
+    case .closesOnly: break
+    case .undoSelectsIt: f.pages.drag(2..<4)
+    case .undoAndAClickOnIt: f.pages.clickPicture(2)
+    case .undoLeavesTheCaretAfterIt: f.pages.selected = 4..<4
+    }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The same for a close with an empty equation: the old one that is back goes away again.
+@MainActor
+@Test func undoAndAnEmptyCloseRemoveTheEquation() async throws {
+    let f = try await Fixture.at(.object)
+    defer { f.pasteboard.releaseGlobally() }
+    let before = f.pages.items
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .backspace else { return }
+        f.pages.onHandled = nil
+        f.pagesStalls(at: .copy, .blocked)
+    }
+    await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .noCopyAnswer)) { try await f.host.removeEquation() }
+    f.pagesWakes()
+    f.pages.items = before
+    f.pages.clickPicture(2)
+    try await f.host.removeEquation()
+    #expect(f.pages.items == f.document("ab", nil, "cd"))
+}
+
+/// The alert says what the next close does, with an Undo and without one.
+@MainActor
+@Test func theAlertAfterTheDeleteTellsHowToEndWithOneEquation() {
+    let info = CommitAlert.make(for: PagesBridgeError.stoppedAfterTheDelete(cause: .noCopyAnswer), editorOpen: true).info
+    #expect(info.contains("If you use Undo, click the old equation before you close the editor: the new one then replaces it."))
+    #expect(!info.contains("Close it again to put it in.\n"))
+}
+
+/// A stop after the first Backspace never says that nothing was changed.
+@MainActor
+@Test func aStopAfterTheDeleteSaysSo() async throws {
+    let f = try await Fixture.at(.object)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .backspace else { return }
+        f.pages.onHandled = nil
+        f.pagesStalls(at: .copy, .blocked)
+    }
+    await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .noCopyAnswer)) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.pictures.isEmpty)
+}
+}
+
+/// The letters that the user typed during a commit that fails.
+@Suite(.noVisibleWindows) struct HeldKeysAfterAFailureTests {}
+
+extension HeldKeysAfterAFailureTests {
+
+/// The user's text is selected and the close refuses: the letter does not replace it.
+@MainActor
+@Test func heldLettersNeverReplaceTheUsersSelection() async throws {
+    let f = try await Fixture.at(.selection)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.drag(0..<2)
+    let hold = f.typeDuringTheCommit(), z = try letter()
+    f.pages.onHandled = { if $0 == .copy { hold.take(z) } }
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.text == "abcd")
+    #expect(f.beeps == 1)
+}
+
+/// Pages stalls at our first Shift+Left (after an Update, the caret in the user's text), or at the one
+/// after the paste: handled late, they select the user's letters or the new equation.
+@MainActor
+@Test(arguments: [PagesHost.Target.lastInsert, .caret], notHandled)
+private func heldLettersDoNotGoOverALateSelection(_ target: PagesHost.Target, _ state: SlowPages.State) async throws {
+    let f = try await Fixture.at(target)
+    defer { f.pasteboard.releaseGlobally() }
+    if target == .lastInsert { f.pages.click(2) }
+    let hold = f.typeDuringTheCommit(), z = try letter()
+    f.pagesStalls(at: .shiftLeft, state)
+    f.pages.onBlocked = { hold.take(z) }
+    try await f.commitThatFails("x")
+    f.pagesWakes()
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures == ["x"])
+    #expect(f.beeps == 1)
+}
+
+/// A failure with a caret that is seen, and nothing in the document yet: the letters go in there.
+@MainActor
+@Test func heldLettersGoInAtAKnownCaret() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let hold = f.typeDuringTheCommit()
+    let dialogs = FakeDialogs()
+    dialogs.shows = true
+    f.host.dialogs = dialogs
+    f.host.activator = { [z = try letter()] in hold.take(z) }
+    await #expect(throws: PagesBridgeError.pagesShowsDialog) { try await f.host.commit(pdf("x")) }
+    #expect(f.pages.text == "abzcd")
+    #expect(f.beeps == 0)
+}
+
+/// The equation is in, not finished. A letter after it would hide it from the next close.
+@MainActor
+@Test func heldLettersDoNotHideAnUnfinishedEquation() async throws {
+    struct NoShiftAtAll: BaselineShifting {
+        func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+            throw PagesBridgeError.axTimeout(.moreTextOptionsPopover)
+        }
+    }
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let hold = f.typeDuringTheCommit(), z = try letter()
+    f.pages.onHandled = { if $0 == .paste { hold.take(z) } }
+    f.host.shifter = NoShiftAtAll()
+    try await f.commitThatFails("x")
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+    #expect(f.beeps == 1)
+    f.host.shifter = NoShift()
+    f.pages.onHandled = nil
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The commit worked, and the user selects text before the letters go in: they do not replace it.
+@MainActor
+@Test func heldLettersAfterACommitThatWorkedDoNotReplaceASelection() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let hold = f.typeDuringTheCommit(), z = try letter()
+    var rights = 0
+    f.pages.onHandled = { [unowned f] in
+        if $0 == .paste { hold.take(z) }
+        if $0 == .right { rights += 1 }
+        if rights == 3 { f.pages.drag(0..<2) } // after the last key
+    }
+    try await f.host.commit(pdf("x"))
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+    #expect(f.beeps == 1)
+}
+
+/// After a commit that worked they go in, in order.
+@MainActor
+@Test func heldLettersGoInAfterACommitThatWorked() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let hold = f.typeDuringTheCommit(), z = try letter()
+    f.pages.onHandled = { if $0 == .paste { hold.take(z) } }
+    try await f.host.commit(pdf("x"))
+    #expect(f.pages.items == f.document("ab", "x", "zcd"))
+}
+}
+
+/// The user's clipboard comes back, whatever happens.
+@Suite(.noVisibleWindows) struct ClipboardComesBackTests {}
+
+extension ClipboardComesBackTests {
+
+/// A click that waits behind our keys: Pages never shows our selection.
+@MainActor
+@Test(arguments: notHandled)
+private func aClickQueuedBehindThePaste(_ state: SlowPages.State) async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), state)
+    f.pages.state = .working
+    f.pages.click(0)
+    await f.clipboardWait()
+    #expect(f.clipboard == "OLD")
+    #expect(f.pages.pictures == ["x"])
+}
+
+/// The user goes to another app after the first Shift+Left. Pages' menus are off there.
+@MainActor
+@Test func aSwitchAfterTheFirstShiftLeft() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    let menus = f.menus
+    f.pages.onHandled = { if $0 == .shiftLeft { menus.isFront = false } }
+    await #expect(throws: PagesBridgeError.pagesLostFront(pasted: true)) { try await f.host.commit(pdf("x")) }
+    await f.clipboardWait()
+    #expect(f.clipboard == "OLD")
+}
+
+/// Our app quits while the paste waits: it waits for Pages, or gives the clipboard back after its
+/// time.
+@MainActor
+@Test(arguments: [true, false])
+func aQuitWhileThePasteWaits(pagesWakes: Bool) async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), .blocked)
+    let loan = ClipboardLoan.on(f.pasteboard)
+    #expect(loan.isOut)
+    if pagesWakes { f.pages.worksAfterLooks = 2 }
+    await ClipboardAtQuit.giveBack([loan], within: pagesWakes ? .seconds(60) : .zero)
+    #expect(f.clipboard == "OLD")
+    #expect(!loan.isOut)
+    #expect(f.pages.pictures == (pagesWakes ? ["x"] : []))
+}
+
+/// A new commit starts before the wait has run for the first time: the wait that it cancels gives
+/// nothing back.
+@MainActor
+@Test func aCancelledWaitGivesNothingBack() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    let loan = ClipboardLoan.on(f.pasteboard)
+    loan.borrow()
+    write("equation", to: f.pasteboard)
+    loan.wroteEquation()
+    var runs = true
+    loan.sent(.paste, to: .init(isRunning: { runs }, answers: { false }))
+    loan.giveBack()
+    let wait = try #require(loan.waiting)
+    loan.borrow()
+    runs = false // Pages quits: a wait that still counts would end now
+    await wait.value
+    #expect(f.clipboard == "equation")
+    #expect(loan.isOut)
+    loan.giveBack()
+    #expect(f.clipboard == "OLD")
+}
+
+/// The user copies in another app while Pages is stuck on our Cmd+C. That copy stays, also when Pages'
+/// answer comes over it.
+@MainActor
+@Test(arguments: [false, true])
+func aNewCopyWhilePagesIsStuckOnOurs(pagesAnswers: Bool) async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pagesStalls(at: .copy, .blocked)
+    if pagesAnswers { f.host.lateCopyTimeout = 30 }
+    f.pages.onBlocked = { [unowned f] in
+        write("NEW", to: f.pasteboard)
+        guard pagesAnswers else { return }
+        // After the app's next looks at the clipboard.
+        Task { @MainActor in
+            while f.pages.reads < 3 { await Task.yield(); _ = f.pages.reads }
+            f.pages.state = .working
+        }
+        f.pages.reads = 0
+    }
+    if pagesAnswers { try await f.host.commit(pdf("y")) } else { try await f.commitThatFails("y") }
+    #expect(f.clipboard == "NEW")
+    f.pages.state = .working
+    await f.clipboardWait()
+    #expect(f.clipboard == "NEW")
+}
+
+/// The user copies in the moment before our equation goes on the clipboard.
+@MainActor
+@Test func aNewCopyJustBeforeOurWriteStays() async throws {
+    final class CopyAtTheLastLook: DialogReading {
+        let pasteboard: NSPasteboard
+        var looks = 0
+        init(_ pasteboard: NSPasteboard) { self.pasteboard = pasteboard }
+        func showsDialog(pid: pid_t) -> Bool? {
+            looks += 1
+            if looks == 2 { write("NEW", to: pasteboard) } // the last step before the write
+            return false
+        }
+    }
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.dialogs = CopyAtTheLastLook(f.pasteboard)
+    try await f.host.commit(pdf("x"))
+    #expect(f.pages.pictures == ["x"])
+    #expect(f.clipboard == "NEW")
+}
+
+/// The commit gave up on a Cmd+C, and the user's clipboard is back. The late answer does not stay
+/// over it.
+@MainActor
+@Test func aLateCopyAnswerDoesNotStay() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pagesStalls(at: .copy, .blocked)
+    await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.host.commit(pdf("y")) }
+    #expect(f.clipboard == "OLD")
+    f.pagesWakes()
+    await f.clipboardWait()
+    #expect(f.clipboard == "OLD")
+}
+
+/// A clipboard manager writes our equation again, with a type of its own: not a copy of the user's.
+@MainActor
+@Test func ourEquationWrittenAgainIsNotANewCopy() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("x"), .tracking)
+    PasteboardSnapshot(f.pasteboard).restore(to: f.pasteboard)
+    f.pasteboard.addTypes([.init("com.example.manager")], owner: nil)
+    f.pages.state = .working
+    await f.clipboardWait()
+    #expect(f.clipboard == "OLD")
+}
+
+/// Cmd+E with a selection, and Pages answers the Cmd+C too late: the selection is not known, and the
+/// close does not replace it. The late answer does not stay on the clipboard.
+@MainActor
+@Test func aLateAnswerAtTheOpenIsNotOnlyACaret() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 0..<2
+    f.pages.stateAfter = (.copy, .blocked)
+    let pages = f.pages
+    let host = try #require(try await PagesHost.editSelection(
+        in: .current, keys: f.pages, pasteboard: f.pasteboard, selection: f.pages, isTrusted: true, copyTimeout: 0.1,
+        pagesAnswers: { _ in await pages.answers() }))
+    #expect(host.selectionUnknown)
+    f.pages.state = .working
+    await f.clipboardWait()
+    #expect(f.clipboard == "OLD")
+    f.setUp(host)
+    try await host.commit(pdf("y"))
+    #expect(f.pages.text == "ab")
+    #expect(f.pages.pictures == ["y", "x"])
+}
+}

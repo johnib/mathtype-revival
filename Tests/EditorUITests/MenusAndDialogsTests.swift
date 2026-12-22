@@ -321,6 +321,7 @@ private final class MatrixAnswer: WindowPresenter {
     var asked: [String] = []
     init(_ alignment: String) { self.alignment = alignment }
     func show(_ window: NSWindow) {}
+    func releaseKeyboard(of window: NSWindow) {}
     func beginSheet(_ sheet: NSWindow, on parent: NSWindow) {}
     func showChild(_ child: NSWindow, of parent: NSWindow) {}
     func runModal(_ alert: NSAlert) -> NSApplication.ModalResponse {

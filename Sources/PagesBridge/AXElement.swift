@@ -13,6 +13,17 @@ public struct AXElement: @unchecked Sendable {
         return AXElement(e)
     }
 
+    /// The app answers Accessibility now. Asked off the main thread: a busy app takes the whole
+    /// timeout.
+    static func appAnswers(_ pid: pid_t) async -> Bool {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async {
+                let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
+                done.resume(returning: app.element(kAXMenuBarAttribute) != nil)
+            }
+        }
+    }
+
     public func value(_ attribute: String) -> AnyObject? {
         var v: AnyObject?
         return AXUIElementCopyAttributeValue(ref, attribute as CFString, &v) == .success ? v : nil
@@ -68,11 +79,12 @@ public struct AXElement: @unchecked Sendable {
     /// Polls `f` until it returns a value (UI updates after AXPress are async).
     public static func wait<T>(_ step: AXStep, timeout: TimeInterval, interval: TimeInterval = 0.02,
                                _ f: () -> T?) throws -> T {
-        let end = Date().addingTimeInterval(timeout)
-        repeat {
+        var time = FreeTime()
+        let end = time.now + .seconds(timeout)
+        while true {
             if let v = f() { return v }
-            Thread.sleep(forTimeInterval: interval)
-        } while Date() < end
-        throw PagesBridgeError.axTimeout(step)
+            guard time.now < end else { throw PagesBridgeError.axTimeout(step) }
+            time.block(.seconds(interval))
+        }
     }
 }

@@ -44,7 +44,9 @@ uses it only with Pages, only for these steps:
 | Reads Pages menus and sets the Baseline Shift field | To put the equation on the text baseline. |
 | Opens Insert > Equation in Pages and fills it in | Only when you choose File > Insert as Pages Equation. |
 | Reads the title of the front Pages window | To show the document name in the editor's title. |
-| Holds back your key presses for a moment | While the app types into Pages (about 2 seconds), and from Cmd+E until the editor window opens, the keys you press are kept in memory and then typed again in order (into the editor, or into Pages after the equation), so they do not mix with the app's keys. They are not stored or logged. |
+| Sees your key presses | While the editor has the keyboard, while the app types into Pages, while the editor opens, until you let go of a Cmd+W that closed the editor, and, for Cmd+E, while Pages is the front app. macOS gives the app each key press then, also one for another app. The app looks for Cmd+E, Cmd+S and Cmd+W and lets all other keys pass. It keeps none, except in the case below. |
+| Holds back your key presses for a moment | While the app types into Pages (about 2 seconds, longer when Pages is busy), and from Cmd+E until the editor window opens, the keys you press for Pages or the editor are kept in memory and then typed again in order (into the editor, or into Pages after the equation), so they do not mix with the app's keys. When there is no safe place for them, for example after an insert that stopped, they are dropped with a beep. Shortcuts can be dropped too. They are not stored or logged. |
+| Sees that you press a mouse button, and where | Only while the app types into Pages or waits for it to finish. macOS tells the app each press, and the app compares its place with the windows on the screen (their owner and frame, not their title or content), to know whether you clicked in Pages. It keeps only a count. It also asks macOS whether a mouse button is down. |
 
 The app does not read the text of your documents. When you press Cmd+E while something is
 selected in Pages, the app copies the selection and looks only for its own equation data in it;
@@ -55,7 +57,10 @@ in other apps the key goes to them unchanged.
 
 To put an equation into Pages, and to read an equation back for editing, the app uses the
 clipboard. Before it does, it keeps a copy of what was on the clipboard, in memory, and puts it
-back afterwards.
+back afterwards. When Pages is blocked, your clipboard comes back later: only when Pages has handled
+the paste, or quits. Until then the equation is on the clipboard. If you copy something in that time,
+your new copy stays. If you quit the app in that time, it waits for Pages for 5 seconds, then it puts your
+clipboard back.
 
 ## What the app keeps on your Mac
 

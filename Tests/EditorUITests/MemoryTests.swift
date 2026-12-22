@@ -13,6 +13,7 @@ import Testing
 private final class ForgetfulPresenter: WindowPresenter {
     var onModal: ((NSAlert) -> Void)?
     func show(_ window: NSWindow) {}
+    func releaseKeyboard(of window: NSWindow) {}
     func beginSheet(_ sheet: NSWindow, on parent: NSWindow) {}
     func showChild(_ child: NSWindow, of parent: NSWindow) {}
     func runModal(_ alert: NSAlert) -> NSApplication.ModalResponse { onModal?(alert); return .alertFirstButtonReturn }

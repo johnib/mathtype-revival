@@ -7,6 +7,13 @@ import Testing
 // task's main-queue job, the modal loop could not drain the main queue: no other main-actor job
 // and no main-queue block ran until the form closed (commits, Cmd+E, the relay retry).
 
+/// The tests that run the main run loop themselves (a modal session, `NSApplication.run`), and
+/// the tests of `ModalQueue`: one at a time. A test is a main-queue job, and inside one the main
+/// queue does not drain. If another test's run loop ran a waiting `ModalQueue` block, that form
+/// would hold up the main queue for a reason that is not in the app.
+@Suite(.serialized)
+struct ModalLoopTests {}
+
 /// A form that runs a real modal-panel run loop pass, as `NSAlert.runModal` does, and records
 /// whether main-actor work queued just before it ran meanwhile.
 @MainActor
@@ -15,17 +22,7 @@ private final class ModalEnv: SupportEnvironment {
     var mainQueueBlockRan = false
     var formShown = false
 
-    private func modalPass() {
-        _ = NSApplication.shared // the modal mode is one of the common modes
-        mainActorJobRan = false
-        mainQueueBlockRan = false
-        Task { @MainActor in self.mainActorJobRan = true }
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.mainQueueBlockRan = true } }
-        let end = Date().addingTimeInterval(0.5)
-        while Date() < end, !(mainActorJobRan && mainQueueBlockRan) {
-            RunLoop.main.run(mode: .modalPanel, before: end)
-        }
-    }
+    private func modalPass() { (mainActorJobRan, mainQueueBlockRan) = modalPassRecording() }
 
     func open(_ url: URL) {}
     func copy(_ text: String) {}
@@ -51,6 +48,8 @@ private func support(_ env: ModalEnv) -> SupportActions {
                    installID: { "test" })
 }
 
+extension ModalLoopTests {
+
 @MainActor
 @Test(.noVisibleWindows, .timeLimit(.minutes(1)))
 func mainActorWorkRunsWhileTheReportFormIsOpen() async {
@@ -70,6 +69,8 @@ func mainActorWorkRunsWhileTheDiagnosticsPreviewIsOpen() async {
     #expect(env.mainQueueBlockRan, "a main-queue block waited for the preview")
 }
 
+}
+
 // #417: alerts that AppDelegate.present shows go through ModalQueue too.
 
 /// A modal pass that records whether a main-actor job and a main-queue block ran during it.
@@ -79,10 +80,17 @@ private func modalPassRecording() -> (job: Bool, block: Bool) {
     var job = false, block = false
     Task { @MainActor in job = true }
     DispatchQueue.main.async { block = true }
-    let end = Date().addingTimeInterval(0.5)
-    while Date() < end, !(job && block) { RunLoop.main.run(mode: .modalPanel, before: end) }
+    // No clock: both wait in the main queue now, and a pass that can drain it runs all of it (the
+    // second pass is for a run loop that just did). If it cannot, no number of passes helps.
+    var passes = 0
+    while passes < 100, !(job && block) {
+        RunLoop.main.run(mode: .modalPanel, before: .distantPast)
+        passes += 1
+    }
     return (job, block)
 }
+
+extension ModalLoopTests {
 
 /// Started from a main-queue block (as the first-run alerts are): other main-actor work runs.
 @MainActor
@@ -125,4 +133,6 @@ func aSecondAlertWaitsForTheFirstToClose() async {
     }
     _ = secondDone
     #expect(log == ["open first at depth 1", "close first", "open second at depth 1", "close second"])
+}
+
 }

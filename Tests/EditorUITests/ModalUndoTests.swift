@@ -9,6 +9,8 @@ import Testing
 // undo manager closes its groups by run loop pass, and the bug hid. ModalUndo does the main
 // loop's step in the modal mode.
 
+extension ModalLoopTests {
+
 /// As in the app: NSApplication runs (so AppKit, not the run loop, closes undo groups), a dialog
 /// runs modally on top, and the user types, selects all, types and presses Cmd+Z.
 @MainActor
@@ -28,6 +30,8 @@ import Testing
     app.run()
     #expect(out.running, "the test ran inside NSApplication.run")
     #expect(out.values == ["e", "qw", "#000000"], "one Cmd+Z undoes the last edit only: \(out.values)")
+}
+
 }
 
 @MainActor

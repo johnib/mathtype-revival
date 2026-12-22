@@ -68,6 +68,7 @@ public struct BaselineShifter: Sendable {
     /// whole points or the items are not there (then the popover is used).
     /// `useDefault` false: the selection is at the default shift already (#231).
     func applyByMenu(points: Double, pid: pid_t, useDefault: Bool = true) throws -> (before: String, after: String)? {
+        let mouse = NoClickSince()
         let n = Int(points.rounded())
         guard Double(n) == points, abs(n) <= 200 else { return nil }
         var t = StepTimes()
@@ -91,13 +92,15 @@ public struct BaselineShifter: Sendable {
         t.mark("find")
         AXUIElementSetMessagingTimeout(app.ref, Float(timeout))
         guard items.0.value(kAXEnabledAttribute) as? Bool != false else { return nil }
-        if useDefault { try items.0.perform(.press, .baselineUseDefault) }
-        for _ in 0..<abs(n) { try items.1.perform(.press, n < 0 ? .baselineLower : .baselineRaise) }
+        let use = { try items.0.perform(.press, .baselineUseDefault) }
+        let move = { try items.1.perform(.press, n < 0 ? .baselineLower : .baselineRaise) }
+        try mouse.run((useDefault ? [use] : []) + Array(repeating: move, count: abs(n)))
         t.mark("press")
         return ("?", Self.fieldText(points: points) + " (menu)")
     }
 
     func applyByPopover(points: Double, pid: pid_t) throws -> (before: String, after: String) {
+        let mouse = NoClickSince()
         var t = StepTimes()
         defer { Diag.log(.baseline, .info, "baseline shift \(Self.fieldText(points: points)) times (ms): \(t)") }
         // Short calls, retried: right after an activation change Pages answers no AX call
@@ -172,8 +175,10 @@ public struct BaselineShifter: Sendable {
         let before = field.string(kAXValueAttribute)
         let text = Self.fieldText(points: points)
         try? field.set(.focused, kCFBooleanTrue, .baselineShiftFocus)
-        try field.set(.value, text as CFString, .baselineShift)
-        try field.perform(.confirm, .baselineShift)
+        try mouse.run([
+            { try field.set(.value, text as CFString, .baselineShift) },
+            { try field.perform(.confirm, .baselineShift) },
+        ])
         var last = before
         let after: String
         do {
@@ -240,6 +245,20 @@ public struct BaselineShifter: Sendable {
     }
 }
 
+/// A Baseline Shift step waits for Pages' menus. After a click in Pages the selection is another one, and
+/// the rest of the step would go there.
+struct NoClickSince {
+    private let presses = LiveSystem.input.mouse().presses
+
+    /// Looks before each of `changes`.
+    func run(_ changes: [() throws -> Void]) throws {
+        for change in changes {
+            guard LiveSystem.input.mouse().presses == presses else { throw PagesBridgeError.mouseUsed(pasted: true) }
+            try change()
+        }
+    }
+}
+
 // In an extension, so the struct does not become main-actor isolated.
 extension BaselineShifter: BaselineShifting {
     /// Format > Font > Baseline > Use Default: one menu press, no popover (#137). Pages
@@ -250,6 +269,7 @@ extension BaselineShifter: BaselineShifting {
 
     private func resetByMenu(pid: pid_t) throws -> String {
         guard AXIsProcessTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        let mouse = NoClickSince()
         var t = StepTimes()
         defer { Diag.log(.baseline, .info, "baseline use default times (ms): \(t)") }
         // Short calls, retried: right after an activation change Pages answers no AX call
@@ -263,7 +283,7 @@ extension BaselineShifter: BaselineShifting {
             return item(item(item(format, "Font"), "Baseline"), "Use Default")
         }
         t.mark("find")
-        try use.perform(.press, .baselineUseDefault)
+        try mouse.run([{ try use.perform(.press, .baselineUseDefault) }])
         t.mark("press")
         return "Use Default"
     }

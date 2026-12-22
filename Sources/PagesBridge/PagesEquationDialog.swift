@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import EditorUI
 import MathCore
 import MathExport
 import Diagnostics
@@ -31,6 +32,11 @@ public struct PagesEquationDialog: NativeEquationDialog {
     /// with another app in front the key would go there (#196).
     public var isFront: @MainActor (pid_t) -> Bool = { KeyboardFocus.pid() == $0 }
     public var timeout: TimeInterval = 3.0
+    /// The pasteboard for the paste, borrowed by the caller.
+    var pasteboard = UserClipboard.pasteboard
+    /// Pages (`pid`) still runs, and answers Accessibility now (tests replace them).
+    var isRunning: @MainActor (pid_t) -> Bool = { NSRunningApplication(processIdentifier: $0)?.isTerminated == false }
+    var answers: @MainActor (pid_t) async -> Bool = { await AXElement.appAnswers($0) }
 
     public init() {}
 
@@ -52,7 +58,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
             guard let dialog else { throw PagesBridgeError.axElementNotFound(.insertEquationDialog) }
             return (dialog.text, dialog.insert)
         }
-        try await Flow.child(.nativeFillText) { try await fill(dialog.text, with: latex, pid: pid) }
+        try await Flow.child(.nativeFillText) { try await fill(TextBox(dialog.text), with: latex, pid: pid) }
         try await Flow.child(.nativePressInsert) {
             // Pages renders the preview and enables Insert once the LaTeX parses.
             let insert = try await wait(.insertButtonEnabled, timeout: timeout) { () -> AXElement? in
@@ -107,8 +113,6 @@ public struct PagesEquationDialog: NativeEquationDialog {
         try? sheet.perform(.cancel, .equationDialog)
     }
 
-    /// Puts the text in the dialog's text box: AX value first; if Pages does not take it,
-    /// a paste (the user's clipboard is put back).
     /// Sends `key` only while Pages is in front; else stops (nothing goes into another app).
     private func send(_ key: KeySender.Key, to pid: pid_t) throws {
         guard isFront(pid) else {
@@ -118,24 +122,81 @@ public struct PagesEquationDialog: NativeEquationDialog {
         if let k = keys as? KeySender { try k.posting(to: pid).send(key) } else { try keys.send(key) }
     }
 
-    private func fill(_ text: AXElement, with latex: String, pid: pid_t) async throws {
-        try? text.set(.focused, kCFBooleanTrue, .equationTextFocus)
-        try? text.set(.value, latex as CFString, .equationText)
-        try await Task.sleep(for: .milliseconds(150))
-        if text.string(kAXValueAttribute) == latex { return }
-        Diag.log(.native, .info, "AX value not taken; pasting the LaTeX")
-        let saved = PasteboardSnapshot()
-        defer { saved.restore() }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(latex, forType: .string)
-        try send(KeySender.Key(kVK_ANSI_A, .maskCommand), to: pid)
-        try send(.paste, to: pid)
-        try await Task.sleep(for: .milliseconds(250))
-        guard text.string(kAXValueAttribute) == latex else {
-            // Lengths only: the error goes to the public log (#206).
-            throw PagesBridgeError.equationTextNotTaken(expectedLength: latex.count,
-                                                        actualLength: text.string(kAXValueAttribute).count)
+    /// The dialog's text box (tests replace it).
+    struct TextBox {
+        enum Reading: Equatable {
+            case text(String)
+            /// The dialog is closed.
+            case gone
+            /// Pages is busy.
+            case noAnswer
         }
+        var set: @MainActor (String) -> Void
+        var read: @MainActor () -> Reading
+
+        init(set: @escaping @MainActor (String) -> Void, read: @escaping @MainActor () -> Reading) {
+            self.set = set
+            self.read = read
+        }
+
+        init(_ text: AXElement) {
+            set = {
+                try? text.set(.focused, kCFBooleanTrue, .equationTextFocus)
+                try? text.set(.value, $0 as CFString, .equationText)
+            }
+            read = {
+                var v: AnyObject?
+                switch AXUIElementCopyAttributeValue(text.ref, kAXValueAttribute as CFString, &v) {
+                case .success: return .text(v as? String ?? "")
+                case .noValue: return .text("")
+                case .invalidUIElement: return .gone
+                default: return .noAnswer
+                }
+            }
+        }
+    }
+
+    /// Puts the LaTeX in the text box: the AX value first; if Pages does not take it, a paste.
+    /// The caller has borrowed the clipboard for it (`ClipboardLoan`) and gives it back: a Cmd+V
+    /// that Pages handles late pastes what is on the clipboard then.
+    func fill(_ box: TextBox, with latex: String, pid: pid_t) async throws {
+        box.set(latex)
+        try await Task.sleep(for: .milliseconds(150))
+        // Pages answers in order: with an answer it is done with the value we set, and from here
+        // only our paste changes the text. With no answer nothing is pasted.
+        let before = try await wait(.equationText, timeout: timeout) { await text(in: box, pid: pid) }
+        if before == latex { return }
+        Diag.log(.native, .info, "AX value not taken; pasting the LaTeX")
+        let clipboard = ClipboardLoan.on(pasteboard)
+        pasteboard.clearContents()
+        pasteboard.setString(latex, forType: .string)
+        clipboard.wroteEquation()
+        try send(KeySender.Key(kVK_ANSI_A, .maskCommand), to: pid)
+        // With the dialog closed by the user, the Cmd+A was for the document: no paste over it.
+        guard case .text = box.read() else { throw PagesBridgeError.axElementNotFound(.equationText) }
+        try send(.paste, to: pid)
+        clipboard.sent(.paste, to: .init(isRunning: { [isRunning] in isRunning(pid) },
+                                         answers: { [answers] in await answers(pid) },
+                                         pasted: {
+            switch box.read() {
+            case .text(let now): now != before
+            case .gone: true // closed by the user, after our keys
+            case .noAnswer: false
+            }
+        }))
+        let pasted = try? await wait(.equationText, timeout: timeout) { await clipboard.lookForThePaste() ? true : nil }
+        if pasted == nil { Diag.log(.native, .error, "Pages did not handle the paste into its equation dialog in time") }
+        let now = await text(in: box, pid: pid)
+        guard now == latex else {
+            // Lengths only: the error goes to the public log (#206).
+            throw PagesBridgeError.equationTextNotTaken(expectedLength: latex.count, actualLength: now?.count ?? 0)
+        }
+    }
+
+    /// The text in the box; nil while Pages is busy or when the dialog is closed.
+    private func text(in box: TextBox, pid: pid_t) async -> String? {
+        guard await answers(pid), case .text(let s) = box.read() else { return nil }
+        return s
     }
 
     /// The dialog ("Edit Equation"): a sheet on a document window with an "Insert" button and
@@ -175,13 +236,14 @@ public struct PagesEquationDialog: NativeEquationDialog {
     }
 
     @discardableResult
-    private func wait<T>(_ step: AXStep, timeout: TimeInterval, _ f: () -> T?) async throws -> T {
-        let end = ContinuousClock.now + .seconds(timeout)
-        repeat {
-            if let v = f() { return v }
-            try await Task.sleep(for: .milliseconds(50))
-        } while ContinuousClock.now < end
-        throw PagesBridgeError.axTimeout(step)
+    private func wait<T>(_ step: AXStep, timeout: TimeInterval, _ f: @MainActor () async -> T?) async throws -> T {
+        var time = FreeTime()
+        let end = time.now + .seconds(timeout)
+        while true {
+            if let v = await f() { return v }
+            guard time.now < end else { throw PagesBridgeError.axTimeout(step) }
+            try await time.pause(.milliseconds(50))
+        }
     }
 }
 
@@ -199,27 +261,50 @@ extension PagesHost {
         Flow.current?.set(.nativeUnsupportedCount, .int(Telemetry.count(pages.unsupported.count)))
         guard pages.unsupported.isEmpty else { throw PagesBridgeError.unsupportedInPagesEquation(pages.unsupported) }
         // The same guards as `commit`: the Pages that runs (#182), no keys into a sheet (#180, #212).
+        startOver()
         try usePagesThatRuns()
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // The user's keys would go into the dialog's LaTeX (#96).
         keyboardHold.hold()
-        defer { keyboardHold.release() }
+        watchTheMouse()
+        do {
+            try await insertNative(latex: pages.latex, dialog: dialog)
+        } catch {
+            let error = stopped(by: error)
+            releaseKeys(failed: true)
+            throw error
+        }
+        releaseKeys(failed: false)
+    }
+
+    private func insertNative(latex: String, dialog: any NativeEquationDialog) async throws {
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
-        let saved = PasteboardSnapshot(pasteboard)
-        defer { saved.restore(to: pasteboard) }
+        try await waitUntilPagesIsReady()
+        let clipboard = ClipboardLoan.on(pasteboard)
+        clipboard.borrow()
+        defer { clipboard.giveBack() }
         try await selectTarget()
         try await deleteSelection()
         // A selection the open could not read is kept, as in `commit` (#178, #205): the
-        // dialog's Insert would replace it. Its Right not handled yet: stop, nothing sent.
-        if try await keepAnUnknownSelection(), try await waitForSelection(false) == false {
-            throw PagesBridgeError.keysNotHandled
-        }
+        // dialog's Insert would replace it.
+        try await keepAnUnknownSelection()
+        // As in `commit` (#175): the late answer to a Cmd+C of ours would replace the LaTeX on the
+        // clipboard, and look like a new copy of the user's, so their old clipboard was lost.
+        try await settleCopies()
+        clipboard.keysHandled()
+        clipboard.keepNewCopy() // the dialog writes the LaTeX to the pasteboard
         do {
-            try await dialog.insert(latex: pages.latex, pid: app.processIdentifier)
+            try await dialog.insert(latex: latex, pid: app.processIdentifier)
         } catch {
-            // Do not leave the dialog open in Pages (#98): the next paste would go into it.
-            dialog.cancel(pid: app.processIdentifier)
+            // Do not leave the dialog open in Pages (#98): the next paste would go into it. But
+            // while our Cmd+A and Cmd+V still wait in Pages, they must find the dialog: without it
+            // they would replace all the text of the document.
+            if clipboard.pasteMayComeLate {
+                Diag.log(.native, .error, "the paste may still come: the equation dialog stays open")
+            } else {
+                dialog.cancel(pid: app.processIdentifier)
+            }
             throw error
         }
     }

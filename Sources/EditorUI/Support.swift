@@ -190,7 +190,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         controller.show(html: html)
     }
     public func copy(_ text: String) {
-        let pb = NSPasteboard.general
+        let pb = UserClipboard.pasteboard
         pb.clearContents()
         pb.setString(text, forType: .string)
     }

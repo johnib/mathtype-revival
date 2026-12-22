@@ -1,6 +1,7 @@
 import AppKit
 import Diagnostics
 import EditorUI
+import PagesBridge
 
 MainActor.assumeIsolated {
     // scripts/bundle.sh: write the app icon from the master SVG (#374), else from the
@@ -21,6 +22,8 @@ MainActor.assumeIsolated {
             exit(1)
         }
     }
+    // The real keyboard, Cmd+E and clipboard: before the delegate, which makes the key hold.
+    LiveSystem.turnOn()
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate

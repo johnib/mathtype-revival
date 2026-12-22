@@ -28,21 +28,37 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     case keysNotHandled
     /// Another app came to the front during the commit: its keys stopped there (#191).
     case pagesLostFront(pasted: Bool)
-    /// Pages did not handle the paste in time: the equation may not be in (#188).
+    /// Pages did not handle the paste in time, or other programs wrote to the clipboard each time the
+    /// app looked at the equation with Cmd+C: the equation may not be in (#188).
     case insertNotConfirmed
     /// A sheet or dialog came up in Pages during the paste: the equation may not be in (#180).
     case pagesShowedDialogDuringInsert
     case selectionChanged
     case noCopyAnswer
+    /// Other programs wrote to the clipboard each time Pages answered our Cmd+C: the selection in
+    /// Pages is not known. Nothing was changed.
+    case clipboardChanged
+    /// The user used the mouse during the commit: the caret or the selection in Pages is not
+    /// what the app saw, and Pages can keep our keys or throw them away.
+    case mouseUsed(pasted: Bool)
+    /// The app put the equation in, but it is not before the caret: it can be in another place, or
+    /// not in the document.
+    case equationNotFound
+    /// `cause` stopped the commit after the app had started to delete the old equation.
+    case stoppedAfterTheDelete(cause: PagesBridgeError)
     /// The picture is in the document, but a later step failed (the baseline). `cause` is
     /// the error that stopped it, when it is one of ours.
     case insertedButNotFinished(stage: FinishStage, cause: PagesBridgeError?)
     /// Pages' equation dialog does not take these LaTeX commands (#130); nothing was sent.
     case unsupportedInPagesEquation([String])
 
-    public var isLostFront: Bool {
-        if case .pagesLostFront = self { return true }
-        return false
+    /// The keys have to stop at once: they would go to another app, or to a place that the app has
+    /// not looked at.
+    public var stopsTheKeys: Bool {
+        switch self {
+        case .pagesLostFront, .mouseUsed: true
+        default: false
+        }
     }
 
     public var description: String {
@@ -66,18 +82,42 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
                 ? "another app came to the front during the insert; the equation may be in the document but not finished. Check the text, then close the editor again"
                 : "another app came to the front; nothing was pasted. Close the editor again with Pages in front"
         case .keysNotHandled: "Pages did not answer in time (it is busy); nothing was pasted. Close the editor again in a moment"
-        case .insertNotConfirmed: "Pages did not answer in time (it is busy); the equation may not be in the document. Check the text, then close the editor again"
+        case .insertNotConfirmed: "Pages did not show the equation in time (it is busy, or another program changed the clipboard); the equation may not be in the document. Check the text, then close the editor again"
         case .pagesShowsDialog: "Pages shows a dialog; nothing was pasted. Close the dialog in Pages, then close the editor again"
         case .noTextCaret: "Pages has no insertion point in the text; nothing was pasted. Click in the text in Pages where the equation goes, then close the editor again"
         case .pagesShowedDialogDuringInsert:
             "Pages showed a dialog during the paste; the equation may not be in the document. Close the dialog, check the text, then close the editor again"
+        case .mouseUsed(let pasted):
+            pasted
+                ? "the mouse was used during the insert; the equation may be in the document, and it may sit too high. Check the text, then close the editor again"
+                : "the mouse was used before the equation was in; nothing was pasted. Close the editor again"
+        case .equationNotFound:
+            "the app does not find the equation at the insertion point in Pages. It can be at another place in the document, or not in it. If it is there, click it, then close the editor again to replace it. If it is not there, click in the text where it goes, then close the editor again to put it in"
+        case .stoppedAfterTheDelete(let cause):
+            "the old equation may already be deleted, and the new one is not in (\(cause.reason)). Look at the text in Pages; Edit > Undo there brings the old equation back"
         case .insertedButNotFinished(let stage, let cause): "the equation is in the document, but " + Self.unfinished(stage, cause)
         case .unsupportedInPagesEquation(let c):
             "Pages equations do not support " + c.map { "\\" + $0 }.joined(separator: ", ")
                 + ". Close the editor to put the equation in as a picture instead"
         case .noCopyAnswer: "Pages did not answer in time; nothing was changed. Close again to try again"
+        case .clipboardChanged:
+            "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document. Close again to try again"
         case .selectionChanged:
             "the equation is no longer selected in Pages; nothing was deleted. Close again to put it in at the caret"
+        }
+    }
+
+    /// Why the keys stopped, with nothing about the document.
+    private var reason: String {
+        switch self {
+        case .pagesLostFront: "another app came to the front"
+        case .mouseUsed: "the mouse was used"
+        case .keysNotHandled, .noCopyAnswer, .insertNotConfirmed: "Pages did not answer in time"
+        case .clipboardChanged: "another program changed the clipboard"
+        case .pagesShowsDialog: "Pages shows a dialog"
+        case .noTextCaret: "Pages has no insertion point in the text"
+        case .selectionChanged: "the selection in Pages changed"
+        default: description
         }
     }
 
@@ -86,10 +126,16 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         switch (stage, cause) {
         case (.baseline, .pagesLostFront?):
             return "another app came to the front before its baseline was set: it may still be selected in Pages"
+        case (.baseline, .mouseUsed?):
+            return "the mouse was used before its baseline was set: it may sit too high"
+        case (.lastStep, .mouseUsed?):
+            return "the mouse was used before the last step: the insertion point may not be after it"
         case (.baseline, .insertNotConfirmed?):
             return "Pages did not answer in time before its baseline was set: it may still be selected in Pages"
         case (.baseline, _):
             return "its baseline could not be set" + because
+        case (.lastStep, .insertNotConfirmed?):
+            return "Pages did not answer in time before the last step: it may still be selected in Pages"
         case (.lastStep, _):
             return "another app came to the front before its last step: it may still be selected in Pages"
         case (.zeroWidthSpaceShift, _):
@@ -102,7 +148,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     public var axStep: AXStep? {
         switch self {
         case .axElementNotFound(let s), .axTimeout(let s), .axCall(_, let s, _): s
-        case .insertedButNotFinished(_, let cause?): cause.axStep
+        case .insertedButNotFinished(_, let cause?), .stoppedAfterTheDelete(let cause): cause.axStep
         default: nil
         }
     }
@@ -110,7 +156,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     public var axErrorCode: Int? {
         switch self {
         case .axCall(_, _, let e): Int(e.rawValue)
-        case .insertedButNotFinished(_, let cause?): cause.axErrorCode
+        case .insertedButNotFinished(_, let cause?), .stoppedAfterTheDelete(let cause): cause.axErrorCode
         default: nil
         }
     }
@@ -139,6 +185,10 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .pagesShowedDialogDuringInsert: .pagesShowedDialogDuringInsert
         case .selectionChanged: .selectionChanged
         case .noCopyAnswer: .noCopyAnswer
+        case .clipboardChanged: .clipboardChanged
+        case .mouseUsed: .mouseUsed
+        case .equationNotFound: .equationNotFound
+        case .stoppedAfterTheDelete(let cause): cause.code
         case .insertedButNotFinished: .insertedButNotFinished
         case .unsupportedInPagesEquation: .unsupportedInPagesEquation
         }
@@ -151,10 +201,11 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
              .noPagesWindow, .pagesShowsDialog, .noTextCaret, .selectionNotOnlyEquation, .unsupportedInPagesEquation:
             .refused
         case .pasteboardWrite, .eventCreation, .axElementNotFound, .axTimeout, .axCall, .valueMismatch,
-             .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer:
+             .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer, .clipboardChanged:
             .nothingInserted
-        case .pagesLostFront(let pasted): pasted ? .resultUnknown : .nothingInserted
-        case .insertNotConfirmed, .pagesShowedDialogDuringInsert: .resultUnknown
+        case .pagesLostFront(let pasted), .mouseUsed(let pasted): pasted ? .resultUnknown : .nothingInserted
+        case .insertNotConfirmed, .pagesShowedDialogDuringInsert, .equationNotFound: .resultUnknown
+        case .stoppedAfterTheDelete: .nothingInserted
         case .insertedButNotFinished: .insertedNotFinished
         }
     }
@@ -165,8 +216,10 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         switch self {
         case .noAccessibilityPermission, .pagesNotRunning, .pagesNotFrontmost, .noPagesWindow,
              .pagesShowsDialog, .noTextCaret, .pagesShowedDialogDuringInsert, .selectionNotOnlyEquation,
-             .unsupportedInPagesEquation:
+             .unsupportedInPagesEquation, .mouseUsed, .equationNotFound:
             true
+        case .stoppedAfterTheDelete(let cause):
+            cause.userFixable
         default:
             false
         }
