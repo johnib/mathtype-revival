@@ -218,10 +218,12 @@ public enum TeXReader {
         }
     }
 
-    /// A list of parts. `single`: the last thing read gave one part, so a prime after it is its mark.
+    /// A list of parts. `single`: the last thing read gave one part, so a prime after it is its mark. `endsInScript`: it
+    /// was a script of this list, so its base cannot take the same one again; braces around both close them (#550).
     struct List {
         var parts: [Part] = []
         var single = false
+        private(set) var endsInScript = false
 
         var template: Template? {
             guard parts.count == 1, case .item(.template(let t)) = parts[0] else { return nil }
@@ -240,6 +242,11 @@ public enum TeXReader {
             guard !new.isEmpty else { return }
             parts += new
             single = new.count == 1
+            endsInScript = false
+        }
+        mutating func add(script: Item) {
+            add([.item(script)])
+            endsInScript = true
         }
     }
 
@@ -407,7 +414,7 @@ public enum TeXReader {
             switch next {
             case .char("^"), .char("_"):
                 // A second ^ or _ on one base.
-                if case .item(.template(let t))? = out.parts.last,
+                if out.endsInScript, case .item(.template(let t))? = out.parts.last,
                    t.kind == .subSuperscript || t.kind == (next == .char("^") ? .superscript : .subscript) { isIncomplete = true }
                 scripts(&out)
             case .char("'"): prime(&out)
@@ -466,7 +473,7 @@ public enum TeXReader {
                 let primed = last.embellishments.last?.placement == .after || plain && last.scalar == "\u{2032}"
                 if plain && last.scalar == "\u{00B0}" && t.kind != .subscript
                     || primed && t.kind == .subSuperscript && first == .char("_") {
-                    return out.add([.item(.template(t))])
+                    return out.add(script: .template(t))
                 }
             }
             // Else {}^{14}C: before the next thing. At the start with no next thing: a script with no base.
@@ -475,7 +482,7 @@ public enum TeXReader {
                 t.kind = t.kind == .superscript ? .leftSuperscript : t.kind == .subscript ? .leftSubscript : .leftSubSuperscript
                 t.color = color
             }
-            out.add([.item(.template(t))])
+            out.add(script: .template(t))
         }
 
         /// The next thing can have scripts on its left: not the end, a script, an operator or a relation.
@@ -524,9 +531,9 @@ public enum TeXReader {
             }
             if next == .char("_"), symbol("circ", at: end(ofGroupAt: i + 1)) != nil {
                 i += 1
-                return out.add([.item(.template(Template(.subscript, [slot(argument())])))])
+                return out.add(script: .template(Template(.subscript, [slot(argument())])))
             }
-            out.add([.item(script())])
+            out.add(script: script())
         }
 
         private mutating func prime(_ out: inout List) {

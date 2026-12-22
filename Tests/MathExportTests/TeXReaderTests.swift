@@ -120,6 +120,17 @@ func incompleteTeXIsAProblem(_ tex: String) {
     #expect(TeXReader.problem(in: tex) == .notComplete)
 }
 
+/// #550: braces close the script, so the group can take one more. The same script two times on one base is an error of TeX.
+@Test(arguments: ["{x^2}^3", "{e^{x}}^{2}+1", "{x_1}_2", "{x_a^b}^c", "{{x^2}}^3", "\\mathrm{m^2}^3", "\\mathbf{x^{2}}^{T}", "{x^2}^3_4"])
+func aScriptOnAGroupThatEndsInAScriptIsComplete(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == nil)
+}
+
+@Test(arguments: ["x^2^3", "x_1_2", "{x}^2^3", "{x^2}^3^4", "{x^2^3}", "x_a^b_c", "{}^2^3", "\\sum x^2^3"])
+func theSameScriptTwoTimesOnOneBaseIsNotComplete(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == .notComplete)
+}
+
 @Test func anUnknownTeXCommandIsAProblem() {
     #expect(TeXReader.problem(in: "\\foo{x}") == .unknownCommand("\\foo"))
     #expect(TeXReader.problem(in: "\\frac{\\foo}{\\bat}") == .unknownCommand("\\foo"), "the first one")
