@@ -95,6 +95,15 @@ enum PaletteMetrics {
     }
 }
 
+/// The keyboard focus ring of a toolbar button or cell (#354).
+@MainActor
+private func drawKeyFocusRing(_ bounds: NSRect) {
+    NSColor.keyboardFocusIndicatorColor.setStroke()
+    let ring = NSBezierPath(rect: bounds.insetBy(dx: 1.5, dy: 1.5))
+    ring.lineWidth = 2
+    ring.stroke()
+}
+
 /// One clickable cell: a bar cell or a popup grid cell.
 @MainActor
 final class PaletteCellView: NSView {
@@ -107,6 +116,8 @@ final class PaletteCellView: NSView {
     var onHover: ((PaletteItem?) -> Void)?
     private(set) var isHovered = false { didSet { needsDisplay = true } }
     private var isPressed = false { didSet { needsDisplay = true } }
+    /// The keyboard is on this cell (#354).
+    var isKeyFocused = false { didSet { needsDisplay = true } }
     private var hoverArea: NSTrackingArea?
 
     init(item: PaletteItem, look: Look, frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize) {
@@ -162,6 +173,7 @@ final class PaletteCellView: NSView {
         }
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         PaletteIconRenderer.draw(item.icon, in: bounds.insetBy(dx: 2, dy: 2), pointSize: pointSize, ctx: ctx)
+        if isKeyFocused { drawKeyFocusRing(bounds) }
     }
 }
 
@@ -171,6 +183,8 @@ final class PaletteButton: NSView {
     let palette: Palette
     var onOpen: ((PaletteButton) -> Void)?
     var isOpen = false { didSet { needsDisplay = true } }
+    /// The keyboard is on this button (#354).
+    var isKeyFocused = false { didSet { needsDisplay = true } }
     private var isHovered = false { didSet { needsDisplay = true } }
     private var hoverArea: NSTrackingArea?
 
@@ -217,6 +231,7 @@ final class PaletteButton: NSView {
         t.move(to: NSPoint(x: x, y: y + 3)); t.line(to: NSPoint(x: x + 4, y: y + 3)); t.line(to: NSPoint(x: x + 2, y: y)); t.close()
         NSColor(white: 0.3, alpha: 1).setFill()
         t.fill()
+        if isKeyFocused { drawKeyFocusRing(bounds) }
     }
 }
 
@@ -229,6 +244,8 @@ final class PalettePopup: NSPanel {
     var onClose: (() -> Void)?
     /// Between `show` and `dismiss`.
     private(set) var isOpen = false
+    /// The cell the keyboard is on (#354); nil when the popup was opened with the mouse.
+    private(set) var focusedIndex: Int?
 
     init(palette: Palette, onPick: @escaping (PaletteItem) -> Void, onHover: @escaping (PaletteItem?) -> Void) {
         self.palette = palette
@@ -294,6 +311,26 @@ final class PalettePopup: NSPanel {
             MainActor.assumeIsolated { self?.dismiss() }
         } as Any)
     }
+
+    /// Puts the keyboard on cell `index` (nil: none), as Cmd+F5/F6 then Return does (#354).
+    func focus(_ index: Int?) {
+        if let i = focusedIndex, cells.indices.contains(i) { cells[i].isKeyFocused = false }
+        focusedIndex = index.flatMap { cells.indices.contains($0) ? $0 : nil }
+        if let i = focusedIndex { cells[i].isKeyFocused = true }
+    }
+
+    /// Moves the keyboard by `dx` cells and `dy` rows in the grid; it stops at the edges.
+    func moveFocus(dx: Int, dy: Int) {
+        guard let i = focusedIndex else { return }
+        let cols = max(1, palette.columns)
+        let row = i / cols + dy, col = i % cols + dx
+        let j = row * cols + col
+        guard col >= 0, col < cols, row >= 0, cells.indices.contains(j) else { return }
+        focus(j)
+    }
+
+    /// The cell the keyboard is on.
+    var focusedCell: PaletteCellView? { focusedIndex.map { cells[$0] } }
 
     func dismiss() {
         guard isOpen else { return }
@@ -493,6 +530,9 @@ public enum ToolbarPart: String, CaseIterable, Codable, Sendable {
 public final class PaletteToolbarView: NSView {
     /// A pick from any palette or bar.
     public var onPick: ((PaletteItem) -> Void)?
+    /// Where a pick came from: a palette ID, `small_bar` or `tabbed_bar` (#322: counted per
+    /// source, never which item). Called before `onPick`.
+    public var onPickSource: ((String) -> Void)?
     /// The item under the mouse (nil when the mouse leaves), for the status bar.
     public var onHover: ((PaletteItem?) -> Void)?
 
@@ -500,11 +540,27 @@ public final class PaletteToolbarView: NSView {
     private(set) var buttons: [PaletteButton] = []
     private(set) var barCells: [PaletteCellView] = []
     private(set) var tabCells: [PaletteCellView] = []
+    /// The cells of the large and of the small tabbed bar (both are in `tabCells`).
+    private var largeTabCells: [PaletteCellView] = []
+    private var smallTabCells: [PaletteCellView] = []
     /// The tab row; nil when both tabbed bars are hidden.
     private(set) var tabStrip: TabStripView?
     private(set) var openPopup: PalettePopup?
     private var tabBarTop: CGFloat = 0
     private var selectedTabIndex = 0
+
+    /// Where the keyboard is in the toolbar (#354): a part and the button or cell in it.
+    public struct KeyboardFocus: Hashable, Sendable {
+        public var part: ToolbarPart
+        public var index: Int
+    }
+    /// Nil: the keyboard is in the equation.
+    public private(set) var keyboardFocus: KeyboardFocus?
+    /// A key the toolbar does not use while it has the keyboard, for the editor's shortcuts
+    /// (true: a key equivalent). Returns true when the key was used.
+    public var onKeyFromToolbar: ((NSEvent, Bool) -> Bool)?
+    /// Esc, or the part with the keyboard went away: the keyboard goes back to the equation.
+    public var onEndKeyboardFocus: (() -> Void)?
 
     /// Called when a tab comes to the front (a click, AXPress or `selectTab`).
     public var onSelectTab: ((Int) -> Void)?
@@ -572,7 +628,8 @@ public final class PaletteToolbarView: NSView {
         return 2 * m.margin + 10 * m.buttonSize.width + 9 * m.buttonGap
     }
 
-    public override var acceptsFirstResponder: Bool { false }
+    /// The toolbar takes the keyboard only for Cmd+F5..F9 (#354); clicks leave it in the equation.
+    public override var acceptsFirstResponder: Bool { keyboardFocus != nil }
 
     private func rebuild() {
         closePopup()
@@ -580,9 +637,12 @@ public final class PaletteToolbarView: NSView {
         buttons = []
         barCells = []
         tabCells = []
+        largeTabCells = []
+        smallTabCells = []
         tabStrip = nil
         build()
         needsDisplay = true
+        refreshKeyboardFocus()
     }
 
     private func build() {
@@ -605,7 +665,7 @@ public final class PaletteToolbarView: NSView {
         if parts.contains(.smallBar) {
             for (i, item) in PaletteCatalog.smallBar.enumerated() {
                 let c = cell(item, NSRect(x: m.margin + CGFloat(i) * (m.smallCell.width - 1), y: y,
-                                          width: m.smallCell.width, height: m.smallCell.height))
+                                          width: m.smallCell.width, height: m.smallCell.height), source: "small_bar")
                 barCells.append(c)
             }
             y += m.smallCell.height + m.sectionGap
@@ -621,9 +681,13 @@ public final class PaletteToolbarView: NSView {
         showTab(selectedTabIndex)
     }
 
-    private func cell(_ item: PaletteItem, _ frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize) -> PaletteCellView {
+    private func cell(_ item: PaletteItem, _ frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize,
+                      source: String = "tabbed_bar") -> PaletteCellView {
         let c = PaletteCellView(item: item, look: .bar, frame: frame, pointSize: pointSize)
-        c.onPick = { [weak self] in self?.onPick?($0) }
+        c.onPick = { [weak self] in
+            self?.onPickSource?(source)
+            self?.onPick?($0)
+        }
         c.onHover = { [weak self] in self?.onHover?($0) }
         addSubview(c)
         return c
@@ -635,6 +699,8 @@ public final class PaletteToolbarView: NSView {
         selectedTabIndex = index
         tabCells.forEach { $0.removeFromSuperview() }
         tabCells = []
+        largeTabCells = []
+        smallTabCells = []
         let tab = tabs[index]
         var y = tabBarTop
         if parts.contains(.largeTabbedBar) {
@@ -642,7 +708,8 @@ public final class PaletteToolbarView: NSView {
             for item in tab.large {
                 let natural = PaletteIconRenderer.naturalSize(item.icon, pointSize: m.largeIconSize)
                 let w = max(m.largeCellMinWidth, ceil(natural.width) + 8)
-                tabCells.append(cell(item, NSRect(x: x, y: y, width: w, height: m.largeCellHeight), pointSize: m.largeIconSize))
+                largeTabCells.append(cell(item, NSRect(x: x, y: y, width: w, height: m.largeCellHeight),
+                                          pointSize: m.largeIconSize))
                 x += w - 1
             }
             y += m.largeCellHeight + m.rowGap
@@ -652,11 +719,13 @@ public final class PaletteToolbarView: NSView {
             for item in tab.small {
                 let natural = PaletteIconRenderer.naturalSize(item.icon, pointSize: m.iconSize)
                 let w = max(m.smallCell.width, ceil(natural.width) + 6)
-                tabCells.append(cell(item, NSRect(x: x2, y: y, width: w, height: m.smallCell.height)))
+                smallTabCells.append(cell(item, NSRect(x: x2, y: y, width: w, height: m.smallCell.height)))
                 x2 += w - 1
             }
         }
+        tabCells = largeTabCells + smallTabCells
         needsDisplay = true
+        refreshKeyboardFocus()
     }
 
     var selectedTab: Int { selectedTabIndex }
@@ -670,8 +739,12 @@ public final class PaletteToolbarView: NSView {
         let wasOpen = openPopup?.palette == button.palette
         openPopup?.dismiss()
         guard !wasOpen, let window else { return }
+        let id = button.palette.id
         let popup = PalettePopup(palette: button.palette,
-                                 onPick: { [weak self] in self?.onPick?($0) },
+                                 onPick: { [weak self] in
+                                     self?.onPickSource?(id)
+                                     self?.onPick?($0)
+                                 },
                                  onHover: { [weak self] in self?.onHover?($0) })
         popup.onClose = { [weak self, weak button, weak popup] in
             button?.isOpen = false
@@ -684,6 +757,133 @@ public final class PaletteToolbarView: NSView {
     }
 
     func closePopup() { openPopup?.dismiss() }
+
+    // MARK: Keyboard focus (#354)
+
+    /// The buttons or cells of a part, left to right (empty when the part does not show).
+    private func elements(_ part: ToolbarPart) -> [NSView] {
+        switch part {
+        case .symbolPalettes: buttons.filter { $0.palette.kind == .symbol }
+        case .templatePalettes: buttons.filter { $0.palette.kind == .template }
+        case .smallBar: barCells
+        case .largeTabbedBar: largeTabCells
+        case .smallTabbedBar: smallTabCells
+        }
+    }
+
+    /// Cmd+F5..F9: the keyboard goes to the first button or cell of `part`. False when the part
+    /// does not show (View menu), the toolbar is hidden, or the part is empty (an empty tab).
+    @discardableResult
+    public func beginKeyboardFocus(_ part: ToolbarPart) -> Bool {
+        guard let window, !isHiddenOrHasHiddenAncestor, parts.contains(part), !elements(part).isEmpty else { return false }
+        closePopup()
+        keyboardFocus = KeyboardFocus(part: part, index: 0)
+        refreshKeyboardFocus()
+        if window.firstResponder !== self { window.makeFirstResponder(self) }
+        return true
+    }
+
+    /// Draws the focus ring on the focused element only, keeps the index in range, and shows the
+    /// item's name and shortcut in the status bar, as the mouse does.
+    private func refreshKeyboardFocus() {
+        for v in buttons { v.isKeyFocused = false }
+        for v in barCells + tabCells { v.isKeyFocused = false }
+        guard var focus = keyboardFocus else { return }
+        let items = elements(focus.part)
+        guard !items.isEmpty else {
+            keyboardFocus = nil
+            onHover?(nil)
+            onEndKeyboardFocus?()
+            return
+        }
+        focus.index = min(focus.index, items.count - 1)
+        keyboardFocus = focus
+        switch items[focus.index] {
+        case let b as PaletteButton: b.isKeyFocused = true; onHover?(nil)
+        case let c as PaletteCellView: c.isKeyFocused = true; onHover?(c.item)
+        default: break
+        }
+    }
+
+    private func moveKeyboardFocus(by delta: Int) {
+        guard var focus = keyboardFocus else { return }
+        let count = elements(focus.part).count
+        focus.index = ((focus.index + delta) % count + count) % count // wraps (best guess)
+        keyboardFocus = focus
+        refreshKeyboardFocus()
+    }
+
+    /// Up and Down go to the part above or below that shows (best guess: M5 names only
+    /// "arrows move").
+    private func moveKeyboardFocusToPart(by delta: Int) {
+        guard let focus = keyboardFocus else { return }
+        let shown = ToolbarPart.allCases.filter { parts.contains($0) && !elements($0).isEmpty }
+        guard let i = shown.firstIndex(of: focus.part), shown.indices.contains(i + delta) else { return }
+        keyboardFocus = KeyboardFocus(part: shown[i + delta], index: focus.index)
+        refreshKeyboardFocus()
+    }
+
+    /// Return: a palette button opens its grid with the keyboard on the first cell; a cell inserts.
+    private func activateKeyboardFocus() {
+        guard let focus = keyboardFocus else { return }
+        switch elements(focus.part)[focus.index] {
+        case let b as PaletteButton:
+            toggle(b)
+            openPopup?.focus(0)
+            if let item = openPopup?.focusedCell?.item { onHover?(item) }
+        case let c as PaletteCellView:
+            c.pick()
+        default: break
+        }
+    }
+
+    public override func keyDown(with event: NSEvent) {
+        guard keyboardFocus != nil else { super.keyDown(with: event); return }
+        let plain = KeyStroke.Modifiers(event.modifierFlags).isEmpty
+        if plain, let popup = openPopup, popup.focusedIndex != nil {
+            switch event.keyCode {
+            case KeyCodes.leftArrow: popup.moveFocus(dx: -1, dy: 0)
+            case KeyCodes.rightArrow: popup.moveFocus(dx: 1, dy: 0)
+            case KeyCodes.upArrow: popup.moveFocus(dx: 0, dy: -1)
+            case KeyCodes.downArrow: popup.moveFocus(dx: 0, dy: 1)
+            case KeyCodes.returnKey, KeyCodes.keypadEnter: popup.focusedCell?.pick(); return
+            case KeyCodes.escape: popup.dismiss(); refreshKeyboardFocus(); return
+            default: leaveForKey(event); return
+            }
+            if let item = popup.focusedCell?.item { onHover?(item) }
+            return
+        }
+        guard plain else { leaveForKey(event); return }
+        switch event.keyCode {
+        case KeyCodes.leftArrow: moveKeyboardFocus(by: -1)
+        case KeyCodes.rightArrow: moveKeyboardFocus(by: 1)
+        case KeyCodes.upArrow: moveKeyboardFocusToPart(by: -1)
+        case KeyCodes.downArrow: moveKeyboardFocusToPart(by: 1)
+        case KeyCodes.returnKey, KeyCodes.keypadEnter: activateKeyboardFocus()
+        case KeyCodes.escape: onEndKeyboardFocus?()
+        default: leaveForKey(event)
+        }
+    }
+
+    /// Any other key is the editor's: a shortcut (Cmd+F5..F10 keep the keyboard here), or typing,
+    /// which goes back to the equation.
+    private func leaveForKey(_ event: NSEvent) {
+        closePopup()
+        if onKeyFromToolbar?(event, false) != true { NSSound.beep() }
+    }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard keyboardFocus != nil, window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
+        return onKeyFromToolbar?(event, true) ?? false
+    }
+
+    public override func resignFirstResponder() -> Bool {
+        keyboardFocus = nil
+        closePopup()
+        refreshKeyboardFocus()
+        onHover?(nil)
+        return true
+    }
 
     public override func draw(_ dirtyRect: NSRect) {
         PaletteMetrics.drawPinstripe(bounds)

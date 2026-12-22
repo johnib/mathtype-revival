@@ -16,7 +16,7 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
 /// Variable, Vector-Matrix and Number (Vector-Matrix bold, Variable italic by its box); the
 /// first Greek and math font to L.C. Greek, U.C. Greek and Symbol (L.C. Greek italic by its box),
 /// the second to Extra Math. User 1 and User 2 do not change.
-@Test(.ownDefaults) func simpleStylesMapOntoTheAdvancedRows() {
+@Test(.noVisibleWindows, .ownDefaults) func simpleStylesMapOntoTheAdvancedRows() {
     let s = SimpleStyles(primary: "Helvetica", greek: "Symbol", extra: "STIX Two Math",
                          italicVariables: false, italicLowerCaseGreek: true)
     let out = s.applied(to: EditorSettings.factoryStyles)
@@ -29,7 +29,7 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
     #expect(out[.user1] == EditorSettings.factoryStyles[.user1] && out[.user2] == EditorSettings.factoryStyles[.user2])
 }
 
-@Test(.ownDefaults) func factoryStylesAreSimpleAndOtherStylesAreNot() throws {
+@Test(.noVisibleWindows, .ownDefaults) func factoryStylesAreSimpleAndOtherStylesAreNot() throws {
     let s = try #require(SimpleStyles(EditorSettings.factoryStyles))
     #expect(s == SimpleStyles(primary: "Times", greek: "Symbol", extra: "STIX Two Math",
                               italicVariables: true, italicLowerCaseGreek: true))
@@ -42,7 +42,7 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
 }
 
 @MainActor
-@Test(.ownDefaults) func defineStylesSimpleModeWritesTheMappedStyles() throws {
+@Test(.noVisibleWindows, .ownDefaults) func defineStylesSimpleModeWritesTheMappedStyles() throws {
     let settings = freshSettings()
     let d = DefineStylesDialog(settings: settings)
     d.show(on: nil)
@@ -73,7 +73,7 @@ private func freshSettings(_ name: String = #function) -> EditorSettings {
 }
 
 @MainActor
-@Test(.ownDefaults) func defineDialogsHaveAHelpButtonWithTheirHelp() throws {
+@Test(.noVisibleWindows, .ownDefaults) func defineDialogsHaveAHelpButtonWithTheirHelp() throws {
     let settings = freshSettings()
     let dialogs: [DefineDialog] = [DefineStylesDialog(settings: settings), DefineSizesDialog(settings: settings),
                                    DefineSpacingDialog(settings: settings)]

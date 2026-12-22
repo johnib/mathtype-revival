@@ -8,11 +8,11 @@ import Testing
 
 private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size: size) }
 
-@Test func unitsPerEmIs1000() throws {
+@Test(.timeLimit(.minutes(1))) func unitsPerEmIs1000() throws {
     #expect(try font().unitsPerEm == 1000)
 }
 
-@Test func allMathConstantsMatchFontTools() throws {
+@Test(.timeLimit(.minutes(1))) func allMathConstantsMatchFontTools() throws {
     let expected = [
         70, 55, 1325, 1800, 150, 258, 480, 656, 210, 368, 160, 360, 252, 120, 230, 150, 380, 40,
         135, 300, 135, 670, 470, 780, 385, 690, 150, 300, 800, 590, 68, 68, 585, 640, 585, 640,
@@ -21,7 +21,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(try font().table.rawConstants == expected)
 }
 
-@Test func constantsScaleWithSizeExceptPercentages() throws {
+@Test(.timeLimit(.minutes(1))) func constantsScaleWithSizeExceptPercentages() throws {
     let c = try font(20).constants
     #expect(c.scriptPercentScaleDown == 70)
     #expect(c.scriptScriptPercentScaleDown == 55)
@@ -34,7 +34,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(abs(c.lowerLimitBaselineDropMin - 13.4) < 1e-9)
 }
 
-@Test func glyphInfoMatchesFontTools() throws {
+@Test(.timeLimit(.minutes(1))) func glyphInfoMatchesFontTools() throws {
     let t = try font().table
     #expect(t.italicsCorrection.count == 889)
     #expect(t.italicsCorrection[1221] == 40)   // uni210B
@@ -49,7 +49,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(k.topLeft == nil && k.bottomRight == nil && k.bottomLeft == nil)
 }
 
-@Test func mathKernLookupFollowsSpec() {
+@Test(.timeLimit(.minutes(1))) func mathKernLookupFollowsSpec() {
     let k = MathKern(correctionHeights: [252, 352], kernValues: [0, -18, -66])
     #expect(k.kern(atHeight: -100) == 0)
     #expect(k.kern(atHeight: 251) == 0)
@@ -58,14 +58,14 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(k.kern(atHeight: 352) == -66)  // >= last entry -> last value
 }
 
-@Test func variantCountsAndOverlap() throws {
+@Test(.timeLimit(.minutes(1))) func variantCountsAndOverlap() throws {
     let t = try font().table
     #expect(t.minConnectorOverlap == 100)
     #expect(t.verticalConstructions.count == 118)
     #expect(t.horizontalConstructions.count == 47)
 }
 
-@Test func parenLeftVariantsAndAssembly() throws {
+@Test(.timeLimit(.minutes(1))) func parenLeftVariantsAndAssembly() throws {
     let f = try font()
     let g = try #require(f.glyph(for: "("))
     #expect(g == 1064)
@@ -80,7 +80,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     ]))
 }
 
-@Test func integralVariantsAndAssembly() throws {
+@Test(.timeLimit(.minutes(1))) func integralVariantsAndAssembly() throws {
     let f = try font()
     let g = try #require(f.glyph(for: "∫"))
     #expect(g == 1698)
@@ -93,7 +93,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     ]))
 }
 
-@Test func radicalVariantsAndAssembly() throws {
+@Test(.timeLimit(.minutes(1))) func radicalVariantsAndAssembly() throws {
     let f = try font()
     let g = try #require(f.glyph(for: "√"))
     #expect(g == 1657)
@@ -105,7 +105,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(c.assembly?.parts.map(\.fullAdvance) == [1905, 651, 642])
 }
 
-@Test func overBraceHorizontalAssembly() throws {
+@Test(.timeLimit(.minutes(1))) func overBraceHorizontalAssembly() throws {
     let f = try font()
     let brace = try #require(f.glyph(for: "⏞"))
     let c = try #require(f.table.horizontalConstructions[brace])
@@ -114,7 +114,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(c.assembly?.parts.map(\.isExtender) == [false, true, false, true, false])
 }
 
-@Test func picksSmallestVariantThatIsTallEnough() throws {
+@Test(.timeLimit(.minutes(1))) func picksSmallestVariantThatIsTallEnough() throws {
     let f = try font(10)
     let g = try #require(f.glyph(for: "("))
     let c = f.verticalVariant(for: g, minHeight: 14.28) // 1428 units: just above .s2 (1427)
@@ -123,7 +123,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(abs(c.size - 16.67) < 1e-9)
 }
 
-@Test func parenAtFiveTimesIsAssemblyWithExtenders() throws {
+@Test(.timeLimit(.minutes(1))) func parenAtFiveTimesIsAssemblyWithExtenders() throws {
     let f = try font(10)
     let g = try #require(f.glyph(for: "("))
     let target = 5 * 9.33 // 5 x the base advance of '(' (933 units at 10 pt)
@@ -143,7 +143,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(abs(c.size - (c.glyphs.last!.offset + 12.73)) < 1e-9)
 }
 
-@Test func assemblyDistributesGrowthEquallyAndCapsAtConnector() {
+@Test(.timeLimit(.minutes(1))) func assemblyDistributesGrowthEquallyAndCapsAtConnector() {
     // Connections can loosen by 150 (end caps) and 900 (extender-extender).
     let a = GlyphAssembly(italicsCorrection: 0, parts: [
         GlyphPart(glyph: 1, startConnectorLength: 0, endConnectorLength: 250, fullAdvance: 1273, isExtender: false),
@@ -166,7 +166,7 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(r3.size == 2400)
 }
 
-@Test func horizontalAssemblyReachesWidth() throws {
+@Test(.timeLimit(.minutes(1))) func horizontalAssemblyReachesWidth() throws {
     let f = try font(10)
     let g = try #require(f.glyph(for: "⏞"))
     let c = f.horizontalVariant(for: g, minWidth: 100)
@@ -175,12 +175,12 @@ private func font(_ size: Double = 1000) throws -> MathFont { try MathFont(size:
     #expect(c.glyphs.first?.glyph == 2106 && c.glyphs.last?.glyph == 2108)
 }
 
-@Test func missingFontGivesClearError() {
+@Test(.timeLimit(.minutes(1))) func missingFontGivesClearError() {
     #expect(throws: MathTableError.fontNotFound(path: "/nope/STIXTwoMath.otf")) {
         try MathFont(url: URL(fileURLWithPath: "/nope/STIXTwoMath.otf"), size: 12)
     }
 }
 
-@Test func truncatedTableThrowsInsteadOfCrashing() throws {
+@Test(.timeLimit(.minutes(1))) func truncatedTableThrowsInsteadOfCrashing() throws {
     #expect(throws: MathTableError.self) { try MathTable(data: [0, 1, 0, 0, 0, 10]) }
 }

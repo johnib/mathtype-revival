@@ -224,13 +224,23 @@ public struct Equation: Equatable, Sendable {
     /// matrices, matrix row alignment, equal column widths / row heights, partition lines,
     /// Format > Color on characters and templates (#164); nudges, pile line spacing, fence
     /// alignment, Inline Equation (#219). Older readers ignore these keys.
-    public static let currentFormatVersion = 5
+    /// 6: the equation's own style, size and spacing definitions (`styles`, `sizes`, `spacing`,
+    /// #429, #436).
+    public static let currentFormatVersion = 6
 
     public var formatVersion: Int
     public var root: Slot
     /// Format > Inline Equation (#219): the equation sits in a line of text (MathML
     /// display="inline") or is a display equation (display="block"). The picture is the same.
     public var isInline = true
+    /// The equation's own style definitions (Style > Define with "Use for new equations" off,
+    /// #429), by style name ("text", "function"...); nil: the styles for new equations.
+    public var styles: [String: StyleDefinition]?
+    /// The equation's own Define Sizes (#436); nil: the sizes for new equations.
+    public var sizes: SizeDefinition?
+    /// The equation's own Define Spacing values, by dimension name (#436); nil: the spacing for
+    /// new equations.
+    public var spacing: [String: Double]?
 
     public init(root: Slot = Slot(), formatVersion: Int = Equation.currentFormatVersion) {
         self.formatVersion = formatVersion
@@ -287,13 +297,23 @@ public struct Equation: Equatable, Sendable {
 }
 
 extension Equation: Codable {
-    private enum CodingKeys: String, CodingKey { case formatVersion, root, inline }
+    private enum CodingKeys: String, CodingKey { case formatVersion, root, inline, styles, sizes, spacing }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         formatVersion = try c.decode(Int.self, forKey: .formatVersion)
         root = try c.decodeIfPresent(Slot.self, forKey: .root) ?? Slot()
         isInline = try c.decodeIfPresent(Bool.self, forKey: .inline) ?? true
+        // Bad style data drops the styles, not the equation.
+        if let st = try? c.decodeIfPresent([String: StyleDefinition].self, forKey: .styles),
+           st.count <= StyleDefinition.maxCount, st.allSatisfy({ $0.key.count <= 32 && $0.value.family.count <= 256 }) {
+            styles = st
+        }
+        if let sz = try? c.decodeIfPresent(SizeDefinition.self, forKey: .sizes), sz.isValid { sizes = sz }
+        if let sp = try? c.decodeIfPresent([String: Double].self, forKey: .spacing), sp.count <= 64,
+           sp.allSatisfy({ $0.key.count <= 32 && $0.value.isFinite && (0...10_000).contains($0.value) }) {
+            spacing = sp
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -301,6 +321,45 @@ extension Equation: Codable {
         try c.encode(formatVersion, forKey: .formatVersion)
         try c.encode(root, forKey: .root)
         if !isInline { try c.encode(false, forKey: .inline) }
+        if let styles { try c.encode(styles, forKey: .styles) }
+        if let sizes { try c.encode(sizes, forKey: .sizes) }
+        if let spacing { try c.encode(spacing, forKey: .spacing) }
+    }
+}
+
+/// An equation's own Define Sizes (#436): the Full size in points, the other sizes in percent
+/// of it by size name, and the Smaller / Larger step in points.
+public struct SizeDefinition: Hashable, Codable, Sendable {
+    public var full: Double
+    public var percent: [String: Double]
+    public var increment: Double
+
+    public init(full: Double, percent: [String: Double], increment: Double) {
+        self.full = full
+        self.percent = percent
+        self.increment = increment
+    }
+
+    /// Sizes a reader keeps; anything else drops the table.
+    public var isValid: Bool {
+        (1...1000).contains(full) && increment.isFinite && (0...100).contains(increment) && percent.count <= 32
+            && percent.allSatisfy { $0.key.count <= 32 && $0.value.isFinite && (1...1000).contains($0.value) }
+    }
+}
+
+/// One style's font in an equation's own style definitions (#429).
+public struct StyleDefinition: Hashable, Codable, Sendable {
+    public var family: String
+    public var bold: Bool
+    public var italic: Bool
+
+    /// More entries than this is not style data: dropped.
+    public static let maxCount = 32
+
+    public init(_ family: String, bold: Bool = false, italic: Bool = false) {
+        self.family = family
+        self.bold = bold
+        self.italic = italic
     }
 }
 

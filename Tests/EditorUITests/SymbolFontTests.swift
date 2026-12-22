@@ -44,7 +44,7 @@ private var everyInsertedChar: [Char] {
 /// #162: every symbol the palettes, bars and shortcuts insert is drawn with a font of the
 /// style table (Times, Symbol, Courier) or the math font, never a system fallback
 /// (Apple Symbols, Hiragino, Songti...), whose size and weight do not match.
-@Test func everyPaletteAndShortcutSymbolDrawsInAStyleFont() {
+@Test(.noVisibleWindows) func everyPaletteAndShortcutSymbolDrawsInAStyleFont() {
     let allowed = Set(FontTable.standard.specs.values.map(\.name)).union(["STIXTwoMath-Regular"])
     let engine = LinearLayout()
     var bad: [String] = []
@@ -71,7 +71,7 @@ private func scalars(_ p: Palette) -> [(Unicode.Scalar, Style?)] {
 
 /// #166: ⊆ ⊇ were set tight. Every relation of the palettes gets the relation space each side,
 /// every operator the binary space, and the brackets are fences.
-@Test func paletteRelationsAndOperatorsGetTheirSpacing() {
+@Test(.noVisibleWindows) func paletteRelationsAndOperatorsGetTheirSpacing() {
     let engine = LinearLayout()
     let rel = Spacing.standard.relation * 12 / 100, bin = Spacing.standard.binary * 12 / 100
     let brackets: Set<Unicode.Scalar> = ["⟨", "⟩", "⟦", "⟧"]

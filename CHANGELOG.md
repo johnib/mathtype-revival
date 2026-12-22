@@ -1,0 +1,80 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The version is set in one place: `Sources/MathCore/Version.swift`.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-22
+
+**Upgrade note:** this release is signed with a new certificate (SHA-1
+`55CA574DC094603EDECFA279965CA789D50E7574`). After the update, allow the app one more time in
+System Settings > Privacy & Security > Accessibility. Later releases keep this certificate, so
+they keep your permission.
+
+**Known gap:** Help > Report a Bug keeps your report on your Mac in this release. A later release
+sends the kept reports.
+
+### Added
+
+- Help: the user guide inside the app, Help > Report a Bug and Help > Copy Diagnostics.
+- A welcome window on the first open, and Launch at Login in the menu bar menu.
+- Messages when Pages is missing and when Cmd+E cannot be registered.
+- Anonymous usage and error reports, on by default. They never hold equations, documents, clipboard
+  data or keys. Turn them off in the notice after the setup, or in Preferences > Privacy.
+- A designed app icon.
+- The editor opens where the last one was.
+- Keyboard route to the toolbar (Cmd+F5 to Cmd+F9, Cmd+F10 then a number).
+- `mtr` ships inside the app (`Contents/MacOS/mtr`), and the cask puts it on the PATH.
+- `mtr --version`, `mtr help`, and `mtr <command> -h`.
+- `mtr` man page and bash and zsh completions, linked by the cask; reference in `docs/mtr.md`.
+- Release builds keep the dSYM of each shipped binary (`<App>-<version>.dSYM.zip`), and
+  `scripts/symbolicate.sh` reads crash and hang frames with it.
+- TeX language entry from the keyboard, and TeX paste.
+- Format > Color on characters and templates, and Format > Color > Edit Color Menu.
+- Align At = / . / Top / Center / Bottom, and matrix row alignment.
+- Matrix: equal column widths, equal row heights, and partition lines.
+- Nudge, Reset Nudge, Line Spacing, Fence Alignment, and Inline Equation.
+- Preferences: Customize Keyboard, Functions Recognized, Cut and Copy, Workspace
+  Preferences (ruler units, spaces color, toolbar size), preference files and recent files.
+- Define Styles Simple mode, and a Help button on the Define dialogs.
+- View > Show All and Show Nesting.
+
+### Changed
+
+- The app has its final bundle ID, `dev.barazany.mathtyperevival`. Settings from 0.1.0 go back to
+  their defaults one time.
+- `CFBundleVersion` is a build number that only goes up (the commit count), not the version.
+- `scripts/release.sh` stops when the tag does not agree with the version, writes `SHA256SUMS`,
+  and signs, notarizes and staples when a Developer ID is set.
+- The cask downloads the zip from the public GitHub release: an install needs no GitHub login
+  or token. `brew livecheck` finds new versions.
+- A `v*` tag starts the release workflow, which publishes the release and updates the tap.
+
+### Fixed
+
+- Right-to-left paragraphs (Hebrew): the equation sits on the baseline.
+- A PDF build error on close keeps the old picture in Pages.
+- When Pages has no insertion point in the text, the app says so and keeps the equation in the
+  editor. Before, the equation went in as a loose picture in the middle of the page.
+- A missing STIX Two Math font gives a message, not a crash.
+- The Debug menu is hidden in release builds.
+- Cmd+Y redoes, as in MathType 6. One Cmd+Z in a dialog field undoes only the last edit.
+- An equation keeps its own styles, sizes and spacing when you open it again, copy it or cut it.
+- A superscript after a big operator's operand, accent widths, pile parentheses, and colors in
+  LaTeX and MathML export.
+- Dialogs stay light in Dark Mode, and the status bar shows the style and size of the selection.
+- On a small screen, the Define dialogs keep clear of the editor's toolbar when there is room.
+- Cmd+E in Pages: the key hold, the open, the Update and Insert as Pages Equation are more
+  reliable when Pages is slow, loses the front, or is relaunched.
+- Status bar shows one Color area; alerts carry the app icon; dialog controls fit.
+
+## [0.1.0] - 2026-12-21
+
+First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
+
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/johnib/mathtype-revival/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/johnib/mathtype-revival/releases/tag/v0.1.0

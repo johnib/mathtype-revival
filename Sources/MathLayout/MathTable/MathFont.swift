@@ -20,7 +20,94 @@ public final class MathFont: @unchecked Sendable {
     public var scale: Double { size / Double(unitsPerEm) }
 
     public convenience init(size: Double) throws {
-        try self.init(url: URL(fileURLWithPath: Self.systemFontPath), size: size)
+        guard let url = Self.fontURL() else { throw MathTableError.fontNotFound(path: Self.systemFontPath) }
+        try self.init(url: url, size: size)
+    }
+
+    // MARK: Finding the font (#294)
+
+    /// Where to get STIX Two Math when it is missing.
+    public static let downloadURL = "https://github.com/stipub/stixfonts"
+
+    /// The places to look: the macOS copy, then a copy the user installed (found by its name).
+    static var candidates: [URL] {
+        var out = [URL(fileURLWithPath: systemFontPath)]
+        if let url = installedCopy(), !out.contains(url) { out.append(url) }
+        return out
+    }
+
+    /// A copy of STIX Two Math found by its name. The lookup is a synchronous call to the font
+    /// server (fontd). Tests replace it.
+    static var installedCopy: @Sendable () -> URL? {
+        get { lookupLock.withLock { installedCopyLookup } }
+        set { lookupLock.withLock { installedCopyLookup = newValue } }
+    }
+    private static let lookupLock = NSLock()
+    nonisolated(unsafe) private static var installedCopyLookup: @Sendable () -> URL? = {
+        let font = CTFontCreateWithName("STIXTwoMath-Regular" as CFString, 12, nil)
+        guard CTFontCopyPostScriptName(font) as String == "STIXTwoMath-Regular" else { return nil }
+        return CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL
+    }
+
+    /// The first candidate that loads with its MATH table, or nil.
+    static func firstLoadable(_ urls: [URL]) -> URL? {
+        urls.first { (try? MathFont(url: $0, size: 12)) != nil }
+    }
+
+    private static let urlLock = NSLock()
+    nonisolated(unsafe) private static var cachedURL: URL??
+
+    /// Forgets the found file, so the next `fontURL()` looks again (tests).
+    static func forgetFontURL() { urlLock.lock(); cachedURL = nil; urlLock.unlock() }
+
+    /// The STIX Two Math file the layout uses, or nil when there is none.
+    public static func fontURL() -> URL? {
+        if let c = urlLock.withLock({ cachedURL }) { return c }
+        // Looked for outside the lock (#381), so a font server call that does not come back holds
+        // up only this thread. The system file first: when it loads, no lookup by name (a
+        // synchronous call to fontd) is needed.
+        let system = URL(fileURLWithPath: systemFontPath)
+        let url = firstLoadable([system]) ?? firstLoadable(candidates)
+        return urlLock.withLock {
+            if let first = cachedURL { return first }
+            cachedURL = .some(url)
+            return url
+        }
+    }
+
+    /// The launch font check's result (#389).
+    public enum LaunchCheck: Equatable, Sendable {
+        case ok
+        /// STIX Two Math cannot be loaded: what to tell the user.
+        case problem(String)
+        /// No answer within the time limit (the font server did not answer, #381).
+        case timedOut
+    }
+
+    /// The launch font check (#389), off the main thread: loading the font file can ask the font
+    /// server (fontd) over a synchronous call, and one that does not come back (#381) froze the
+    /// launch. `done` runs on the main thread, once: with the check's result, or `.timedOut`
+    /// after `timeLimit` seconds (a late result is then dropped).
+    @MainActor public static func checkAtLaunch(timeLimit: Double = 3,
+                                     check: @escaping @Sendable () -> String? = { problem() },
+                                     done: @escaping @MainActor (LaunchCheck) -> Void) {
+        let once = LaunchCheckOnce(done)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = check().map(LaunchCheck.problem) ?? .ok
+            DispatchQueue.main.async { MainActor.assumeIsolated { once.finish(result) } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeLimit) {
+            MainActor.assumeIsolated { once.finish(.timedOut) }
+        }
+    }
+
+    /// What to tell the user when STIX Two Math cannot be loaded from any of `urls`; nil when
+    /// it can. The layout needs it for every template, so the app stops with this message.
+    public static func problem(at urls: [URL]? = nil) -> String? {
+        let found = urls.map(firstLoadable) ?? fontURL()
+        guard found == nil else { return nil }
+        return "The STIX Two Math font is missing. It comes with macOS (\(systemFontPath)); "
+            + "if it was removed, install it again from \(downloadURL) and open the app again."
     }
 
     public init(url: URL, size: Double) throws {
@@ -57,8 +144,6 @@ public final class MathFont: @unchecked Sendable {
         table.topAccentAttachment[glyph].map { Double($0) * scale }
     }
 
-    public func isExtendedShape(_ glyph: CGGlyph) -> Bool { table.extendedShapes.contains(glyph) }
-
     public enum Corner: Sendable { case topRight, topLeft, bottomRight, bottomLeft }
 
     /// Math kern at a corner and height (points above the baseline).
@@ -86,6 +171,34 @@ public final class MathFont: @unchecked Sendable {
     /// assembly of parts, else the largest variant.
     public func horizontalVariant(for glyph: CGGlyph, minWidth: Double) -> GlyphConstruction {
         construction(table.horizontalConstructions[glyph], glyph: glyph, min: minWidth, orientation: .horizontal)
+    }
+
+    /// An accent over a base `baseWidth` wide (#422). A fixed-size accent (hat, tilde, arc) is the
+    /// size variant whose width is closest to the base's (a tie goes to the smaller one), so a
+    /// template accent looks as wide as its slot, not the next size, about twice as wide (and
+    /// the largest variant over a base wider than all of them). An accent with an assembly (the
+    /// arrows, braces, brackets) is stretched to the base's width, as TeX's `\overrightarrow` and
+    /// MathType's arrow templates are, when the base is wider than its smallest variant and the
+    /// assembly can be that short; otherwise it is the variant closest to the base's width too.
+    public func horizontalAccentVariant(for glyph: CGGlyph, baseWidth: Double) -> GlyphConstruction {
+        guard let c = table.horizontalConstructions[glyph], let smallest = c.variants.first else {
+            return horizontalVariant(for: glyph, minWidth: baseWidth)
+        }
+        let targetUnits = baseWidth / scale
+        if let a = c.assembly, targetUnits > Double(smallest.advance),
+           let r = AssemblyLayout.layout(a, minConnectorOverlap: table.minConnectorOverlap, target: targetUnits),
+           r.size <= targetUnits + 0.5 {
+            return GlyphConstruction(
+                orientation: .horizontal,
+                glyphs: zip(r.parts, r.offsets).map { .init(glyph: $0.glyph, offset: $1 * scale) },
+                size: r.size * scale, isAssembly: true, italicsCorrection: Double(a.italicsCorrection) * scale,
+                overlaps: r.overlaps.map { $0 * scale }, extenderRepeats: r.repeats)
+        }
+        // The variant closest to the base's width; a tie goes to the smaller one.
+        let v = c.variants.min { abs(Double($0.advance) - targetUnits) < abs(Double($1.advance) - targetUnits) } ?? smallest
+        return GlyphConstruction(orientation: .horizontal, glyphs: [.init(glyph: v.glyph, offset: 0)],
+                                 size: Double(v.advance) * scale, isAssembly: false, italicsCorrection: 0,
+                                 overlaps: [], extenderRepeats: 0)
     }
 
     private func construction(_ c: MathGlyphConstruction?, glyph: CGGlyph, min target: Double,
@@ -164,13 +277,27 @@ private final class TableCache: @unchecked Sendable {
     private var tables: [String: MathTable] = [:]
 
     func table(for path: String, font: CTFont) throws -> MathTable {
-        lock.lock()
-        defer { lock.unlock() }
-        if let t = tables[path] { return t }
+        if let t = lock.withLock({ tables[path] }) { return t }
+        // Read and parsed outside the lock (#381): CoreText may ask the font server.
         let tag = CTFontTableTag(0x4D41_5448) // 'MATH'
         guard let data = CTFontCopyTable(font, tag, []) as Data? else { throw MathTableError.noMathTable }
         let t = try MathTable(data: [UInt8](data))
-        tables[path] = t
-        return t
+        return lock.withLock {
+            if let first = tables[path] { return first }
+            tables[path] = t
+            return t
+        }
+    }
+}
+
+/// Calls the launch check's `done` the first time only (#389). Used on the main thread.
+@MainActor
+private final class LaunchCheckOnce: Sendable {
+    private var done: ((MathFont.LaunchCheck) -> Void)?
+    init(_ done: @escaping @MainActor (MathFont.LaunchCheck) -> Void) { self.done = done }
+    func finish(_ result: MathFont.LaunchCheck) {
+        guard let done else { return }
+        self.done = nil
+        done(result)
     }
 }

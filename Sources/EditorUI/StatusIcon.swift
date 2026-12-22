@@ -14,7 +14,13 @@ public enum StatusIcon {
         return image
     }
 
-    /// Dock and About icon: the glyph on a white rounded tile.
+    /// The app's icon for the Dock and alerts: the bundle's AppIcon.icns, made from the designed
+    /// master (#374), else (a build without it, tests) the drawing below.
+    public static func bundleAppIcon(in bundle: Bundle = .main) -> NSImage {
+        bundle.image(forResource: "AppIcon") ?? appIcon()
+    }
+
+    /// The fallback app icon, drawn in code (#279): the glyph on a white rounded tile.
     public static func appIcon(pointSize: CGFloat = 512) -> NSImage {
         let image = NSImage(size: NSSize(width: pointSize, height: pointSize), flipped: false) { rect in
             let tile = rect.insetBy(dx: rect.width * 0.1, dy: rect.width * 0.1)

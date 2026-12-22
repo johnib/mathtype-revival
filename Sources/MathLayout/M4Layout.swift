@@ -186,7 +186,7 @@ extension LinearLayout {
         let mf = mathFont(slotSize)
         let g = mf.glyph(for: Character(kind.scalar)) ?? 0
         let ink0 = content.ink.isNull ? CGRect(x: 0, y: 0, width: content.width, height: 0) : content.ink
-        let cons = mf.horizontalVariant(for: g, minWidth: Double(ink0.width))
+        let cons = mf.horizontalAccentVariant(for: g, baseWidth: content.width)
         let b = mf.bounds(of: cons)
         let w = max(content.width, Double(b.width))
         content.translate(dx: (w - content.width) / 2, dy: 0)

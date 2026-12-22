@@ -10,9 +10,7 @@ public protocol NativeEquationInserter: AnyObject {
 
 extension PagesHost: NativeEquationInserter {
     public func insertNative(_ equation: Equation) async throws {
-        var dialog = PagesEquationDialog()
-        dialog.log = log
-        try await insertNativeEquation(equation, dialog: dialog)
+        try await insertNativeEquation(equation, dialog: PagesEquationDialog())
     }
 }
 

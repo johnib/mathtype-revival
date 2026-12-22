@@ -132,6 +132,9 @@ public enum MainMenu {
         let prefs = NSMenu()
         for (title, action) in equationPreferencesItems { prefs.addItem(withTitle: title, action: action, keyEquivalent: "") }
         m.addItem(submenuItem(prefs, title: equationPreferencesTitle))
+        // Telemetry consent (#316): answered by the app delegate.
+        m.addItem(.separator())
+        m.addItem(withTitle: PrivacyLinks.privacyTitle, action: #selector(PrivacyMenuTarget.showPrivacySettings(_:)), keyEquivalent: "")
         // Up to 4 recent preference files, filled when the menu opens (#234).
         m.delegate = recentPreferences
         return m
@@ -140,8 +143,13 @@ public enum MainMenu {
     private static func editMenu() -> NSMenu {
         let m = NSMenu()
         m.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = m.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
-        redo.keyEquivalentModifierMask = [.command, .shift]
+        // Redo is Cmd+Y, as in MathType 6 (docs/reference/mathtype6-mac-ui.md, Edit menu, #423);
+        // Shift+Cmd+Z, the Mac's usual Redo key, stays as a hidden second item.
+        m.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "y")
+        let redoMac = m.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redoMac.keyEquivalentModifierMask = [.command, .shift]
+        redoMac.isHidden = true
+        redoMac.allowsKeyEquivalentWhenHidden = true
         m.addItem(.separator())
         m.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         m.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -213,9 +221,15 @@ public enum MainMenu {
         return m
     }
 
+    /// Help (#282, #328): the user guide, the bug form, Copy Diagnostics. The app sets the
+    /// target (`SupportActions`).
     private static func helpMenu(appName: String) -> NSMenu {
         let m = NSMenu()
-        m.addItem(withTitle: "\(appName) Help", action: nil, keyEquivalent: "")
+        m.addItem(withTitle: "\(appName) Help", action: #selector(SupportActions.openHelp(_:)), keyEquivalent: "")
+        m.addItem(withTitle: SupportActions.reportBugTitle, action: #selector(SupportActions.reportBugFromMenu(_:)),
+                  keyEquivalent: "")
+        m.addItem(withTitle: SupportActions.copyDiagnosticsTitle,
+                  action: #selector(SupportActions.copyDiagnosticsFromMenu(_:)), keyEquivalent: "")
         return m
     }
 }

@@ -49,7 +49,7 @@ extension EquationView {
     @objc public func cut(_ sender: Any?) {
         var s = state
         guard let items = s.cutSelection() else { NSSound.beep(); return }
-        let cutEquation = Equation(root: Slot(items: items))
+        let cutEquation = withDefinitions(Equation(root: Slot(items: items)))
         guard let pdf = try? PDFWriter.make(cutEquation, layout: layoutEngine) else {
             NSSound.beep()
             return

@@ -48,7 +48,7 @@ extension NativeInsertFlowTests {
     defer { pb.releaseGlobally() }
     let shown = NoVisibleWindows.presenter.shown.filter { $0 === c.window }.count
     let before = c.equationView.state.equation
-    let fake = FakeInserter(failingWith: PagesBridgeError.axElementNotFound("Insert > Equation dialog"))
+    let fake = FakeInserter(failingWith: PagesBridgeError.axElementNotFound(.insertEquationDialog))
     fake.editor = c
     await #expect(throws: PagesBridgeError.self) { try await NativeInsertFlow.run(c, inserter: fake) }
     #expect(c.equationView.state.equation == before)

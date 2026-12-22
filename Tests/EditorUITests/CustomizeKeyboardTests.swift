@@ -14,7 +14,7 @@ private func fresh(_ name: String = #function) -> EditorSettings {
 private let cmdOptF = [KeyStroke.code(KeyCodes.letters["f"]!, [.command, .option])]
 private let cmdF = KeyStroke.letter("f", .command)
 
-@Test(.ownDefaults) func customizationAddsRemovesAndOverridesBindings() throws {
+@Test(.noVisibleWindows, .ownDefaults) func customizationAddsRemovesAndOverridesBindings() throws {
     var k = KeyCustomization()
     k.assign(cmdOptF, to: .squareRoot)
     var t = KeyBindingTable.standard.customized(with: k)
@@ -40,7 +40,7 @@ private let cmdF = KeyStroke.letter("f", .command)
 }
 
 @MainActor
-@Test(.ownDefaults) func everyBoundCommandHasACategoryAndAName() {
+@Test(.noVisibleWindows, .ownDefaults) func everyBoundCommandHasACategoryAndAName() {
     let entries = KeyboardCommands.all
     #expect(Set(entries.map(\.command)) == Set(KeyBindingTable.standard.bindings.map(\.command)))
     #expect(entries.allSatisfy { !$0.name.isEmpty && !$0.category.isEmpty })
@@ -48,7 +48,7 @@ private let cmdF = KeyStroke.letter("f", .command)
 }
 
 @MainActor
-@Test(.ownDefaults) func customizeKeyboardDialogAssignsAndTheEditorUsesIt() throws {
+@Test(.noVisibleWindows, .ownDefaults) func customizeKeyboardDialogAssignsAndTheEditorUsesIt() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let d = CustomizeKeyboardDialog(settings: settings)

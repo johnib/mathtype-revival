@@ -4,7 +4,8 @@ import MathCore
 /// The status bar text: Style and Size at the insertion point, and the zoom.
 public enum StatusText {
     /// Style of the character left of the insertion point ("Math" at the start of a
-    /// slot), or the style the Style menu set for the next characters. Size: the
+    /// slot), or the style the Style menu set for the next characters. With a selection, those
+    /// of its first item (#428). Size: the
     /// size name and its points, as MathType shows it ("Size: Full = 12", #43).
     public static func make(state: EditorState, zoom: CGFloat, sizes: SizeTable = SizeTable(),
                             pendingPrefix: String? = nil, functions: [String] = AutoStyle.functionNames,
@@ -17,10 +18,13 @@ public enum StatusText {
     static func text(state: EditorState, zoom: CGFloat, sizes: SizeTable, pendingPrefix: String?,
                      colorNames: [MenuColor]?) -> String {
         let slot = state.currentSlot
-        let i = state.cursor.index
+        // With a selection, its first item stands where the item left of the insertion point does.
+        let selection = state.selection
+        let i = selection.map { $0.lowerBound + 1 } ?? state.cursor.index
         let left = i == 0 ? nil : slot.items[i - 1].char
+        let override = selection == nil ? state.typingOverride : nil
         let style: String
-        if let o = state.typingOverride {
+        if let o = override {
             style = o.style.displayName
         } else if let left, left.font != nil {
             style = left.styleChoice.displayName
@@ -28,7 +32,7 @@ public enum StatusText {
             // Left of a template, or at the start of a slot: the Math style.
             style = left == nil ? Style.mathDisplayName : slot.resolved()[i - 1].style.displayName
         }
-        let a = state.typingOverride ?? TypingAttributes(size: left?.sizeChoice, sizeSteps: left?.sizeSteps ?? 0)
+        let a = override ?? TypingAttributes(size: left?.sizeChoice, sizeSteps: left?.sizeSteps ?? 0)
         var probe = Char("x", sizeSteps: a.sizeSteps)
         let name: String
         switch a.size ?? .role(slot.size) {
@@ -46,9 +50,10 @@ public enum StatusText {
     /// The Color area's swatch; the window draws it in the color.
     public static let swatch = "■"
 
-    /// Points with at most one decimal: 12, 6.96 -> 7, 10.5.
-    static func format(_ points: Double) -> String {
+    /// Points with at most one decimal, in the user's number format (#297): 12, 6.96 -> 7, 10.5
+    /// (10,5 in German).
+    static func format(_ points: Double, locale: Locale = .current) -> String {
         let r = (points * 10).rounded() / 10
-        return r == r.rounded() ? String(Int(r)) : String(format: "%.1f", r)
+        return r.formatted(.number.locale(locale).precision(.fractionLength(0...1)).grouping(.never))
     }
 }

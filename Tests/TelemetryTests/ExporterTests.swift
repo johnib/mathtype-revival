@@ -1,0 +1,345 @@
+import Diagnostics
+import Foundation
+import Testing
+@testable import Telemetry
+
+// The exporter's tests (#315). No request leaves the process: the session's only protocol is
+// `Stub`, and the endpoint is http://127.0.0.1:9 (discard), so even a stub that did not
+// answer could reach only this Mac. Each test has its own path prefix in that endpoint.
+
+/// Answers the exporter's requests in process. One handler per test, by the URL's first
+/// path component.
+final class Stub: URLProtocol, @unchecked Sendable {
+    struct Seen: Sendable { let url: URL; let headers: [String: String]; let body: Data; let onMain: Bool }
+    final class Test: @unchecked Sendable {
+        let lock = NSLock()
+        var statuses: [(Int, [String: String])] = []
+        var seen: [Seen] = []
+        /// Runs for each request before its answer (off the main thread; it may wait).
+        var onRequest: (@Sendable (URL) -> Void)?
+        /// The answer for the next request: the first status queued, else the last one.
+        func next() -> (Int, [String: String]) {
+            lock.withLock { statuses.count > 1 ? statuses.removeFirst() : (statuses.first ?? (200, [:])) }
+        }
+        func answer(_ codes: Int..., headers: [String: String] = [:]) { lock.withLock { statuses = codes.map { ($0, headers) } } }
+        var requests: [Seen] { lock.withLock { seen } }
+    }
+    nonisolated(unsafe) static var tests: [String: Test] = [:]
+    static let lock = NSLock()
+
+    static func register() -> (String, Test) {
+        let id = UUID().uuidString
+        let t = Test()
+        lock.withLock { tests[id] = t }
+        return (id, t)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let id = url.pathComponents.dropFirst().first ?? ""
+        guard let t = Self.lock.withLock({ Self.tests[id] }), url.host == "127.0.0.1" else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        var body = request.httpBody ?? Data()
+        if body.isEmpty, let s = request.httpBodyStream {
+            s.open()
+            var buf = [UInt8](repeating: 0, count: 65_536)
+            while s.hasBytesAvailable { let n = s.read(&buf, maxLength: buf.count); if n <= 0 { break }; body.append(buf, count: n) }
+            s.close()
+        }
+        t.lock.withLock { t.seen.append(Seen(url: url, headers: request.allHTTPHeaderFields ?? [:], body: body, onMain: Thread.isMainThread)) }
+        t.lock.withLock { t.onRequest }?(url)
+        let (status, headers) = t.next()
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data())
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+/// A clock the test moves.
+final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    // Now: the queue file's age is read from its real modification time.
+    private var t = Date()
+    var now: Date { lock.withLock { t } }
+    func advance(_ s: TimeInterval) { lock.withLock { t += s } }
+}
+
+private struct Rig {
+    let id: String
+    let stub: Stub.Test
+    let clock = TestClock()
+    let folder: URL
+    let defaults: UserDefaults
+    let defaultsDir: URL
+    var config: TelemetryConfig {
+        TelemetryConfig(info: ["MTRHoneycombIngestKey": "secret-key-123"],
+                        env: ["OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9/\(id)",
+                              "OTEL_EXPORTER_OTLP_HEADERS": "x-honeycomb-team=secret-key-123"])
+    }
+
+    init() {
+        (id, stub) = Stub.register()
+        folder = FileManager.default.temporaryDirectory.appending(path: "mtr-export-\(UUID().uuidString)")
+        defaultsDir = FileManager.default.temporaryDirectory.appending(path: "MTRTests.\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: defaultsDir, withIntermediateDirectories: true)
+        defaults = UserDefaults(suiteName: defaultsDir.appending(path: "settings").path)!
+    }
+
+    func exporter(version: String = "1.0.0") -> OTLPExporter {
+        let clock = clock
+        nonisolated(unsafe) let d = defaults
+        return OTLPExporter(config: config, resource: [("service.name", "mathtype-revival")], version: version,
+                            folder: folder, session: OTLPExporter.makeSession(protocols: [Stub.self]),
+                            defaults: d, now: { clock.now }, jitter: { 1.0 })
+    }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: folder)
+        UserDefaults().removePersistentDomain(forName: defaultsDir.appending(path: "settings").path)
+        try? FileManager.default.removeItem(at: defaultsDir)
+    }
+}
+
+private func event(_ n: Int, _ e: TelemetryEvent = .exportCopied) -> ExportItem {
+    ExportItem(event: TelemetryRecord(event: e, attributes: [.count: .int(n)], time: Date(timeIntervalSince1970: 1_800_000_000)))
+}
+
+private func names(in body: Data) -> [String] {
+    (try? JSONSerialization.jsonObject(with: body) as? [String: Any]).flatMap {
+        (($0["resourceLogs"] as? [[String: Any]])?.first?["scopeLogs"] as? [[String: Any]])?.first?["logRecords"] as? [[String: Any]]
+    }?.compactMap { $0["eventName"] as? String } ?? []
+}
+
+/// A queue file older than 7 days is not sent: it is deleted at the start.
+@Test func aQueueOlderThanSevenDaysIsDeleted() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503)
+    let a = rig.exporter()
+    await a.add([event(1)])
+    rig.clock.advance(8 * 86_400)
+    let b = rig.exporter()
+    await b.load()
+    #expect(await b.buffer.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: await b.queueURL.path))
+}
+
+/// Queued events survive a restart: a new exporter on the same folder sends them.
+@Test func queuedEventsSurviveARestart() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503)
+    do {
+        let a = rig.exporter()
+        await a.add([event(1, .appLaunch), event(2, .hotkeyRegisterFailed), event(3, .exportCopied)])
+        #expect(await a.flush() == .retryLater)
+    }
+    rig.stub.answer(200)
+    let b = rig.exporter()
+    await b.load()
+    #expect(await b.buffer.count == 3)
+    #expect(await b.flush() == .sent)
+    #expect(await b.buffer.isEmpty)
+    let last = rig.stub.requests.last
+    #expect(last?.url.path.hasSuffix("/v1/logs") == true)
+    #expect(names(in: last?.body ?? Data()) == ["mtr.app.launch", "mtr.hotkey.register_failed", "mtr.export.copied"])
+    // Sent: the queue on disk is empty, a third start has nothing to send.
+    let c = rig.exporter()
+    await c.load()
+    #expect(await c.buffer.isEmpty)
+}
+
+/// At 500 the oldest go, and the next send says how many.
+@Test func theCapDropsTheOldestAndCountsThem() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503) // nothing goes out while they pile up
+    let x = rig.exporter()
+    for i in 0..<600 { await x.add([event(i)]) }
+    #expect(await x.buffer.count == 500)
+    #expect(await x.dropped == 100)
+    #expect(await x.buffer.first?.attributes["mtr.count"] == .int(100), "the oldest 100 went")
+    rig.clock.advance(86_400)
+    rig.stub.answer(200)
+    #expect(await x.flush() == .sent)
+    #expect(await x.dropped == 0)
+    let body = try #require(rig.stub.requests.last?.body)
+    #expect(names(in: body).last == "mtr.telemetry.dropped")
+    #expect(String(decoding: body, as: UTF8.self).contains(#"{"key":"mtr.count","value":{"intValue":"100"}}"#))
+}
+
+/// A 503 waits, then longer; a 429 waits as long as Retry-After says; a 400 drops the batch.
+@Test func aServerErrorRetriesLaterAndABadRequestDropsTheBatch() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503)
+    let x = rig.exporter()
+    await x.add([event(1)])
+    let t0 = rig.clock.now
+    #expect(await x.flush() == .retryLater)
+    #expect(await x.nextAttempt == t0.addingTimeInterval(60))
+    #expect(await x.flush() == .skipped, "not before its time")
+    #expect(rig.stub.requests.count == 1)
+    rig.clock.advance(61)
+    #expect(await x.flush() == .retryLater)
+    #expect(await x.nextAttempt == rig.clock.now.addingTimeInterval(120), "twice as long")
+    rig.clock.advance(121)
+    rig.stub.answer(429, headers: ["Retry-After": "900"])
+    #expect(await x.flush() == .retryLater)
+    #expect(await x.nextAttempt == rig.clock.now.addingTimeInterval(900))
+    rig.clock.advance(901)
+    rig.stub.answer(400)
+    #expect(await x.flush() == .dropped)
+    #expect(await x.buffer.isEmpty)
+    #expect(rig.stub.requests.count == 4)
+}
+
+/// The backoff stops growing at 6 h.
+@Test func theBackoffStopsAtSixHours() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(500)
+    let x = rig.exporter()
+    await x.add([event(1)])
+    for _ in 0..<12 {
+        _ = await x.flush()
+        rig.clock.advance(7 * 3_600)
+    }
+    rig.clock.advance(-7 * 3_600)
+    #expect(await x.nextAttempt == rig.clock.now.addingTimeInterval(6 * 3_600))
+}
+
+/// A 401 (the key was deleted) stops all sends and clears the queue, until the app version
+/// changes.
+@Test func aRevokedKeyStopsSendingUntilTheVersionChanges() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(401)
+    let x = rig.exporter()
+    await x.add([event(1), event(2)])
+    #expect(await x.flush() == .stopped)
+    #expect(await x.stopped)
+    #expect(await x.buffer.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: await x.queueURL.path))
+    await x.add([event(3)])
+    #expect(await x.buffer.isEmpty, "nothing is kept while stopped")
+    let again = rig.exporter()
+    #expect(await again.flush() == .stopped, "same version: still stopped")
+    #expect(rig.stub.requests.count == 1)
+    rig.stub.answer(200)
+    let next = rig.exporter(version: "1.1.0")
+    #expect(await !next.stopped, "a new version tries again")
+    await next.add([event(4)])
+    #expect(await next.flush() == .sent)
+}
+
+/// The requests: POST JSON to /v1/traces and /v1/logs, only to 127.0.0.1 here, with the key
+/// header; the key never appears in a log line, and redaction hides it.
+@Test func requestsGoToTheTwoPathsAndTheKeyIsNeverLogged() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(200)
+    let x = rig.exporter()
+    let lines = LockedLines()
+    await Diag.$observer.withValue({ _, _, line in lines.append(line) }) {
+        await x.add([event(1), ExportItem(span: try! spanRecord())])
+        _ = await x.flush()
+    }
+    let reqs = rig.stub.requests
+    #expect(Set(reqs.map { $0.url.lastPathComponent }) == ["traces", "logs"])
+    #expect(reqs.allSatisfy { $0.url.host == "127.0.0.1" })
+    #expect(reqs.allSatisfy { $0.headers["Content-Type"] == "application/json" && $0.headers["x-honeycomb-team"] == "secret-key-123" })
+    #expect(!lines.all.contains { $0.contains("secret-key-123") })
+    #expect(OTLPExporter.redacted(["x-honeycomb-team": "secret-key-123", "Content-Type": "application/json"])
+            == ["x-honeycomb-team": "<redacted>", "Content-Type": "application/json"])
+}
+
+/// No exporter work runs on the main thread, also when called from the main actor.
+@MainActor
+@Test func noExporterWorkRunsOnTheMainThread() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(200)
+    let x = rig.exporter()
+    let flags = LockedLines()
+    await x.setOnWork { flags.append($0 ? "main" : "other") }
+    MainActor.assertIsolated() // called from the main thread
+    await x.load()
+    await x.add([event(1)])
+    _ = await x.flush()
+    #expect(!flags.all.isEmpty && !flags.all.contains("main"))
+    #expect(!rig.stub.requests.contains { $0.onMain })
+}
+
+/// One trace batch and one log batch, as the OTLP/HTTP JSON bodies: frozen in Fixtures/.
+@Test func theBodiesMatchTheGoldenFixtures() throws {
+    var span = ExportItem(span: try spanRecord())
+    span.traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+    span.spanID = "00f067aa0ba902b7"
+    span.parentID = nil
+    span.start = 1_800_000_000_000_000_000
+    span.end = 1_800_000_000_250_000_000
+    let log = ExportItem(event: TelemetryRecord(event: .error, attributes: [
+        .errorCode: .token(DiagCode.noCopyAnswer), .errorNumber: .int(302), .errorUserFixable: .bool(false),
+        .updateFromVersion: .version(AppVersion(major: 1, minor: 2, patch: 0)),
+    ], time: Date(timeIntervalSince1970: 1_800_000_000)))
+    let resource = OTLP.resource([("service.name", "mathtype-revival"), ("service.version", "1.0.0")])
+    let scope = OTLP.Scope(name: "mtr", version: "1.0.0")
+    let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
+    for (file, data) in [("traces.json", try OTLP.traces([span, log], resource: resource, scope: scope)),
+                         ("logs.json", try OTLP.logs([span, log], resource: resource, scope: scope))] {
+        let url = fixtures.appending(path: file)
+        if ProcessInfo.processInfo.environment["MTR_UPDATE_FIXTURES"] == "1" { try data.write(to: url) }
+        let golden = try Data(contentsOf: url)
+        #expect(String(decoding: data, as: UTF8.self) == String(decoding: golden, as: UTF8.self), "\(file)")
+    }
+}
+
+/// A span of 250 ms that ended with no copy answer.
+private func spanRecord() throws -> SpanRecord {
+    let sink = Capture()
+    Flow.$sinkOverride.withValue(sink) { Flow.begin(.commit).end(outcome: .nothingInserted, error: .noCopyAnswer) }
+    return try #require(sink.spans.first)
+}
+
+private final class Capture: FlowSink, @unchecked Sendable {
+    private let lock = NSLock()
+    private var s: [SpanRecord] = []
+    func record(_ span: SpanRecord) { lock.withLock { s.append(span) } }
+    var spans: [SpanRecord] { lock.withLock { s } }
+}
+
+final class LockedLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var l: [String] = []
+    func append(_ s: String) { lock.withLock { l.append(s) } }
+    var all: [String] { lock.withLock { l } }
+}
+
+/// #319: a span's attributes go out with it, next to its outcome and error code.
+@Test func aSpansAttributesGoOutWithIt() throws {
+    let sink = Capture()
+    Flow.$sinkOverride.withValue(sink) {
+        let open = Flow.begin(.open)
+        open.setOpen(source: .hotKey, appActive: true)
+        open.set(.openMode, .token(OpenMode.editAgain))
+        open.setPages(version: AppVersion("16.0"), variant: .creatorStudio)
+        open.endOpen(keysReplayed: 2)
+    }
+    let item = ExportItem(span: try #require(sink.spans.first))
+    #expect(item.attributes["mtr.open.source"] == .string("hot_key"))
+    #expect(item.attributes["mtr.open.mode"] == .string("edit_again"))
+    #expect(item.attributes["mtr.app.active"] == .bool(true))
+    #expect(item.attributes["mtr.pages.version"] == .string("16.0.0"))
+    #expect(item.attributes["mtr.pages.variant"] == .string("creator_studio"))
+    #expect(item.attributes["mtr.open.keys_replayed"] == .int(2))
+    #expect(item.attributes["mtr.outcome"] == .string("ok"))
+}

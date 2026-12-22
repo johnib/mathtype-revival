@@ -1,4 +1,5 @@
 import AppKit
+import Diagnostics
 import MathCore
 import MathLayout
 import MathExport
@@ -38,6 +39,13 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The running commit, or the last queued one (tests and the app wait on it).
     public private(set) var commitTask: Task<Void, Never>?
     private var commitGeneration = 0
+    /// The ruler follows the equation area's scroll (`installPalettes`). Removed with the
+    /// controller, not on close: a failed commit opens the same window again (#458).
+    var scrollObserver: NSObjectProtocol?
+
+    isolated deinit {
+        if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+    }
 
     /// "Equation in <document>" when the host names a document, else "Equation" (#41).
     public static func title(document: String?) -> String {
@@ -105,8 +113,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         super.init(window: window)
 
         equationView.onChange = { [weak self] _ in self?.updateStatus() }
+        equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
+        equationView.onUndo = { [weak self] in self?.usage.undo() }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
+        equationView.withDefinitions = { [weak self] in self?.withDefinitions($0) ?? $0 }
         equationView.onCopy = { [weak self] pdf, equation in
             guard let self else { return }
             let pasteboard = self.host.copyPasteboard
@@ -118,7 +129,15 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             }
         }
         equationView.pasteboard = host.copyPasteboard
-        if let eq = host.load() { equationView.load(eq) }
+        if let eq = host.load() {
+            // Its own style, size and spacing definitions (#429, #436), before the layout.
+            if eq.styles != nil || eq.sizes != nil || eq.spacing != nil {
+                if let own = eq.styles { settings.applyEquationStyles(own) }
+                settings.applyEquationSizes(eq.sizes, spacing: eq.spacing)
+                equationView.layoutEngine = settings.layout
+            }
+            equationView.load(eq)
+        }
         // Edit Color Menu > Set as default: a new equation types in that color (#234).
         if equationView.state.equation.root.items.isEmpty, let c = settings.defaultEquationColor { equationView.applyColor(c) }
         settings.onChange = { [weak self] in
@@ -133,8 +152,39 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         updateStatus()
         installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
         window.center()
+        restorePosition()
+        tracksPosition = true
         bindMenuTargets()
     }
+
+    // MARK: Window position (#430)
+
+    /// The top-left corner of the last editor window, as `NSStringFromPoint`.
+    static let positionKey = "MTREditorWindowTopLeft"
+    /// The screens' visible frames (tests replace it).
+    nonisolated(unsafe) static var visibleFrames: () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) }
+
+    /// Opens where the last editor was (its top-left corner; the size follows the toolbar), if
+    /// that place is on a screen now: its title bar must be reachable. Else it stays centered.
+    func restorePosition() {
+        guard let window, let s = settings.defaults.string(forKey: Self.positionKey) else { return }
+        let topLeft = NSPointFromString(s)
+        // The middle of the title bar, 10 pt below the top edge.
+        let grip = NSPoint(x: topLeft.x + min(window.frame.width / 2, 100), y: topLeft.y - 10)
+        guard Self.visibleFrames().contains(where: { $0.contains(grip) }) else { return }
+        window.setFrameTopLeftPoint(topLeft)
+    }
+
+    /// Off while the window is placed at open: its own centering must not be kept.
+    private var tracksPosition = false
+
+    /// Keeps the window's top-left corner for the next open.
+    func savePosition() {
+        guard tracksPosition, let frame = window?.frame else { return }
+        settings.defaults.set(NSStringFromPoint(NSPoint(x: frame.minX, y: frame.maxY)), forKey: Self.positionKey)
+    }
+
+    public func windowDidMove(_ notification: Notification) { savePosition() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -155,7 +205,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// False for a close by `closeWithoutCommit`.
     private var commitsOnClose = true
 
+    /// This window's feature use, as counts (#322): reported when it closes.
+    public private(set) var usage = EditorUsage()
+
     public override func showWindow(_ sender: Any?) {
+        if !isOpen { usage = EditorUsage() } // a new open, not a parked editor coming back
         isOpen = true
         isParked = false
         commitsOnClose = true
@@ -226,18 +280,39 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     /// Who does a view action: what the responder chain finds (a text field in an open dialog
-    /// keeps Cmd+C and Cmd+Z), else the equation view when no window of ours is key.
-    private func routeTarget(_ action: Selector, from sender: Any?) -> AnyObject {
+    /// keeps Cmd+C and Cmd+Z), else the equation view when no window of ours is key. While a
+    /// modal dialog is up, only its own responder chain, never the equation (#265); nil: none.
+    private func routeTarget(_ action: Selector, from sender: Any?) -> AnyObject? {
+        if let modal = NSApp?.modalWindow {
+            var r: NSResponder? = modal.firstResponder
+            while let responder = r {
+                if responder.responds(to: action) { return responder }
+                r = responder.nextResponder
+            }
+            return modal.responds(to: action) ? modal : nil
+        }
         if let t = NSApp?.target(forAction: action, to: nil, from: sender) as AnyObject?, t !== self { return t }
         return equationView
     }
 
     private func route(_ action: Selector, _ sender: Any?) {
-        NSApp?.sendAction(action, to: routeTarget(action, from: sender), from: sender)
+        guard let target = routeTarget(action, from: sender) else { NSSound.beep(); return }
+        // In a modal session the app does not send to the dialog's field editor (tested): ask it.
+        if NSApp?.modalWindow != nil, let r = target as? NSResponder {
+            if !r.tryToPerform(action, with: sender) { NSSound.beep() }
+            return
+        }
+        NSApp?.sendAction(action, to: target, from: sender)
     }
 
+    /// The main menu's items have this controller as their target (#57). AppKit turns such items
+    /// off while a modal dialog runs unless the target works when modal, so Cmd+A, Cmd+C… did
+    /// not reach a dialog's text field (#265). `validateMenuItem` keeps every item that the
+    /// dialog cannot take off.
+    @objc public var worksWhenModal: Bool { true }
+
     private func validateRouted(_ item: NSMenuItem, action: Selector) -> Bool {
-        let t = routeTarget(action, from: item)
+        guard let t = routeTarget(action, from: item) else { return false }
         if let v = t as? NSMenuItemValidation { return v.validateMenuItem(item) }
         if let v = t as? NSUserInterfaceValidations { return v.validateUserInterfaceItem(item) }
         return true
@@ -315,7 +390,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     /// View > Zoom > 100%, 200%, 400%, 800% (the item tag is the percent).
-    @objc public func setZoomFromMenu(_ sender: NSMenuItem) { setZoom(CGFloat(sender.tag) / 100) }
+    @objc public func setZoomFromMenu(_ sender: NSMenuItem) {
+        setZoom(CGFloat(sender.tag) / 100)
+        FeatureUse.prefsChanged(.zoom)
+    }
 
     /// View > Zoom > Other…
     @objc public func otherZoom(_ sender: Any?) {
@@ -333,6 +411,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         if w.parts.contains(part) { w.parts.remove(part) } else { w.parts.insert(part) }
         setWorkspace(w)
+        FeatureUse.prefsChanged(.toolbarPart, value: w.parts.contains(part))
     }
 
     /// View > Toolbar: the whole toolbar.
@@ -340,6 +419,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         w.toolbar.toggle()
         setWorkspace(w)
+        FeatureUse.prefsChanged(.toolbar, value: w.toolbar)
     }
 
     /// View > Ruler.
@@ -347,6 +427,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         w.ruler.toggle()
         setWorkspace(w)
+        FeatureUse.prefsChanged(.ruler, value: w.ruler)
     }
 
     /// View > Show All (Shift+Cmd+Y): MathType spaces in gray, in the editor only (#220).
@@ -354,6 +435,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         w.showAll.toggle()
         setWorkspace(w)
+        FeatureUse.prefsChanged(.showAll, value: w.showAll)
     }
 
     /// View > Show Nesting (Shift+Cmd+N): gray, recessed slot backgrounds, in the editor only (#220).
@@ -361,6 +443,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         var w = settings.workspace
         w.showNesting.toggle()
         setWorkspace(w)
+        FeatureUse.prefsChanged(.showNesting, value: w.showNesting)
     }
 
     /// Shows the toolbar parts, the ruler and the Show modes of `workspace` and keeps it for the
@@ -377,7 +460,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Load from Default Settings…: the factory styles, sizes and spacing for this equation,
     /// after a confirm.
     @objc public func loadFactoryPreferences(_ sender: Any?) {
-        let alert = AppAlert.make()
+        let alert = AppAlert.editorDialog()
         alert.messageText = "Load the default settings?"
         alert.informativeText = "This equation gets the factory styles, sizes and spacing. "
             + "The preferences for new equations do not change."
@@ -442,7 +525,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func showError(_ text: String) {
-        let alert = AppAlert.make()
+        let alert = AppAlert.editorDialog()
         alert.messageText = text
         alert.addButton(withTitle: "OK")
         _ = Presentation.presenter.runModal(alert)
@@ -462,13 +545,17 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     private func present(_ dialog: DefineDialog) {
         openDialog = dialog
+        // OK or Apply in a preference dialog (#322): only which one, never what it holds.
+        if let key = Self.prefsKey(of: dialog) { dialog.onApplied = { FeatureUse.prefsChanged(key) } }
         dialog.onClose = { [weak self, weak dialog] in
             guard let self else { return }
             if self.openDialog === dialog { self.openDialog = nil }
             self.window?.makeFirstResponder(self.equationView)
             self.updateStatus()
         }
-        dialog.show(on: window)
+        // The editor's top above the equation area: the title bar and the toolbar (#451).
+        let toolbar = window.map { w in w.frame.height - (equationScrollView.frame.maxY) } ?? 0
+        dialog.show(on: window, toolbarHeight: max(toolbar, 0))
     }
 
     @objc public func defineStyles(_ sender: Any?) { present(DefineStylesDialog(settings: settings)) }
@@ -492,6 +579,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // A modal dialog is up: only the actions its fields take (Edit menu), nothing for the equation.
+        if NSApp?.modalWindow != nil {
+            guard let a = item.action, Self.viewActions.contains(a) else { return false }
+            return validateRouted(item, action: a)
+        }
         if item.action == #selector(updateHost(_:)) {
             return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
         }
@@ -528,16 +620,43 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The zoom in whole percent, as the status bar shows it.
     var zoomPercent: Int { Int((equationView.zoom * 100).rounded()) }
 
-    /// The picture of the current equation, or nil when it is empty.
-    public func currentPDF() -> EquationPDF? {
-        let eq = equationView.state.equation
-        guard !eq.root.items.isEmpty else { return nil }
-        return try? PDFWriter.make(eq, layout: equationView.layoutEngine)
+    /// Makes the picture of an equation; tests make it fail (#308).
+    var makePDF: (Equation, LinearLayout) throws -> EquationPDF = { try PDFWriter.make($0, layout: $1) }
+
+    /// The current equation's picture: none for an empty equation, or it could not be made.
+    public enum Picture {
+        case empty
+        case made(EquationPDF)
+        /// Not an empty equation: nothing may be removed for it (#308).
+        case failed
+    }
+
+    /// The equation with its own style, size and spacing definitions (#429, #436), for the
+    /// picture and for Edit > Copy and Cut (#437).
+    func withDefinitions(_ equation: Equation) -> Equation {
+        var eq = equation
+        eq.styles = settings.equationStyles
+        eq.sizes = settings.equationSizes
+        eq.spacing = settings.equationSpacing
+        return eq
+    }
+
+    public func currentPicture() -> Picture {
+        let eq = withDefinitions(equationView.state.equation)
+        guard !eq.root.items.isEmpty else { return .empty }
+        guard let pdf = try? makePDF(eq, equationView.layoutEngine) else { return .failed }
+        return .made(pdf)
     }
 
     /// File > Update: commit and keep editing.
     @objc public func updateHost(_ sender: Any?) {
-        guard commitTask == nil, let pdf = currentPDF() else { NSSound.beep(); return }
+        guard commitTask == nil else { NSSound.beep(); return }
+        let pdf: EquationPDF
+        switch currentPicture() {
+        case .empty: NSSound.beep(); return
+        case .failed: onCommitError?(self, PictureNotMade()); return
+        case .made(let p): pdf = p
+        }
         host.willCommit(closing: false)
         startCommit(pdf, reopenOnError: false) { c in
             // A close while the commit ran: the window stays closed.
@@ -560,14 +679,49 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
             await previous?.value
+            // Its own trace, begun when it runs (after a queued commit, #74, #311).
+            let flow = Flow.begin(.remove)
+            flow.set(.fastInsert, .bool(self?.keepsHostInFront == true))
             do {
-                try await host.removeEquation()
+                try await Flow.$current.withValue(flow) { try await host.removeEquation() }
+                flow.end()
             } catch {
-                if let self { onCommitError?(self, error) }
+                flow.end(error: error)
+                if let self {
+                    failedFlow = flow
+                    onCommitError?(self, error)
+                }
             }
             if let self, self.commitGeneration == generation { self.commitTask = nil }
         }
     }
+
+    /// The picture could not be made on close (#308): nothing goes to the host, and the
+    /// editor comes back with the equation, after any running commit, as for a failed commit.
+    private func startPictureNotMade() {
+        let previous = commitTask
+        commitGeneration += 1
+        let generation = commitGeneration
+        commitTask = Task { @MainActor [weak self] in
+            await previous?.value
+            let flow = Flow.begin(.commit)
+            flow.end(error: PictureNotMade())
+            guard let self else { return }
+            self.failedFlow = flow
+            if self.commitGeneration == generation { self.commitTask = nil }
+            self.reopen()
+            self.onCommitError?(self, PictureNotMade())
+        }
+    }
+
+    /// Shows the editor again after a failed close. Another app in front (the user switched):
+    /// without taking the keyboard from that app (#195).
+    private func reopen() {
+        if mayTakeKeyboard?() == false { window?.orderFront(nil) } else { showWindow(nil) }
+    }
+
+    /// The trace of the last commit or removal that failed, for the alert's reference (#321).
+    public private(set) var failedFlow: Span?
 
     /// Runs `work` as the running commit, after any before it: Cmd+E's edit-again, File >
     /// Update and a close wait for it (the native Pages insert, #243).
@@ -595,27 +749,34 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     private func startCommit(_ pdf: EquationPDF, reopenOnError: Bool,
                              then done: @escaping @MainActor (EditorWindowController) -> Void) {
         let host = host
+        let itemCount = equationView.state.equation.root.items.count
+        let fastInsert = keepsHostInFront
         let previous = commitTask
         commitGeneration += 1
         let generation = commitGeneration
         commitTask = Task { @MainActor [weak self] in
             await previous?.value
+            // Its own trace, begun when it runs: a commit queued behind another (#74) is not
+            // part of that one's trace (#311).
+            let flow = Flow.begin(.commit)
+            // What kind of commit and how big the equation is (a class, never its content).
+            flow.set(.commitKind, .token(reopenOnError ? CommitKind.close : .update))
+            flow.set(.equationSize, .token(SizeClass(itemCount)))
+            flow.set(.fastInsert, .bool(fastInsert))
             var failure: Error?
             do {
-                try await host.commit(pdf)
+                try await Flow.$current.withValue(flow) { try await host.commit(pdf) }
             } catch {
                 failure = error
             }
+            flow.end(error: failure)
             guard let self else { return }
             // Over before the callbacks: the app's alert must not keep the commit busy (#99).
             // A later commit may be queued: leave its task in place.
             if self.commitGeneration == generation { self.commitTask = nil }
             if let failure {
-                if reopenOnError {
-                    // Another app in front (the user switched): show the editor without
-                    // taking the keyboard from that app (#195).
-                    if self.mayTakeKeyboard?() == false { self.window?.orderFront(nil) } else { self.showWindow(nil) }
-                }
+                self.failedFlow = flow
+                if reopenOnError { self.reopen() }
                 self.onCommitError?(self, failure)
             } else {
                 done(self)
@@ -635,16 +796,27 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func windowWillClose(_ notification: Notification) {
+        savePosition()
         isOpen = false
         isParked = false
         unbindMenuTargets()
-        let pdf = currentPDF()
+        paletteToolbar?.closePopup() // Cmd+W with a palette open: its event monitors stayed (#458)
+        let picture = currentPicture()
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).
-        if commitsOnClose { host.willCommit(closing: true) }
+        // Not when nothing goes to the host: no commit would release the hold.
+        var sendsToHost = commitsOnClose
+        if case .failed = picture { sendsToHost = false }
+        if sendsToHost { host.willCommit(closing: true) }
         onClose?(self)
+        usage.closed(Self.outcome(standalone: host is StandaloneHost, commits: commitsOnClose, picture: picture))
         guard commitsOnClose else { return }
+        switch picture {
+        case .made(let pdf): startCommit(pdf, reopenOnError: true) { _ in }
         // An empty equation inserts nothing and removes the host's picture (#85).
-        if let pdf { startCommit(pdf, reopenOnError: true) { _ in } } else { startRemove() }
+        case .empty: startRemove()
+        // Not empty: the old picture stays (#308).
+        case .failed: startPictureNotMade()
+        }
     }
 }
 
@@ -663,4 +835,47 @@ public final class EditorPanel: NSPanel {
 
     override public var canBecomeKey: Bool { true }
     override public var canBecomeMain: Bool { true }
+}
+
+/// The picture of a non-empty equation could not be made (#308). A fixed text: it goes to the
+/// log and the alert, and never says anything about the equation.
+public struct PictureNotMade: Error, Equatable, CustomStringConvertible, DiagnosableError {
+    public init() {}
+    public var description: String {
+        "the picture of the equation could not be made; nothing in the document was changed"
+    }
+
+    public var code: DiagCode { .pdfBuildFailed }
+    public var outcome: FlowOutcome { .nothingInserted }
+}
+
+// MARK: Feature use (#322)
+
+extension EditorWindowController {
+    /// How the window ended, for `mtr.editor.closed`.
+    static func outcome(standalone: Bool, commits: Bool, picture: Picture) -> EditorOutcome {
+        if standalone { return .standalone }
+        guard commits else { return .noCommit }
+        switch picture {
+        case .made: return .commit
+        case .empty: return .emptyRemove
+        case .failed: return .noCommit
+        }
+    }
+
+    /// The counted preference a dialog changes; nil for the others (Other Style, Other Size...).
+    static func prefsKey(of dialog: DefineDialog) -> PrefsKey? {
+        switch dialog {
+        case is DefineStylesDialog: .defineStyles
+        case is DefineSizesDialog: .defineSizes
+        case is DefineSpacingDialog: .defineSpacing
+        case is FunctionsRecognizedDialog: .functionsRecognized
+        case is CustomizeKeyboardDialog: .customizeKeyboard
+        case is CutCopyPreferencesDialog: .cutCopy
+        case is WorkspacePreferencesDialog: .workspace
+        case is EditColorMenuDialog: .editColorMenu
+        case is OtherZoomDialog: .zoom
+        default: nil
+        }
+    }
 }

@@ -13,7 +13,7 @@ private func tpl(_ k: TemplateKind, _ slots: Slot...) -> Item { .template(Templa
 private func eq(_ items: Item...) -> Equation { Equation(root: Slot(items: items)) }
 private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs(a - b) <= tol }
 
-@Test func braKetHasThreeStretchedFencesAroundBothSlots() throws {
+@Test(.timeLimit(.minutes(1))) func braKetHasThreeStretchedFencesAroundBothSlots() throws {
     let r = engine.layout(eq(tpl(.braKet, Slot(text: "a"), Slot(text: "b"))))
     #expect(r.glyphs.count == 3, "⟨ | ⟩")
     let bra = try #require(r.frame(for: path((0, 0)))), ket = try #require(r.frame(for: path((0, 1))))
@@ -26,7 +26,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     for g in tall.glyphs { #expect(g.bounds.height > 20) }
 }
 
-@Test func reducedDiagonalFractionIsSmallerThanTheFullOne() throws {
+@Test(.timeLimit(.minutes(1))) func reducedDiagonalFractionIsSmallerThanTheFullOne() throws {
     let full = engine.layout(eq(tpl(.diagonalFraction, Slot(text: "1"), Slot(text: "2"))))
     let reduced = engine.layout(eq(tpl(.reducedDiagonalFraction, Slot(text: "1"), Slot(text: "2"))))
     #expect(reduced.frame(for: path((0, 0)))?.size == .sub)
@@ -34,7 +34,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(reduced.width < full.width)
 }
 
-@Test func longDivisionBarsTheDividendAndPutsTheQuotientOverIt() throws {
+@Test(.timeLimit(.minutes(1))) func longDivisionBarsTheDividendAndPutsTheQuotientOverIt() throws {
     let r = engine.layout(eq(.char(Char("3")), tpl(.longDivisionWithQuotient, Slot(text: "126"), Slot(text: "42"))))
     let sign = try #require(r.glyphs.first)
     let bar = try #require(r.rules.first).rect
@@ -54,7 +54,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(plain.slots.count == 2 && plain.rules.count == 1)
 }
 
-@Test func leftScriptsSitBeforeTheBaseOnTheRight() throws {
+@Test(.timeLimit(.minutes(1))) func leftScriptsSitBeforeTheBaseOnTheRight() throws {
     // ¹⁴₆C
     let r = engine.layout(eq(tpl(.leftSubSuperscript, Slot(text: "6"), Slot(text: "14")), .char(Char("C"))))
     let sub = try #require(r.frame(for: path((0, 0)))), sup = try #require(r.frame(for: path((0, 1))))
@@ -73,7 +73,7 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(try #require(tall.frame(for: path((0, 0)))).origin.y > sup.origin.y)
 }
 
-@Test func genericBigOperatorCentersItsSlotOnTheAxisAndPlacesLimits() throws {
+@Test(.timeLimit(.minutes(1))) func genericBigOperatorCentersItsSlotOnTheAxisAndPlacesLimits() throws {
     let op = Slot(text: "\u{2211}", size: .symbol)
     let under = engine.layout(eq(tpl(.largeOperator(.overUnder), op, Slot(text: "i"), Slot(text: "n")), .char(Char("x"))))
     let o = try #require(under.frame(for: path((0, 0)))), lower = try #require(under.frame(for: path((0, 1))))

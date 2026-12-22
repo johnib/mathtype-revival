@@ -291,7 +291,18 @@ public extension KeyBindingTable {
             KeyBinding([symbolPrefix, .digit("2")], .thinSpace),
             KeyBinding([symbolPrefix, .digit("3")], .thickSpace),
             KeyBinding([symbolPrefix, .digit("4")], .emSpace),
-        ] + symbolBindings,
+
+            // Toolbar focus (M5 p.35, TB7; #354): Cmd+F5..F9 a part, Cmd+F10 then n tab n.
+            // macOS conflict: Cmd+F5 is the system VoiceOver toggle, which the system takes
+            // first when it is on. Kept as the 6.x key; Customize Keyboard can change it.
+            KeyBinding([.code(KeyCodes.f5, .command)], .focusToolbar(.symbolPalettes)),
+            KeyBinding([.code(KeyCodes.f6, .command)], .focusToolbar(.templatePalettes)),
+            KeyBinding([.code(KeyCodes.f7, .command)], .focusToolbar(.smallBar)),
+            KeyBinding([.code(KeyCodes.f8, .command)], .focusToolbar(.largeTabbedBar)),
+            KeyBinding([.code(KeyCodes.f9, .command)], .focusToolbar(.smallTabbedBar)),
+        ] + (1...9).map { n in
+            KeyBinding([.code(KeyCodes.f10, .command), .digit(Character(String(n)))], .bringTabToFront(n - 1))
+        } + symbolBindings,
         greekPrefix: greekPrefixStroke,
         // One-shots (M5 p.98): Cmd+B Vector-Matrix, Cmd+U User 1, Cmd+Option+U User 2 (#117).
         oneShots: [

@@ -5,7 +5,16 @@ Pages, build the equation, close the window. The equation goes into the text.
 
 ## Install
 
-With Homebrew: see [install.md](install.md). By hand:
+With Homebrew:
+
+```sh
+brew install --cask johnib/tap/mathtype-revival
+```
+
+The details (first launch, upgrade, uninstall) are in
+[the install guide](https://github.com/johnib/mathtype-revival/blob/main/docs/install.md).
+
+By hand:
 
 1. Unzip `MathTypeRevival-<version>.zip`.
 2. Move `MathTypeRevival.app` to the Applications folder (or any folder you like).
@@ -14,6 +23,30 @@ With Homebrew: see [install.md](install.md). By hand:
 
 To build the zip yourself: `scripts/release.sh`. It writes `build/MathTypeRevival-<version>.zip`
 and prints its SHA-256.
+
+## Tested versions
+
+The app needs an Apple silicon Mac, macOS 15 or later, and Pages in English (it finds the Pages
+controls by their English names). These are the setups the project has tested:
+
+| macOS | Pages | Pages language | Mac | Result |
+|---|---|---|---|---|
+| 27.3 | 16.0 (Creator Studio) | English | Apple silicon | Works |
+
+The menus must be in English, but the document text can be in any language. Right-to-left
+paragraphs work: insert, Update, edit again, remove and Fast Insert were checked in a Hebrew
+paragraph (at the start, in the middle and at the end of a line). Arabic has not been tested.
+
+Other versions may work, but nobody has tested them. If you use another version, a report of
+what works and what does not is welcome (open an issue).
+
+## First launch
+
+The first time it opens, the app shows a welcome: it lives in the menu bar (the √ icon), Cmd+E in
+Pages opens the editor, and, if needed, how to allow Accessibility. Its "Open … at login" box and
+the menu-bar item Launch at Login start the app when you log in. If Pages is not installed, the app
+says that Cmd+E does nothing until it is (New Equation still works). If another app holds Cmd+E, the
+app says so with a reference (MTR-102).
 
 ## Accessibility permission (once)
 
@@ -54,10 +87,10 @@ the editor's shortcuts still work. Off by default; the change applies from the n
 
 1. Click the equation in Pages once (or select only it with Shift+arrow).
 2. Press Cmd+E. The editor opens with that equation.
+3. Change it and press Cmd+W. The new equation replaces the old one.
 
 With only a caret, Cmd+E always opens a new, empty equation, even right after an existing one
 (as in MathType).
-3. Change it and press Cmd+W. The new equation replaces the old one.
 
 ## File > Update
 
@@ -75,10 +108,20 @@ insertion point in view.
 
 ## Toolbar, ruler and preferences
 
+The editor window, its palettes and its dialogs stay light in Dark Mode. The equation area is white,
+as in MathType 6, and so is the picture that goes into Pages; with a dark window around it, the
+status bar text would be light gray on white (#20). In the editor, Tab moves to the next slot, as in
+MathType, so it does not move to the palette buttons; VoiceOver can press them.
+
 View > Symbol Palettes (Cmd+Option+K), Template Palettes (Cmd+Option+T), Small Bar (Cmd+Option+F),
 Large Tabbed Bar (Cmd+Option+L) and Small Tabbed Bar (Cmd+Option+S) show or hide each toolbar row.
 View > Toolbar (Cmd+Option+B) hides the whole toolbar, View > Ruler (Cmd+Option+R) the ruler. The
-app keeps these for the next equation. View > Show All (Shift+Cmd+Y) marks the MathType spaces
+app keeps these for the next equation. From the keyboard: Cmd+F5 goes to the symbol palettes, Cmd+F6 the template
+palettes, Cmd+F7 the small bar, Cmd+F8 the large tabbed bar and Cmd+F9 the small tabbed bar.
+The arrows move, Return opens a palette or inserts, and Esc goes back to the equation. Cmd+F10
+then a digit 1-9 brings that tab to the front. On a Mac keyboard, the F keys may need Fn. macOS uses Cmd+F5 to turn VoiceOver on or off, so
+Cmd+F5 reaches the app only when that system shortcut is off (System Settings > Keyboard >
+Keyboard Shortcuts > Accessibility); the other keys still work. View > Show All (Shift+Cmd+Y) marks the MathType spaces
 (thin, thick, em…) with gray boxes; View > Show Nesting (Shift+Cmd+N) gives each slot a gray
 background, darker for deeper slots. Neither shows in the picture put in Pages.
 
@@ -103,8 +146,8 @@ Preferences menu; choose one to load it (with Shift: for this equation only).
 
 With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
-the status bar, and press Return to put it in the equation (Escape drops it). Pasted text with TeX
-markup is read as TeX too.
+the status bar, and press Return to put it in the equation (Escape drops it). With this option on,
+pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
 
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
@@ -128,7 +171,8 @@ first line, the middle, or the last line of the pile or matrix on the baseline; 
 current one.
 
 Format > Line Spacing… sets the spacing of the pile line with the insertion point (from the line
-above; in, cm, pt, pi or % of Full; Default Settings is 150%). Format > Fence Alignment… sets how the
+above; in, cm, pt, pi or % of Full; Default Settings is 150%). It is on only when the insertion
+point is in a pile line (start one with Return). Format > Fence Alignment… sets how the
 selected fence (or the one around the insertion point) lines up: centered on the math axis (the
 default), fitted to its contents, or fitted and then centered; it also sets the default for new
 fences. Cmd+Shift+A goes to the next one. Format > Inline Equation (on by default) only changes the
@@ -145,8 +189,13 @@ Pages equation dialog gets no color.
 ## Cut, Paste and Select All
 
 Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on
-the clipboard as an equation and removes it. Edit > Paste (Cmd+V) inserts an equation copied
-from the editor at the insertion point; plain text goes in as characters (spaces are dropped).
+the clipboard as an equation and removes it. Edit > Paste (Cmd+V) puts in, at the insertion point:
+
+- an equation copied from the editor, an equation picture copied from Pages, or LaTeX or MathML
+  copied with "Include equation data" (Cut and Copy Preferences): the equation itself;
+- other text with TeX markup (a backslash, `^`, `_` or `{`), when Workspace Preferences > "Allow
+  TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
+- any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
 
 ## Copy as LaTeX or MathML
 
@@ -182,7 +231,7 @@ Cmd+E.
 | Cmd+W | Close and Return to Pages |
 | Cmd+S | Update: put the equation in, keep editing |
 | Cmd+1, Cmd+2, Cmd+4, Cmd+8 | Zoom 100%, 200%, 400%, 800% |
-| Cmd+Z, Shift+Cmd+Z | Undo, Redo |
+| Cmd+Z; Cmd+Y (or Shift+Cmd+Z) | Undo; Redo |
 | Cmd+C | Copy the equation as a picture |
 | Cmd+F | Fraction |
 | Cmd+T, then Shift+F | Reduced fraction |
@@ -229,6 +278,12 @@ the editor draws it as a minus and the exports write it as one.
   can see, the third removes it. The app sets the baseline with Format > Font > Baseline: Use
   Default first, to clear any shift the equation took from the text before it, then Lower.
   Pages records each as its own edit, and the app cannot group them.
+- In a right-to-left paragraph (Hebrew, Arabic), a Latin letter typed right after an equation
+  is drawn over the equation; Hebrew text typed there is placed correctly. The text itself is in
+  the right order. Pages draws it so when a zero-width space follows a picture, the same with a
+  picture pasted by hand, without this app. The app needs the zero-width space (see the next
+  item), and no other invisible character avoids it: Pages draws the same overlap with U+200D
+  and U+FEFF, and removes U+2060 and U+200F (#398).
 - An invisible zero-width space follows each equation. It keeps text typed after the equation
   on the line's baseline. Moving past the equation with the arrow keys takes one extra press.
 - Text typed directly after an equation, in the gap before its invisible marker, takes the
@@ -242,3 +297,17 @@ the editor draws it as a minus and the exports write it as one.
   During the insert, the app takes a moment to handle the key. When another app comes to the
   front first, the app turns Cmd+E back over to the other apps, and the press still waiting is
   dropped. If it did open, the editor would take the front from the app you chose (#236).
+
+## Help and bug reports
+
+Help (in the editor's menu bar and in the menu-bar icon's menu, also with the editor closed):
+
+| Item | What it does |
+|---|---|
+| MathType Revival Help | Shows this guide in a window. It ships inside the app and works offline; "This guide online" at the top opens the web page. |
+| Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. |
+| Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state, the last 20 flows and the last 10 errors (with their MTR-### references) from the diagnostics file in `~/Library/Logs/MathType Revival/`, and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
+
+The app's log: Console app, filter `subsystem:dev.barazany.mathtyperevival`, or in Terminal
+`log stream --predicate 'subsystem == "dev.barazany.mathtyperevival"'`. Crash reports are in
+`~/Library/Logs/DiagnosticReports/` (files that start with `MathTypeRevival`).
