@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Counts installs from GitHub release downloads (#330): one OTLP/HTTP JSON log record
 # `mtr.release.downloads` for each asset of each release. No consent question and no call from
 # the app; mtr has no telemetry, and it ships inside the app zip, so the app_zip count covers it.
@@ -22,7 +23,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --input) INPUT=${2:?--input needs a file}; shift 2 ;;
         --send) SEND=1; shift ;;
-        *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
+        *) sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
     esac
 done
 stop() { echo "release-stats.sh: $1" >&2; exit 1; }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// The MathType 6.x Mac toolbar as data: row 1 (symbol palettes), row 2 (template

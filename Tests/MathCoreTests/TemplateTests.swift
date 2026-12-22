@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 import Testing
 @testable import MathCore

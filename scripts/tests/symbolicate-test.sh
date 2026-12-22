@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Tests scripts/symbolicate.sh against a release-built (-O -g) fixture: its dSYM, a MetricKit
 # diagnostic payload, a frame list as mtr.stack.top_frames carries it, and a dSYM of another
 # build (UUID mismatch). Builds into a temporary directory; changes nothing in the tree.

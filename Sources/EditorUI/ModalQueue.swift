@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 
 /// Runs modal alerts and forms from main run loop blocks, one at a time (#415, #417).

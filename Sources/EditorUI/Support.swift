@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import Foundation
 import Diagnostics
@@ -177,6 +178,24 @@ public extension SupportEnvironment {
     func showAbout(version: String) {}
 }
 
+/// What the standard About panel shows.
+@MainActor
+enum AboutPanel {
+    static func options(version: String) -> [NSApplication.AboutPanelOptionKey: Any] {
+        // The panel writes "Version " itself, and the build number after it, in parentheses. With no
+        // build number it writes no parentheses.
+        let number = version.hasPrefix("Version ") ? String(version.dropFirst(8)) : version
+        let centered = NSMutableParagraphStyle()
+        centered.alignment = .center
+        let notice = NSAttributedString(string: AppInfo.trademarkNotice, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: centered,
+        ])
+        return [.applicationVersion: number, .version: "", .credits: notice]
+    }
+}
+
 /// The real one: the browser, the general pasteboard and an alert with an editable text view.
 @MainActor
 public final class SystemSupportEnvironment: SupportEnvironment {
@@ -195,10 +214,7 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         controller.show(html: html)
     }
     public func showAbout(version: String) {
-        // The panel writes "Version " itself, and the build number after it, in parentheses. With no
-        // build number it writes no parentheses.
-        let number = version.hasPrefix("Version ") ? String(version.dropFirst(8)) : version
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: number, .version: ""])
+        NSApp.orderFrontStandardAboutPanel(options: AboutPanel.options(version: version))
     }
     public func copy(_ text: String) {
         let pb = UserClipboard.pasteboard

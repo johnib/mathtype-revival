@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 // put: write PDF to pasteboard. get: dump pasteboard types and PDF metadata.
 let pb = NSPasteboard.general

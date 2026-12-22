@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// The size of a laid-out box, in points. The baseline is at y = 0;
 /// `ascent` goes up from it and `descent` goes down from it (both >= 0).
 public struct Box: Equatable, Sendable {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// A stable error code (#310): the raw value is for queries (snake_case), `number` is the
 /// short reference a user can quote (MTR-###, the first digit is the area). Both are frozen:
 /// a code is never renumbered or reused. No case carries a value, so a code never holds user

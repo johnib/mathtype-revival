@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Zips the app for a release (scripts/release.sh): <app>, LICENSE and NOTICE at the top level
 # (the cask's `app` stanza needs the app there).
 #

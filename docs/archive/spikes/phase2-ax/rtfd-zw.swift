@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 // Like phase1/rtfd.swift, plus a trailing U+200B so Pages leaves a text caret (not an object selection) after Cmd+V. Press Backspace after the paste to remove it.
 let d = try! Data(contentsOf: URL(fileURLWithPath: "eq.pdf"))

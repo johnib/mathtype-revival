@@ -228,20 +228,8 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="$RUNNER_TEMP/notes.md"
-          {
-            if [ "$LEVEL" = ad-hoc ]; then
-              echo "> **Warning:** this build has an ad-hoc signature. After this update, allow the app again"
-              echo "> in System Settings > Privacy & Security (Open Anyway) and in Accessibility."
-              echo
-            fi
-            cat "$RUNNER_TEMP/changelog.md"
-            echo
-            echo "dSYM UUIDs (for scripts/symbolicate.sh):"
-            echo
-            echo '```'
-            cat "build/MathTypeRevival-$VERSION.dSYM-UUIDS.txt"
-            echo '```'
-          } > "$NOTES"
+          scripts/release-notes.sh "$LEVEL" "$RUNNER_TEMP/changelog.md" \
+            "build/MathTypeRevival-$VERSION.dSYM-UUIDS.txt" > "$NOTES"
           # A full release for Developer ID and local signing; a pre-release for an ad-hoc build
           # or a tag with a pre-release suffix (v0.2.0-rc.1).
           if [ "$LEVEL" != ad-hoc ] && [ "$SUFFIX" = false ]; then

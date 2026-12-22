@@ -12,6 +12,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - The menu of the menu bar icon shows the version, and also the commit for a build that is not a
   release. Click the line to copy it. About and Copy Diagnostics show the same text.
 
+- About shows the owner of the MathType trademark, and that this project is not connected with it.
+
 ### Changed
 
 - The equation goes into Pages faster: the app waits for what Pages shows, with no fixed pause after

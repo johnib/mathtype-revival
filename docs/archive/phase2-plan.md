@@ -106,12 +106,12 @@ scripts/bundle.sh        release build, .app bundle (LSUIElement), ad-hoc sign
 | Slot order | Big operator: operand, lower, upper (MTEF). Labeled arrow: upper, lower. Matrix: cells row by row. Pile: lines top first. |
 | Sizes | Operator glyph: Symbol (150%) in a Full slot, Sub-symbol (100%) in smaller slots, as MathType's Define Sizes describes them. Limits and arrow labels: one size down, like scripts (Sub-symbol at 100% would make limits full size). |
 | Big operator layout | Operator ink centered on the math axis. Under/over limits centered on the column, MATH upper/lower limit gaps. Script limits use the script shifts; an integral's lower limit moves left by the italic correction. |
-| Matrix / pile layout | Rows on their own baselines, 150% apart at least (Define Spacing 1 and 2), MinGap between rows, 100% column gap (Define Spacing 3); centered on the axis (Align At Center). Columns: Left / Center (default) / Right. Pile default: Left (6.7h value Unknown). |
+| Matrix / pile layout | Rows on their own baselines, 150% apart at least (Define Spacing 1 and 2), the minimum gap between rows, 100% column gap (Define Spacing 3); centered on the axis (Align At Center). Columns: Left / Center (default) / Right. Pile default: Left (6.7h value Unknown). |
 | Return | In a pile line: splits the line. Elsewhere: the slot becomes a pile of two lines. Backspace at a line start joins it to the line above; a one-line pile goes away. |
 | Matrix edits | ^M,A/B/L/R/D/^D add/delete rows and columns around the caret cell; ^M,C and ^M,N use a simple Rows/Columns dialog. A matrix keeps at least 1 x 1. |
 | Embellishments | Go on the character left of the caret (each selected character with a selection); not on templates. Marks over/under are placed by ink, stacked outward; primes add width. |
 | JSON | Format version 3; versions 1 and 2 still read. New kinds: `{"kind":"bigOperator","operator":"sum","limits":"underOver",…}`. |
-| Operator spacing | Space around relations and binary operators (% of Full) only in slots that are not reduced. Subscript and Sub-subscript slots (scripts, limits, labels) get none: "these spaces are not used when the operator is in a reduced-size slot such as a subscript" (MathType 5 Mac manual p.103). TeX does the same in script style. Issue #55. |
+| Operator spacing | Space around relations and binary operators (% of Full) only in slots that are not reduced. Subscript and Sub-subscript slots (scripts, limits, labels) get none (MathType 5 Mac manual p.103). TeX does the same in script style. Issue #55. |
 | Over/under-scripts | `limit` template: base, under, over (MTEF order), centered, MATH limit gaps; Cmd+T, Control+L. |
 | Still pending | None since #69 (see below). |
 

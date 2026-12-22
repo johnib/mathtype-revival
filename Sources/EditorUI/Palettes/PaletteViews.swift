@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 
 /// Sizes and colors of the 6.x Mac toolbar (small toolbar size).

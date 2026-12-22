@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 let pb = NSPasteboard.general
 for t in pb.types ?? [] { print("type:", t.rawValue, pb.data(forType: t)?.count ?? 0) }

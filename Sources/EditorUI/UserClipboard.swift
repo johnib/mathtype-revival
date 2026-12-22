@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 
 /// The user's clipboard. Only the app has it: it calls `useGeneral` at launch

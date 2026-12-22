@@ -22,7 +22,7 @@ No pictures, PDFs or text copies are stored in this repo. Only our own descripti
 | DM | Design Science Mac product page pictures, first archived 2007-10 and still on the 6.x page in 2010-2015: Format > Matrix menu, Functions Recognized, Customize Keyboard, toolbar sizes | Mac 5.x (shown as 6.x) | https://web.archive.org/web/20100206020708/http://dessci.com/en/products/MathType_Mac/misc/matrix_del_row_popup.gif , https://web.archive.org/web/20100113064022/http://dessci.com/en/products/MathType_Mac/misc/func_recog_popup.gif , https://web.archive.org/web/20100206020914/http://dessci.com/en/products/MathType_Mac/misc/keybd_shortcuts_popup.gif , https://web.archive.org/web/20071030141905/http://www.dessci.com/en/products/mathtype_mac/misc/toolbar_sizes_full.gif |
 | DS | Same page: Statistics tab (customized trainer toolbar) | Mac 5.x/6.x | https://web.archive.org/web/20140803081920/http://www.dessci.com/en/products/mathtype_mac/misc/drag_to_toolbar_popup.gif |
 | DF | Design Science MathType Mac features page (2012) | Mac 6.7 | https://web.archive.org/web/2012/http://www.dessci.com/en/products/mathtype_mac/features.htm |
-| EQP | "Times+Symbol 12.eqp", a preference file shipped by Design Science (header "Copyright (c) 2010"), as found in public repos | 6.x (Windows fonts) | https://github.com/cesaryuan/papper/blob/main/src/pandoc_manuscript/mathtype/Times%2BSymbol%2012.eqp , https://github.com/christian-cahig/CALOLS/blob/main/Miscellaneous/Default%20MathType%20Preferences.eqp |
+| EQP | A Design Science equation preferences file from 2010, read for its numbers, its fonts and what each value is for | 6.x (Windows fonts) | https://github.com/cesaryuan/papper/blob/main/src/pandoc_manuscript/mathtype/Times%2BSymbol%2012.eqp , https://github.com/christian-cahig/CALOLS/blob/main/Miscellaneous/Default%20MathType%20Preferences.eqp |
 | K7 | WIRIS: MathType 7 keyboard shortcuts (every palette item, in order) | 7.x Win+Mac | https://docs.wiris.com/en_US/using-mathtype-7/mathtype-7-keyboard-shortcuts |
 | MN7 | WIRIS: MathType 7 menus | 7.x | https://docs.wiris.com/mathtype/en/user-interfaces/mathtype-7-interface/mathtype-reference/menus.html |
 | DL7 | WIRIS: MathType 7 dialogs (Windows pictures) | 7.x | https://docs.wiris.com/mathtype/en/user-interfaces/mathtype-7-interface/mathtype-reference/dialogs.html |
@@ -87,7 +87,7 @@ Shortcuts in this section are written as in K7 for Mac: Cmd where Windows has Ct
 | # | Palette | Items in order | Grid | Confidence |
 |---|---|---|---|---|
 | 1 | Relational `≤≠≈` | ≤ ≥ ≪ ≫ ≺ ≻ ◁(normal subgroup) ▷ ∼ ≈ ≃ ≅ ≠ ≡ ≜(delta equal) ≙(estimates) ≐(approaches limit) ∝ (18) | Unknown | Items Inferred (K7) |
-| 2 | Spaces and ellipses `∆ab∴` | alignment mark, zero space, 1-pt space, thin space, thick space, em space, … ⋯ ⋮ ⋰ ⋱ (11) | Unknown. M5: "thin space is on the right in the top row" | Inferred (K7, M5) |
+| 2 | Spaces and ellipses `∆ab∴` | alignment mark, zero space, 1-pt space, thin space, thick space, em space, … ⋯ ⋮ ⋰ ⋱ (11) | Unknown. The thin space is the last cell of the top row (M5) | Inferred (K7, M5) |
 | 3 | Embellishments | remove all; ′ ″ ‴ ‵(back prime); not (/), strike-through, cross-out, slash up, slash down; dot, 2 dots, 3 dots, 4 dots; under 1-4 dots; over-bar, tilde, arc frown, arc smile, hat, under-bar, under tilde, under arc frown, under arc smile; → ← ↔ ⇀ ↼ over; → ← ↔ ⇀ ↼ under (37) | Unknown | Inferred (K7) |
 | 4 | Operators `±•⊗` | row 1: ± ∓ × ∗ / row 2: ÷ ⊕ ⊗ ⊙ / row 3: ⋅ ∙(medium dot) • ∘ / row 4: ⟨ ⟩ ⟦ ⟧ | 4 x 4 | Verified (IZ) |
 | 5 | Arrows `→⇔↓` | ↔ → ← ↕ ↑ ↓ ⇔ ⇒ ⇐ ⇕ ⇑ ⇓ ⤢ ↗ ↙ ⤡ ↘ ↖ ⇄ (2 arrow-over-small-arrow forms) ⇌ (2 harpoon forms) ↦ ↵ (26) | Unknown | Inferred (K7) |
@@ -175,7 +175,7 @@ Rule: Mac uses Cmd where Windows uses Ctrl, with these exceptions.
 | Question | Answer | From | Confidence |
 |---|---|---|---|
 | Nudge | Cmd+←/→/↑/↓. Step = 1 pixel at the current zoom (1 pt at 100%, 1/8 pt at 800%). | Mac 5.x (M5 p.104) and 7.x (K7) agree | Inferred (strong) |
-| Spaces | Shift+Space zero space; Control+Option+Space 1-pt; Control+Space thin (1/6 em); Control+Shift+Space thick (1/3 em). Alt: Cmd+K then 0/1/2/3/4 (4 = em space). M5 notes Mac moved these from Cmd to Control "to match Windows". | Mac 5.x (M5 p.36, p.103) | Inferred (strong) |
+| Spaces | Shift+Space zero space; Control+Option+Space 1-pt; Control+Space thin (1/6 em); Control+Shift+Space thick (1/3 em). Alt: Cmd+K then 0/1/2/3/4 (4 = em space). In older Mac versions these used Cmd (M5). | Mac 5.x (M5 p.36, p.103) | Inferred (strong) |
 | Tab character | Control+Tab | Mac 5.x (M5) and 7.x | Inferred (strong) |
 | Cmd+T second keys | Where Windows uses Alt as the second key, Mac uses Control: slash fraction Cmd+T, ^/; under-script Cmd+T, ^L; big operator under limit Cmd+T, ^O; sum under limit Cmd+T, ^S; product under Cmd+T, ^P; coproduct under Cmd+T, ^C; union under Cmd+T, ^U. Option+key is free for user shortcuts (M5 tutorial assigns Cmd+T, Option+[). | 7.x (K7) + Mac 5.x | Inferred |
 | Matrices | Control+M, then 2 / 3 / 4 / N for 2x2 / 3x3 / 4x4 / dialog; Control+M, A/B/L/R/D/^D/C to edit. Control on both Win and Mac. | Mac menu picture (DM) + M5 p.39 (^M,2) + K7 | Verified (menu picture) |
@@ -195,7 +195,7 @@ Rule: Mac uses Cmd where Windows uses Ctrl, with these exceptions.
 | Replace template | Control+Q (one-shot: next template replaces the selected one) | DM Customize Keyboard picture shows "^Q … Replace Selected Template One-Shot" | Inferred (Mac 5.x picture) |
 | Navigation | Tab / Shift+Tab next/previous slot; arrows (Left/Right: into a template's first slot, out after its last; slots in screen order, so a root's index comes before its radicand and a big operator's limits before its operand, #101); Cmd+Shift+←/→ skip over templates; Home/End slot start/end; Shift+arrows select; Cmd+Shift+S select slot; double-click selects slot; Option+click selects an embellishment or template part | M5 p.16-18, K7 | Inferred (strong) |
 | Toolbar focus | Cmd+F5 symbol palettes, Cmd+F6 template palettes, Cmd+F7 small bar, Cmd+F8 large tabbed bar, Cmd+F9 small tabbed bar; Cmd+F10, n tab n; arrows move; Return inserts; Esc returns | M5 p.35, TB7 | Inferred (strong); the details are best guess 36 |
-| Tab rule | Tab goes to the end of the next slot of the template holding the insertion point; from the last slot it leaves the template and the insertion point lands just after it in the enclosing slot. Shift+Tab mirrors it (end of the previous slot; from the first slot, just before the template). In the top slot (no template to leave) Tab goes to the end of the first slot of the next template; after the last one it wraps to the end of the first slot of the equation, because repeated Tab goes around through all the slots (M5 p.16). Shift+Tab mirrors it, wrapping to the end of the last slot (#83). | M5 p.16, p.23-27 (Tutorials 1-2: Tab takes the insertion point out of a superscript slot, and out of a denominator slot; summand, then lower limit, then upper limit, then out), p.37 (`Cmd+L n TAB ( a )`) | Verified (text) |
+| Tab rule | Tab puts the insertion point after the last item of the next slot in the same template. From the last slot, it goes out of the template, to the place directly after it in the slot around it. Shift+Tab mirrors it (end of the previous slot; from the first slot, just before the template). In the top slot (no template to leave) Tab goes to the end of the first slot of the next template; after the last one it wraps to the end of the first slot of the equation, because Tab visits each slot in turn (M5 p.16). Shift+Tab mirrors it, wrapping to the end of the last slot (#83). | M5 p.16, p.23-27 (Tutorials 1-2: Tab takes the insertion point out of a superscript slot, and out of a denominator slot; summand, then lower limit, then upper limit, then out), p.37 (`Cmd+L n TAB ( a )`) | Verified (text) |
 | Fence alignment | Cmd+Shift+A rotates fence alignment | K7 | Inferred |
 | Spaces (more) | Shift+Space zero space; Control+Option+Space 1-pt space; Cmd+K, 0/1/2/3/4 (zero, 1-pt, thin, thick, em; Cmd+K, 4 is the only key for the em space). Widths: 0, 1 pt at any size, 1/6, 1/3 and 1 em of the slot size. Exported as LaTeX `\hspace{1pt}` `\,` `\;` `\quad` and MathML `mspace`. | M5 p.103 | Inferred (strong) |
 | Cmd+T, rest | Cmd+T, ? reduced diagonal fraction; Shift+L over-script, L over+under-script; Shift+P / Shift+C / Shift+I / Shift+U = ∏ ∐ ⋂ ⋃ no limits; C / I / U = with both limits; Control+I = ⋂ lower limit; labeled arrows Shift+→ upper, Control+→ lower, → both (same with ← and ↑ for ↔). | K7 | Control for Windows Alt: best guess, not verified on 6.7h where K7 has no Mac column (Alt+I, arrows) |
@@ -208,14 +208,14 @@ Control vs Command rule we use (best guess, not verified on 6.7h where marked):
 |---|---|---|
 | Ctrl (first key) | Cmd | K7 general note; M5 |
 | Ctrl+M matrix prefix | Control+M | Verified (DM menu picture) |
-| Ctrl+Space / Ctrl+Shift+Space | Control+Space / Control+Shift+Space | M5 p.103 ("changed to use CONTROL, consistent with Windows") |
+| Ctrl+Space / Ctrl+Shift+Space | Control+Space / Control+Shift+Space | M5 p.103 |
 | Alt as the second key of Cmd+T | Control | K7 Mac column for 7 rows |
 | Alt as the second key of Cmd+Shift+I and Cmd+^ | Control | best guess, not verified on 6.7h: K7 gives no Mac column; we follow the Cmd+T rows. K7's general note says "Alt = Option", so the 6.7h key may be Option |
 | Ctrl+Alt (first key, View menu, User 2) | Cmd+Option | K7 Mac column |
 
 macOS conflicts: Control+Space (input source), Control+←/→ (Mission Control "Move a space"), Control+1/2/3 (Desktop n, off by default) are taken by the system when on.
 
-Phi (#22), best guess, not verified on 6.7h: the Mac 5.x manual (M5 p.42, Tutorial 4) types "COMMAND G, f" and its screen picture shows the
+Phi (#22), best guess, not verified on 6.7h: the Mac 5.x manual (M5 p.42, Tutorial 4) uses Cmd+G, F, and its screen picture shows the
 stroked phi (circle with a vertical stroke), in Symbol and in Euclid Symbol. In the Symbol font the letter f is
 glyph "phi" and j is "phi1" (loopy). Unicode 3.0 swapped the reference glyphs of U+03C6 and U+03D5: today
 U+03D5 is drawn stroked and U+03C6 loopy (STIX Two Math, the app's math font, follows this). K7 names
@@ -231,9 +231,9 @@ Shortcut display format in Mac menus and status bar: `⇧⌘L` style in menus, `
 ## 6. Dialogs
 
 ### Define Spacing (Format menu)
-30 dimensions (M5 p.100: "thirty dimensions in all"). Values from EQP (Design Science factory file) and matching the 7.x dialog picture (DL7). Click a row to see a picture of that dimension. Buttons: OK, Cancel, Help, Apply, Factory settings (Reset in 5.x). Check box "Use for new equations" (on). Units: in, cm, pt, pi, %.
+30 dimensions (M5 p.100). The values are the numbers in EQP, and they agree with the 7.x dialog picture (DL7). Click a row to see a picture of that dimension. Buttons: OK, Cancel, Help, Apply, Factory settings (Reset in 5.x). Check box "Use for new equations" (on). Units: in, cm, pt, pi, %.
 
-| # | Label (DL7 / EQP key) | Default |
+| # | Label (rows 1-7 as in DL7, rows 8-30 ours) | Default |
 |---|---|---|
 | 1 | Line spacing | 150% |
 | 2 | Matrix row spacing | 150% |
@@ -242,33 +242,33 @@ Shortcut display format in Mac menus and status bar: `⇧⌘L` style in menus, `
 | 5 | Subscript depth | 25% |
 | 6 | Sub/superscript gap | 8% |
 | 7 | Limit height | 25% |
-| 8 | Limit depth (LimDepth) | 100% |
-| 9 | Limit line spacing (LimLineSpacing) | 100% |
-| 10 | Numerator height (NumerHeight) | 35% |
-| 11 | Denominator depth (DenomDepth) | 100% |
-| 12 | Fraction bar overhang (FractBarOver) | 8% |
-| 13 | Fraction bar thickness (FractBarThick) | 5% |
-| 14 | Subfraction bar thickness (SubFractBarThick) | 2.5% |
-| 15 | Fraction gap (FractGap) | 8% |
-| 16 | Fence overhang (FenceOver) | 8% |
-| 17 | Operator spacing (OperSpacing) | 100% (of normal) |
-| 18 | Non-operator spacing (NonOperSpacing) | 100% (of normal) |
-| 19 | Character width (CharWidth) | 0% |
-| 20 | Minimum gap (MinGap) | 8% |
-| 21 | Radical gap, vertical (VertRadGap) | 17% |
-| 22 | Radical gap, horizontal (HorizRadGap) | 8% |
-| 23 | Radical width (RadWidth) | 100% |
-| 24 | Embellishment gap (EmbellGap) | 12.5% |
-| 25 | Prime height (PrimeHeight) | 45% |
-| 26 | Box stroke thickness (BoxStrokeThick) | 5% |
-| 27 | Strike-through thickness (StikeThruThick) | 5% |
-| 28 | Matrix line thickness (MatrixLineThick) | 5% |
-| 29 | Radical stroke thickness (RadStrokeThick) | 5% |
-| 30 | Horizontal fence gap (HorizFenceGap) | 10% |
+| 8 | Limit depth | 100% |
+| 9 | Limit line spacing | 100% |
+| 10 | Numerator height | 35% |
+| 11 | Denominator depth | 100% |
+| 12 | Fraction bar overhang | 8% |
+| 13 | Fraction bar thickness | 5% |
+| 14 | Subfraction bar thickness | 2.5% |
+| 15 | Fraction gap | 8% |
+| 16 | Fence overhang | 8% |
+| 17 | Operator spacing | 100% (of normal) |
+| 18 | Non-operator spacing | 100% (of normal) |
+| 19 | Character width | 0% |
+| 20 | Minimum gap | 8% |
+| 21 | Radical gap, vertical | 17% |
+| 22 | Radical gap, horizontal | 8% |
+| 23 | Radical width | 100% |
+| 24 | Embellishment gap | 12.5% |
+| 25 | Prime height | 45% |
+| 26 | Box stroke thickness | 5% |
+| 27 | Strike-through thickness | 5% |
+| 28 | Matrix line thickness | 5% |
+| 29 | Radical stroke thickness | 5% |
+| 30 | Horizontal fence gap | 10% |
 
-Confidence: values Inferred (6.x factory file, Windows, 2010; the same 30 values in a second public EQP; spacing is
+Confidence: values Inferred (EQP, 6.x for Windows, 2010; a second file has the same 30 values; spacing is
 font-independent, so Mac should match; Mac default = these values, best guess, not verified on 6.7h). Rows 1-7 labels Inferred (7.x picture DL7).
-Labels 8-30 are our readable form of the EQP key (best guess, not verified on 6.7h). % = percent of Full size unless marked "of normal".
+Labels 8-30 are our own words for what each value is for (best guess, not verified on 6.7h). % = percent of Full size unless marked "of normal".
 The code (SpacingDimension.factoryValue, Spacing in FontTable.swift) uses exactly these 30 values.
 
 How each row reaches the layout (EditorSettings.layoutSpacing, #88, #157):
@@ -284,7 +284,7 @@ How each row reaches the layout (EditorSettings.layoutSpacing, #88, #157):
 Automatic spacing between items (not a Define Spacing row; "Operator spacing 100% of normal" scales it):
 | Item | Code value | Evidence |
 |---|---|---|
-| Around + − ± (binary), full-size slots | 17% (about 1/6 em) | M5 p.103 says "thick spaces" (1/3 em) around relations and arithmetic operators. Our measure of the M5 p.42 screen picture (12 pt, 100%) gives about 0.2-0.3 em including glyph side bearings: between thin and thick. Kept: best guess, not verified on 6.7h |
+| Around + − ± (binary), full-size slots | 17% (about 1/6 em) | M5 p.103 gives 1/3 em around relations and arithmetic operators. Our measure of the M5 p.42 screen picture (12 pt, 100%) gives about 0.2-0.3 em including glyph side bearings: between thin and thick. Kept: best guess, not verified on 6.7h |
 | Around = ≤ ∈ (relation), full-size slots | 22% | same; best guess, not verified on 6.7h. ∈ gets the same space as = (#87); it looks a little tighter only because its Symbol glyph has smaller side bearings (26 vs 42 units/1000, 0.2 pt at 12 pt) |
 | None in Subscript / Sub-subscript slots | 0 | M5 p.103 (Inferred, strong) |
 | Function name and argument (sin x) | 17% (thin space, 1/6 em). With scripts on the name the space goes after the scripts: sin²x (#151) | M5 p.97, p.103 (Inferred, strong); TeX `\sin^2 x` |
@@ -389,8 +389,8 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 6 | Over/underbar prefix | Cmd+^ (Cmd+Shift+6) | K7 Ctrl+^ with Cmd for Ctrl |
 | 7 | Integral prefix | Cmd+Shift+I | K7 Ctrl+Shift+I with Cmd for Ctrl |
 | 8 | Delete Column | Control+M, Control+D | DM Mac picture (Verified for 5.x/6.x picture); 7.x says Control+M, Shift+D |
-| 9 | Define Spacing defaults on Mac | The 30 EQP values (section 6) | Windows 6.x factory file (2010) |
-| 10 | Define Spacing labels 8-30 | Our readable EQP key names | EQP keys |
+| 9 | Define Spacing defaults on Mac | The 30 EQP values (section 6) | EQP (6.x for Windows, 2010) |
+| 10 | Define Spacing labels 8-30 | Our own words | What each EQP value is for |
 | 11 | Binary / relation / punctuation spacing | 17% / 22% / 17% of Full | M5 p.103 text vs M5 p.42 picture measure |
 | 12 | Default window size, zoom | 516 pt wide (EditorWindowController.defaultWidth), 200% zoom | IZ picture (about 520 x 370 pt); most status bars in pictures show 200% |
 | 13 | Symbol palette grids (8 of 10), template palette grids | Column counts in PaletteCatalog / TemplatePalettes | K7 order, our column counts |
@@ -403,11 +403,11 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 20 | Define Styles Simple mode (#221) | Opens in Simple when the styles fit the Simple mapping, else Advanced; Greek and math font sets "Symbol and STIX Two Math" (factory) and "STIX Two Math" (`SimpleStyles.fontSets`) | The mapping itself is from the MathType 7 docs (DL7); the open mode and the set list are ours (MT Extra is not ours) |
 | 21 | Define dialogs Help (#221) | The Mac round help button between Factory Settings and Apply; it shows a short text on what the dialog does in this app | 6.x Help opened MathType Help, which we do not copy |
 | 22 | View > Show All / Show Nesting look (#220) | Show All: each MathType space gets a gray box as wide as the space, half the line's ascent high (a zero space: a gray line). Show Nesting: each slot but the top one gets a 10% gray fill with a darker top and left edge, so nested slots are darker. Both kept for the next equation (`Renderer.draw`) | MN7 says what they show (spaces, tabs, alignment marks; gray recessed slot backgrounds) but not the shapes |
-| 23 | Line Spacing… (#219) | Sets the gap from the line above to this pile line (MN7: "the current line only", baseline to baseline); stored in % of Full, used like Define Spacing row 1 (`Slot.lineSpacing`) | Which gap (above or below) is not in the docs |
+| 23 | Line Spacing… (#219) | Sets the gap from the line above to this pile line (MN7: only that line; baseline to baseline); stored in % of Full, used like Define Spacing row 1 (`Slot.lineSpacing`) | Which gap (above or below) is not in the docs |
 | 24 | Fence Alignment defaults (#219) | Both "pointy" (⟨ ⟩) and other new fences start at the first choice (the axis-centered fence this app had before); the three choices follow DL7's text (`FenceAlignment`) | DL7 says there are two defaults, not their values |
 | 25 | Inline Equation (#219) | On for new equations; it changes the MathML `display` only (the picture is the same, as MN7 says for OLE objects) | The 6.x default is not documented; on keeps this app's MathML |
 | 26 | Nudge (#219) | Cmd+arrows move the selected items one pixel at the zoom; no selection beeps; the nudge moves the item only, not what follows it, and is not in LaTeX / MathML | M5 p.104 gives the keys and the step |
-| 27 | Cut and Copy Preferences (#222) | Choices: equation object (default, DL7), LaTeX or MathML text. "Include translator name" off by default, as a first comment line `% Translator: LaTeX (…)`; "Include equation data" on (DL7: "should normally be checked") as a last comment line `MTRV1B64:` + base64 of the equation JSON, which Paste reads back | DL7 gives the options, not the 6.x text forms |
+| 27 | Cut and Copy Preferences (#222) | Choices: equation object (default, DL7), LaTeX or MathML text. "Include translator name" off by default, as a first comment line `% Translator: LaTeX (…)`; "Include equation data" on (DL7 recommends it) as a last comment line `MTRV1B64:` + base64 of the equation JSON, which Paste reads back | DL7 gives the options, not the 6.x text forms |
 | 28 | Workspace Preferences (#222) | Small / Medium / Large = 1 / 2 / 3 screen points for the insertion point and the empty slot outline; colors: selection #B3D6FF, background white, empty slots #009900 | DL7 names the choices and colors (aqua, white, green), not the sizes |
 | 29 | Equation preferences files (#222) | This app's JSON (`.mtrprefs`) of the styles, sizes and spacing; Load from File… sets this equation and new equations | MN7: Load / Save to File; the .eqp format is not copied |
 | 30 | Ruler units (#234) | Inches / centimeters / points / picas; labels every inch, every cm, every 72 pt, every 6 pi; tab stops stay in inches (`RulerUnit`) | DL7 lists the units, not the label steps for pt and pi |

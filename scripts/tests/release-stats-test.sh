@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Tests scripts/release-stats.sh with a releases fixture and a stubbed `curl` on the PATH
 # (nothing goes on the network). Exit 0 when every case passes.
 set -euo pipefail

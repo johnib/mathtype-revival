@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import CoreGraphics
 import Foundation
 import MathCore

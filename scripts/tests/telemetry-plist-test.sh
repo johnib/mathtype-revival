@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Tests scripts/telemetry-plist.sh on a temporary Info.plist with a made-up key. Never prints
 # a key value: it checks that the key exists, and compares it without echoing it.
 set -euo pipefail

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import ApplicationServices
 // Sets Baseline Shift on the current text selection in the front Pages document,

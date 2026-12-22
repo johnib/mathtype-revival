@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 // What a user can quote from an alert (#321): the error's frozen number and the first 8 hex

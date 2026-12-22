@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// Style and Size menu edits (M3).
 ///
 /// MathType behavior (docs/reference/mathtype6-mac-ui.md sections 4 and 5):

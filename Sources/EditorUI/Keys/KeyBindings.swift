@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// The editor's keyboard shortcuts, as data. Change shortcuts here only.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// Property failures with an open issue. Remove an entry (and its repro's `withKnownIssue`)

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 /// The keyboard hold from Cmd+E to the editor window (#168): keys typed in that time are for

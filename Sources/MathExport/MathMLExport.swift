@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// Presentation MathML for an equation: Edit > Copy as MathML and `mtr mathml`.
