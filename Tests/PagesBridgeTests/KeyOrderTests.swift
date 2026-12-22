@@ -909,7 +909,7 @@ private final class OpenKeys {
     var texts: [String] {
         got.map {
             if $0.flags.contains(.maskAlternate) { return "dead" }
-            return ($0.flags.contains(.maskCommand) ? "Cmd+" : "") + (HeldKey(text: $0).text ?? "")
+            return HeldKey.name(of: $0)
         }
     }
 }
@@ -1126,7 +1126,7 @@ private final class GapKeyboard {
 
     private func send(_ e: CGEvent) {
         if let tap, tap.isUp, !tap.passes(e.type, e) { return }
-        if e.type == .keyDown { got.append((e.flags.contains(.maskCommand) ? "Cmd+" : "") + (HeldKey(text: e).text ?? "")) }
+        if e.type == .keyDown { got.append(HeldKey.name(of: e)) }
     }
 
     func press(_ code: Int, _ text: String, _ flags: CGEventFlags = [], to target: pid_t, letsGo: Bool = true) {
@@ -1157,6 +1157,14 @@ private final class GapKeyboard {
 }
 
 private extension HeldKey {
+    /// The text of the event; for a shortcut "Cmd+" and the key. A held shortcut is typed again as the key, and
+    /// its text is then that of the keyboard layout of this Mac.
+    static func name(of e: CGEvent) -> String {
+        guard e.flags.contains(.maskCommand) else { return HeldKey(text: e).text ?? "" }
+        let code = Int(e.getIntegerValueField(.keyboardEventKeycode))
+        return "Cmd+" + ([kVK_ANSI_S: "s", kVK_ANSI_W: "w"][code] ?? "\(code)")
+    }
+
     /// The string of the event, with a shortcut's too.
     init(text e: CGEvent) {
         var n = 0

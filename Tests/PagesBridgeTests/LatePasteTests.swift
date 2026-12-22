@@ -225,7 +225,7 @@ private extension KeySender.Key {
 
 @MainActor
 private final class Fixture {
-    let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    let pasteboard = MemoryPasteboard.make()
     let pages: SlowPages
     var host: PagesHost
     var beeps = 0
@@ -299,7 +299,14 @@ private final class Fixture {
 }
 
 @MainActor
-private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equation(root: Slot(text: text))) }
+private func pdf(_ text: String) throws -> EquationPDF {
+    if let made = pdfs[text] { return made }
+    let new = try PDFWriter.make(Equation(root: Slot(text: text)))
+    pdfs[text] = new
+    return new
+}
+/// Each one is made one time.
+@MainActor private var pdfs: [String: EquationPDF] = [:]
 
 private let stallsOfTheLook = [false, true].flatMap { copy in notHandled.map { (atTheCopy: copy, state: $0) } }
 
@@ -1730,7 +1737,7 @@ private func aCopyInStepsNeverCountsAsTheUsers(_ s: Situation, looks: Int) async
 /// The same when a commit stops on any key: the user's content is there after it, or after the wait for
 /// Pages.
 @MainActor
-@Test(arguments: Situation.all, [1, 2, 4])
+@Test(.manyCommits, arguments: Situation.all, [1, 2, 4])
 private func aCopyInStepsAndAStopKeepTheUsersClipboard(_ s: Situation, looks: Int) async throws {
     try await SteppedPasteboard.$looks.withValue(looks) {
         for n in 1... {
@@ -2082,7 +2089,7 @@ extension MouseDuringACommitTests {
 /// user's text is as it was, also after the next close; no Baseline Shift goes on it; and the commit
 /// does not say that all went well. After a stop, the next close adds no second equation.
 @MainActor
-@Test(arguments: Situation.all, [0..<0, 1..<1, 0..<2])
+@Test(.manyCommits, arguments: Situation.all, [0..<0, 1..<1, 0..<2])
 private func aClickAfterAnyKeyKeepsTheText(_ s: Situation, _ mouse: Range<Int>) async throws {
     for n in 1... {
         let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
@@ -2544,6 +2551,15 @@ private func undoAndACloseGiveOneEquation(_ target: PagesHost.Target, _ user: Af
 private enum Stop: CaseIterable {
     case otherApp, mouse, dialog, stall, lostKeys, lostKey, clipboard, noCaret, noPermission, otherSelection, secondObject, shift
 
+    /// The keys at which it can stop a commit: some are there from the start, or are no stop.
+    var keys: Range<Int> {
+        switch self {
+        case .noCaret, .noPermission, .otherSelection, .secondObject: 0..<1
+        case .shift: 0..<FailingShift.Step.allCases.count
+        default: 0..<Int.max
+        }
+    }
+
     /// The references that its messages can have.
     var references: Set<String> {
         switch self {
@@ -2604,11 +2620,11 @@ extension Fixture {
         case .lostKeys: pages.thrownAway = first + n..<Int.max
         case .lostKey: pages.thrownAway = first + n..<first + n + 1
         case .clipboard: atTheKey { [unowned self] in anotherProgramWrites(100) }
-        case .noCaret: if n == 0 { pages.click(1); pages.nothingSelected = true }
-        case .noPermission: host.isTrusted = { n > 0 }
-        case .otherSelection: if n == 0 { pages.drag(0..<1) }
-        case .secondObject: if n == 0, !pages.pictures.isEmpty { pages.clickPicture(2); pages.secondObjectSelected = true }
-        case .shift: if n < FailingShift.Step.allCases.count { host.shifter = FailingShift(FailingShift.Step.allCases[n]) }
+        case .noCaret: pages.click(1); pages.nothingSelected = true
+        case .noPermission: host.isTrusted = { false }
+        case .otherSelection: pages.drag(0..<1)
+        case .secondObject: if !pages.pictures.isEmpty { pages.clickPicture(2); pages.secondObjectSelected = true }
+        case .shift: host.shifter = FailingShift(FailingShift.Step.allCases[n])
         }
         var error: Error?
         do { try await host.commit(pdf("y")) } catch let e { error = e }
@@ -2637,14 +2653,14 @@ private final class NotConfirmed: NativeEquationDialog {
 extension WhatTheMessageSaysTests {
 
 @MainActor
-@Test(arguments: Stop.allCases, [PagesHost.Target.caret, .object, .selection, .lastInsert])
+@Test(.manyCommits, arguments: Stop.allCases, [PagesHost.Target.caret, .object, .selection, .lastInsert])
 private func whatTheMessageSaysIsWhatTheNextCloseDoes(_ stop: Stop, _ target: PagesHost.Target) async throws {
     let usual = try await Fixture.at(target, zeroWidthSpace: true)
     defer { usual.pasteboard.releaseGlobally() }
     let first = usual.pages.sent.count
     try await usual.host.commit(pdf("y"))
     var references: Set<String> = []
-    for n in 0..<usual.pages.sent.count - first {
+    for n in (0..<usual.pages.sent.count - first).clamped(to: stop.keys) {
         var left: [Advice]?
         repeat { // one time for each advice
             let f = try await Fixture.at(target, zeroWidthSpace: true)

@@ -27,6 +27,8 @@ swift test --filter Golden
   they run. The app turns the real ones on at launch (`LiveSystem.turnOn`); in a test run they are
   off, and there is nothing to set up. A test that needs a keyboard gives its own `FakeInput`. A
   test that copies or pastes makes its own named pasteboard. `RealSystemSafetyTests` checks this.
+- A Pages test that makes hundreds of commits has the trait `.manyCommits`: its pasteboards are in memory and
+  its waits take no real time. Else it holds the main thread, and the other tests wait behind it.
 - They do not need Pages or the Accessibility permission. Pages is replaced by fakes, except in
   the one manual test below, which also turns the real keyboard and clipboard on.
 
