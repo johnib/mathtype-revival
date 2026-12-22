@@ -5,7 +5,7 @@ import Testing
 
 // Counts and order from docs/reference/mathtype6-mac-ui.md sections 2 and 3.
 
-@Test func symbolPaletteOrderAndCounts() {
+@Test(.noVisibleWindows) func symbolPaletteOrderAndCounts() {
     let p = PaletteCatalog.symbolPalettes
     #expect(p.map(\.id) == ["relational", "spaces", "embellishments", "operators", "arrows",
                             "logical", "setTheory", "miscellaneous", "greekLower", "greekUpper"])
@@ -14,7 +14,7 @@ import Testing
     #expect(p.allSatisfy { $0.kind == .symbol })
 }
 
-@Test func templatePaletteOrderAndCounts() {
+@Test(.noVisibleWindows) func templatePaletteOrderAndCounts() {
     let p = PaletteCatalog.templatePalettes
     #expect(p.count == 10) // 10, not 9: the 10th is Boxes
     #expect(p.map(\.id) == ["fences", "fractions", "scripts", "sums", "integrals",
@@ -23,7 +23,7 @@ import Testing
     #expect(p.allSatisfy { $0.kind == .template })
 }
 
-@Test func verifiedGridsHaveTheirShape() {
+@Test(.noVisibleWindows) func verifiedGridsHaveTheirShape() {
     let operators = PaletteCatalog.symbolPalettes[3]
     #expect(operators.columns == 4 && operators.gridConfidence == .verified)
     #expect(operators.items.prefix(4).map(\.icon) == ["±", "∓", "×", "∗"].map { PaletteIcon.text($0) })
@@ -31,7 +31,7 @@ import Testing
     #expect(misc.columns == 5 && misc.items.count == 5 * 7 && misc.gridConfidence == .verified)
 }
 
-@Test func buttonFacesShowTheReferenceSymbols() {
+@Test(.noVisibleWindows) func buttonFacesShowTheReferenceSymbols() {
     let faces = PaletteCatalog.symbolPalettes.map(\.face)
     #expect(faces[0] == .text("≤≠≈"))
     #expect(faces[3] == .text("±•⊗"))
@@ -42,7 +42,7 @@ import Testing
     #expect(faces[9] == .text("ΛΩΘ"))
 }
 
-@Test func smallBarAndTabs() {
+@Test(.noVisibleWindows) func smallBarAndTabs() {
     #expect(PaletteCatalog.smallBar.count == 18)
     #expect(PaletteCatalog.smallBar.first?.name == "Pi")
     #expect(PaletteCatalog.smallBar.last?.action == .command(.subSuperscript))
@@ -56,7 +56,7 @@ import Testing
     #expect(tabs.allSatisfy { $0.large.count <= 8 }) // the large bar holds at most 8
 }
 
-@Test func noEmptyPalette() {
+@Test(.noVisibleWindows) func noEmptyPalette() {
     for p in PaletteCatalog.symbolPalettes + PaletteCatalog.templatePalettes {
         #expect(!p.items.isEmpty, "\(p.id)")
         #expect(p.columns > 0)
@@ -76,7 +76,7 @@ private func isTemplateCommand(_ c: EditorCommand) -> Bool {
     }
 }
 
-@Test func templateItemsSendTemplateCommandsOrArePending() {
+@Test(.noVisibleWindows) func templateItemsSendTemplateCommandsOrArePending() {
     for p in PaletteCatalog.templatePalettes {
         for item in p.items {
             switch item.action {
@@ -89,14 +89,14 @@ private func isTemplateCommand(_ c: EditorCommand) -> Bool {
     }
 }
 
-@Test func everyTemplateShortcutCommandHasAPaletteItem() {
+@Test(.noVisibleWindows) func everyTemplateShortcutCommandHasAPaletteItem() {
     let paletteCommands = Set(PaletteCatalog.templatePalettes.flatMap(\.items).compactMap(\.action.command))
     for b in KeyBindingTable.standard.bindings where isTemplateCommand(b.command) {
         #expect(paletteCommands.contains(b.command), "no palette item for \(b.command)")
     }
 }
 
-@Test func pendingIdsAreUnique() {
+@Test(.noVisibleWindows) func pendingIdsAreUnique() {
     var seen = Set<String>()
     for p in PaletteCatalog.symbolPalettes + PaletteCatalog.templatePalettes {
         for item in p.items {
@@ -105,7 +105,7 @@ private func isTemplateCommand(_ c: EditorCommand) -> Bool {
     }
 }
 
-@Test func tooltipShortcutsMatchKeyBindings() {
+@Test(.noVisibleWindows) func tooltipShortcutsMatchKeyBindings() {
     let table = KeyBindingTable.standard
     var checked = 0
     for item in PaletteCatalog.allItems {
@@ -134,7 +134,7 @@ private func isTemplateCommand(_ c: EditorCommand) -> Bool {
 }
 
 @MainActor
-@Test func iconsRenderNonEmptyImages() throws {
+@Test(.noVisibleWindows) func iconsRenderNonEmptyImages() throws {
     var icons = (PaletteCatalog.symbolPalettes + PaletteCatalog.templatePalettes).map(\.face)
     icons += PaletteCatalog.allItems.map(\.icon)
     for icon in Set(icons) {

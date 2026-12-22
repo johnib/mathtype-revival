@@ -1,0 +1,235 @@
+[
+  {
+    "name": "mtr.open",
+    "kind": "flow",
+    "description": "Cmd+E or the menu opens the editor.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.open.source",
+      "mtr.open.mode",
+      "mtr.open.refused_reason",
+      "mtr.open.keys_replayed",
+      "mtr.app.active",
+      "mtr.pages.version",
+      "mtr.pages.variant",
+      "mtr.activation.ax_frontmost_ok"
+    ]
+  },
+  {
+    "name": "mtr.edit_again.read",
+    "kind": "child",
+    "description": "The open reads the selected equation from Pages.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.selection.state"
+    ]
+  },
+  {
+    "name": "mtr.document_name",
+    "kind": "child",
+    "description": "The open reads the document window title in the background, for the editor title; the title is never logged or sent.",
+    "source": "Sources/PagesBridge/DocumentName.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number"
+    ]
+  },
+  {
+    "name": "mtr.commit",
+    "kind": "flow",
+    "description": "Close and Return, or Update.",
+    "source": "Sources/EditorUI/EditorWindowController.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.ax.step",
+      "mtr.ax.error",
+      "mtr.pages.version",
+      "mtr.pages.variant",
+      "mtr.commit.kind",
+      "mtr.commit.target",
+      "mtr.commit.pasted",
+      "mtr.baseline.path",
+      "mtr.pages.relaunched",
+      "mtr.selection.unknown",
+      "mtr.fast_insert",
+      "mtr.ax.granted",
+      "mtr.pages.ui_language",
+      "mtr.equation.size",
+      "mtr.keyhold.kept",
+      "mtr.keyhold.dropped_shortcuts",
+      "mtr.menu_lookup.failed"
+    ]
+  },
+  {
+    "name": "mtr.remove",
+    "kind": "flow",
+    "description": "An emptied equation is removed from Pages.",
+    "source": "Sources/EditorUI/EditorWindowController.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.commit.target",
+      "mtr.fast_insert",
+      "mtr.ax.granted"
+    ]
+  },
+  {
+    "name": "mtr.native_insert",
+    "kind": "flow",
+    "description": "Insert as Pages Equation.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.ax.step",
+      "mtr.ax.error",
+      "mtr.native.unsupported_count"
+    ]
+  },
+  {
+    "name": "mtr.test_insert",
+    "kind": "flow",
+    "description": "Debug > Insert Test Equation (debug builds).",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.ax.step",
+      "mtr.ax.error",
+      "mtr.channel"
+    ]
+  },
+  {
+    "name": "mtr.baseline_shift",
+    "kind": "child",
+    "description": "The commit sets the picture's baseline shift.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number"
+    ]
+  },
+  {
+    "name": "mtr.native.open_dialog",
+    "kind": "child",
+    "description": "The native insert opens Pages' equation dialog.",
+    "source": "Sources/PagesBridge/PagesEquationDialog.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number"
+    ]
+  },
+  {
+    "name": "mtr.native.fill_text",
+    "kind": "child",
+    "description": "The native insert fills the dialog's LaTeX field.",
+    "source": "Sources/PagesBridge/PagesEquationDialog.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number"
+    ]
+  },
+  {
+    "name": "mtr.native.press_insert",
+    "kind": "child",
+    "description": "The native insert presses Insert.",
+    "source": "Sources/PagesBridge/PagesEquationDialog.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number"
+    ]
+  },
+  {
+    "name": "mtr.alert",
+    "kind": "child",
+    "description": "The alert of a failed flow, in that flow's trace.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "attributes": [
+      "mtr.outcome",
+      "mtr.error.code",
+      "mtr.error.number",
+      "mtr.alert.shown",
+      "mtr.alert.deferred",
+      "mtr.alert.action"
+    ]
+  },
+  {
+    "name": "front",
+    "kind": "step",
+    "description": "Pages comes to the front.",
+    "source": "Sources/Diagnostics/Flow.swift",
+    "attributes": [
+      "mtr.outcome"
+    ]
+  },
+  {
+    "name": "select",
+    "kind": "step",
+    "description": "The old picture is selected.",
+    "source": "Sources/Diagnostics/Flow.swift",
+    "attributes": [
+      "mtr.outcome"
+    ]
+  },
+  {
+    "name": "caret",
+    "kind": "step",
+    "description": "The caret is placed.",
+    "source": "Sources/Diagnostics/Flow.swift",
+    "attributes": [
+      "mtr.outcome"
+    ]
+  },
+  {
+    "name": "paste",
+    "kind": "step",
+    "description": "The picture is pasted.",
+    "source": "Sources/Diagnostics/Flow.swift",
+    "attributes": [
+      "mtr.outcome"
+    ]
+  },
+  {
+    "name": "default",
+    "kind": "step",
+    "description": "The baseline shift is reset (Use Default).",
+    "source": "Sources/Diagnostics/Flow.swift",
+    "attributes": [
+      "mtr.outcome"
+    ]
+  },
+  {
+    "name": "select_picture",
+    "kind": "step",
+    "description": "The new picture is selected.",
+    "source": "Sources/Diagnostics/Flow.swift",
+    "attributes": [
+      "mtr.outcome"
+    ]
+  },
+  {
+    "name": "baseline",
+    "kind": "step",
+    "description": "The baseline shift is set.",
+    "source": "Sources/Diagnostics/Flow.swift",
+    "attributes": [
+      "mtr.outcome"
+    ]
+  }
+]

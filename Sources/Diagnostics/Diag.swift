@@ -16,10 +16,21 @@ public enum Diag {
     /// flow; `.error` a failed flow; `.fault` a broken invariant.
     public enum Level: String, Sendable {
         case debug, info, notice, error, fault
+
+        /// Written to the local file: the start and end of a flow, and failures.
+        var isKept: Bool { self != .debug && self != .info }
     }
 
-    /// Sees each line as it is logged (tests).
-    nonisolated(unsafe) public static var observer: (@Sendable (Category, Level, String) -> Void)?
+    /// Sees each line logged in its task and the tasks started from it (tests: each test
+    /// sees only its own lines, while the others run in parallel).
+    @TaskLocal public static var observer: (@Sendable (Category, Level, String) -> Void)?
+
+    /// The local diagnostics file (#312): the app sets it once at launch; tests and the CLI
+    /// have none.
+    nonisolated(unsafe) public static var file: DiagnosticsFile?
+    /// A file for the lines and spans of this task (tests).
+    @TaskLocal public static var fileOverride: DiagnosticsFile?
+    static var currentFile: DiagnosticsFile? { fileOverride ?? file }
 
     private static let loggers: [Category: Logger] = Dictionary(
         uniqueKeysWithValues: Category.allCases.map { ($0, Logger(subsystem: subsystem, category: $0.rawValue)) })
@@ -43,8 +54,14 @@ public enum Diag {
         case .fault: logger.fault("\(line, privacy: .public)")
         }
         if toStderr { FileHandle.standardError.write(Data("[\(category.rawValue)] \(line)\n".utf8)) }
+        recent.append("[\(category.rawValue)] \(level.rawValue) \(line)")
+        if level.isKept { currentFile?.record(category, level, line) }
         observer?(category, level, line)
     }
+
+    /// The last lines this process logged, for Help > Copy Diagnostics (#328): kept in memory,
+    /// the same text as the log (no user content, `LogPrivacyTests`).
+    public static let recent = RecentLines(limit: 400)
 
     /// "message k=v k=v".
     static func render(_ message: String, fields: KeyValuePairs<String, DiagValue>) -> String {
@@ -63,10 +80,12 @@ public struct DiagValue: Sendable, Equatable {
     public static func double(_ v: Double) -> DiagValue { DiagValue(String(format: "%.1f", v)) }
     public static func bool(_ v: Bool) -> DiagValue { DiagValue(v ? "true" : "false") }
     public static func token<T: DiagToken>(_ t: T) -> DiagValue { DiagValue(t.rawValue) }
+    /// A trace ID's first 8 hex characters: random, never content (#311).
+    public static func trace(_ id: TraceID) -> DiagValue { DiagValue(id.short) }
 }
 
 /// The front app, as the log names it: never another app's bundle ID (#309).
-public enum FrontApp: String, DiagToken, Sendable {
+public enum FrontApp: String, CaseIterable, DiagToken, Sendable {
     case pages, `self`, other, none
 
     public static func of(bundleID: String?, pages: String,
@@ -75,5 +94,29 @@ public enum FrontApp: String, DiagToken, Sendable {
         if bundleID == pages { return .pages }
         if let me, bundleID == me { return .`self` }
         return .other
+    }
+}
+
+/// A ring of the last `limit` log lines, with their time.
+public final class RecentLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    private let limit: Int
+    private let formatter = ISO8601DateFormatter()
+
+    init(limit: Int) { self.limit = limit }
+
+    func append(_ line: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        lines.append(formatter.string(from: Date()) + " " + line)
+        if lines.count > limit { lines.removeFirst(lines.count - limit) }
+    }
+
+    /// The lines, oldest first.
+    public var all: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return lines
     }
 }

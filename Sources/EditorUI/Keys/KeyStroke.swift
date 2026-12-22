@@ -92,6 +92,10 @@ public enum KeyCodes {
     public static let upArrow = UInt16(kVK_UpArrow)
     public static let downArrow = UInt16(kVK_DownArrow)
     public static let returnKey = UInt16(kVK_Return)
+    public static let keypadEnter = UInt16(kVK_ANSI_KeypadEnter)
+    /// Cmd+F5..F10: the toolbar keys (#354).
+    public static let f5 = UInt16(kVK_F5), f6 = UInt16(kVK_F6), f7 = UInt16(kVK_F7)
+    public static let f8 = UInt16(kVK_F8), f9 = UInt16(kVK_F9), f10 = UInt16(kVK_F10)
 
     private static let names: [UInt16: String] = {
         var n: [UInt16: String] = [:]
@@ -99,6 +103,7 @@ public enum KeyCodes {
         for (c, code) in digits { n[code] = String(c) }
         n[space] = "Space"; n[tab] = "Tab"; n[escape] = "Esc"; n[returnKey] = "Return"
         n[leftArrow] = "←"; n[rightArrow] = "→"; n[upArrow] = "↑"; n[downArrow] = "↓"
+        n[f5] = "F5"; n[f6] = "F6"; n[f7] = "F7"; n[f8] = "F8"; n[f9] = "F9"; n[f10] = "F10"
         return n
     }()
 

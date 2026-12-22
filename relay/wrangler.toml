@@ -1,0 +1,36 @@
+# The report relay (#371). Deploy steps: docs/report-relay.md.
+# The GitHub token is a Worker secret (wrangler secret put GITHUB_TOKEN), never in this file.
+name = "mathtype-revival-report-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+GITHUB_REPO = "johnib/mathtype-revival"
+LABELS = "bug,from-app"
+
+# No request logs: reports are not kept by Cloudflare's logging.
+[observability]
+enabled = false
+
+# Per install: 3 reports a minute.
+[[ratelimits]]
+name = "REPORT_LIMITER"
+namespace_id = "3710"
+  [ratelimits.simple]
+  limit = 3
+  period = 60
+
+# All installs together: 30 reports a minute.
+[[ratelimits]]
+name = "ALL_LIMITER"
+namespace_id = "3711"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+# Optional: keep the reporter's email privately (180 days). Create the namespace with
+# `npx wrangler kv namespace create CONTACTS` and put its id here. Without it, emails are dropped.
+# [[kv_namespaces]]
+# binding = "CONTACTS"
+# id = "<namespace id>"

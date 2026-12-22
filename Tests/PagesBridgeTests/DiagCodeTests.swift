@@ -1,0 +1,178 @@
+import ApplicationServices
+import Diagnostics
+import EditorUI
+import Testing
+@testable import PagesBridge
+
+/// #310: the codes are frozen. Each code's query name and MTR number is written out here, in
+/// an exhaustive switch: a new code does not compile until it is added, and a changed name or
+/// number fails.
+private func frozen(_ c: DiagCode) -> (String, Int) {
+    switch c {
+    case .noAccessibilityPermission: ("no_accessibility_permission", 101)
+    case .hotKeyRegistration: ("hot_key_registration", 102)
+    case .eventTapUnavailable: ("event_tap_unavailable", 103)
+    case .eventCreation: ("event_creation", 104)
+    case .pagesNotRunning: ("pages_not_running", 201)
+    case .pagesNotFrontmost: ("pages_not_frontmost", 202)
+    case .noPagesWindow: ("no_pages_window", 203)
+    case .pagesShowsDialog: ("pages_shows_dialog", 204)
+    case .pasteboardWrite: ("pasteboard_write", 205)
+    case .noTextCaret: ("no_text_caret", 206)
+    case .keysNotHandled: ("keys_not_handled", 301)
+    case .noCopyAnswer: ("no_copy_answer", 302)
+    case .selectionChanged: ("selection_changed", 303)
+    case .selectionNotOnlyEquation: ("selection_not_only_equation", 304)
+    case .pagesLostFront: ("pages_lost_front", 305)
+    case .pagesLostFrontPasted: ("pages_lost_front_pasted", 306)
+    case .insertNotConfirmed: ("insert_not_confirmed", 401)
+    case .pagesShowedDialogDuringInsert: ("pages_showed_dialog_during_insert", 402)
+    case .insertedButNotFinished: ("inserted_but_not_finished", 403)
+    case .axCall: ("ax_call", 501)
+    case .axTimeout: ("ax_timeout", 502)
+    case .axElementNotFound: ("ax_element_not_found", 503)
+    case .valueMismatch: ("value_mismatch", 504)
+    case .unsupportedInPagesEquation: ("unsupported_in_pages_equation", 601)
+    case .equationTextNotTaken: ("equation_text_not_taken", 602)
+    case .pdfBuildFailed: ("pdf_build_failed", 701)
+    case .payloadDecodeFailed: ("payload_decode_failed", 702)
+    case .fontCheckTimeout: ("font_check_timeout", 801)
+    case .unknown: ("unknown", 901)
+    }
+}
+
+@Test func errorCodesAndNumbersAreFrozenAndUnique() {
+    for c in DiagCode.allCases {
+        #expect(c.rawValue == frozen(c).0, "\(c)")
+        #expect(c.number == frozen(c).1, "\(c)")
+        #expect(c.reference == "MTR-\(frozen(c).1)")
+    }
+    #expect(Set(DiagCode.allCases.map(\.rawValue)).count == DiagCode.allCases.count)
+    #expect(Set(DiagCode.allCases.map(\.number)).count == DiagCode.allCases.count)
+    // The first digit is the area.
+    #expect(DiagCode.allCases.allSatisfy { (1...9).contains($0.number / 100) && $0.number % 100 != 0 })
+}
+
+/// A code is its name and nothing else: each one comes back from its raw value alone, so no
+/// case carries a value (that could hold user content).
+@Test func noErrorCodeCarriesAValue() {
+    #expect(DiagCode.allCases.count == 29)
+    for c in DiagCode.allCases { #expect(DiagCode(rawValue: c.rawValue) == c) }
+    for o in FlowOutcome.allCases { #expect(FlowOutcome(rawValue: o.rawValue) == o) }
+    #expect(FlowOutcome.allCases.map(\.rawValue)
+            == ["ok", "refused", "nothing_inserted", "result_unknown", "inserted_not_finished", "cancelled"])
+}
+
+/// One error of each case: its code, outcome, whether the user can fix it, and the
+/// description, word for word as before the codes (#310).
+private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
+    (.hotKeyRegistration(-9878), .hotKeyRegistration, .refused, false, "RegisterEventHotKey failed (-9878)"),
+    (.noAccessibilityPermission, .noAccessibilityPermission, .refused, true, "no Accessibility permission for this app"),
+    (.pagesNotRunning, .pagesNotRunning, .refused, true, "Pages is not running"),
+    (.pagesNotFrontmost, .pagesNotFrontmost, .refused, true, "Pages did not come to the front"),
+    (.noPagesWindow, .noPagesWindow, .refused, true, "Pages has no document window"),
+    (.pasteboardWrite, .pasteboardWrite, .nothingInserted, false, "could not write the pasteboard"),
+    (.eventCreation, .eventCreation, .nothingInserted, false, "could not create a keyboard event"),
+    (.axElementNotFound(.baselineShiftField), .axElementNotFound, .nothingInserted, false,
+     "not found: Baseline Shift field"),
+    (.axTimeout(.moreTextOptionsPopover), .axTimeout, .nothingInserted, false,
+     "timeout waiting for More Text Options popover"),
+    (.axCall(.perform(.press), .insertButton, .cannotComplete), .axCall, .nothingInserted, false,
+     "AXPress Insert -> AXError -25204"),
+    (.axCall(.set(.value), .baselineShift, .attributeUnsupported), .axCall, .nothingInserted, false,
+     "set AXValue Baseline Shift -> AXError -25205"),
+    (.valueMismatch(expected: "-3 pt", actual: "0 pt"), .valueMismatch, .nothingInserted, false,
+     "field reads 0 pt, expected -3 pt"),
+    (.equationTextNotTaken(expectedLength: 16, actualLength: 3), .equationTextNotTaken, .nothingInserted, false,
+     "Pages' equation field did not take the LaTeX (it reads 3 characters, expected 16)"),
+    (.selectionNotOnlyEquation, .selectionNotOnlyEquation, .refused, true,
+     "the selection has more than the equation in it"),
+    (.noTextCaret, .noTextCaret, .refused, true,
+     "Pages has no insertion point in the text; nothing was pasted. Click in the text in Pages where the equation goes, then close the editor again"),
+    (.pagesShowsDialog, .pagesShowsDialog, .refused, true,
+     "Pages shows a dialog; nothing was pasted. Close the dialog in Pages, then close the editor again"),
+    (.keysNotHandled, .keysNotHandled, .nothingInserted, false,
+     "Pages did not answer in time (it is busy); nothing was pasted. Close the editor again in a moment"),
+    (.pagesLostFront(pasted: false), .pagesLostFront, .nothingInserted, false,
+     "another app came to the front; nothing was pasted. Close the editor again with Pages in front"),
+    (.pagesLostFront(pasted: true), .pagesLostFrontPasted, .resultUnknown, false,
+     "another app came to the front during the insert; the equation may be in the document but not finished. Check the text, then close the editor again"),
+    (.insertNotConfirmed, .insertNotConfirmed, .resultUnknown, false,
+     "Pages did not answer in time (it is busy); the equation may not be in the document. Check the text, then close the editor again"),
+    (.pagesShowedDialogDuringInsert, .pagesShowedDialogDuringInsert, .resultUnknown, true,
+     "Pages showed a dialog during the paste; the equation may not be in the document. Close the dialog, check the text, then close the editor again"),
+    (.selectionChanged, .selectionChanged, .nothingInserted, false,
+     "the equation is no longer selected in Pages; nothing was deleted. Close again to put it in at the caret"),
+    (.noCopyAnswer, .noCopyAnswer, .nothingInserted, false,
+     "Pages did not answer in time; nothing was changed. Close again to try again"),
+    // The four texts PagesHost had for a picture in, not finished.
+    (.insertedButNotFinished(stage: .baseline, cause: .pagesLostFront(pasted: true)), .insertedButNotFinished,
+     .insertedNotFinished, false,
+     "the equation is in the document, but another app came to the front before its baseline was set: it may still be selected in Pages"),
+    (.insertedButNotFinished(stage: .baseline, cause: .insertNotConfirmed), .insertedButNotFinished,
+     .insertedNotFinished, false,
+     "the equation is in the document, but Pages did not answer in time before its baseline was set: it may still be selected in Pages"),
+    (.insertedButNotFinished(stage: .baseline, cause: .axTimeout(.moreTextOptionsPopover)), .insertedButNotFinished,
+     .insertedNotFinished, false,
+     "the equation is in the document, but its baseline could not be set (timeout waiting for More Text Options popover)"),
+    (.insertedButNotFinished(stage: .lastStep, cause: .pagesLostFront(pasted: true)), .insertedButNotFinished,
+     .insertedNotFinished, false,
+     "the equation is in the document, but another app came to the front before its last step: it may still be selected in Pages"),
+    (.insertedButNotFinished(stage: .zeroWidthSpaceShift, cause: .axTimeout(.zeroWidthSpaceSelect)),
+     .insertedButNotFinished, .insertedNotFinished, false,
+     "the equation is in the document, but the shift after it could not be reset; text typed next may sit too low (timeout waiting for Pages to select the U+200B (Shift+Right))"),
+    (.unsupportedInPagesEquation(["mathbb", "frak"]), .unsupportedInPagesEquation, .refused, true,
+     "Pages equations do not support \\mathbb, \\frak. Close the editor to put the equation in as a picture instead"),
+]
+
+@Test(arguments: table.indices)
+func eachErrorHasItsCodeOutcomeAndTheSameText(_ i: Int) {
+    let (e, code, outcome, fixable, text) = table[i]
+    #expect(e.code == code)
+    #expect(e.outcome == outcome)
+    #expect(e.userFixable == fixable)
+    #expect(e.description == text)
+}
+
+/// Every code a `PagesBridgeError` maps to is in the table, so no case is left out.
+@Test func theTableCoversEveryErrorCode() {
+    let pagesCodes: Set<DiagCode> = Set(DiagCode.allCases).subtracting(
+        [.eventTapUnavailable, .pdfBuildFailed, .payloadDecodeFailed, .fontCheckTimeout, .unknown]) // not PagesBridgeError
+    #expect(Set(table.map(\.1)) == pagesCodes)
+}
+
+/// #308's error on close: its own code (MTR-701), and nothing went into the document.
+@Test func aPictureThatCouldNotBeMadeHasItsCode() {
+    #expect(PictureNotMade().code == .pdfBuildFailed)
+    #expect(PictureNotMade().code.reference == "MTR-701")
+    #expect(PictureNotMade().outcome == .nothingInserted)
+}
+
+/// The command names never go into the code: only into the user's alert text.
+@Test func theUnsupportedCommandsAreNotInTheCode() {
+    let e = PagesBridgeError.unsupportedInPagesEquation(["mathbb"])
+    #expect(e.code.rawValue == "unsupported_in_pages_equation")
+    #expect(!e.code.reference.contains("mathbb"))
+}
+
+/// The alert's "may not be in the document" goes with the outcome now, for the same errors as
+/// before (#188, #191).
+@Test func aResultNotKnownIsTheSameErrorsAsBefore() {
+    for (e, _, _, _, _) in table {
+        let before: Bool = switch e {
+        case .insertNotConfirmed, .pagesShowedDialogDuringInsert, .pagesLostFront(pasted: true): true
+        default: false
+        }
+        #expect(CommitAlert.resultUnknown(e) == before, "\(e.code)")
+    }
+}
+
+/// Each step's label is the English its error said before #310 (the call sites' text).
+@MainActor
+@Test func axStepLabelsKeepTheTextOfTheirCallSites() {
+    #expect(AXStep.insertEquationMenu.label == "Insert > \(PagesEquationDialog.equationMenuTitle)")
+    #expect(Set(AXStep.allCases.map(\.rawValue)).count == AXStep.allCases.count)
+    #expect(AXStep.allCases.allSatisfy { $0.rawValue.allSatisfy { $0.isLowercase || $0 == "_" } })
+    #expect(AXStep.formatInspector.label == "Format inspector (toolbar or View > Inspector > Format)")
+    #expect(AXStep.closedEquationDialog.label == "a closed equation dialog (Pages may not accept this LaTeX)")
+}

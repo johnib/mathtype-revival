@@ -690,9 +690,35 @@ public struct EditorState: Equatable, Sendable {
         return false
     }
 
+    /// A pile made by Return fills its slot (#424): the slot of a template holds only the
+    /// pile. As in MathType 6 the slot *is* the pile, so the caret has no stop beside it:
+    /// leaving its first or last line leaves the slot, and arrows go straight into its lines.
+    func isSlotPile(at path: SlotPath, item: Int) -> Bool {
+        guard path.parent != nil, item == 0, let slot = equation.slot(at: path), slot.items.count == 1,
+              case .template(let t) = slot.items[0], t.kind == .pile else { return false }
+        return true
+    }
+
+    /// `c` moved into the pile that fills its slot: the start of the first line (index 0) or
+    /// the end of the last line (index 1). Any other cursor as it is.
+    func intoSlotPile(_ c: Cursor) -> Cursor {
+        guard isSlotPile(at: c.path, item: 0), case .template(let t)? = equation.slot(at: c.path)?.items[0] else { return c }
+        let line = c.index == 0 ? 0 : t.slots.count - 1
+        return Cursor(path: c.path.appending(item: 0, slot: line), index: c.index == 0 ? 0 : t.slots[line].items.count)
+    }
+
     /// One step of Left / Right through all insertion points, depth-first, each template's
     /// slots in `TemplateKind.arrowOrder` (left to right on screen).
     func step(from c: Cursor, forward: Bool) -> Cursor? {
+        guard let next = rawStep(from: c, forward: forward) else { return nil }
+        // Out of a pile that fills its slot: on out of that slot too (#424).
+        if let p = c.path.parent, next.path == p.path, isSlotPile(at: p.path, item: p.item) {
+            return step(from: next, forward: forward)
+        }
+        return intoSlotPile(next)
+    }
+
+    private func rawStep(from c: Cursor, forward: Bool) -> Cursor? {
         guard let slot = equation.slot(at: c.path) else { return nil }
         if forward {
             if c.index < slot.items.count {
@@ -730,33 +756,43 @@ public struct EditorState: Equatable, Sendable {
     /// Tab / Shift+Tab (#83), the MathType rule (MathType 5 Mac manual, p.16 and Tutorials 1-3):
     /// Tab goes to the end of the next slot of the template that holds the insertion point;
     /// from its last slot the insertion point leaves the template and lands right after it
-    /// in the slot that holds it ("press TAB to move the insertion point out of the
-    /// superscript slot"). Shift+Tab mirrors it: the end of the previous slot, or from the
-    /// first slot, right before the template. In the top slot there is no template to leave:
-    /// Tab goes to the end of the first slot of the next template, and from the last one it
-    /// "cycles through every slot" (p.16) to the end of the first slot of the equation.
+    /// in the slot that holds it (the tutorials leave a superscript slot this way). Shift+Tab
+    /// mirrors it: the end of the previous slot, or from the first slot, right before the
+    /// template. In the top slot there is no template to leave: Tab goes to the end of the
+    /// first slot of the next template, and from the last one it goes around through all the
+    /// slots (p.16) to the end of the first slot of the equation.
     /// Shift+Tab mirrors it (around to the last slot). With no templates it does nothing.
     private mutating func tab(forward: Bool) -> Bool {
+        guard let target = tabTarget(from: cursor, forward: forward) else { return false }
+        anchor = nil
+        cursor = target
+        return true
+    }
+
+    private func tabTarget(from cursor: Cursor, forward: Bool) -> Cursor? {
         let target: Cursor
         if let p = cursor.path.parent, let t = equation.template(holding: cursor.path) {
             let k = p.slot + (forward ? 1 : -1)
             if t.slots.indices.contains(k) {
-                target = Cursor(path: p.path.appending(item: p.item, slot: k), index: t.slots[k].items.count)
-            } else {
-                target = Cursor(path: p.path, index: forward ? p.item + 1 : p.item)
+                // The end of the next slot (of its last line when it is a pile, #424).
+                return intoSlotPile(Cursor(path: p.path.appending(item: p.item, slot: k),
+                                           index: t.slots[k].items.count))
             }
+            // Out of a pile that fills its slot: the Tab rule again from that slot (#424).
+            if isSlotPile(at: p.path, item: p.item) {
+                return tabTarget(from: Cursor(path: p.path, index: forward ? 1 : 0), forward: forward)
+            }
+            target = Cursor(path: p.path, index: forward ? p.item + 1 : p.item)
         } else {
             // The top slot: the next (previous) template's slot after (before) the insertion
             // point, else around to the first (last) slot. slotPaths[0] is the top slot itself.
             let nested = equation.slotPaths.dropFirst()
             let i = cursor.index
             let ahead = forward ? nested.first { $0.steps[0].item >= i } : nested.last { $0.steps[0].item < i }
-            guard let path = ahead ?? (forward ? nested.first : nested.last) else { return false }
+            guard let path = ahead ?? (forward ? nested.first : nested.last) else { return nil }
             target = Cursor(path: path, index: equation.slot(at: path)?.items.count ?? 0)
         }
-        anchor = nil
-        cursor = target
-        return true
+        return target
     }
 
     private mutating func extendSelection(forward: Bool) -> Bool {

@@ -1,26 +1,42 @@
 #!/bin/bash
-# Point Casks/mathtype-revival.rb at a GitHub release: sets version, sha256 and asset_id from
-# the release's zip asset (needs gh, logged in). Usage: scripts/cask.sh [tag] (default v<VERSION>
-# from scripts/bundle.sh). Copy the result into the tap repo (docs/releasing.md).
+# Points Casks/mathtype-revival.rb at a GitHub release: writes version and sha256.
+#
+# Usage: scripts/cask.sh v<version> [zip]
+#   zip   the release zip on disk (the release workflow gives build/MathTypeRevival-<version>.zip).
+#         Not given: the script downloads the release asset from the public release URL.
+# The release workflow runs this script and pushes the result to johnib/homebrew-tap
+# (docs/releasing.md).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-VERSION=$(sed -n 's/^VERSION=\(.*\)$/\1/p' scripts/bundle.sh)
-TAG=${1:-v$VERSION}
+stop() { echo "cask.sh: $1" >&2; exit 1; }
+
+TAG=${1:?usage: scripts/cask.sh v<version> [zip]}
+[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "tag $TAG is not v<x.y.z>"
 VERSION=${TAG#v}
-ZIP="MathTypeRevival-$VERSION.zip"
+ZIP_NAME="MathTypeRevival-$VERSION.zip"
 CASK=Casks/mathtype-revival.rb
 
-ASSET_ID=$(gh api "repos/{owner}/{repo}/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$ZIP\") | .id")
-[ -n "$ASSET_ID" ] || { echo "cask.sh: release $TAG has no asset $ZIP" >&2; exit 1; }
-# The SHA-256 of the uploaded zip itself, not of a local rebuild.
-SHA=$(gh api "repos/{owner}/{repo}/releases/assets/$ASSET_ID" -H "Accept: application/octet-stream" \
-    | shasum -a 256 | cut -d' ' -f1)
+if [ $# -ge 2 ]; then
+    ZIP=$2
+    [ -f "$ZIP" ] || stop "no zip at $ZIP"
+    [ "$(basename "$ZIP")" = "$ZIP_NAME" ] || stop "zip $ZIP is not $ZIP_NAME"
+    SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
+else
+    # The SHA-256 of the published asset itself, at the URL the cask uses.
+    URL="https://github.com/johnib/mathtype-revival/releases/download/$TAG/$ZIP_NAME"
+    TMP=$(mktemp -d)
+    trap 'rm -rf "$TMP"' EXIT
+    curl -fsSL --retry 3 -o "$TMP/$ZIP_NAME" "$URL" || stop "cannot download $URL"
+    SHA=$(shasum -a 256 "$TMP/$ZIP_NAME" | cut -d' ' -f1)
+fi
+[[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || stop "no sha256"
 
 sed -i '' -E \
     -e "s/^(  version )\".*\"/\1\"$VERSION\"/" \
     -e "s/^(  sha256 )\".*\"/\1\"$SHA\"/" \
-    -e "s/^(  asset_id = )\".*\"/\1\"$ASSET_ID\"/" \
     "$CASK"
-grep -E '^  (version|sha256|asset_id)' "$CASK"
+grep -qF "  version \"$VERSION\"" "$CASK" || stop "cannot write version into $CASK"
+grep -qF "  sha256 \"$SHA\"" "$CASK" || stop "cannot write sha256 into $CASK"
+grep -E '^  (version|sha256) ' "$CASK"

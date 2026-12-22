@@ -1,0 +1,9 @@
+[
+  {
+    "name": "event.name",
+    "type": "event",
+    "description": "The event name on each log record (OpenTelemetry).",
+    "source": "Sources/Telemetry/Export/OTLP.swift",
+    "privacy": "closed-token"
+  }
+]

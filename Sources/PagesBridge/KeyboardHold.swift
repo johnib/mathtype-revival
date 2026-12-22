@@ -19,10 +19,15 @@ public protocol KeyboardHolding {
     /// (a close during File > Update, #203).
     func hold(keepAppKeys: Bool)
     func release()
+    /// The counts of the last hold that ended (#320); a default gives nil.
+    var lastCounts: (kept: Int, droppedShortcuts: Int)? { get }
 }
 
 public extension KeyboardHolding {
     func hold() { hold(keepAppKeys: false) }
+    /// The counts of the last hold that ended: keys typed again and shortcuts dropped
+    /// (#320). Counts only, never the keys. nil: not known.
+    var lastCounts: (kept: Int, droppedShortcuts: Int)? { nil }
 }
 
 /// Marks our own key events (KeySender), so the hold lets them through.
@@ -159,6 +164,9 @@ public final class KeyboardHold: @unchecked Sendable {
     private var deadKeyPending = false
     /// Shortcuts typed while held: dropped, not typed again (#113).
     private var droppedShortcuts = 0
+    private var counts: (kept: Int, droppedShortcuts: Int)?
+    /// The counts of the last hold that ended (#320).
+    public var lastCounts: (kept: Int, droppedShortcuts: Int)? { lock.withLock { counts } }
     /// Types the held keys again (tests replace it; nil: `type`, one key at a time, each only
     /// while an allowed app is in front).
     public var replay: (@MainActor ([HeldKey]) -> Void)?
@@ -296,6 +304,13 @@ public final class KeyboardHold: @unchecked Sendable {
 
     /// Starts the tap on its own thread, unless it is up.
     @MainActor
+    /// The state of the last event tap any hold made (Copy Diagnostics, #328).
+    public enum TapState: String, Sendable { case notUsedYet = "not used yet", ready, unavailable }
+    private static let tapStateLock = NSLock()
+    nonisolated(unsafe) private static var lastTapState = TapState.notUsedYet
+    public static var tapState: TapState { tapStateLock.withLock { lastTapState } }
+    static func setTapState(_ s: TapState) { tapStateLock.withLock { lastTapState = s } }
+
     private func startTap() {
         guard lock.withLock({ tap == nil }) else { return }
         let ready = DispatchSemaphore(value: 0)
@@ -315,9 +330,13 @@ public final class KeyboardHold: @unchecked Sendable {
                     self.tap = t
                     self.runLoop = CFRunLoopGetCurrent()
                 }
+                KeyboardHold.setTapState(.ready)
                 ready.signal()
                 CFRunLoopRun()
             } else {
+                KeyboardHold.setTapState(.unavailable)
+                // No tap: the hold cannot keep keys. A fault in the log and an error report (#318).
+                Lifecycle.shared.tapUnavailable()
                 ready.signal()
             }
         }
@@ -592,6 +611,7 @@ public final class KeyboardHold: @unchecked Sendable {
             return r
         }
         if !keepTap { stopTap() }
+        lock.withLock { counts = (keys.count, dropped) }
         // Counts only: the keys themselves are the user's text.
         Diag.log(.keyhold, .info, "key hold: off, \(keys.count) keys typed again, \(dropped) shortcuts dropped")
         deliver(keys)

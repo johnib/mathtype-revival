@@ -11,6 +11,28 @@ public enum Pages {
     public static var running: NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
     }
+
+    /// The version of the Pages at `bundleURL` (numbers only), for the traces (#319).
+    public static func version(at bundleURL: URL?) -> AppVersion? {
+        guard let url = bundleURL,
+              let s = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        else { return nil }
+        return AppVersion(s)
+    }
+
+    /// The language Pages shows its menus in, from its localizations and the user's
+    /// preferred languages: English or another (#320). The app finds Pages' menus by their
+    /// English titles.
+    public static func uiLanguage(at bundleURL: URL?, preferred: [String]? = nil) -> PagesUILanguage? {
+        guard let url = bundleURL, let bundle = Bundle(url: url), !bundle.localizations.isEmpty else { return nil }
+        let first = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: preferred).first
+        return first.map { $0 == "en" || $0.hasPrefix("en-") || $0 == "English" ? .english : .other }
+    }
+
+    /// The App Store Pages, or the Creator Studio one ("Pages Creator Studio.app").
+    public static func variant(at bundleURL: URL?) -> PagesVariant {
+        bundleURL?.lastPathComponent.localizedCaseInsensitiveContains("Creator Studio") == true ? .creatorStudio : .pages
+    }
 }
 
 /// The editor's host for Pages. Needs Accessibility permission (key events and AX).
@@ -92,12 +114,18 @@ public final class PagesHost: EquationHost {
     /// Pages is the front app now (tests replace it). Every key of a commit or a removal goes
     /// only to Pages: a key posted with another app in front goes to that app (#191).
     public var pagesIsFront: @MainActor () -> Bool = { true }
+    /// The commit's moves (written as arrows in this file: Left is back, Right is forward in
+    /// the text) go to Pages in text order, Control+B / Control+F, so they also select the
+    /// picture in a right-to-left paragraph (#376). False: the arrow keys themselves.
+    public var movesInTextOrder = true
     /// The paste was sent in this commit (for an honest error if Pages loses the front).
     private var pasteSent = false
     /// The PDF of this commit's paste.
     private var pastedPDF: Data?
     /// Tells when Pages shows a sheet or a dialog: keys would go into it, not the text (#180).
     public var dialogs: any DialogReading = PagesDialogReader()
+    /// Whether Pages has a text insertion point (#449; tests replace it).
+    public var textCaret: any TextCaretReading = MenuTextCaretReader()
     /// How long to wait for Pages to answer a Cmd+C.
     public var copyTimeout: TimeInterval = 1.0
     /// The same for the checks of the picture to replace (clicked, or after Update): right
@@ -140,29 +168,80 @@ public final class PagesHost: EquationHost {
 
     public func load() -> Equation? { original }
 
+    /// Its steps go on the running flow (Close and Return, Update, the test insert, #311);
+    /// with none, the commit is its own.
     public func commit(_ pdf: EquationPDF) async throws {
+        if let flow = Flow.current { return try await commitSteps(pdf, flow: flow) }
+        // Its own trace: a test insert or a caller with no flow.
+        let flow = Flow.begin(.commit)
+        do {
+            try await Flow.$current.withValue(flow) { try await commitSteps(pdf, flow: flow) }
+            flow.end()
+        } catch {
+            flow.end(error: error)
+            throw error
+        }
+    }
+
+    private func commitSteps(_ pdf: EquationPDF, flow: Span) async throws {
         // Keys typed during the commit go in after it, at the caret after the picture (#96).
         // Released after the clipboard is back, so a held Cmd+V pastes the user's clipboard.
         // Also on the early errors: willCommit may have started the hold (#181).
         holdKeys()
-        defer { keyboardHold.release() }
-        try usePagesThatRuns()
-        guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
-        var t = StepTimes()
-        defer { Diag.log(.commit, .notice, "commit times (ms): \(t)") }
+        defer {
+            keyboardHold.release()
+            if let c = keyboardHold.lastCounts {
+                flow.set(.keyholdKept, .int(Telemetry.count(c.kept)))
+                flow.set(.keyholdDroppedShortcuts, .int(Telemetry.count(c.droppedShortcuts)))
+            }
+        }
+        defer {
+            flow.step(nil)
+            Diag.log(.commit, .notice, "commit times (ms): \(flow.stepTimes)")
+        }
+        // What the commit starts from (#320): closed tokens and flags only.
+        flow.set(.commitTarget, .token(CommitTarget(target)))
+        flow.set(.selectionUnknown, .bool(selectionUnknown))
+        flow.set(.baselinePath, .token(BaselinePath.none))
         pasteSent = false
+        do {
+            try await commitBody(pdf, flow: flow)
+            flow.set(.commitPasted, .bool(pasteSent))
+        } catch {
+            // The step that failed carries the error, and the root its AX step (#320).
+            flow.set(.commitPasted, .bool(pasteSent))
+            flow.failStep(error)
+            if let e = error as? PagesBridgeError {
+                if let s = e.axStep { flow.set(.axStep, .token(s)) }
+                if let a = e.axErrorCode { flow.set(.axError, .int(a)) }
+            }
+            throw error
+        }
+    }
+
+    private func commitBody(_ pdf: EquationPDF, flow: Span) async throws {
+        let relaunched = !isRunning(app)
+        try usePagesThatRuns()
+        flow.set(.pagesRelaunched, .bool(relaunched))
+        flow.setPages(version: Pages.version(at: app.bundleURL), variant: Pages.variant(at: app.bundleURL))
+        if let language = Pages.uiLanguage(at: app.bundleURL) { flow.set(.pagesUILanguage, .token(language)) }
+        let trusted = isTrusted()
+        flow.set(.axGranted, .bool(trusted))
+        guard trusted else { throw PagesBridgeError.noAccessibilityPermission }
+        flow.step(.front)
         let pb = pasteboard
         let saved = PasteboardSnapshot(pb)
         defer { saved.restore(to: pb) }
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
-        t.mark("front")
+        try refuseIfPagesHasNoTextCaret()
+        flow.step(.select)
         // Keys that change the selection before the paste: the old picture's select or
         // delete (any target but a caret), or the Right past an unknown selection. Only then
         // is a caret expected.
         let replacing = target != .caret
         try await selectTarget()
-        t.mark("select")
+        flow.step(.caret)
         try await deleteSelection()
         let movedPast = try await keepAnUnknownSelection()
         let movedSelection = replacing || movedPast
@@ -178,7 +257,7 @@ public final class PagesHost: EquationHost {
         // No reset at the caret: the paste takes the attributes of the character before the
         // caret, not the caret's (checked on screen, #149). A shift it brings is cleared from the
         // U+200B below.
-        t.mark("caret")
+        flow.step(.paste)
         // No Cmd+C of ours may still be waiting for Pages: its answer would replace the
         // picture on the pasteboard just before the paste (#175).
         try await settleCopies()
@@ -194,7 +273,7 @@ public final class PagesHost: EquationHost {
             pasteNotConfirmed(pdf)
             throw PagesBridgeError.insertNotConfirmed
         }
-        t.mark("paste")
+        flow.step(.default)
         // A sheet that came up during the paste took the keys: the paste may not be in, and
         // the next keys would go into the sheet too (#180).
         if dialogs.showsDialog(pid: app.processIdentifier) == true {
@@ -217,14 +296,15 @@ public final class PagesHost: EquationHost {
             pictureIn = true
             let reset = try shifter.reset(pid: app.processIdentifier)
             Diag.log(.baseline, .info, "baseline of the picture and its U+200B: \(reset)")
-            t.mark("default")
+            flow.step(.selectPicture)
             try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
             try sendAfterThePicture(.left, leaves: [.shiftLeft])
             try sendAfterThePicture(.shiftLeft, leaves: [])
             try await waitForTheSelectionAfterThePaste(pdf)
-            t.mark("selectPicture")
+            flow.step(.baseline)
             let r = try shifter.applyFromDefault(points: -pdf.descent, pid: app.processIdentifier)
-            t.mark("shift")
+            flow.set(.baselinePath, .token(r.after.hasSuffix("(menu)") ? BaselinePath.menu : .popover))
+            flow.step(nil)
             Diag.log(.baseline, .info, "baseline shift on the picture: \(r.before) -> \(r.after)")
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
         } catch let e as PagesBridgeError where e == .insertNotConfirmed || e.isLostFront {
@@ -232,9 +312,7 @@ public final class PagesHost: EquationHost {
             // with Cmd+C from where the keys stopped (`lastInsertSelect`).
             pasteNotConfirmed(pdf)
             guard pictureIn else { throw e }
-            throw PagesBridgeError.insertedButNotFinished(e.isLostFront
-                ? "another app came to the front before its baseline was set: it may still be selected in Pages"
-                : "Pages did not answer in time before its baseline was set: it may still be selected in Pages")
+            throw PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: e)
         } catch {
             // The picture is in; do not leave it selected (the next key would replace it). Right
             // until the caret is after its U+200B.
@@ -242,7 +320,7 @@ public final class PagesHost: EquationHost {
             if lastInsertSelect != Self.selectFromAfter { try? sendAfterThePicture(.right, leaves: Self.selectFromAfter) }
             target = .lastInsert
             lastInsertPDF = pdf.data
-            throw PagesBridgeError.insertedButNotFinished("its baseline could not be set (\(error))")
+            throw PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: error as? PagesBridgeError)
         }
         // The picture is in, on the baseline. Another app in front now: stop (#191), but it is
         // in, and the next close replaces it from where the keys stopped (#218).
@@ -254,8 +332,7 @@ public final class PagesHost: EquationHost {
         } catch let e as PagesBridgeError where e.isLostFront {
             target = .lastInsert
             lastInsertPDF = pdf.data
-            throw PagesBridgeError.insertedButNotFinished(
-                "another app came to the front before its last step: it may still be selected in Pages")
+            throw PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: e)
         }
     }
 
@@ -270,7 +347,7 @@ public final class PagesHost: EquationHost {
             try sendAfterThePicture(.shiftRight, leaves: [.left, .shiftLeft])
             do {
                 guard try await waitForSelection(true) != false else {
-                    throw PagesBridgeError.axTimeout("Pages to select the U+200B (Shift+Right)")
+                    throw PagesBridgeError.axTimeout(.zeroWidthSpaceSelect)
                 }
                 let r = try shifter.apply(points: 0, pid: app.processIdentifier)
                 Diag.log(.baseline, .info, "baseline shift on the U+200B: \(r.before) -> \(r.after)")
@@ -278,8 +355,8 @@ public final class PagesHost: EquationHost {
                 throw e
             } catch {
                 try? sendAfterThePicture(.right, leaves: Self.selectFromAfter)
-                throw PagesBridgeError.insertedButNotFinished(
-                    "the shift after it could not be reset; text typed next may sit too low (\(error))")
+                throw PagesBridgeError.insertedButNotFinished(stage: .zeroWidthSpaceShift,
+                                                              cause: error as? PagesBridgeError)
             }
         }
         try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
@@ -320,8 +397,9 @@ public final class PagesHost: EquationHost {
             if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // checked next time
             throw PagesBridgeError.pagesLostFront(pasted: pasteSent)
         }
+        let posted = movesInTextOrder ? key.inTextOrder : key
         // To Pages' process only, never to the front app (#191).
-        if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(key) } else { try keys.send(key) }
+        if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(posted) } else { try keys.send(posted) }
         if key == .paste { pasteSent = true }
     }
 
@@ -340,6 +418,15 @@ public final class PagesHost: EquationHost {
 
     /// A sheet or dialog in Pages (its close sheet after a Cmd+W, #180) takes the keys: then
     /// nothing is sent and the equation stays in the editor.
+    /// With no text insertion point in Pages (nothing selected, after Esc), a paste goes in as
+    /// a floating object in the middle of the page (#449): stop before any key. A clicked picture
+    /// (`.object`) has the focus on the picture, not in text. No answer: go on as before.
+    func refuseIfPagesHasNoTextCaret() throws {
+        guard target != .object, textCaret.hasTextFocus(pid: app.processIdentifier) == false else { return }
+        Diag.log(.commit, .error, "Pages has no text insertion point: nothing pasted")
+        throw PagesBridgeError.noTextCaret
+    }
+
     func refuseIfPagesShowsADialog() throws {
         guard dialogs.showsDialog(pid: app.processIdentifier) == true else { return }
         Diag.log(.commit, .error, "Pages shows a dialog: nothing pasted")
@@ -530,6 +617,8 @@ public final class PagesHost: EquationHost {
     public func removeEquation() async throws {
         holdKeys()
         defer { keyboardHold.release() }
+        Flow.current?.set(.commitTarget, .token(CommitTarget(target)))
+        Flow.current?.set(.axGranted, .bool(isTrusted()))
         guard target != .caret else {
             Diag.log(.commit, .notice, "empty equation: nothing of ours to remove")
             return
@@ -742,6 +831,29 @@ public final class PagesHost: EquationHost {
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
                                      copyTimeout: TimeInterval = 3.0,
                                      selectionTimeout: TimeInterval = 0.6) async throws -> PagesHost? {
+        // What the read found goes on its span, `mtr.edit_again.read` (#319): a token, never
+        // the selection itself.
+        let span = Flow.current
+        do {
+            let host = try await readSelection(in: app, keys: keys, pasteboard: pb, selection: selection,
+                                               isTrusted: isTrusted, copyTimeout: copyTimeout,
+                                               selectionTimeout: selectionTimeout)
+            span?.set(.selectionState, .token(host.map { h in
+                h.selectionUnknown ? SelectionState.unknownBusy : h.target == .object ? .object : .text
+            } ?? SelectionState.none))
+            return host
+        } catch PagesBridgeError.selectionNotOnlyEquation {
+            span?.set(.selectionState, .token(SelectionState.mixed))
+            throw PagesBridgeError.selectionNotOnlyEquation
+        } catch {
+            span?.set(.selectionState, .token(SelectionState.error))
+            throw error
+        }
+    }
+
+    private static func readSelection(in app: NSRunningApplication, keys: any KeySending, pasteboard pb: NSPasteboard,
+                                      selection: any SelectionReading, isTrusted: Bool, copyTimeout: TimeInterval,
+                                      selectionTimeout: TimeInterval) async throws -> PagesHost? {
         guard isTrusted else { throw PagesBridgeError.noAccessibilityPermission }
         // Edit > Copy off: a plain caret, a new equation at once (no Cmd+C, no wait). With a
         // selection, Cmd+C may take a while if Pages is still busy with the keys that made it
@@ -830,4 +942,16 @@ struct StepTimes: CustomStringConvertible {
 struct FrontGuardedKeys: KeySending {
     let host: PagesHost
     func send(_ key: KeySender.Key) throws { try host.sendToPages(key) }
+}
+
+extension CommitTarget {
+    /// The token of a host target (#320).
+    init(_ t: PagesHost.Target) {
+        switch t {
+        case .caret: self = .caret
+        case .selection: self = .selection
+        case .object: self = .object
+        case .lastInsert: self = .lastInsert
+        }
+    }
 }

@@ -26,6 +26,28 @@ public struct KeySender: Sendable {
         public static let right = Key(kVK_RightArrow)
         public static let left = Key(kVK_LeftArrow)
         public static let shiftRight = Key(kVK_RightArrow, .maskShift)
+
+        /// The same move in text order (#376). The arrow keys move on the screen: in a
+        /// right-to-left paragraph (Hebrew, Arabic) Left goes to the next character, so
+        /// Shift+Left selected the text after the picture, not the picture. Control+B and
+        /// Control+F (with Shift: extend the selection) are the standard macOS keys for
+        /// moveBackward: and moveForward:, which go back and forward in the text whatever its
+        /// direction. Other keys are unchanged.
+        public var inTextOrder: Key {
+            switch self {
+            case .left: Key(kVK_ANSI_B, .maskControl)
+            case .right: Key(kVK_ANSI_F, .maskControl)
+            case .shiftLeft: Key(kVK_ANSI_B, [.maskControl, .maskShift])
+            case .shiftRight: Key(kVK_ANSI_F, [.maskControl, .maskShift])
+            default: self
+            }
+        }
+
+        /// The arrow key for a text-order move (the inverse of `inTextOrder`).
+        public var asArrow: Key {
+            for arrow in [Key.left, .right, .shiftLeft, .shiftRight] where arrow.inTextOrder == self { return arrow }
+            return self
+        }
     }
 
     /// Pause after each key so the target handles it before the next step.

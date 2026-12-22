@@ -61,6 +61,14 @@ enum Keys {
         event(code: code, m, chars: "\u{F702}", ignoring: "\u{F702}", extraFlags: [.function, .numericPad])
     }
 
+    /// F5..F10 as AppKit sends them: the function flag and the private-use character (#354).
+    static func function(_ code: UInt16, _ m: M = []) -> NSEvent {
+        let chars: [UInt16: UInt32] = [KeyCodes.f5: 0xF708, KeyCodes.f6: 0xF709, KeyCodes.f7: 0xF70A,
+                                       KeyCodes.f8: 0xF70B, KeyCodes.f9: 0xF70C, KeyCodes.f10: 0xF70D]
+        let s = String(UnicodeScalar(chars[code]!)!)
+        return event(code: code, m, chars: s, ignoring: s, extraFlags: .function)
+    }
+
     /// The US key-down event for a binding-table stroke.
     static func event(for stroke: KeyStroke) -> NSEvent {
         switch stroke.key {
@@ -71,6 +79,9 @@ enum Keys {
             if let d = KeyCodes.digits.first(where: { $0.value == code })?.key { return digit(d, stroke.modifiers) }
             if code == KeyCodes.space { return space(stroke.modifiers) }
             if code == KeyCodes.tab { return tab(stroke.modifiers) }
+            if [KeyCodes.f5, KeyCodes.f6, KeyCodes.f7, KeyCodes.f8, KeyCodes.f9, KeyCodes.f10].contains(code) {
+                return function(code, stroke.modifiers)
+            }
             return arrow(code, stroke.modifiers)
         }
     }

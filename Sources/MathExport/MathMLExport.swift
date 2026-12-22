@@ -73,23 +73,28 @@ public enum MathMLWriter {
             out.append(render(p.kind, out.popLast() ?? "<mrow/>", p.slots))
             if apply { out.append(applyFunction) }
         }
+        // The color a colored template's mathcolor gives its slots (#443): an item with no color
+        // inside it is black in the picture, so it gets an explicit black.
+        let context = inheritedColor
+        func own(_ color: EquationColor?) -> EquationColor? { color ?? (context == nil ? nil : .black) }
         var i = 0
         while i < slot.items.count {
             let waiting = prescripts != nil
             switch slot.items[i] {
             case .template(let t) where t.kind.isLeftScript:
                 if waiting { out.append("<mrow/>"); attachPrescripts() }
-                prescripts = (t.kind, t.slots.map { row($0) })
+                prescripts = (t.kind, $inheritedColor.withValue(context) { t.slots.map { row($0) } })
                 i += 1
                 continue
             case .template(let t):
                 // Piles and aligned matrices write their cells themselves, once each (#164).
-                if let table = alignedTable(t) {
-                    out.append(colored(table, t.color))
+                let inner = t.kind.isScript ? context : t.color
+                if let table = $inheritedColor.withValue(inner, operation: { alignedTable(t) }) {
+                    out.append(colored(table, own(t.color)))
                     i += 1
                     continue
                 }
-                let slots = t.slots.map { row($0) }
+                let slots = $inheritedColor.withValue(inner) { t.slots.map { row($0) } }
                 if t.kind.isScript {
                     // The script takes the element on its left as its base; a function name
                     // keeps its U+2061 after the script (sin²x).
@@ -99,7 +104,7 @@ public enum MathMLWriter {
                     out.append(render(t.kind, base, slots))
                     if apply { out.append(applyFunction) }
                 } else {
-                    out.append(colored(render(t.kind, nil, slots), t.color))
+                    out.append(colored(render(t.kind, nil, slots), own(t.color)))
                 }
                 i += 1
             case .char(let c):
@@ -111,7 +116,7 @@ public enum MathMLWriter {
                         i += 1
                         if resolved[i - 1].endsFunction { break }
                     }
-                    out.append(colored("<mi>\(escape(name))</mi>", c.color))
+                    out.append(colored("<mi>\(escape(name))</mi>", own(c.color)))
                     out.append(applyFunction)
                 } else if style == .number {
                     var run = ""
@@ -119,7 +124,7 @@ public enum MathMLWriter {
                         run.unicodeScalars.append(d.scalar)
                         i += 1
                     }
-                    out.append(colored("<mn>\(escape(run))</mn>", c.color))
+                    out.append(colored("<mn>\(escape(run))</mn>", own(c.color)))
                 } else if let width = spaceWidths[c.scalar] {
                     // MathType spaces are Text style; write them as mspace (#90).
                     out.append("<mspace width=\"\(width)\"/>")
@@ -131,9 +136,9 @@ public enum MathMLWriter {
                         run.unicodeScalars.append(d.scalar)
                         i += 1
                     }
-                    out.append(colored("<mtext>\(escape(run))</mtext>", c.color))
+                    out.append(colored("<mtext>\(escape(run))</mtext>", own(c.color)))
                 } else {
-                    out.append(colored(embellished(element(for: c.scalar, style: style), c.embellishments), c.color))
+                    out.append(colored(embellished(element(for: c.scalar, style: style), c.embellishments), own(c.color)))
                     i += 1
                 }
             }
@@ -196,6 +201,9 @@ public enum MathMLWriter {
         let rows = stride(from: 0, to: cells.count, by: columns).map { "<mtr>" + cells[$0..<min($0 + columns, cells.count)].joined() + "</mtr>" }
         return "<mtable columnalign=\"\(names.joined(separator: " "))\"\(attrs)>" + rows.joined() + "</mtable>"
     }
+
+    /// The color of the colored template being written, for its slots (#443).
+    @TaskLocal static var inheritedColor: EquationColor?
 
     /// Format > Color (#164): `mathcolor` on the element's first tag. No color: as it is.
     static func colored(_ node: String, _ color: EquationColor?) -> String {

@@ -10,7 +10,7 @@ private func makeView() -> EquationView {
 }
 
 @MainActor
-@Test func textInputAndCommandsEditTheEquation() {
+@Test(.noVisibleWindows) func textInputAndCommandsEditTheEquation() {
     let v = makeView()
     v.insertText("sin x + 2y = 3", replacementRange: NSRange(location: NSNotFound, length: 0))
     #expect(v.accessibilityValue() as? String == "sinx+2y=3")
@@ -26,7 +26,7 @@ private func makeView() -> EquationView {
 }
 
 @MainActor
-@Test func caretRectFollowsLayoutAtZoom() {
+@Test(.noVisibleWindows) func caretRectFollowsLayoutAtZoom() {
     let v = makeView()
     v.insertText("xy", replacementRange: NSRange(location: NSNotFound, length: 0))
     let o = v.baselineOrigin
@@ -38,7 +38,7 @@ private func makeView() -> EquationView {
 }
 
 @MainActor
-@Test func clickPlacesCaretAtNearestGap() {
+@Test(.noVisibleWindows) func clickPlacesCaretAtNearestGap() {
     let v = makeView()
     v.insertText("xyz", replacementRange: NSRange(location: NSNotFound, length: 0))
     let o = v.baselineOrigin
@@ -49,7 +49,7 @@ private func makeView() -> EquationView {
 }
 
 @MainActor
-@Test func statusShowsStyleAndSizeLeftOfCaret() {
+@Test(.noVisibleWindows) func statusShowsStyleAndSizeLeftOfCaret() {
     var s = EditorState()
     s.insert(text: "sinx2")
     #expect(StatusText.make(state: s, zoom: 2) == "Style: Number    Size: Full = 12    Zoom: 200%    Color: ■ Black")
@@ -62,7 +62,7 @@ private func makeView() -> EquationView {
 }
 
 @MainActor
-@Test func copyGoesThroughHostToPasteboard() throws {
+@Test(.noVisibleWindows) func copyGoesThroughHostToPasteboard() throws {
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
     let c = EditorWindowController(host: StandaloneHost(pasteboard: pb))
@@ -75,7 +75,7 @@ private func makeView() -> EquationView {
 }
 
 @MainActor
-@Test func rtfdHasPDFAttachmentAndTrailingZeroWidthSpace() throws {
+@Test(.noVisibleWindows) func rtfdHasPDFAttachmentAndTrailingZeroWidthSpace() throws {
     let pdf = try PDFWriter.make(Equation(root: Slot(text: "y")))
     let rtfd = try #require(EquationClipboard.rtfd(for: pdf))
     let s = try #require(NSAttributedString(rtfd: rtfd, documentAttributes: nil))
@@ -87,7 +87,7 @@ private func makeView() -> EquationView {
 }
 
 @MainActor
-@Test func shortcutsRunThroughTheKeyHandler() {
+@Test(.noVisibleWindows) func shortcutsRunThroughTheKeyHandler() {
     let c = EditorWindowController()
     let v = c.equationView
     c.window?.makeFirstResponder(v)
