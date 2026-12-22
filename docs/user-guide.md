@@ -45,8 +45,13 @@ what works and what does not is welcome (open an issue).
 The first time it opens, the app shows a welcome: it lives in the menu bar (the √ icon), Cmd+E in
 Pages opens the editor, and, if needed, how to allow Accessibility. Its "Open … at login" box and
 the menu-bar item Launch at Login start the app when you log in. If Pages is not installed, the app
-says that Cmd+E does nothing until it is (New Equation still works). If another app holds Cmd+E, the
-app says so with a reference (MTR-102).
+says that Cmd+E does nothing until it is (New Equation still works). Cmd+E in Pages, or New Equation, closes the
+welcome and opens the editor. With another message or form of the app open, that one comes to the front.
+
+If another app or a shortcut of macOS uses Cmd+E, the editor does not open. With the Accessibility permission on, the
+app says so at the second press (MTR-102). It cannot see this when the other program takes the key before all others, as
+some keyboard tools do. Quit that app or change its shortcut, or for macOS look in System Settings > Keyboard >
+Keyboard Shortcuts. Then press Cmd+E in Pages again.
 
 ## Accessibility permission (once)
 
@@ -543,7 +548,7 @@ Help (in the editor's menu bar and in the menu-bar icon's menu, also with the ed
 | Item | What it does |
 |---|---|
 | MathType Revival Help | Shows this guide in a window. It ships inside the app and works offline; "This guide online" at the top opens the web page. |
-| Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. If it cannot save the report either, for example with a full disk, the form stays with your text and says so; also when the report is not accepted. |
+| Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. If the report is not accepted then, the menu of the menu bar icon shows "A Report Was Not Accepted…". That item, and Report a Bug…, open the form with its text; Cancel deletes it. If it cannot save the report either, for example with a full disk, the form stays with your text and says so; also when the report is not accepted. |
 | Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state, the crash and hang reports that macOS gave the app (time, version and numbers), the last 20 flows and the last 10 errors (with their MTR-### references) from the diagnostics file in `~/Library/Logs/MathType Revival/`, and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
 | Version 0.2.1 | Only in the menu-bar icon's menu: the version that runs. Click it to copy the text. A build that is not a release also shows its commit, for example `Version 0.2.1 (dev 72f6a48)`. About shows the same text. |
 

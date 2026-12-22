@@ -82,7 +82,7 @@ The first questions are the same for every code: which `service.version`? which
 | Code | `mtr.error.code` | Meaning | Where the code is made | Extra first questions |
 |---|---|---|---|---|
 | MTR-101 | `no_accessibility_permission` | The app has no Accessibility permission. | `PagesHost.swift` (guards at the start of a flow), `PagesEquationDialog.swift`, `BaselineShifter.swift` | Is `mtr.ax.granted` false on `mtr.permission.ax`? Did the signature change (a new build needs the permission again)? |
-| MTR-102 | `hot_key_registration` | Cmd+E could not be set up. Another app holds it. | `LiveSystem.swift` (`RegisterEventHotKey`), reported by `AppDelegate.swift` | `mtr.os_status` on the event `mtr.hotkey.register_failed`. Is `mtr.hotkey.ok` false on `mtr.app.launch`? |
+| MTR-102 | `hot_key_registration` | Cmd+E does not come to the app: another app or a shortcut of macOS has it. | `AppDelegate.swift` (`hotKeyDidNotCome`: the tap saw two presses in Pages, and the hot key did not come). `LiveSystem.swift` (`RegisterEventHotKey` gave an error; macOS 27.3 gives none for a key of another app) | `mtr.os_status` on the event `mtr.hotkey.register_failed`. Is `mtr.hotkey.ok` false on `mtr.app.launch`? |
 | MTR-103 | `event_tap_unavailable` | The keyboard event tap could not be made. The key hold cannot keep keys. | `Lifecycle.swift` (`tapUnavailable`) | Is the event `mtr.keyhold.tap_unavailable` there? Is the permission on? |
 | MTR-104 | `event_creation` | The app could not make a keyboard event. | `KeySender.swift` | Which macOS version (`os.version`)? Is it one install or many? |
 | MTR-201 | `pages_not_running` | Pages is not running. | `PagesHost.swift` | Was Pages quit during the flow (look at the step)? |

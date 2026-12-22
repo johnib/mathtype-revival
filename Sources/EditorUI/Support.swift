@@ -410,13 +410,44 @@ public final class SupportActions: NSObject {
         Diag.log(.diagnostics, .notice, "diagnostics copied")
     }
 
+    // MARK: A report that was refused later (#615)
+
+    /// In the menu of the menu bar icon, only while there is such a report. It takes no front: the user can be in Pages.
+    public private(set) lazy var refusedItem: NSMenuItem = {
+        let item = NSMenuItem(title: ReportMessages.refusedTitle, action: #selector(reportBugFromMenu(_:)), keyEquivalent: "")
+        item.target = self
+        item.isHidden = true
+        return item
+    }()
+
+    /// Sends the reports that wait: at launch, every 30 minutes, and after a report that went out.
+    public func sendWaitingReports() async {
+        await outbox.flush()
+        await showRefusedItem()
+    }
+
+    private func showRefusedItem() async { refusedItem.isHidden = await outbox.nextRefused() == nil }
+
     /// The form with the diagnostics; on Send, the report goes to the relay, or waits in the
     /// queue when the relay cannot be reached. The user hears which. When neither works, or the relay refuses
-    /// the report, the form is back with the text, until the user sends or cancels it (#549, #557).
+    /// the report, the form is back with the text, until the user sends or cancels it (#549, #557). It starts
+    /// with a report that was refused later, if there is one.
     public func reportBug() async {
+        let refused = await outbox.nextRefused()
+        await sendReport(refused?.report)
+        if let refused { await outbox.forget(refused) }
+        await showRefusedItem()
+    }
+
+    private func sendReport(_ refused: BugReport?) async {
         let i = inputs()
-        var form = ReportForm(whatHappened: "", email: "", diagnostics: await text(forReport: true))
-        var problem: String?
+        var form = ReportForm(whatHappened: "", email: "", diagnostics: "")
+        if let refused {
+            form = ReportForm(whatHappened: refused.whatHappened, email: refused.email ?? "", diagnostics: refused.diagnostics)
+        } else {
+            form.diagnostics = await text(forReport: true)
+        }
+        var problem = refused == nil ? nil : ReportMessages.refusedLater
         let env = environment
         while let filled = await modal({ [form, problem] in env.reportForm(form, problem: problem) }) {
             let report = BugReport.make(whatHappened: filled.whatHappened, email: filled.email,

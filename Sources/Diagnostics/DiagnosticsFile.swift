@@ -84,7 +84,7 @@ public final class DiagnosticsFile: @unchecked Sendable {
         onWrite?(Thread.isMainThread)
         guard var data = try? encoder.encode(entry) else { return }
         data.append(0x0A)
-        if handle == nil { open() }
+        if handle == nil || !isInItsPlace() { open() }
         if size > 0, size + data.count > maxBytes { rotate() }
         guard let handle else { return }
         do {
@@ -93,6 +93,14 @@ public final class DiagnosticsFile: @unchecked Sendable {
         } catch {
             self.handle = nil // a full disk or a removed folder: try again at the next line
         }
+    }
+
+    /// False: the user has deleted the file or its folder, or put it in the Trash. A write still works then, into a
+    /// file that nobody can read (#617).
+    private func isInItsPlace() -> Bool {
+        var ours = stat(), there = stat()
+        guard let handle, fstat(handle.fileDescriptor, &ours) == 0, stat(url.path, &there) == 0 else { return false }
+        return ours.st_ino == there.st_ino && ours.st_dev == there.st_dev
     }
 
     private func open() {

@@ -19,6 +19,11 @@ final class FakePagesApp: NSRunningApplication, @unchecked Sendable {
     override var isTerminated: Bool { false }
 }
 
+private final class NoLoginItem: LoginItemService {
+    var isEnabled: Bool { false }
+    func setEnabled(_ on: Bool) throws { Issue.record("a test changes no login item") }
+}
+
 /// The app delegate of one test, and what it asked macOS for.
 @MainActor
 final class AppForTest {
@@ -32,6 +37,10 @@ final class AppForTest {
     /// "front: Pages", "front: app", in order.
     private(set) var fronts: [String] = []
     private(set) var quitAnswers: [Bool] = []
+    /// An alert or form of the app that is open.
+    var otherModal: NSWindow?
+    /// Nobody clicks in the alerts.
+    var alertsStayOpen = false
     /// The user's clipboard is only in the app.
     var hasTheClipboard = false
     /// What a Cmd+E finds in Pages.
@@ -48,6 +57,12 @@ final class AppForTest {
         system.activate = { [weak self] in self?.comesToFront(.current) }
         system.takeFront = { [weak self] _ in self?.comesToFront(.current) }
         system.giveFront = { [weak self] app, _ in self?.comesToFront(app) }
+        system.modalWindow = { [weak self] in self?.otherModal }
+        system.endModal = { [weak self] in self?.otherModal = nil }
+        let defaults = testDefaults("first run")
+        FirstRun.suppressPagesMissing(defaults: defaults) // a Mac with no Pages
+        system.defaults = defaults
+        system.loginItem = NoLoginItem()
         system.userIsHere = { _ in true }
         system.runModal = { [weak self] in self?.answer($0) ?? .cancel }
         system.showSheet = { [weak self] alert, _, done in done(self?.answer(alert) ?? .cancel) }
@@ -55,6 +70,7 @@ final class AppForTest {
             self?.selectionReads += 1
             return self?.selection
         }
+        system.noteTheLostHotKey = {}
         // Not the real ones: they are for all the tests that run now.
         system.hasTheClipboard = { [weak self] in self?.hasTheClipboard == true }
         system.giveClipboardBack = { [weak self] in
@@ -67,6 +83,15 @@ final class AppForTest {
         pasteboard.setString("OLD", forType: .string)
     }
 
+    /// As `NSAlert.runModal`: runs the run loop in the mode of a modal panel until the app ends it.
+    private func modalLoop(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        otherModal = alert.window
+        let end = Date(timeIntervalSinceNow: 5)
+        while otherModal != nil, Date() < end { RunLoop.main.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.01)) }
+        otherModal = nil
+        return .cancel
+    }
+
     private func comesToFront(_ app: NSRunningApplication) {
         front = app
         fronts.append(app === pages ? "Pages" : "app")
@@ -74,6 +99,7 @@ final class AppForTest {
 
     private func answer(_ alert: NSAlert) -> NSApplication.ModalResponse {
         alerts.append(alert)
+        if alertsStayOpen { return modalLoop(alert) }
         let i = alert.buttons.firstIndex { $0.title == click } ?? 0
         return NSApplication.ModalResponse(NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + i)
     }
@@ -427,6 +453,125 @@ func commandEReplacesAnEmptyEditorOfNewEquation(selected: Bool) async throws {
     await app.close(editor)
     #expect(app.pasteboard.data(forType: .pdf).flatMap { PDFReader.read($0)?.equation.linearText } == "x")
     #expect(await app.quit() == true)
+}
+
+}
+
+// MARK: Another app has Cmd+E (#614)
+
+extension AppForTest {
+    /// Cmd+E in Pages: the event tap sees it. `comes`: the hot key comes too.
+    func pressCommandE(comes: Bool) async throws {
+        front = pages
+        let hold = delegate.openHold
+        hold.unclaimedAfter = 0.05
+        hold.frontmost = { getpid() } // the real front app is not asked
+        hold.keyboardApp = { getpid() }
+        hold.arm()
+        let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 14, keyDown: true))
+        e.flags = .maskCommand
+        #expect(hold.handle(.keyDown, e) != nil, "it goes on to its hot key")
+        #expect(hold.isHolding)
+        if comes { delegate.hotKeyPressed() }
+        for _ in 0..<500 where hold.isHolding { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!hold.isHolding)
+        await delegate.openTask?.value
+    }
+}
+
+extension AppLifeTests {
+
+@MainActor
+@Test func aCommandEThatAnotherAppHasGivesAMessage() async throws {
+    let app = AppForTest()
+    try await app.pressCommandE(comes: false)
+    #expect(app.alerts.isEmpty)
+    for _ in 0..<3 { try await app.pressCommandE(comes: false) }
+    for _ in 0..<500 where app.alerts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(app.alerts.map(\.messageText) == ["Cmd+E is not available"])
+    #expect(app.alerts.first?.informativeText.contains("MTR-102") == true)
+    #expect(app.fronts == ["app", "Pages"])
+    app.delegate.openHold.disarm()
+}
+
+/// The hot key comes: no message, also when one press got lost before and one after it.
+@MainActor
+@Test func aCommandEThatComesGivesNoMessage() async throws {
+    let app = AppForTest()
+    app.hasAccessibility = false // the press opens no editor
+    try await app.pressCommandE(comes: false)
+    try await app.pressCommandE(comes: true)
+    try await app.pressCommandE(comes: false)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!app.alerts.map(\.messageText).contains("Cmd+E is not available"))
+    app.delegate.openHold.disarm()
+}
+
+}
+
+// MARK: Alerts, and what comes after them (#619, #620)
+
+extension AppLifeTests {
+
+@MainActor
+@Test func cancelInTheAccessibilityAlertGoesBackToPages() async throws {
+    let app = AppForTest()
+    app.hasAccessibility = false
+    await app.commandE()
+    for _ in 0..<500 where app.alerts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
+    #expect(app.fronts.last == "Pages")
+    #expect(app.editor == nil)
+}
+
+/// The welcome says "press Cmd+E", and nobody has closed it.
+@MainActor
+@Test(arguments: ["Cmd+E", "New Equation"])
+func theWelcomeClosesForTheEditor(_ way: String) async throws {
+    let app = AppForTest()
+    app.alertsStayOpen = true
+    app.delegate.showFirstRunMessages()
+    for _ in 0..<500 where app.otherModal == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(app.alerts.map(\.messageText) == ["Welcome to \(AppInfo.name)"])
+    app.front = app.pages
+    if way == "Cmd+E" { app.delegate.hotKeyPressed() } else { app.delegate.openNew(source: .statusMenu) }
+    #expect(app.editor == nil, "not before the welcome is closed")
+    for _ in 0..<200 where app.editor == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(app.otherModal == nil, "it takes the keys of the editor")
+    #expect(app.editor?.isOpen == true)
+    #expect(way == "New Equation" ? app.editor?.host is StandaloneHost : app.editor?.host is PagesHost)
+    #expect(app.alerts.count == 1)
+    app.otherModal = nil
+}
+
+/// Another alert or form can have text of the user, such as a bug report: it stays, and comes to the front.
+@MainActor
+@Test func anotherFormStaysAndNoEditorOpensBehindIt() async throws {
+    let app = AppForTest()
+    let form = NSPanel()
+    form.isReleasedWhenClosed = false
+    app.otherModal = form
+    await app.commandE()
+    #expect(app.editor == nil && app.selectionReads == 0)
+    #expect(app.fronts == ["app"])
+    #expect(NoVisibleWindows.presenter.shown.last === form)
+    app.otherModal = nil
+    await app.commandE()
+    #expect(app.editor?.isOpen == true)
+}
+
+/// A close that failed for the same reason: its editor is open again, and keeps the front.
+@MainActor
+@Test func cancelAfterAFailedCloseStaysInTheEditor() async throws {
+    let app = AppForTest(), document = SlowPages("ab", pasteboard: app.pasteboard)
+    let editor = try app.newEquation("x")
+    await app.commandE()
+    try app.connect(document)
+    (editor.host as? PagesHost)?.isTrusted = { false }
+    await app.close(editor)
+    #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
+    #expect(editor.isOpen)
+    #expect(app.fronts.last == "app")
 }
 
 }

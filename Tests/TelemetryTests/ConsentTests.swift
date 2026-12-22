@@ -181,12 +181,8 @@ private func recordAndSend(_ c: TelemetryController) async {
 }
 
 /// A stored choice that cannot be read is a no, not the default.
-@Test func aDamagedChoiceIsANo() {
-    let dir = FileManager.default.temporaryDirectory.appending(path: "MTRTests.\(UUID().uuidString)")
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let suite = dir.appending(path: "settings").path
-    let d = UserDefaults(suiteName: suite)!
-    defer { UserDefaults().removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: dir) }
+@Test(.ownDefaults) func aDamagedChoiceIsANo() {
+    let d = testDefaults("damaged")
     #expect(TelemetryConsent.isGiven(d) && TelemetryConsent.needsNotice(d))
     d.set(["allowed": false], forKey: TelemetryConsent.key)
     #expect(!TelemetryConsent.isGiven(d) && !TelemetryConsent.needsNotice(d))

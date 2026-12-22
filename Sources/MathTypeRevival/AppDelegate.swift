@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     init(system: AppSystem = AppSystem(), settings: EditorSettings = .shared) {
         self.system = system
         self.settings = settings
+        super.init()
+        openHold.onUnclaimed = { [weak self] in self?.hotKeyDidNotCome() }
     }
 
     /// From the process start to now, for `mtr.launch.ms` (#318).
@@ -133,10 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         support.showAboutFrom(mainMenu)
         // Reports that could not be sent before go now, and then every 30 minutes (#371). Only
         // reports the user sent with Report a Bug; telemetry has its own exporter.
-        let outbox = support.outbox
-        Task { await outbox.flush() }
+        let support = support
+        Task { await support.sendWaitingReports() }
         reportRetry = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { _ in
-            Task { await outbox.flush() }
+            Task { await support.sendWaitingReports() }
         }
         NSApp.mainMenu = mainMenu
 
@@ -170,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item.target = support
             menu.addItem(item)
         }
+        menu.addItem(support.refusedItem)
         menu.addItem(support.versionItem())
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)),
@@ -319,8 +322,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// How many presses of Cmd+E in Pages did not come to the app since the last one that did.
+    private var lostHotKeys = 0
+
+    /// Another app or a shortcut of macOS has Cmd+E: the event tap saw a press in Pages, and the hot key did not come
+    /// (#614). macOS gives no error for that when the app registers its key. Said one time, at the second press: with
+    /// a menu open, one press can get lost too.
+    private func hotKeyDidNotCome() {
+        guard let front = system.front(), front.bundleIdentifier == Pages.bundleID, hotKey?.hotKey.isRegistered != false else { return }
+        lostHotKeys += 1
+        guard lostHotKeys == 2 else { return }
+        system.noteTheLostHotKey()
+        lastErrorReference = DiagCode.hotKeyRegistration.reference
+        showHotKeyFailure(reference: DiagCode.hotKeyRegistration.reference, from: front)
+    }
+
+    /// With an alert or a form of the app up, an editor would get no key and no click (#620). The welcome says "press
+    /// Cmd+E": it closes, and then the editor opens. Any other one comes to the front, as it can have text of the user.
+    private func waitsForTheModalWindow(then open: @escaping @MainActor () -> Void) -> Bool {
+        guard let modal = system.modalWindow() else { return false }
+        if modal === welcome?.window {
+            Diag.log(.open, .info, "the welcome is open: close it first")
+            system.endModal()
+            ModalQueue.run(open) // after the end of the welcome
+        } else {
+            Diag.log(.open, .info, "an alert or a form is open: no editor now")
+            openKeys.cancel()
+            system.takeFront { true }
+            Presentation.presenter.show(modal)
+        }
+        return true
+    }
+
     /// Cmd+E in Pages: edit the selected equation, or a new one.
     func hotKeyPressed() {
+        lostHotKeys = 0
+        guard !waitsForTheModalWindow(then: { [weak self] in self?.hotKeyPressed() }) else { return }
         let front = system.front()
         Diag.log(.hotkey, .notice, "hot key Cmd+E",
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
@@ -351,7 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             openKeys.cancel()
             flow.refuseOpen(.noAX, error: .noAccessibilityPermission)
             system.takeFront { true }
-            showAccessibilityAlert(flow: flow)
+            showAccessibilityAlert(flow: flow, from: front)
             return
         }
         // Keys typed before the editor window is key would go into the document (#168).
@@ -447,7 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// The editor had the keyboard from its open to its close (no resign key).
     private var editorKeptKeyboard = false
 
-    private let openHold = KeyboardHold.forOpen()
+    let openHold = KeyboardHold.forOpen()
     /// Ends the hold when the open is done, not on a fixed timer (#204).
     private lazy var openKeys = OpenKeyHold(openHold)
 
@@ -470,6 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// A new equation from the menu bar, a reopen or the launch hook.
     func openNew(source: OpenSource) {
+        guard !waitsForTheModalWindow(then: { [weak self] in self?.openNew(source: source) }) else { return }
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = system.front()
         let flow = Flow.begin(.open)
@@ -629,7 +667,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     // MARK: First run (#293)
 
-    private let loginItem: LoginItemService = AppLoginItem()
+    private var loginItem: any LoginItemService { system.loginItem }
+    /// While it is open.
+    private var welcome: NSAlert?
 
     @objc func toggleLaunchAtLogin(_ sender: Any?) {
         do {
@@ -645,9 +685,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    private func showFirstRunMessages() {
-        if FirstRun.shouldShowWelcome() {
-            FirstRun.markWelcomeShown()
+    func showFirstRunMessages() {
+        if FirstRun.shouldShowWelcome(defaults: system.defaults) {
+            FirstRun.markWelcomeShown(defaults: system.defaults)
             let w = FirstRun.welcome(appName: AppInfo.name, accessibilityGranted: system.hasAccessibility(),
                                      telemetryOn: TelemetryController.shared?.sink.isEnabled == true)
             let alert = AppAlert.make()
@@ -657,8 +697,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             let login = NSButton(checkboxWithTitle: "Open \(AppInfo.name) at login", target: nil, action: nil)
             login.state = loginItem.isEnabled ? .on : .off
             alert.accessoryView = login
+            welcome = alert
             present(alert) { [weak self] r in
                 guard let self else { return }
+                self.welcome = nil
                 if (login.state == .on) != self.loginItem.isEnabled { self.toggleLaunchAtLogin(nil) }
                 if w.buttons.first == FirstRun.openAccessibilityTitle, r == .alertFirstButtonReturn {
                     AccessibilityPermission.openSettings()
@@ -666,14 +708,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
         }
         let pagesInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Pages.bundleID) != nil
-        if FirstRun.shouldWarnPagesMissing(pagesInstalled: pagesInstalled) {
+        if FirstRun.shouldWarnPagesMissing(pagesInstalled: pagesInstalled, defaults: system.defaults) {
             let alert = AppAlert.make()
             alert.messageText = "Pages is not installed"
             alert.informativeText = FirstRun.pagesMissingMessage(appName: AppInfo.name)
             alert.addButton(withTitle: "OK")
             alert.showsSuppressionButton = true
-            present(alert) { _ in
-                if alert.suppressionButton?.state == .on { FirstRun.suppressPagesMissing() }
+            present(alert) { [system] _ in
+                if alert.suppressionButton?.state == .on { FirstRun.suppressPagesMissing(defaults: system.defaults) }
             }
         }
         // After the welcome (never on top of it, or of the Accessibility alert): the
@@ -720,12 +762,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         d.show()
     }
 
-    private func showHotKeyFailure(reference: String) {
+    /// `front`: the app that gets the front back.
+    private func showHotKeyFailure(reference: String, from front: NSRunningApplication? = nil) {
         let alert = AppAlert.make()
         alert.messageText = "Cmd+E is not available"
         alert.informativeText = FirstRun.hotKeyFailureMessage(reference: reference)
         alert.addButton(withTitle: "OK")
-        present(alert, on: editor)
+        present(alert, on: editor) { [system] _ in
+            if let front, !front.isTerminated { system.giveFront(front, false) }
+        }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -839,7 +884,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Not from an app that the user switches to now (#195).
         system.takeFront { [system] in system.userIsHere((pages ?? Pages.running)?.processIdentifier) }
         if case PagesBridgeError.noAccessibilityPermission = error {
-            showAccessibilityAlert(trace: span?.traceID, alert: span)
+            showAccessibilityAlert(trace: span?.traceID, alert: span, from: c.map(system.isShown) == true ? nil : pages)
             return
         }
         let isOpen = c.map(system.isShown) == true
@@ -904,7 +949,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// PagesHost needs Accessibility (key events and the Baseline Shift field). macOS does not
     /// always show its own prompt (#26), so say what to turn on and open the right pane.
     /// `flow`: a refused open (the alert is a child of it); `trace`/`alert`: a failed commit's.
-    private func showAccessibilityAlert(flow: Span? = nil, trace: TraceID? = nil, alert span: Span? = nil) {
+    /// `front`: the app that gets the front back at Cancel; nil: the editor has it.
+    private func showAccessibilityAlert(flow: Span? = nil, trace: TraceID? = nil, alert span: Span? = nil,
+                                        from front: NSRunningApplication?) {
         let span = span ?? flow?.child(.alert)
         // A refused open (Cmd+E or the menu) or a failed commit (#318).
         Lifecycle.shared.axAlertShown(trigger: flow != nil ? .hotkey : .commit)
@@ -922,12 +969,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")
-        present(alert, on: editor) { r in
+        present(alert, on: editor) { [system] r in
             span?.set(.alertAction, .token(r == .alertFirstButtonReturn ? AlertAction.openSettings : .cancel))
             span?.end()
             if r == .alertFirstButtonReturn {
                 Lifecycle.shared.axSettingsOpened()
                 AccessibilityPermission.openSettings()
+            } else if let front, !front.isTerminated {
+                system.giveFront(front, false)
             }
         }
     }
