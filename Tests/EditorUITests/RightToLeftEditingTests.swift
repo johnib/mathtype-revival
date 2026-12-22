@@ -25,9 +25,11 @@ private func text(_ s: String) -> [Item] { s.unicodeScalars.map { .char(Char($0,
         #expect(v.state.cursor.index == i)
         xs.append(v.caretRect.minX)
     }
-    #expect(Set(xs).count == 5, "each press shows")
+    #expect(zip(xs, xs.dropFirst()).allSatisfy { $0 != $1 }, "each press shows")
     #expect(xs[2] > xs[3] && xs[3] > xs[1], "in the word the insertion point goes to the left")
-    #expect(xs[4] == xs.max(), "after the word it is at its right, where the next math goes")
+    #expect(xs[4] == xs[1], "after the word it is at its left end, where the next letter of the text goes (#523)")
+    v.state.applyStyle(.math)
+    #expect(v.caretRect.minX > xs.max()!, "in the Math style at its right, where the next math goes")
 }
 
 @MainActor
