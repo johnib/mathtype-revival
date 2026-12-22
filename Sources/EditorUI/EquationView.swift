@@ -347,6 +347,11 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     private var startIsSelected = false
     /// The insertion point of the press.
     private var pressed: Cursor?
+    /// The last press put a TeX entry in, and the letters moved under the mouse: where it was in the window, and the place
+    /// that the user clicked (#556). For the second click of a double-click, and for a hand that is not still.
+    private var pressOnMovedText: (location: CGPoint, place: Cursor)?
+    /// How far the mouse goes, in points, before that press is a drag.
+    private static let dragDistance: CGFloat = 4
 
     /// Selects from `dragStart` to `end`, a place on the screen.
     private func select(in s: inout EditorState, to end: Cursor) {
@@ -361,11 +366,24 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     /// A click puts the insertion point there, with Shift it extends the selection to there. A double-click selects
-    /// the slot (M5 "Selecting Entire Slots").
+    /// the slot (M5 "Selecting Entire Slots"). An open TeX entry goes in first; if it cannot, the click does nothing (#556).
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        let point = convert(event.locationInWindow, from: nil), position = position(at: point)
+        let point = convert(event.locationInWindow, from: nil)
+        // In the equation as the user sees it: before the TeX goes in.
+        var position = position(at: point), caret = clicked(point)
         dragStart = nil
+        if texEntry != nil {
+            let seen = state
+            guard completeTeXEntry() else { return }
+            position = place(of: position, in: seen)
+            caret = place(of: caret, in: seen)
+            pressOnMovedText = (event.locationInWindow, position)
+        } else if event.clickCount > 1, let first = pressOnMovedText {
+            position = first.place
+        } else {
+            pressOnMovedText = nil
+        }
         var s = state
         if event.clickCount > 1 {
             s.setCursor(position)
@@ -374,14 +392,39 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             let extends = event.modifierFlags.contains(.shift)
             dragStart = extends ? state.selectionStart : position
             startIsSelected = extends && (state.selection != nil || caretX != currentFrame.caretX[state.cursor.index])
-            pressed = extends ? nil : clicked(point)
+            pressed = extends ? nil : caret
             select(in: &s, to: position)
         }
         state = s
     }
 
+    /// Where `c`, a place in `old`, is now that TeX went in at the insertion point of `old` or over its selection. The
+    /// place of the insertion point itself is after the TeX.
+    private func place(of c: Cursor, in old: EditorState) -> Cursor {
+        let path = old.cursor.path, depth = path.steps.count
+        guard state.equation != old.equation, c.path.hasPrefix(path),
+              let count = state.equation.slot(at: path)?.items.count else { return c }
+        let taken = old.selection ?? old.cursor.index..<old.cursor.index
+        let growth = count - old.currentSlot.items.count
+        var c = c
+        if c.path == path {
+            if c.index >= taken.upperBound { c.index += growth } else if c.index > taken.lowerBound { c.index = taken.upperBound + growth }
+        } else if c.path.steps[depth].item >= taken.upperBound {
+            c.path.steps[depth].item += growth
+        } else if c.path.steps[depth].item >= taken.lowerBound {
+            c = Cursor(path: path, index: taken.upperBound + growth) // in a template that the TeX replaced
+        }
+        return c
+    }
+
     public override func mouseDragged(with event: NSEvent) {
-        guard let dragStart else { return }
+        // TeX that began with the button down keeps its place.
+        guard let dragStart, texEntry == nil else { return }
+        if let press = pressOnMovedText {
+            let p = event.locationInWindow
+            guard hypot(p.x - press.location.x, p.y - press.location.y) >= Self.dragDistance else { return }
+            pressOnMovedText = nil
+        }
         var s = state
         select(in: &s, to: dragPosition(convert(event.locationInWindow, from: nil), from: dragStart))
         if s.cursor != state.cursor || s.anchor != state.anchor { state = s }
