@@ -211,3 +211,32 @@ import Testing
         #expect(actual == NSRange(location: 0, length: 1))
     }
 }
+
+/// #604: pasted text has the same primes as typed text, also when its first character goes on the letter before it. With
+/// the Text style on, an apostrophe stays one.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func pastedPrimes() {
+    for own in ["\u{2019}", "'", "\u{2032}", "\u{2B9}", "\u{2BC}"] {
+        let typed = EditorDriver(), pasted = EditorDriver()
+        typed.view.insertText("f'(x)+g''", replacementRange: NSRange(location: NSNotFound, length: 0))
+        pasted.paste("f\(own)(x) + g\(own)\(own)")
+        #expect(pasted.state.equation == typed.state.equation && pasted.state.cursor == typed.state.cursor, "\(own)")
+        pasted.press(.back)
+        #expect(pasted.text == "f′(x)+g′")
+        pasted.view.undo(nil); pasted.view.undo(nil)
+        #expect(pasted.state.equation.root.isEmpty, "the paste is one step")
+        let after = EditorDriver()
+        after.type("f"); after.paste(own + "x")
+        #expect(after.text == "f′x" && after.state.cursor.index == 2, "\(own)")
+    }
+    let quote = EditorDriver()
+    quote.paste("\u{201C}a\u{201D}g\u{201D}")
+    #expect(quote.text == "\u{201C}a\u{201D}g″")
+    for apostrophe in ["'", "\u{2019}"] {
+        let text = EditorDriver()
+        text.view.applyStyle(.style(.text))
+        text.paste("n\(apostrophe)t")
+        #expect(text.state.equation.root.items[1] == .char(Char(apostrophe.unicodeScalars.first!, style: .text)))
+        #expect(text.state.equation.root.withPrimesOnLetters() == nil)
+    }
+}

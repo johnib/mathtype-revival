@@ -50,7 +50,8 @@ public enum LaTeXWriter {
 
     /// `pages`: the variant for Pages' equation dialog (PagesLaTeX, #130): piles as `aligned`,
     /// matrices without column alignment, labeled arrows from \overset and \underset.
-    public static func latex(_ slot: Slot, pages: Bool = false) -> String {
+    public static func latex(_ original: Slot, pages: Bool = false) -> String {
+        let slot = original.withPrimesOnLetters()?.slot ?? original // as in the picture (#604)
         var out = TokenString()
         // The color a colored template's group gives its slots (#443): an item with no color
         // inside it is black in the picture, so it gets an explicit black.

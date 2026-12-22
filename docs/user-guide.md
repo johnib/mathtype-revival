@@ -467,7 +467,8 @@ the editor draws it as a minus and the exports write it as one.
 
 The ' key types a prime on the letter before it: f′, and f″ with two. It is the same prime as from the Embellishments
 palette and from TeX entry. Backspace takes one prime at a time, and then the letter. In the Text and User styles, and in
-a font from Style > Other…, the ' key types an apostrophe.
+a font from Style > Other…, the ' key types an apostrophe. A curly ’ after a letter, as in text from Pages, is a prime
+too, and ” is two.
 
 ## Known limits
 

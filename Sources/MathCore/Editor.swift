@@ -251,7 +251,8 @@ public struct EditorState: Equatable, Sendable {
         let i = cursor.index
         switch command {
         case .insert(let s):
-            return insertPrime(typed(s)) || insertChar(typed(s))
+            let c = typedPrime(typed(s))
+            return insertPrime(c) || insertChar(c)
         case .insertChar(let c):
             return insertChar(inTypingColorAndSize(c))
         case .insertTemplate(let kind):
@@ -408,6 +409,15 @@ public struct EditorState: Equatable, Sendable {
             changed = true
         }
         return changed
+    }
+
+    /// `c`, or the prime that it is after what is before it: a curly ’ (#604).
+    private func typedPrime(_ c: Char) -> Char {
+        guard Char.curlyPrimes[c.scalar] != nil else { return c }
+        let before = currentSlot.items[..<(selection?.lowerBound ?? cursor.index)]
+        guard var p = Slot(items: before + [.char(c)]).withCurlyPrimes().items.last?.char, p.primeCount > 0 else { return c }
+        p.style = nil
+        return p
     }
 
     /// A typed prime goes on the letter before it, as from the palette and from TeX (#602). False: it is not one, or there

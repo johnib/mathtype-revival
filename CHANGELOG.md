@@ -160,6 +160,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - The ' key types a prime (f′), as from the Embellishments palette and TeX entry, and it does not touch the f. In the Text
   style it types an apostrophe. A ' in an old equation gets the same look when you open it and put it in again. Backspace
   takes one prime at a time.
+- A curly ’ after a letter, as in f’(x) from Pages or a web page, is the same prime, pasted, typed or in TeX, and ” is
+  two. In the Text style, and at the end of a quotation, it stays as it is.
 - An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
   subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
