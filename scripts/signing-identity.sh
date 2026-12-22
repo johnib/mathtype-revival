@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Prints the identity scripts/bundle.sh signs with: DEVELOPER_ID if set (it must be a valid
 # identity in the keychain, else exit 1); else "MathType Revival Local Signing" if the
 # keychain has it; else "-" (ad-hoc).

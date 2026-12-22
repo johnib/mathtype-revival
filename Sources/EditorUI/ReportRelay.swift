@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 // The only network code outside the telemetry exporter (#371): it posts a bug report that the

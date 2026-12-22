@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 /// The Debug menu ("Insert Test Equation") is for development and scripted checks (#283): it

@@ -102,7 +102,9 @@ Security problems: do not open a public issue. See [SECURITY.md](SECURITY.md).
    the PR (see [docs/testing.md](docs/testing.md)).
 6. If you change what the user sees, update [docs/user-guide.md](docs/user-guide.md). Also add
    one line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
-7. Open a pull request and fill in the template. CI runs the build and the tests.
+7. A new source file needs the SPDX license line: run `scripts/spdx-headers.sh` after `git add`.
+   `LicenseRef-MITNC-1.0` stands for the full text of [LICENSE](LICENSE), with its added term.
+8. Open a pull request and fill in the template. CI runs the build and the tests.
 
 ### Commit messages
 

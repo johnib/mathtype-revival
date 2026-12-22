@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Prints the notes of a GitHub release (the release workflow): the changelog section, the
 # license (#270), the trademark notice (#274) and the dSYM UUIDs.
 #

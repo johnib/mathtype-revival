@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// Edit commands that the keyboard and menus send.
 public enum EditCommand: Equatable, Sendable {
     case insert(Unicode.Scalar)

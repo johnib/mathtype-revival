@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// Spacing class of a character (like TeX atom classes).
 public enum MathClass: Equatable, Sendable {
     case ordinary, binary, relation, open, close, punctuation

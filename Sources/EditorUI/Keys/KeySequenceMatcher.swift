@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// The parts of a key-down event that the matcher reads. Built from NSEvent
 /// by `EditorKeyHandler`, or directly in tests.
 public struct KeyInput: Hashable, Sendable {

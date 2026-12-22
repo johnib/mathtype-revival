@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 /// The time of a wait for Pages: the time in which our app could look.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 /// The user's choice for "Share anonymous usage and error reports" (#316), kept on this Mac

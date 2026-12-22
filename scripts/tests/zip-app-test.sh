@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Tests scripts/zip-app.sh with a small signed app that has extended attributes (#336).
 # Exit 0 when every case passes.
 set -euo pipefail

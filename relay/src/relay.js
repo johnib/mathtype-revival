@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // The report relay (#371): the app posts a bug report here, and the relay files it as an issue
 // in the repository with a token that only the relay holds (a Worker secret). The app never holds
 // a token, and the user never sees where the report goes.

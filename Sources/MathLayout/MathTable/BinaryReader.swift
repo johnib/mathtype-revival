@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// Errors from reading the OpenType MATH table.
 public enum MathTableError: Error, Equatable, CustomStringConvertible {
     /// The font file is not at the expected path.

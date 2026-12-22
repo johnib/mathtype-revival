@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// The way from the root slot to a nested slot: for each level, the item index
 /// of a template in the parent slot and the slot index inside that template.
 /// Empty means the root slot.

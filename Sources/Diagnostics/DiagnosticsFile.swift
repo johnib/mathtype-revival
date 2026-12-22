@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 /// A local record of the app's runs (#312): each log line at `.notice` or above and each

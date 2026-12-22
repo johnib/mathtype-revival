@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import CoreText
 // Makes eq.pdf: "x² + y" with Times 12pt. Box bottom = font descent; records descent in metadata.

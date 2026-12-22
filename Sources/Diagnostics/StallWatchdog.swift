@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 /// The phase of the flow that runs: "commit.baseline", "open", or "idle" (#324). Made only

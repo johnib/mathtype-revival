@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// Big operators (sums, products, set operators, integrals). The glyph comes
 /// from the math font at the Symbol size.
 public enum BigOperator: String, Codable, CaseIterable, Sendable {

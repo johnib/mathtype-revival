@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // A fake GitHub issues API for the local `wrangler dev` check: it answers 201 with a number
 // and prints what it got. No real issue is created. Usage: node test/fake-github.mjs 8788
 import { createServer } from "node:http";

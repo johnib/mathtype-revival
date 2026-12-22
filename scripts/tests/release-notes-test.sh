@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Tests scripts/release-notes.sh, and that the README and the cask have the same license name
 # (#270) and trademark notice (#274). Exit 0 when every case passes.
 set -euo pipefail

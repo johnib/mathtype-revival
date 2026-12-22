@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Points Casks/mathtype-revival.rb at a GitHub release: writes version and sha256.
 #
 # Usage: scripts/cask.sh v<version> [zip]

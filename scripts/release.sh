@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Release package: build/MathTypeRevival.app with mtr inside (scripts/bundle.sh), zipped into
 # build/MathTypeRevival-<version>.zip with LICENSE and NOTICE beside the app, the dSYMs in
 # build/MathTypeRevival-<version>.dSYM.zip, and build/SHA256SUMS. Installs and uploads nothing.

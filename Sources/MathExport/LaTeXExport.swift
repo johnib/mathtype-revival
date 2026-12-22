@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// LaTeX (math mode, no `$`) for an equation: Edit > Copy as LaTeX, `mtr latex` and the

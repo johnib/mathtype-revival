@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Carbon.HIToolbox
 import CoreGraphics
 import Foundation

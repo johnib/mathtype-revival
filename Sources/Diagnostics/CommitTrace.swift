@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 // The commit's and the removal's trace (#320): closed tokens and counts only, never the

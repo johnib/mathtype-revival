@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// App identity. Change the name here only.
 /// scripts/bundle.sh reads `name` from this file for the bundle.
 public enum AppInfo {
