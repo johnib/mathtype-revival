@@ -5,7 +5,7 @@ import MathCore
 
 // #249: a small TeX reader for TeX entry from the keyboard and pasted TeX.
 
-private func read(_ s: String) -> Slot { Slot(items: TeXReader.items(s)) }
+private func read(_ s: String) -> Slot { Slot(items: TeXReader.items(s)!) }
 private func text(_ s: String) -> String { read(s).linearText }
 
 @Test func lettersDigitsAndOperatorsAreCharacters() {
@@ -74,12 +74,57 @@ private func text(_ s: String) -> String { read(s).linearText }
     let s = read("\\foo x")
     #expect(s.linearText == "\\foox")
     #expect(s.items.prefix(4).allSatisfy { $0.char?.style == .text })
-    #expect(TeXReader.items("\\frac{a}").count > 0, "a missing argument is an empty slot, not a failure")
+    #expect(TeXReader.items("\\frac{a}")?.isEmpty == false, "a missing argument is an empty slot, not a failure")
 }
 
 @Test func looksLikeTeX() {
     #expect(TeXReader.looksLikeTeX("\\frac{a}{b}") && TeXReader.looksLikeTeX("x^2"))
     #expect(!TeXReader.looksLikeTeX("x+1") && !TeXReader.looksLikeTeX("hello"))
+}
+
+// #510: the parser calls itself for each level. On the main thread, as in the app: the 512 KB stack of
+// another thread takes about 75 levels in a debug build.
+
+@MainActor
+@Test(arguments: ["{", "\\sqrt{", "\\sqrt", "\\sum", "\\frac", "x^{", "x_", "^", "\\left(", "\\sqrt[", "\\sum_{", "\\sum^"])
+func teXThatIsTooDeepIsRefused(_ level: String) {
+    // x_x_x_ and ^^^ are scripts of one row, not levels.
+    let isDeep = level != "x_" && level != "^"
+    #expect((TeXReader.items(String(repeating: level, count: 100_000)) == nil) == isDeep)
+}
+
+/// What an equation can hold is read, with braces that are not necessary.
+@MainActor
+@Test func teXAtTheDepthLimitOfAnEquationIsRead() {
+    let n = EquationCodec.Limits.maxDepth
+    for (open, close) in [("\\sqrt{", "}"), ("\\sqrt{{", "}}"), ("\\frac{{", "}}{b}"), ("x^{{", "}}"), ("\\left({", "}\\right)")] {
+        let tex = String(repeating: open, count: n) + "x" + String(repeating: close, count: n)
+        let items = TeXReader.items(tex)
+        #expect(items.map { EquationCodec.fits(Equation(root: Slot(items: $0))) } == true, "\(open)")
+    }
+    // A wide text has no limit here.
+    #expect(TeXReader.items(String(repeating: "{x}", count: 5_000))?.count == 5_000)
+}
+
+// #499: what the reader would drop or keep as plain text.
+
+@Test(arguments: ["\\frac{a}{b}", "\\frac12", "\\frac{}{}", "\\sqrt[3]{x}", "\\left(\\frac{a}{b}\\right.", "\\sum_{i=1}^{n} i",
+                  "\\sum", "x_a^b", "\\alpha+2", "\\int\\limits_0^1 x", "\\left|x\\right|", "\\quad"])
+func completeTeXHasNoProblem(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == nil)
+}
+
+@Test(arguments: ["\\", "x\\", "\\frac{a", "\\frac{a}", "\\frac", "{\\frac a}", "x^", "x^{2", "\\sqrt", "\\sqrt[3", "\\sqrt[3]",
+                  "\\left(x", "\\left", "\\left(x\\right", "x\\right)", "a}", "x^a^b", "\\sum_a_b x", "\\sum_"])
+func incompleteTeXIsAProblem(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == .notComplete)
+}
+
+@Test func anUnknownTeXCommandIsAProblem() {
+    #expect(TeXReader.problem(in: "\\foo{x}") == .unknownCommand("\\foo"))
+    #expect(TeXReader.problem(in: "\\frac{\\foo}{\\bat}") == .unknownCommand("\\foo"), "the first one")
+    #expect(TeXReader.problem(in: "\\left\\foo x\\right)") == .unknownCommand("\\foo"), "as a delimiter it is dropped")
+    #expect(TeXReader.problem(in: "\\foo{x") == .notComplete, "complete it first")
 }
 
 // MARK: #514: what Copy as LaTeX writes, and the usual TeX
@@ -199,13 +244,38 @@ func everyTemplateComesBack(kind: TemplateKind) {
     }
 }
 
-/// Thousands of open groups: read up to a limit, no crash.
+/// Too deep for the reader (#510), with the commands of #514. It is not "not complete": the message to the
+/// user is that the equation has no room.
 @MainActor
-@Test func thousandsOfOpenGroupsDoNotCrash() {
-    for part in ["{", "\\frac{", "\\left(", "\\begin{matrix}", "\\sqrt[", "\\vec", "{}^{", "\\sum", "x^", "{\\backprime}", "\\overset{a}{",
-                 "\\mathbf{\\sum ", "\\underset{\\sim}{a"] {
-        _ = read(String(repeating: part, count: 3_000))
-    }
+@Test(arguments: [("\\begin{matrix}", "\\end{matrix}"), ("\\vec", "x"), ("{}^{", "}"), ("{\\backprime}", "x"), ("\\overset{a}{", "}"),
+                  ("\\mathbf{\\sum ", "}"), ("\\underset{\\sim}{a", "}"), ("{a}/{", "}"), ("\\left\\langle a\\middle|", "\\right\\rangle")])
+func newCommandsThatAreTooDeepAreRefused(_ open: String, _ close: String) {
+    let tex = String(repeating: open, count: 3_000) + (close == "x" ? "x" : String(repeating: close, count: 3_000))
+    #expect(TeXReader.items(tex) == nil)
+    #expect(TeXReader.problem(in: tex) == nil)
+}
+
+/// #499 with the commands of #514: complete ones have no problem, and what is missing or not known is found.
+@Test(arguments: ["\\sin x", "\\{1\\}", "50\\%", "$x^2$", "\\text{if }x", "\\vec{v}", "\\hat x", "\\overline{x}", "\\mathbb{R}", "\\mathbf{v}",
+                  "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}", "\\begin{array}{l|r}a&b\\\\[2pt]\\hline c\\end{array}", "\\left<x\\middle|y\\right>",
+                  "\\color[RGB]{1,2,3}x", "\\operatorname{erf}x", "\\not=", "{}^{14}C", "x^2{}^3", "\\underset{a}{b}", "\\hspace{1pt}", "\\sum\\limits_a^b x^2",
+                  "\\xrightarrow[a]{b}", "90^\\circ", "f'", "\\text{\\textbackslash{}\\{}", "{\\backprime}x", "\\!x", "\\displaystyle x"])
+func completeTeXOfTheNewCommandsHasNoProblem(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == nil)
+}
+
+@Test(arguments: ["\\vec", "\\vec{v", "\\text{if ", "\\text", "\\mathbf", "\\begin{matrix}a&b", "\\begin{matrix}a\\end", "\\begin{array}a\\end{array}",
+                  "a\\end{matrix}", "\\begin", "\\left(x\\middle|", "\\middle|x", "\\overset{a}", "\\color[RGB]{1,2", "\\xrightarrow[a", "x_a_b", "x_a^b^c",
+                  "\\int\\limits_0^1_2 x", "\\hspace", "\\mathop"])
+func incompleteTeXOfTheNewCommandsIsAProblem(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == .notComplete)
+}
+
+@Test func whatIsStillNotKnownIsAProblem() {
+    #expect(TeXReader.problem(in: "\\begin{tikzpicture}x\\end{tikzpicture}") == .unknownCommand("\\begin"))
+    #expect(TeXReader.problem(in: "\\text{a \\foo}") == .unknownCommand("\\foo"), "in text too")
+    #expect(TeXReader.problem(in: "{\\color{red}x}") == .unknownCommand("\\color"), "only the RGB model")
+    #expect(TeXReader.problem(in: "\\mathcal{L}") == .unknownCommand("\\mathcal"))
 }
 
 /// Any text gives items: no crash and no endless loop.
@@ -222,7 +292,7 @@ func everyTemplateComesBack(kind: TemplateKind) {
                  "\\begin{", "\\hspace", "\\scriptscriptstyle"]
     for _ in 0..<20_000 {
         let tex = (0..<random(25)).map { _ in parts[random(parts.count)] }.joined()
-        _ = LaTeXWriter.latex(Equation(root: read(tex)))
+        _ = LaTeXWriter.latex(Equation(root: Slot(items: TeXReader.items(tex) ?? [])))
     }
     let wide = "\\begin{matrix}" + String(repeating: "&", count: 5_000) + String(repeating: "\\\\", count: 5_000) + "\\end{matrix}"
     #expect(read(wide).items[0].template!.slots.count <= 65 * 65, "larger than the insert takes")

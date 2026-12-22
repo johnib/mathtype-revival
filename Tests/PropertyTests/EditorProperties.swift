@@ -9,6 +9,7 @@ enum EditorOp: Equatable, CustomStringConvertible {
     case undo, redo, cut, paste([Item]), pasteClipboard, selectAll
     case style(StyleChoice), size(SizeChoice), stepSize(Int), resetSizeSteps
     case click(Int, Int) // slot number in Tab order, gap index
+    case drag(Int, Int, Int, Int) // the same two times
     case vertical(up: Bool, index: Int)
 
     var description: String {
@@ -16,6 +17,7 @@ enum EditorOp: Equatable, CustomStringConvertible {
         case .command(let c): ".command(.\(c))"
         case .paste(let items): ".paste(\(Equation(root: Slot(items: items)).json))"
         case .click(let s, let i): ".click(slot: \(s), index: \(i))"
+        case .drag(let s, let i, let t, let j): ".drag(\(s), \(i), \(t), \(j))"
         case .undo: ".undo"
         case .redo: ".redo"
         case .cut: ".cut"
@@ -30,7 +32,7 @@ enum EditorOp: Equatable, CustomStringConvertible {
     }
 
     static func random(_ rng: inout SeededRNG, gen: EquationGenerator) -> EditorOp {
-        switch rng.int(0...29) {
+        switch rng.int(0...33) {
         case 0...4: return .command(.insert(rng.pick(EquationGenerator.scalars)))
         case 5: return .command(.insertChar(gen.char(&rng)))
         case 6, 7: return .command(.insertTemplate(gen.kind(&rng)))
@@ -69,6 +71,11 @@ enum EditorOp: Equatable, CustomStringConvertible {
                                     .other(FontChoice(family: rng.pick(EquationGenerator.fontFamilies)))]))
         case 24: return .size(rng.chance(0.8) ? .role(rng.pick(SizeRole.allCases)) : .other(rng.pick(EquationGenerator.pointSizes)))
         case 25: return rng.chance(0.8) ? .stepSize(rng.chance(0.5) ? 1 : -1) : .resetSizeSteps
+        case 30, 31: return .drag(rng.int(0...40), rng.int(-1...6), rng.int(0...40), rng.int(-1...6))
+        case 32, 33:
+            return .command(rng.pick([.selectUp, .selectDown, .selectHome, .selectEnd, .selectSlot, .skipLeft, .skipRight,
+                                      .moveWordLeft, .moveWordRight, .selectWordLeft, .selectWordRight,
+                                      .deleteWordBackward, .deleteWordForward, .deleteToSlotStart]))
         case 26, 27: return .click(rng.int(0...40), rng.int(-1...6))
         default: return .vertical(up: rng.chance(0.5), index: rng.int(-1...6))
         }
@@ -113,6 +120,9 @@ struct EditorRun {
             case .click(let k, let i):
                 let paths = s.equation.slotPaths
                 s.setCursor(Cursor(path: paths[k % paths.count], index: i))
+            case .drag(let k, let i, let l, let j):
+                let paths = s.equation.slotPaths
+                s.select(from: Cursor(path: paths[k % paths.count], index: i), to: Cursor(path: paths[l % paths.count], index: j))
             case .vertical(let up, let i): s.moveVertically(up: up) { _ in i }
             }
             if let p = Self.problem(s) { return "after op \(n) \(op): \(p)" }

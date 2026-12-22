@@ -126,7 +126,7 @@ public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSourc
     public private(set) var removeButton: NSButton!
 
     public init(settings: EditorSettings = .shared) {
-        super.init(title: "Functions Recognized", settings: settings, contentHeight: 260, width: 440)
+        super.init(title: "Functions Recognized", settings: settings, contentHeight: 260, width: 440, hasFields: true)
         factoryButton.title = "Reset"
         applyButton.isHidden = true
         let content = panel.contentView!
@@ -161,15 +161,24 @@ public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSourc
     override func fill() { show(settings.functionNames) }
     override func fillFactory() { show(AutoStyle.functionNames) }
 
+    private var newName: String { newField.stringValue.trimmingCharacters(in: .whitespaces) }
+
+    private var newNameProblem: FieldProblem? {
+        AutoStyle.isValidFunctionName(newName) ? nil
+            : FieldProblem(field: newField, message: "New function: type 1 to 15 Latin letters, for example erf.")
+    }
+
     /// Adds the name in the New function field (1 to 15 letters). False: not a valid name.
     @discardableResult
     public func addNewFunction() -> Bool {
-        let n = newField.stringValue.trimmingCharacters(in: .whitespaces)
-        guard AutoStyle.isValidFunctionName(n) else { NSSound.beep(); return false }
-        if !names.contains(n) { show(names + [n]) }
+        guard accepted(newNameProblem) else { return false }
+        if !names.contains(newName) { show(names + [newName]) }
         newField.stringValue = ""
         return true
     }
+
+    /// OK with a name still in the field: it is added too (#505).
+    override func problem() -> FieldProblem? { newName.isEmpty ? nil : newNameProblem }
 
     /// Removes the selected name.
     public func removeSelected() {
@@ -182,7 +191,10 @@ public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSourc
     @objc func addPressed(_ sender: Any?) { addNewFunction() }
     @objc func removePressed(_ sender: Any?) { removeSelected() }
 
-    public override func apply() { settings.setFunctionNames(names) }
+    public override func apply() {
+        if !newName.isEmpty { addNewFunction() }
+        settings.setFunctionNames(names)
+    }
 
     public func numberOfRows(in tableView: NSTableView) -> Int { names.count }
 

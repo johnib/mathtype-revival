@@ -127,6 +127,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         window.delegate = self
         host.editorTakesKeyboardBack = { [weak self] in self?.takeKeyboardBack(if: $0) ?? false }
         equationView.withDefinitions = { [weak self] in self?.withDefinitions($0) ?? $0 }
+        equationView.onLook = { [weak self] in self?.applyLook($0) }
         equationView.onCopy = { [weak self] pdf, equation in
             guard let self else { return }
             let pasteboard = self.host.copyPasteboard
@@ -139,12 +140,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() {
-            // Its own style, size and spacing definitions (#429, #436), before the layout.
-            if eq.styles != nil || eq.sizes != nil || eq.spacing != nil {
-                if let own = eq.styles { settings.applyEquationStyles(own) }
-                settings.applyEquationSizes(eq.sizes, spacing: eq.spacing)
-                equationView.layoutEngine = settings.layout
-            }
+            applyLook(EquationLook(eq)) // before the layout
             equationView.load(eq)
         }
         // Edit Color Menu > Set as default: a new equation types in that color (#234).
@@ -155,7 +151,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             self.equationView.workspacePreferences = self.settings.workspacePreferences
             self.ruler?.units = self.settings.workspacePreferences.rulerUnits
             if self.paletteToolbar?.scale != self.toolbarScale { self.layoutChrome() }
-            self.equationView.keys.setTable(self.settings.keyTable)
+            let keyTable = self.settings.keyTable
+            self.equationView.keys.setTable(keyTable)
+            self.paletteToolbar?.shortcuts = keyTable
             self.updateStatus()
         }
         updateStatus()
@@ -400,10 +398,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// The status text, with the Color swatch (■) drawn in the color (#164).
     func updateStatus() {
-        let hint = equationView.pasteNote?.text ?? hint
+        let hint = equationView.texNote.map { "\($0) TeX: \(equationView.texEntry ?? "")" } ?? equationView.pasteNote?.text ?? hint
         statusLabel.toolTip = hint
         // A TeX entry or the first key of a shortcut shows only in the status text.
-        if let hint, equationView.texEntry == nil, equationView.keys.pendingPrefixDescription == nil {
+        if let hint, equationView.texNote != nil
+            || equationView.texEntry == nil && equationView.keys.pendingPrefixDescription == nil {
             statusLabel.attributedStringValue = NSAttributedString(string: hint, attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium),
                 .foregroundColor: NSColor.labelColor,
@@ -630,11 +629,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             return validateRouted(item, action: a)
         }
         if item.action == #selector(updateHost(_:)) {
-            return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
+            return openDialog == nil && commitTask == nil && equationView.hasContent
         }
         if let a = item.action, Self.viewActions.contains(a) { return validateRouted(item, action: a) }
         if let a = item.action, CopyAsText.actions.contains(a) {
-            return openDialog == nil && !equationView.state.equation.root.items.isEmpty
+            return openDialog == nil && equationView.hasContent
         }
         switch item.action {
         case #selector(otherStyle(_:)):
@@ -686,6 +685,14 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         return eq
     }
 
+    /// The styles, sizes and spacing that an equation brings, for this equation only (#429, #436).
+    private func applyLook(_ look: EquationLook) {
+        guard look != EquationLook() else { return }
+        if let own = look.styles { settings.applyEquationStyles(own) }
+        settings.applyEquationSizes(look.sizes, spacing: look.spacing)
+        equationView.layoutEngine = settings.layout
+    }
+
     public func currentPicture() -> Picture {
         let eq = withDefinitions(equationView.state.equation)
         guard !eq.root.items.isEmpty else { return .empty }
@@ -696,6 +703,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// File > Update: commit and keep editing.
     @objc public func updateHost(_ sender: Any?) {
         guard commitTask == nil else { NSSound.beep(); return }
+        guard equationView.completeTeXEntry() else { return }
         let pdf: EquationPDF
         switch currentPicture() {
         case .empty: NSSound.beep(); return
@@ -904,6 +912,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
                 item.title = host.returnTitle
             }
         }
+    }
+
+    /// An open TeX entry goes into the equation; if it cannot, the editor stays open with it (#499).
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        !commitsOnClose || equationView.completeTeXEntry()
     }
 
     public func windowWillClose(_ notification: Notification) {

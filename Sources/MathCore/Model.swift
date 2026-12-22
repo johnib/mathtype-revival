@@ -45,7 +45,12 @@ public struct Nudge: Hashable, Sendable {
     }
 
     /// Nil for no offset, so a nudge back to the start is no nudge.
-    static func normalized(_ n: Nudge) -> Nudge? { n.dx == 0 && n.dy == 0 ? nil : n }
+    static func normalized(_ n: Nudge) -> Nudge? {
+        n.dx == 0 && n.dy == 0 ? nil : Nudge(dx: n.dx.clamped(to: range), dy: n.dy.clamped(to: range))
+    }
+
+    /// What a reader takes. An editor stops there too, so its equation can be read again.
+    static let range = -9999.0...9999
 }
 
 extension Nudge: Codable {
@@ -53,7 +58,7 @@ extension Nudge: Codable {
         var c = try decoder.unkeyedContainer()
         dx = try c.decode(Double.self)
         dy = try c.decode(Double.self)
-        guard dx.isFinite, dy.isFinite, abs(dx) < 1e4, abs(dy) < 1e4 else {
+        guard Self.range.contains(dx), Self.range.contains(dy) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "nudge out of range"))
         }
     }
@@ -134,8 +139,9 @@ extension Char: Codable {
         self.scalar = scalar
         style = try c.decodeIfPresent(Style.self, forKey: .style)
         size = try c.decodeIfPresent(SizeRole.self, forKey: .size)
-        pointSize = try c.decodeIfPresent(Double.self, forKey: .pointSize)
-        sizeSteps = try c.decodeIfPresent(Int.self, forKey: .sizeSteps) ?? 0
+        // Too large: the largest size (#510). One below 1 pt is kept, and drawn at 1 pt (`SizeTable.points`).
+        pointSize = try c.decodeIfPresent(Double.self, forKey: .pointSize).map { min($0, SizeDefinition.fullRange.upperBound) }
+        sizeSteps = (try c.decodeIfPresent(Int.self, forKey: .sizeSteps) ?? 0).clamped(to: SizeTable.stepRange)
         font = try c.decodeIfPresent(FontChoice.self, forKey: .font)
         embellishments = try c.decodeIfPresent([Embellishment].self, forKey: .emb) ?? []
         color = try c.decodeIfPresent(EquationColor.self, forKey: .color)
@@ -215,6 +221,20 @@ public struct Slot: Equatable, Codable, Sendable {
     }
 }
 
+extension Slot {
+    /// The coding keys are those that the compiler makes for `encode`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = try c.decode([Item].self, forKey: .items)
+        size = try c.decode(SizeRole.self, forKey: .size)
+        lineSpacing = try c.decodeIfPresent(Double.self, forKey: .lineSpacing)?.clamped(to: Equation.spacingRange)
+    }
+}
+
+extension Comparable {
+    func clamped(to r: ClosedRange<Self>) -> Self { min(max(self, r.lowerBound), r.upperBound) }
+}
+
 /// An equation document.
 public struct Equation: Equatable, Sendable {
     /// Version of the JSON format. Bump it when the encoding changes.
@@ -228,19 +248,21 @@ public struct Equation: Equatable, Sendable {
     /// 6: the equation's own style, size and spacing definitions (`styles`, `sizes`, `spacing`,
     /// #429, #436).
     public static let currentFormatVersion = 6
+    /// The limits of a Define Spacing value and of Line Spacing, in percent.
+    public static let spacingRange = 0.0...10_000
 
     public var formatVersion: Int
     public var root: Slot
     /// Format > Inline Equation (#219): the equation sits in a line of text (MathML
     /// display="inline") or is a display equation (display="block"). The picture is the same.
     public var isInline = true
-    /// The equation's own style definitions (Style > Define with "Use for new equations" off,
-    /// #429), by style name ("text", "function"...); nil: the styles for new equations.
+    /// The equation's own style definitions (Style > Define, #429), by style name ("text", "function"...).
+    /// The editor always writes them, and the two tables below (#498). Nil: from a version that left out what
+    /// was the same as the preferences for new equations; those are used.
     public var styles: [String: StyleDefinition]?
-    /// The equation's own Define Sizes (#436); nil: the sizes for new equations.
+    /// The equation's own Define Sizes (#436).
     public var sizes: SizeDefinition?
-    /// The equation's own Define Spacing values, by dimension name (#436); nil: the spacing for
-    /// new equations.
+    /// The equation's own Define Spacing values, by dimension name (#436).
     public var spacing: [String: Double]?
 
     public init(root: Slot = Slot(), formatVersion: Int = Equation.currentFormatVersion) {
@@ -297,6 +319,24 @@ public struct Equation: Equatable, Sendable {
     }
 }
 
+/// How an equation is drawn, beside its characters: its own styles, sizes and spacing (#429, #436). The editor keeps them
+/// outside `EditorState`; the undo history keeps them for a step that changed them (#525).
+public struct EquationLook: Equatable, Sendable {
+    public var styles: [String: StyleDefinition]?
+    public var sizes: SizeDefinition?
+    public var spacing: [String: Double]?
+
+    public init(styles: [String: StyleDefinition]? = nil, sizes: SizeDefinition? = nil, spacing: [String: Double]? = nil) {
+        self.styles = styles
+        self.sizes = sizes
+        self.spacing = spacing
+    }
+
+    public init(_ equation: Equation) {
+        self.init(styles: equation.styles, sizes: equation.sizes, spacing: equation.spacing)
+    }
+}
+
 extension Equation: Codable {
     private enum CodingKeys: String, CodingKey { case formatVersion, root, inline, styles, sizes, spacing }
 
@@ -312,7 +352,7 @@ extension Equation: Codable {
         }
         if let sz = try? c.decodeIfPresent(SizeDefinition.self, forKey: .sizes), sz.isValid { sizes = sz }
         if let sp = try? c.decodeIfPresent([String: Double].self, forKey: .spacing), sp.count <= 64,
-           sp.allSatisfy({ $0.key.count <= 32 && $0.value.isFinite && (0...10_000).contains($0.value) }) {
+           sp.allSatisfy({ $0.key.count <= 32 && Self.spacingRange.contains($0.value) }) {
             spacing = sp
         }
     }
@@ -341,10 +381,16 @@ public struct SizeDefinition: Hashable, Codable, Sendable {
         self.increment = increment
     }
 
-    /// Sizes a reader keeps; anything else drops the table.
+    /// The limits of Define Sizes, of a payload and of a preferences file: Full in points, the other sizes
+    /// in percent, the Smaller / Larger step in points (#505).
+    public static let fullRange = 1.0...1000
+    public static let percentRange = 1.0...1000
+    public static let incrementRange = 0.1...100
+
+    /// Sizes a reader keeps; anything else drops the table. The dialog took a smaller step before.
     public var isValid: Bool {
-        (1...1000).contains(full) && increment.isFinite && (0...100).contains(increment) && percent.count <= 32
-            && percent.allSatisfy { $0.key.count <= 32 && $0.value.isFinite && (1...1000).contains($0.value) }
+        Self.fullRange.contains(full) && (0...Self.incrementRange.upperBound).contains(increment) && percent.count <= 32
+            && percent.allSatisfy { $0.key.count <= 32 && Self.percentRange.contains($0.value) }
     }
 }
 

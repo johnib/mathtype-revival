@@ -193,13 +193,22 @@ Style > Define, Size > Define and Format > Define Spacing open beside the editor
 its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
+Each equation keeps the styles, sizes and spacing that it was made with, also when you change them for new
+equations later. To give an old equation the new ones, open it and choose Preferences > Equation Preferences >
+Load from Preferences for New Equations. An equation from version 0.2.1 or older can have no such data:
+it opens with the ones for new equations.
+
+A size or a spacing can have the decimal sign of your region or a point (10,5 or 10.5). With a value that
+a dialog cannot take, OK keeps the dialog open, marks the field and says what the field takes: a size
+from 1 to 1000 pt or %, a spacing from 0 to 10000 %.
+
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
 or saves the current ones as the preferences for new equations. Load from File… and Save to File…
 read and write the styles, sizes and spacing as a `.mtrprefs` file (this app's format, not MathType's
 .eqp); a loaded file is also kept for new equations.
 
 Preferences > Functions Recognized… lists the names the Math style sets upright (sin, cos, log…):
-Add a name (1 to 15 letters) or Remove one; Reset gives the factory list. Copy as LaTeX writes a
+Add a name (1 to 15 Latin letters) or Remove one; Reset gives the factory list. Copy as LaTeX writes a
 name TeX does not know as `\mathrm{...}`. Preferences > Cut and Copy Preferences… chooses what
 Cut and Copy put on the clipboard: the equation picture (default), or LaTeX or MathML text, with
 an optional translator-name comment and the equation data in a comment, so Paste in the editor gets
@@ -210,8 +219,14 @@ Preferences menu; choose one to load it (with Shift: for this equation only).
 
 With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
-the status bar, and press Return to put it in the equation (Escape drops it). With this option on,
-pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
+the status bar, and press Return to put it in the equation (Escape drops it). An equation takes 32
+templates inside each other; the status bar says so when TeX has more. With this option on,
+pasted text with TeX markup is read as TeX too (see Cut, Copy and Paste).
+
+A close (Cmd+W), an Update (Cmd+S), a copy or Select All puts the open TeX entry in first. If the TeX is not
+complete, or has a command that the app does not know, the editor stays open and the status bar says what to
+do. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry. Cmd+Z takes the TeX
+entry away, and Cmd+Y brings it back.
 
 The app reads all that its own Copy as LaTeX writes. It does not know all of TeX: a command that is not in this
 list goes in as its text.
@@ -236,7 +251,9 @@ scripts is the operand.
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring
-the standard keys back. Changes are kept at once.
+the standard keys back. Changes are kept at once, and the tooltips show them. "Assigned to" also names
+the menu commands and the first keys of two-key shortcuts, such as Cmd+T. The keys that are always menu
+commands (Cmd+W, Cmd+S…) cannot be assigned. The Style and Size menus keep their own keys after a Remove.
 
 Format > Color > Edit Color Menu… changes the Color menu: reorder (Up, Down), add (New…), rename or
 recolor (Edit…), Remove, and Set as default (the color new equations type in); Default Settings
@@ -247,6 +264,8 @@ the column alignment (Left, Center, Right, At =, At .), the row alignment (Top, 
 Equal column widths and Equal row heights. A click between two cells in its preview adds a partition
 line there; more clicks make it dashed, dotted, then none. "Clear all lines" removes them all. The
 line width is Define Spacing > Matrix line thickness.
+In Change Matrix, "Mixed" says that the columns (or the rows) do not have the same alignment. Leave it, and each
+keeps its own. One use of the dialog is one Undo step.
 
 Format > Align At = lines up the lines of a pile (or the cells of a matrix column) at their first
 relation symbol (=, <, ≤…, not one inside a template); Align At . at their first decimal point. A
@@ -255,7 +274,7 @@ first line, the middle, or the last line of the pile or matrix on the baseline; 
 current one.
 
 Format > Line Spacing… sets the spacing of the pile line with the insertion point (from the line
-above; in, cm, pt, pi or % of Full; Default Settings is 150%). It is on only when the insertion
+above; in, cm, pt, pi or % of Full, also typed after the number, as in 18 pt; Default Settings is 150%). It is on only when the insertion
 point is in a pile line (start one with Return). Format > Fence Alignment… sets how the
 selected fence (or the one around the insertion point) lines up: centered on the math axis (the
 default), fitted to its contents, or fitted and then centered; it also sets the default for new
@@ -264,25 +283,59 @@ MathML `display` mode. Cmd+arrow keys nudge the selection one pixel at the curre
 Reset Nudge puts it back. Nudges are not in LaTeX or MathML.
 
 Format > Color colors the selection (characters, and the lines and signs of its templates), or the
-characters you type next and the templates you insert next. Black, Red, Green, Blue, Cyan, Magenta
-and Yellow are in the menu; Other… picks any color. The status bar shows the color at the insertion
-point (a swatch and its name). The color is kept in the PDF picture, in Copy as LaTeX
+characters you type next and the templates you insert next. That color stays until you choose another one,
+also after a click, in the next slot and after an Undo. If you did not choose one, new text gets the color of
+what is on its left, or of its template. Black, Red, Green, Blue, Cyan, Magenta
+and Yellow are in the menu; Other… picks any color. The status bar shows the color of the selection, or the
+color for new text (a swatch and its name). The color is kept in the PDF picture, in Copy as LaTeX
 (`{\color[RGB]{255,0,0}x}`, needs the xcolor package) and in Copy as MathML (`mathcolor`); the
 Pages equation dialog gets no color.
 
-## Cut, Paste and Select All
+## Hebrew and Arabic text
 
-Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on
-the clipboard as an equation and removes it. Edit > Paste (Cmd+V) puts in, at the insertion point:
+Choose Style > Text (Shift+Cmd+E) and type the words. The letters go from right to left, and Arabic
+letters join. The equation itself stays left to right, as in MathType.
+
+- Spaces, digits, punctuation and Latin words in Text style are part of the text and go in their usual
+  order in it. A template, a MathType space or a character in Math style ends the text: what comes after
+  it is at the right.
+- The first letter gives the direction of the text. In text that starts with a Latin letter, the Hebrew
+  words in it go from right to left, and the text goes on to the right.
+- A space at the end, and a comma, a colon or an operator such as = at the end, are at the right of the
+  text, before the next part of the equation. A full stop stays with the text, at its left.
+- The arrow keys go through the letters in the order in which you typed them. So Right goes to the left
+  in a Hebrew word. Shift with the arrow keys selects in the same order. A selection that has a part of the
+  text and something next to it can show as two pieces.
+- At the end of the text the insertion point is at the right of it, where the next math goes. A Hebrew
+  letter that you type there goes in at the left end of the text.
+
+Copy as LaTeX and MathML gives the text in the order in which you typed it.
+
+## Select
+
+Drag the mouse over a part of the equation, or hold Shift and press the arrow keys. A selection is in one slot:
+when it goes into a template, or out of one, it takes the whole template. Shift+click extends the selection to
+the click. A double-click, or Shift+Cmd+S, selects the slot. Edit > Select All (Cmd+A) selects the whole equation.
+
+Style, Size, Color, Cut, Copy and the nudge keys work on the selection. A template that you insert goes
+around it. The app cannot select a part of a template, such as the sign of a sum, and cannot move a selection
+with the mouse.
+
+## Cut, Copy and Paste
+
+Edit > Copy (Cmd+C) puts the selection on the clipboard as an equation, or the whole equation when nothing is
+selected. Edit > Cut (Cmd+X) also removes the selection. Edit > Paste (Cmd+V) puts in, at the insertion point:
 
 - an equation copied from the editor, an equation picture copied from Pages, or LaTeX or MathML
-  copied with "Include equation data" (Cut and Copy Preferences): the equation itself;
+  copied with "Include equation data" (Cut and Copy Preferences): the equation itself. In an empty editor
+  it keeps its own styles, sizes and spacing; in an equation it gets those of that equation;
 - other text with TeX markup (a backslash, `^`, `_` or `{`), when Workspace Preferences > "Allow
   TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
 - any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
 
 Paste is on when the clipboard has text or a PDF. If the editor cannot use the content, such as a PDF
-that is not an equation, Paste beeps and changes nothing.
+that is not an equation, Paste beeps and changes nothing. For an equation from a newer version of the app the
+status bar says that it is not pasted.
 
 If the copy is from your iPhone or another device, Paste waits until its content is on this Mac, up to 3
 seconds. The status bar shows this. Do not type or click in that time: the editor then does not paste.
@@ -291,7 +344,8 @@ When the status bar says "Not pasted", press Cmd+V again.
 ## Copy as LaTeX or MathML
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
-`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. ℝ ℤ ℂ ℚ ℕ are written as
+`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. With a selection, both take only the
+selection. ℝ ℤ ℂ ℚ ℕ are written as
 `\mathbb{R}` ... (needs the amssymb package). A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
 amsmath package). A mark from the Embellishments palette is around its character: `\vec{\mathbf{v}}`, and for a
 repeating decimal `0.\bar{3}`. Every toolbar symbol is written as a command, not raw
@@ -318,6 +372,15 @@ Cmd+E.
 
 ## Shortcuts
 
+The shortcuts follow the keyboard layout, as the menus of macOS do:
+
+- The letter counts, not the place of the key: on Dvorak, Cmd+F is the key that types f.
+- On a layout with no Latin letters (Hebrew, Russian, Greek), use the Latin letter or sign of the key, for
+  the second key too: Cmd+T, then the N key.
+- If a character needs Option, hold Option too. On a German keyboard, `[` is Option+5, so Cmd+Option+5 gives
+  brackets. The key at the place of `[` on a U.S. keyboard (Cmd+Ü) does the same.
+- Cmd+Q, W, S, X, C, V, Z, Y, A, H and M are always the menu commands.
+
 | Keys | What it does |
 |---|---|
 | Cmd+E (in Pages) | Open the editor, or edit the selected equation |
@@ -325,7 +388,7 @@ Cmd+E.
 | Cmd+S | Update: put the equation in, keep editing |
 | Cmd+1, Cmd+2, Cmd+4, Cmd+8 | Zoom 100%, 200%, 400%, 800% |
 | Cmd+Z; Cmd+Y (or Shift+Cmd+Z) | Undo; Redo |
-| Cmd+C | Copy the equation as a picture |
+| Cmd+C | Copy the selection as a picture, or the whole equation when nothing is selected |
 | Cmd+F | Fraction |
 | Cmd+T, then Shift+F | Reduced fraction |
 | Cmd+/ | Diagonal fraction |
@@ -344,6 +407,11 @@ Cmd+E.
 | Cmd+D, then a capital | Blackboard bold: Shift+R ℝ, Shift+Z ℤ, Shift+C ℂ, Shift+Q ℚ, Shift+N ℕ |
 | Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. In the top slot: into the next (previous) template, and from the end around to the first slot (Shift+Tab: the last). |
 | Arrow keys | Move the caret. Left and Right go through a template's slots in screen order (a root's index before its radicand, a sum's limits before the summand) and leave the template after the last one. |
+| Shift+arrow keys | Select. Shift+Home and Shift+End: to the start or the end of the slot. |
+| Shift+Cmd+S, or a double-click | Select the slot |
+| Shift+Cmd+Left, Shift+Cmd+Right | Move over a template, not into it |
+| Option+Left, Option+Right | Move over a run of letters, a number or one other item (with Shift: select it) |
+| Option+Delete, Cmd+Delete | Delete the word before the caret; all before it in the slot |
 | Shift+Cmd+E | Text style |
 | Shift+Cmd+F | Function style |
 | Shift+Cmd+= | Math style (automatic) |
@@ -388,9 +456,6 @@ the editor draws it as a minus and the exports write it as one.
   select the text and choose Format > Font > Baseline > Use Default; if it still sits low, set
   Baseline Shift to 0 pt in Format > Text > More Text Options. Pages gives typed text the
   attributes of the character before the caret, and the app cannot change that (#147).
-- With Fast Insert on, one letter can get lost when you type fast directly after Cmd+S (File >
-  Update). macOS drops it while the keyboard goes back from Pages to the editor. Wait until the
-  equation is in Pages, then type. With Fast Insert off this does not happen.
 - If you press Cmd+E while a Close and Return is still putting an equation in, and then go to
   another app before the editor opens, the editor does not open. Press Cmd+E again in Pages.
   During the insert, the app takes a moment to handle the key. When another app comes to the

@@ -19,6 +19,20 @@ public enum EditCommand: Equatable, Sendable {
     /// Shift+Left / Shift+Right: grow or shrink the selection; at a slot edge the
     /// selection grows to the whole template.
     case selectLeft, selectRight
+    /// Shift+Up / Shift+Down: the insertion point moves as with Up / Down, and what it passes is selected (#500).
+    case selectUp, selectDown
+    /// Shift+Home / Shift+End.
+    case selectHome, selectEnd
+    /// Cmd+Shift+S: all of the slot with the insertion point (M5 "Selecting a Slot").
+    case selectSlot
+    /// Cmd+Shift+Left / Right: as Left / Right, but over a template, not into it (M5 p.17).
+    case skipLeft, skipRight
+    /// Option+Left / Right and with Shift: over a run of letters, a number, or one other item. At a slot
+    /// edge as Left / Right.
+    case moveWordLeft, moveWordRight, selectWordLeft, selectWordRight
+    /// Option+Delete, Option+Forward Delete; Cmd+Delete: back to the start of the slot. At a slot edge, and next to
+    /// a template, as Delete.
+    case deleteWordBackward, deleteWordForward, deleteToSlotStart
     /// Return: a new line. In a pile line it splits the line; elsewhere the slot becomes a pile.
     case newLine
     /// Adds a mark to the character left of the insertion point (or to each selected character).
@@ -66,6 +80,10 @@ public struct EditorState: Equatable, Sendable {
     /// (no selection). Nil: they come from the character left of the insertion
     /// point (StyleEditing.swift). A move of the insertion point clears it.
     public internal(set) var typingOverride: TypingAttributes?
+    /// The color that the user picked for new text (Format > Color with no selection, the default color of new
+    /// equations). It stays until the user picks another one: not a click, an undo or a new slot ends it (#504). Nil: none
+    /// was picked, new text gets the color around it. Black is `.some(nil)`.
+    public internal(set) var pickedColor: EquationColor??
     /// Fence Alignment for new fence templates (Fence Alignment dialog, #219).
     public var fenceDefaults = FenceDefaults()
 
@@ -73,6 +91,8 @@ public struct EditorState: Equatable, Sendable {
         var equation: Equation
         var cursor: Cursor
         var anchor: Int?
+        /// The look to go back to with it. Nil: the step did not change the look (#525).
+        var look: EquationLook?
     }
 
     private var undoStack: [Snapshot] = []
@@ -148,16 +168,50 @@ public struct EditorState: Equatable, Sendable {
         return true
     }
 
+    /// Runs several edits as one undo step (#506). When `body` returns false, nothing changed.
+    @discardableResult
+    public mutating func asOneStep(_ body: (inout EditorState) -> Bool) -> Bool {
+        let before = self
+        guard body(&self) else { self = before; return false }
+        undoStack = before.undoStack
+        if equation != before.equation { undoStack.append(before.snapshot) }
+        coalescingTyping = false
+        return true
+    }
+
     private mutating func restore(_ s: Snapshot) {
         equation = s.equation
         cursor = s.cursor
         anchor = s.anchor
     }
 
+    /// The whole equation becomes `new`, as one undo step that also changed the look, which was `look` (a paste into an
+    /// empty editor, #515, #525). The caller sets the new look.
+    @discardableResult
+    public mutating func replace(with new: Equation, look: EquationLook) -> Bool {
+        let before = equation
+        guard edit({ eq, c, anchor in
+            eq.root.items = new.root.items
+            eq.isInline = new.isInline
+            c = Cursor(index: eq.root.items.count)
+            anchor = nil
+            return true
+        }) else { return false }
+        if equation != before { undoStack[undoStack.count - 1].look = look }
+        return true
+    }
+
     @discardableResult
     public mutating func undo() -> Bool {
+        var look = EquationLook()
+        return undo(look: &look)
+    }
+
+    /// `look`: the look now. It changes when the step had changed it (#525).
+    @discardableResult
+    public mutating func undo(look: inout EquationLook) -> Bool {
         guard let s = undoStack.popLast() else { return false }
-        redoStack.append(snapshot)
+        redoStack.append(leaving(for: s, look: &look))
         restore(s)
         typingOverride = nil
         coalescingTyping = false
@@ -166,12 +220,28 @@ public struct EditorState: Equatable, Sendable {
 
     @discardableResult
     public mutating func redo() -> Bool {
+        var look = EquationLook()
+        return redo(look: &look)
+    }
+
+    @discardableResult
+    public mutating func redo(look: inout EquationLook) -> Bool {
         guard let s = redoStack.popLast() else { return false }
-        undoStack.append(snapshot)
+        undoStack.append(leaving(for: s, look: &look))
         restore(s)
         typingOverride = nil
         coalescingTyping = false
         return true
+    }
+
+    /// The snapshot of now, for the way back from `s`. With a look in `s`, that one is the look from now on.
+    private func leaving(for s: Snapshot, look: inout EquationLook) -> Snapshot {
+        var now = snapshot
+        if let old = s.look {
+            now.look = look
+            look = old
+        }
+        return now
     }
 
     private mutating func perform(_ command: EditCommand) -> Bool {
@@ -181,7 +251,7 @@ public struct EditorState: Equatable, Sendable {
         case .insert(let s):
             return insertChar(typed(s))
         case .insertChar(let c):
-            return insertChar(c)
+            return insertChar(inTypingColorAndSize(c))
         case .insertTemplate(let kind):
             insertTemplate(kind)
         case .deleteBackward:
@@ -232,6 +302,35 @@ public struct EditorState: Equatable, Sendable {
             return tab(forward: command == .nextSlot)
         case .selectLeft, .selectRight:
             return extendSelection(forward: command == .selectRight)
+        case .selectUp, .selectDown:
+            let eq = equation
+            return selectVertically(up: command == .selectUp) { eq.slot(at: $0)?.items.count ?? 0 }
+        case .selectHome, .selectEnd:
+            let edge = Cursor(path: cursor.path, index: command == .selectHome ? 0 : count)
+            guard edge != cursor else { return false }
+            return select(from: selectionStart, to: edge)
+        case .selectSlot:
+            return count > 0 && select(from: Cursor(path: cursor.path, index: 0), to: Cursor(path: cursor.path, index: count))
+        case .skipLeft, .skipRight, .moveWordLeft, .moveWordRight:
+            let forward = command == .skipRight || command == .moveWordRight
+            let r = selection
+            anchor = nil
+            if let r { cursor.index = forward ? r.upperBound : r.lowerBound; return true }
+            let isWord = command == .moveWordLeft || command == .moveWordRight
+            guard let c = isWord ? wordStep(forward: forward) : itemStep(forward: forward) else { return false }
+            cursor = c
+        case .selectWordLeft, .selectWordRight:
+            let forward = command == .selectWordRight
+            guard let i = wordEdge(forward: forward) else { return extendSelection(forward: forward) }
+            return select(from: selectionStart, to: Cursor(path: cursor.path, index: i))
+        case .deleteWordBackward, .deleteWordForward, .deleteToSlotStart:
+            if deleteSelection() { return true }
+            let forward = command == .deleteWordForward
+            guard let edge = command == .deleteToSlotStart ? (i > 0 ? 0 : nil) : wordEdge(forward: forward),
+                  command == .deleteToSlotStart || currentSlot.items[min(i, edge)..<max(i, edge)].allSatisfy({ $0.char != nil })
+            else { return self.perform(forward ? .deleteForward : .deleteBackward) }
+            equation.modifySlot(at: cursor.path) { $0.items.removeSubrange(min(i, edge)..<max(i, edge)) }
+            cursor.index = min(i, edge)
         case .newLine:
             return newLine()
         case .embellish(let e):
@@ -333,6 +432,33 @@ public struct EditorState: Equatable, Sendable {
         return true
     }
 
+    /// The fixed end of the selection, or the insertion point: what Shift extends from.
+    public var selectionStart: Cursor { Cursor(path: cursor.path, index: anchor ?? cursor.index) }
+
+    /// Selects what is between two insertion points, a drag from `a` to `b` (#500). Points in different slots:
+    /// the selection is in the innermost slot around both, and a template that holds one of them is in it as a
+    /// whole, as with Shift+arrow. The insertion point goes to the end near `b`. Returns false if a path does not exist.
+    @discardableResult
+    public mutating func select(from a: Cursor, to b: Cursor) -> Bool {
+        guard equation.slot(at: a.path) != nil, equation.slot(at: b.path) != nil else { return false }
+        let common = zip(a.path.steps, b.path.steps).prefix { $0 == $1 }.count
+        let path = SlotPath(Array(a.path.steps.prefix(common)))
+        let count = equation.slot(at: path)?.items.count ?? 0
+        /// The gaps on both sides of `c` in the common slot: the same one, or those around its template.
+        func gaps(_ c: Cursor) -> (Int, Int) {
+            guard c.path.steps.count > common else { let i = min(max(c.index, 0), count); return (i, i) }
+            return (c.path.steps[common].item, c.path.steps[common].item + 1)
+        }
+        let from = gaps(a), to = gaps(b)
+        let low = min(from.0, to.0), high = max(from.1, to.1)
+        let forward = to.0 + to.1 >= from.0 + from.1
+        typingOverride = nil
+        coalescingTyping = false
+        anchor = low == high ? nil : forward ? low : high
+        cursor = Cursor(path: path, index: forward ? high : low)
+        return true
+    }
+
     /// Edit > Select All: the whole top slot. Returns false when it is empty.
     @discardableResult
     public mutating func selectAll() -> Bool {
@@ -342,6 +468,17 @@ public struct EditorState: Equatable, Sendable {
         cursor = Cursor(index: equation.root.items.count)
         anchor = 0
         return true
+    }
+
+    /// The selection as an equation of its own, for Copy and Cut (nil: no selection). Its slots get the sizes that they
+    /// have in the top slot: a fraction out of a superscript is a full-size fraction.
+    public var selectedEquation: Equation? {
+        guard let r = selection else { return nil }
+        var slot = Slot(items: Array(currentSlot.items[r]))
+        slot.resize(to: .full)
+        var e = Equation(root: slot)
+        e.isInline = equation.isInline
+        return e
     }
 
     /// Edit > Cut: removes the selection as one undo step and returns its items (nil: no selection).
@@ -360,21 +497,29 @@ public struct EditorState: Equatable, Sendable {
     /// Up / Down. `index` picks the gap in the target slot (the view uses the caret x).
     @discardableResult
     public mutating func moveVertically(up: Bool, index: (SlotPath) -> Int) -> Bool {
+        guard let target = verticalTarget(up: up, index: index) else { return false }
+        return setCursor(target)
+    }
+
+    /// Shift+Up / Shift+Down.
+    @discardableResult
+    public mutating func selectVertically(up: Bool, index: (SlotPath) -> Int) -> Bool {
+        guard let target = verticalTarget(up: up, index: index) else { return false }
+        return select(from: selectionStart, to: target)
+    }
+
+    private func verticalTarget(up: Bool, index: (SlotPath) -> Int) -> Cursor? {
         var path = cursor.path
         while let p = path.parent {
             if let t = equation.slot(at: p.path)?.items[p.item].template,
                let target = t.kind.verticalNeighbor(of: p.slot, up: up, count: t.slots.count) {
                 let dest = p.path.appending(item: p.item, slot: target)
                 let count = equation.slot(at: dest)?.items.count ?? 0
-                anchor = nil
-                typingOverride = nil
-                coalescingTyping = false
-                cursor = Cursor(path: dest, index: min(max(index(dest), 0), count))
-                return true
+                return Cursor(path: dest, index: min(max(index(dest), 0), count))
             }
             path = p.path
         }
-        return false
+        return nil
     }
 
     // MARK: Helpers
@@ -403,7 +548,7 @@ public struct EditorState: Equatable, Sendable {
         let size = currentSlot.size
         var t = Template(kind, in: size)
         // Typing in a color (Format > Color): the template and what is typed in it take it (#164).
-        let color = selection == nil ? typingAttributes.color : nil
+        let color = selection == nil ? typingAttributes.color : pickedColor ?? nil
         t.color = color
         // A new fence gets the Fence Alignment default for its kind (#219).
         if let a = fenceDefaults.alignment(for: kind), a != .axis { t.fenceAlignment = a }
@@ -428,7 +573,6 @@ public struct EditorState: Equatable, Sendable {
         } else {
             cursor = Cursor(path: base.appending(item: at, slot: 0), index: t.slots[0].items.count)
         }
-        if let color { typingOverride = TypingAttributes(color: color) }
     }
 
     // MARK: Piles
@@ -717,6 +861,38 @@ public struct EditorState: Equatable, Sendable {
             return step(from: next, forward: forward)
         }
         return intoSlotPile(next)
+    }
+
+    /// One step over an item, a template as a whole; at a slot edge as `step`.
+    private func itemStep(forward: Bool) -> Cursor? {
+        let i = forward ? cursor.index + 1 : cursor.index - 1
+        guard (0...currentSlot.items.count).contains(i) else { return step(from: cursor, forward: forward) }
+        return Cursor(path: cursor.path, index: i)
+    }
+
+    /// One step over a word (`wordEdge`); at a slot edge as `step`.
+    private func wordStep(forward: Bool) -> Cursor? {
+        guard let i = wordEdge(forward: forward) else { return step(from: cursor, forward: forward) }
+        return Cursor(path: cursor.path, index: i)
+    }
+
+    /// The other end of the word next to the insertion point: a run of letters, a number, or one other item. Spaces
+    /// before it belong to it. Nil at the slot edge.
+    private func wordEdge(forward: Bool) -> Int? {
+        enum Kind { case letter, digit, space, other }
+        func kind(_ item: Item) -> Kind {
+            guard let s = item.char?.scalar else { return .other }
+            if MathSpace.isSpace(s) || s.properties.isWhitespace { return .space }
+            return s.properties.numericType != nil || s == "." ? .digit : s.properties.isAlphabetic ? .letter : .other
+        }
+        let items = currentSlot.items, step = forward ? 1 : -1
+        var i = cursor.index
+        func next() -> Kind? { items.indices.contains(forward ? i : i - 1) ? kind(items[forward ? i : i - 1]) : nil }
+        guard next() != nil else { return nil }
+        while next() == .space { i += step }
+        guard let first = next() else { return i }
+        repeat { i += step } while first != .other && next() == first
+        return i
     }
 
     private func rawStep(from c: Cursor, forward: Bool) -> Cursor? {

@@ -41,7 +41,7 @@ public struct TypingAttributes: Equatable, Sendable {
     public var size: SizeChoice?
     /// Smaller / Larger steps.
     public var sizeSteps: Int
-    /// Format > Color (#164). Nil: black.
+    /// Format > Color (#164). Nil: black. Not from the menu choice of `typingOverride`, but `pickedColor`.
     public var color: EquationColor?
 
     public init(style: StyleChoice = .math, size: SizeChoice? = nil, sizeSteps: Int = 0, color: EquationColor? = nil) {
@@ -163,11 +163,28 @@ extension EditorState {
     /// MathType spaces (thin, thick, ...) are not a style context: they are Text so the
     /// Math style keeps them, and the character before them gives the style (#116).
     public var typingAttributes: TypingAttributes {
-        if let typingOverride { return typingOverride }
-        let items = currentSlot.items[..<cursor.index]
-        guard let item = items.last(where: { !($0.char.map { MathSpace.isSpace($0.scalar) } ?? false) }),
-              let left = item.char else { return TypingAttributes() }
-        var a = TypingAttributes(size: left.sizeChoice, sizeSteps: left.sizeSteps, color: left.color)
+        var a = typingOverride ?? attributesOnTheLeft
+        a.color = pickedColor ?? colorAround
+        return a
+    }
+
+    /// The color for new text when the user picked none: of the item on the left, else of the template that
+    /// the slot belongs to (#504).
+    private var colorAround: EquationColor? {
+        switch itemOnTheLeft {
+        case .char(let c): c.color
+        case .template(let t): t.color
+        case nil: equation.template(holding: cursor.path)?.color
+        }
+    }
+
+    private var itemOnTheLeft: Item? {
+        currentSlot.items[..<cursor.index].last { !($0.char.map { MathSpace.isSpace($0.scalar) } ?? false) }
+    }
+
+    private var attributesOnTheLeft: TypingAttributes {
+        guard let left = itemOnTheLeft?.char else { return TypingAttributes() }
+        var a = TypingAttributes(size: left.sizeChoice, sizeSteps: left.sizeSteps)
         if left.font != nil {
             a.style = left.styleChoice
         } else if let s = left.style, inheritedStyles.contains(s) {
@@ -192,6 +209,22 @@ extension EditorState {
         return c
     }
 
+    /// A character that comes ready with its style (Greek, a palette symbol, a one-shot letter): new text too, so
+    /// it gets the typing color and size, if it has none of its own (#504).
+    func inTypingColorAndSize(_ c: Char) -> Char {
+        let a = typingAttributes
+        var c = c
+        if c.color == nil { c.color = a.color }
+        guard c.size == nil, c.pointSize == nil, c.sizeSteps == 0 else { return c }
+        switch a.size {
+        case .role(let r)?: c.size = r
+        case .other(let p)?: c.pointSize = p
+        case nil: break
+        }
+        c.sizeSteps = a.sizeSteps
+        return c
+    }
+
     // MARK: Format > Color
 
     /// Format > Color (#164): colors the selection (every character, and every template's own
@@ -200,9 +233,7 @@ extension EditorState {
     public mutating func applyColor(_ color: EquationColor?) -> Bool {
         let c = color == .black ? nil : color
         guard let r = selection else {
-            var a = typingAttributes
-            a.color = c
-            typingOverride = a
+            pickedColor = .some(c)
             return true
         }
         return edit { eq, cursor, _ in
@@ -292,12 +323,14 @@ extension EditorState {
     public mutating func stepSize(by delta: Int) -> Bool {
         guard let r = selection else {
             var a = typingAttributes
-            a.sizeSteps += delta
+            a.sizeSteps = Self.step(a.sizeSteps, by: delta)
             typingOverride = a
             return true
         }
-        return editSelection(r) { var c = $0; c.sizeSteps += delta; return c }
+        return editSelection(r) { var c = $0; c.sizeSteps = Self.step(c.sizeSteps, by: delta); return c }
     }
+
+    private static func step(_ steps: Int, by delta: Int) -> Int { (steps + delta).clamped(to: SizeTable.stepRange) }
 
     /// Size > Reset Smaller/Larger.
     @discardableResult
@@ -312,10 +345,12 @@ extension EditorState {
     }
 
     /// Inserts items (a tabbed-bar expression) at the insertion point, in place of
-    /// the selection, sized for the current slot. The insertion point ends after them.
+    /// the selection, sized for the current slot. The insertion point ends after them. `inTypingColor`: they are new
+    /// text, not a copy with its own colors (#504).
     @discardableResult
-    public mutating func insert(items: [Item]) -> Bool {
+    public mutating func insert(items: [Item], inTypingColor: Bool = false) -> Bool {
         guard !items.isEmpty else { return false }
+        let items = inTypingColor ? Slot(items: items).colored(typingAttributes.color).items : items
         let sel = selection
         return edit { eq, c, anchor in
             var piece = Slot(items: items)
@@ -399,7 +434,8 @@ extension EditCommand {
     var movesInsertionPoint: Bool {
         switch self {
         case .moveLeft, .moveRight, .moveHome, .moveEnd, .moveUp, .moveDown,
-             .nextSlot, .previousSlot, .selectLeft, .selectRight: true
+             .nextSlot, .previousSlot, .selectLeft, .selectRight, .selectUp, .selectDown, .selectHome, .selectEnd,
+             .selectSlot, .skipLeft, .skipRight, .moveWordLeft, .moveWordRight, .selectWordLeft, .selectWordRight: true
         default: false
         }
     }

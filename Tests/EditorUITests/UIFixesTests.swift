@@ -56,14 +56,13 @@ private func withPresenter<T>(_ p: WindowPresenter, _ body: () -> T) -> T {
     #expect(typed == EquationColor(red: 255, green: 128, blue: 0))
     #expect(dialog?.hexField.placeholderString == "#RRGGBB")
     #expect(!NSColorPanel.shared.isVisible, "the Colors panel closes with the alert")
-    // The field starts from the color; a pick in the well shows in the field; a bad hex beeps
-    // and keeps the well's color.
+    // The field starts from the color; a pick in the well shows in the field; with a bad hex the
+    // dialog stays open (DialogValueTests).
     let d = OtherColorDialog(start: EquationColor(red: 1, green: 2, blue: 3))
     #expect(d.hexField.stringValue == "#010203")
     d.well.color = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
     d.wellChanged(d.well)
     #expect(d.hexField.stringValue == "#0000FF")
-    d.hexField.stringValue = "nope"
     #expect(d.color == EquationColor(red: 0, green: 0, blue: 255))
     // Cancel: nil, and the panel closes too.
     let p = Answer { _ in NSColorPanel.shared.orderFront(nil) }

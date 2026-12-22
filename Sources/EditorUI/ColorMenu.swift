@@ -314,6 +314,7 @@ public final class OtherColorDialog: NSObject {
     public let alert: NSAlert
     public let well = NSColorWell(frame: NSRect(x: 0, y: 0, width: 60, height: 28))
     public let hexField = NSTextField(string: "")
+    private var check: AlertCheck!
     /// The dialog that is up (for tests).
     static var current: OtherColorDialog?
 
@@ -337,15 +338,19 @@ public final class OtherColorDialog: NSObject {
         box.addSubview(hexField)
         alert.accessoryView = box
         alert.window.initialFirstResponder = hexField
+        check = AlertCheck(alert) { [hexField] in
+            Self.typed(hexField) == nil ? FieldProblem(field: hexField, message: "Type the color as #RRGGBB, for example #FF8000.") : nil
+        }
     }
 
     @objc func wellChanged(_ sender: NSColorWell) { hexField.stringValue = ColorMenu.rgb(sender.color).hex }
 
-    /// The typed color if the field holds one, else the well's.
-    public var color: EquationColor {
-        let t = hexField.stringValue.trimmingCharacters(in: .whitespaces)
-        return EquationColor(hex: t) ?? ColorMenu.rgb(well.color)
+    private static func typed(_ field: NSTextField) -> EquationColor? {
+        EquationColor(hex: field.stringValue.trimmingCharacters(in: .whitespaces))
     }
+
+    /// The typed color. The dialog closes only with one (#505); a pick in the well goes into the field.
+    public var color: EquationColor { Self.typed(hexField) ?? ColorMenu.rgb(well.color) }
 
     /// Shows it modally; nil on Cancel. The Colors panel closes either way.
     public static func run(_ start: EquationColor?) -> EquationColor? {

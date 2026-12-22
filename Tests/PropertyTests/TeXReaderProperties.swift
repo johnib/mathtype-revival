@@ -90,7 +90,8 @@ private func tokens(_ latex: String) -> [TeXReader.Token] {
 func texEntryReadsWhatCopyAsLaTeXWrites(chunk: Int) {
     checkProperty("TeX entry", seeds: Seeds.chunk(chunk, of: Seeds.chunks.count)) { eq in
         let written = LaTeXWriter.latex(Equation(root: canonical(eq.root)))
-        let again = LaTeXWriter.latex(Equation(root: Slot(items: TeXReader.items(written))))
+        if let p = TeXReader.problem(in: written) { return "\(p) in \(written)" }
+        let again = LaTeXWriter.latex(Equation(root: Slot(items: TeXReader.items(written) ?? [])))
         return tokens(again) == tokens(written) ? nil : "\(written)\n   read as: \(again)"
     }
 }

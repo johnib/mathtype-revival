@@ -15,6 +15,9 @@ public enum EquationCodec {
     public enum Limits {
         /// Bytes of JSON.
         public static let maxPayloadBytes = 1 << 20
+        /// Bytes of it for the equation's own styles, sizes and spacing, which the editor adds to each payload
+        /// (about 1.5 KB with common font names).
+        public static let maxDefinitionBytes = 8 << 10
         /// Rows and columns of a matrix (the Matrix dialog allows 32).
         public static let maxMatrixSide = 64
         /// Templates inside templates. Codable recurses per level: in a debug build on a
@@ -72,7 +75,8 @@ public enum EquationCodec {
         guard let count = try? checkSize(equation.root) else { return false }
         // Encoding is the only exact byte count; below this many items and slots it cannot reach the limit.
         if count > 2_000 {
-            guard let data = try? encode(equation), data.count <= Limits.maxPayloadBytes else { return false }
+            let room = Limits.maxPayloadBytes - Limits.maxDefinitionBytes
+            guard let data = try? encode(Equation(root: equation.root)), data.count <= room else { return false }
         }
         return true
     }

@@ -4,16 +4,41 @@ import MathCore
 /// Reads TeX into equation items (#249): TeX entry from the keyboard and pasted TeX. It reads all that
 /// `LaTeXWriter` writes for Copy as LaTeX (#514; a property test compares the LaTeX of random equations
 /// with the LaTeX of what was read), and the usual other names for the same things. The user guide lists
-/// the commands. An unknown command stays as its text. It never fails: a missing argument is an empty
-/// slot.
+/// the commands. An unknown command stays as its text. A missing argument is an empty slot. It fails only for
+/// things inside each other over `maxDepth` (#510).
 ///
 /// LaTeX has less than the equation: sizes, fonts, nudges and row alignments are not in it, and some
 /// different things have the same LaTeX (`\overleftarrow{x}` is a mark on x or a template with x in it).
 /// The reader then takes the simple one: a mark on one character, a template around more.
 public enum TeXReader {
-    public static func items(_ tex: String) -> [Item] {
+    /// The parser calls itself for each level: 20,000 braces were too many for the stack of the main thread.
+    /// 32 templates inside each other (`EquationCodec.Limits.maxDepth`) are up to 230 levels, as the LaTeX writer
+    /// writes a colored long division.
+    public static let maxDepth = 300
+
+    /// The items of `tex`, or nil when it is too deep.
+    public static func items(_ tex: String) -> [Item]? {
         var p = Parser(tokens: tokenize(tex))
-        return p.items(p.list(until: []))
+        let list = p.list(until: [])
+        return p.isTooDeep ? nil : p.items(list)
+    }
+
+    /// Why `items` would not give back all that was typed (#499).
+    public enum Problem: Equatable, Sendable {
+        /// Something is missing or does not fit: an argument, a brace, \left or \right, a second ^ on one base.
+        /// The reader puts in an empty slot, or drops it.
+        case notComplete
+        /// The reader keeps it as text (with its backslash).
+        case unknownCommand(String)
+    }
+
+    /// The problem in `tex`, or nil. The parser finds it on its way, so it cannot differ from `items`. Nil too
+    /// when `items` gives nothing: that is a matter of room, not of the TeX.
+    public static func problem(in tex: String) -> Problem? {
+        var p = Parser(tokens: tokenize(tex))
+        _ = p.list(until: [])
+        if p.isTooDeep { return nil }
+        return p.isIncomplete ? .notComplete : p.unknown.map { .unknownCommand("\\" + $0) }
     }
 
     /// True when `text` has TeX markup (a command, a script or a brace group), so Paste reads it
@@ -226,13 +251,15 @@ public enum TeXReader {
         /// What a style or color command before it, in the same or an outer group, sets.
         private var style: Style?
         private var color: EquationColor?
+        /// `unit` and `atom` inside each other: each way that the parser calls itself goes through one.
         private var depth = 0
+        private(set) var isTooDeep = false
         /// Where the last `\color[...]{...}` ends. The writer puts one thing into each color group, so what
         /// starts here is that thing, up to the end of the group.
         private var colorEnd = -1
-        /// Things in things past this are not read: more than an equation can have (`Limits.maxDepth`
-        /// templates of a few groups and commands each), and few enough for the stack.
-        static let maxDepth = 300
+        /// See `Problem`. `unknown`: the first unknown command, with no backslash.
+        private(set) var isIncomplete = false
+        private(set) var unknown: String?
 
         init(tokens: [Token]) { self.tokens = tokens }
 
@@ -258,6 +285,30 @@ public enum TeXReader {
             return tokens.count
         }
 
+        /// Consumes `t`, which must be here.
+        private mutating func close(_ t: Token) {
+            if next == t { i += 1 } else { isIncomplete = true }
+        }
+
+        /// Skips the group that must be here, and gives its tokens without the braces.
+        private mutating func rawGroup() -> ArraySlice<Token> {
+            let start = i
+            i = end(ofGroupAt: i)
+            guard i > start + 1, tokens[start] == .char("{"), tokens[i - 1] == .char("}") else { isIncomplete = true; return [] }
+            return tokens[(start + 1)..<(i - 1)]
+        }
+
+        /// One level down. False: too deep, and the text ends here for all callers.
+        private mutating func enter() -> Bool {
+            guard depth < TeXReader.maxDepth else {
+                isTooDeep = true
+                i = tokens.count
+                return false
+            }
+            depth += 1
+            return true
+        }
+
         // MARK: Lists
 
         /// Everything up to one of `stops` (not consumed) or the end. A color set in it ends with it.
@@ -267,7 +318,7 @@ public enum TeXReader {
             defer { (self.stops, color) = outer }
             var out = List()
             while !atEnd {
-                if next == .char("}") { i += 1; continue } // a } without {
+                if next == .char("}") { isIncomplete = true; i += 1; continue } // a } without {
                 unit(&out)
             }
             return out
@@ -277,7 +328,7 @@ public enum TeXReader {
         private mutating func group() -> List {
             i += 1
             let out = list(until: [.char("}")])
-            if next == .char("}") { i += 1 }
+            close(.char("}"))
             return out
         }
 
@@ -285,7 +336,7 @@ public enum TeXReader {
         private mutating func argument() -> List {
             if next == .char("{") { return group() }
             var out = List()
-            if !atEnd, next != .char("}") { out.add(atom()) }
+            if !atEnd, next != .char("}") { out.add(atom()) } else { isIncomplete = true }
             return out
         }
 
@@ -301,7 +352,7 @@ public enum TeXReader {
             guard next == .char("[") else { return nil }
             i += 1
             let out = list(until: [.char("]"), .char("}")])
-            if next == .char("]") { i += 1 }
+            close(.char("]"))
             return out
         }
 
@@ -344,11 +395,14 @@ public enum TeXReader {
         /// One thing with what belongs to it, at the end of `out`: an atom, a script on what is before it, a
         /// prime, or a group with a meaning (an empty base, `{a}/{b}`, a mark on the left).
         private mutating func unit(_ out: inout List) {
-            depth += 1
+            guard enter() else { return }
             defer { depth -= 1 }
-            guard depth <= Self.maxDepth else { i = tokens.count; return }
             switch next {
-            case .char("^"), .char("_"): scripts(&out)
+            case .char("^"), .char("_"):
+                // A second ^ or _ on one base.
+                if case .item(.template(let t))? = out.parts.last,
+                   t.kind == .subSuperscript || t.kind == (next == .char("^") ? .superscript : .subscript) { isIncomplete = true }
+                scripts(&out)
             case .char("'"): prime(&out)
             case .char("{"): braces(&out)
             default: out.add(atom())
@@ -500,15 +554,17 @@ public enum TeXReader {
 
         /// One token and its arguments.
         private mutating func atom() -> [Part] {
-            depth += 1
+            guard enter() else { return [] }
             defer { depth -= 1 }
-            guard depth <= Self.maxDepth else { i = tokens.count; return [] }
             if let s = literal() { return [character(s)] }
             guard let t = next else { return [] }
             i += 1
             switch t {
             case .char("{"): i -= 1; return group().parts
             case .char("$"): return [] // the math of $x^2$
+            case .char("\\"): // the last character, with no command after it
+                isIncomplete = true
+                return [character("\\")]
             // The minus sign; a function name can have a hyphen.
             case .char("-") where style != .function: return [character(AutoStyle.minus)]
             case .char(let c): return [character(c)]
@@ -548,6 +604,7 @@ public enum TeXReader {
                 return [template(.squareRoot, [slot(radicand)])]
             case "left": return [fence()]
             case "right", "middle":
+                isIncomplete = true
                 _ = delimiter() // without \left: dropped
                 return []
             case "mathbf", "boldsymbol", "bm": return argument(style: .vectorMatrix).parts
@@ -560,12 +617,12 @@ public enum TeXReader {
                 setColor()
                 return []
             case "hspace":
-                let point = has("{1pt}")
-                i = end(ofGroupAt: i)
+                let point = Self.string(rawGroup()) == "1pt"
                 return [character(point ? MathSpace.onePoint : MathSpace.em, .text)]
             case "begin": return environment()
             case "end":
-                i = end(ofGroupAt: i) // without \begin: dropped
+                if unknown != "begin" { isIncomplete = true } // else the end of an unknown environment
+                _ = rawGroup() // without \begin: dropped
                 return []
             case _ where TeXReader.textCommands.contains(name): return text()
             default: break
@@ -596,6 +653,7 @@ public enum TeXReader {
                 return [character(s, greek ? GreekLetters.style(for: s) : nil)]
             }
             // Unknown: its text, in the Text style.
+            if unknown == nil { unknown = name }
             return ("\\" + name).unicodeScalars.map { .item(.char(Char($0, style: .text, color: color))) }
         }
 
@@ -606,6 +664,7 @@ public enum TeXReader {
             defer { style = old }
             guard next == .char("{") else { return argument().parts }
             let after = end(ofGroupAt: i)
+            if tokens[after - 1] != .char("}") || after == i + 1 { isIncomplete = true }
             i += 1
             var out: [Part] = []
             while i < after {
@@ -621,6 +680,7 @@ public enum TeXReader {
                     } else if n.count == 1, let s = n.unicodeScalars.first {
                         out.append(character(s))
                     } else {
+                        if unknown == nil { unknown = n }
                         out += ("\\" + n).unicodeScalars.map { character($0) }
                     }
                 }
@@ -644,11 +704,12 @@ public enum TeXReader {
                 model = Self.string(tokens[(i + 1)..<close])
                 i = close + 1
             }
-            let after = end(ofGroupAt: i)
-            let parts = Self.string(tokens[i..<after]).dropFirst().dropLast().split(separator: ",").compactMap { UInt8($0) }
-            i = after
+            let parts = Self.string(rawGroup()).split(separator: ",").compactMap { UInt8($0) }
             colorEnd = i
-            guard model == "RGB", parts.count == 3 else { return }
+            guard model == "RGB", parts.count == 3 else {
+                if unknown == nil { unknown = "color" }
+                return
+            }
             let new = EquationColor(red: parts[0], green: parts[1], blue: parts[2])
             // Black inside a color is how the writer says "no color".
             color = new == .black && color != nil ? nil : new
@@ -746,6 +807,7 @@ public enum TeXReader {
             if next == .char("^") || next == .char("_"), case .template(let t) = script() {
                 limits = t.kind == .superscript ? [Slot()] + t.slots : t.slots
             }
+            if !limits.isEmpty, next == .char("^") || next == .char("_") { isIncomplete = true }
             // The operand's own scripts and primes belong to it: \sum x^2 is ∑ over x², not (∑x)² (#305).
             func isScript(_ t: Token?) -> Bool { t == .char("^") || t == .char("_") || t == .char("'") }
             var operand = List()
@@ -778,6 +840,8 @@ public enum TeXReader {
             if next == .command("right") {
                 i += 1
                 close = delimiter()
+            } else {
+                isIncomplete = true
             }
             if open == "\u{27E8}", close == "\u{27E9}", middle.count == 1, middle[0].0 == "|" {
                 return template(.braKet, [slot(content), slot(middle[0].1)])
@@ -791,12 +855,14 @@ public enum TeXReader {
 
         /// A \left / \right delimiter: nil for ".".
         private mutating func delimiter() -> Unicode.Scalar? {
-            guard let t = next else { return nil }
+            guard let t = next else { isIncomplete = true; return nil }
             i += 1
             switch t {
             case .char("."): return nil
             case .char(let c): return c
-            case .command(let n): return TeXReader.commands[n]
+            case .command(let n):
+                if TeXReader.commands[n] == nil, unknown == nil { unknown = n }
+                return TeXReader.commands[n]
             }
         }
 
@@ -814,12 +880,13 @@ public enum TeXReader {
 
         /// `\begin{name}...\end{name}`: a pile, a matrix, or a box with some of its sides.
         private mutating func environment() -> [Part] {
-            let nameEnd = end(ofGroupAt: i)
-            let name = String(Self.string(tokens[i..<nameEnd]).dropFirst().dropLast())
+            let start = i
+            let name = Self.string(rawGroup())
             guard let around = TeXReader.environments[name] else {
+                i = start
+                if unknown == nil { unknown = "begin" }
                 return "\\begin".unicodeScalars.map { .item(.char(Char($0, style: .text, color: color))) } // unknown: its text
             }
-            i = nameEnd
             var vertical = VAlignment.center
             if ["array", "aligned"].contains(name), has("[t]") || has("[b]") {
                 vertical = has("[t]") ? .top : .bottom
@@ -827,9 +894,7 @@ public enum TeXReader {
             }
             var columns: [HAlignment] = [], bars: Set<Int> = [] // a bar before column n
             if name == "array" {
-                let specEnd = end(ofGroupAt: i)
-                (columns, bars) = Self.columns(Array(tokens[i..<specEnd]))
-                i = specEnd
+                (columns, bars) = Self.columns(Array(rawGroup()))
             }
             var (rows, rules) = cells()
             let bottom = rows.count > 1 && rows.last!.count == 1 && rows.last![0].list.parts.isEmpty && !rows.last![0].braced
@@ -915,9 +980,12 @@ public enum TeXReader {
                     if next == .char("["), let close = tokens[i...].firstIndex(of: .char("]")) { i = close + 1 }
                     rows.append([])
                 case .command("end"):
-                    i = end(ofGroupAt: i + 1)
+                    i += 1
+                    _ = rawGroup()
                     return (rows, rules)
-                default: return (rows, rules)
+                default:
+                    isIncomplete = true
+                    return (rows, rules)
                 }
             }
         }

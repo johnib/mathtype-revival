@@ -23,6 +23,39 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- Undo of a paste into an empty editor also takes back the sizes, styles and spacing of the pasted equation.
+- Change Matrix keeps the alignment of each column and row when you do not choose another one, and changes nothing
+  when you change nothing. One use of the Matrix dialog is one Undo step.
+- The color for new text stays until you choose another one: it was lost after a click, after an Undo and in the
+  second slot of a template. Greek letters, symbols, one-shot letters, toolbar expressions and TeX get it too, and
+  single characters also get the size.
+- Select with the mouse: a drag, Shift+click, and a double-click for the slot. Shift+Cmd+S selects the slot,
+  Shift+Cmd+Left and Right go over a template, and the keys of macOS with Shift, Option+arrow, Option+Delete and
+  Cmd+Delete work. Copy, Copy as LaTeX and Copy as MathML take the selection when there is one.
+- Paste into an empty editor keeps the sizes, styles and spacing of the copied equation. An equation from a newer
+  version of the app gives a message, not its data as text.
+- An equation keeps the sizes, styles and spacing that it was made with. When you had changed them for new
+  equations, an old equation got the new ones when it was only opened and closed.
+- A close or an Update with an open TeX entry does not lose the typed TeX: it goes into the equation. If it is not
+  complete or has an unknown command, the editor stays open and the status bar says why.
+- The shortcuts of the editor follow the keyboard layout. On a Hebrew layout Cmd+Q quits (it put in a
+  fraction), and Cmd+S, Cmd+X and Cmd+C work on Dvorak, Colemak and Turkish layouts.
+- Cmd+[, Cmd+{, Cmd+T then |, and the other shortcuts with a sign have a key on each layout, also where the
+  sign needs Option, such as German, French and Spanish.
+- A close, an Update or a copy with an open TeX entry does not lose the typed TeX: it goes into the equation. If it
+  is not complete or has an unknown command, the editor stays open and the status bar says why. Paste and Undo
+  work on the TeX entry, not on the equation behind it.
+- The dialogs take a decimal comma where the region of the Mac uses one (10,5). With a value that a dialog
+  cannot take, it stays open, marks the field and says what the field takes; before, it closed and dropped
+  the value. Functions Recognized also adds a name that is still in the field at OK.
+- Customize Keyboard names the command of each key that is in use, such as Cmd+/, the first keys of two-key
+  shortcuts and the menu keys. It does not assign a key that the menu always gets, such as Cmd+W. The
+  tooltips and the status bar show your keys.
+- Extreme input does not crash or stall the editor: a very large size in Define Sizes, in the preferences or
+  in an equation, TeX with thousands of open braces, and left scripts inside each other. The sizes have
+  limits, and the status bar says when pasted or typed TeX is too large.
+- Hebrew and Arabic text in an equation reads from right to left, and Arabic letters join. The letters were
+  in the wrong order.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
@@ -44,6 +77,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - The message after an insert that stopped says what the next close really does. Cmd+E on two selected
   equations, or on one that floats on the page, says that the app cannot replace them (MTR-304) and how to
   go on; before, the close said that the equation was no longer selected (MTR-303).
+- With Fast Insert on, no letter gets lost when you type fast directly after Cmd+S.
 - A key that you press in the moment when an insert ends cannot get lost in the app any more.
 - An accent key such as Option+E directly after Cmd+E, and then the letter, gives the letter with its accent
   (é). With Fast Insert off, the accent could get lost.

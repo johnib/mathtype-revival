@@ -23,7 +23,7 @@ lists are in `Package.swift`.
 | Module | Folder | What it does |
 |---|---|---|
 | MathCore | `Sources/MathCore` | The equation model (`Equation`, `Slot`, `Item`, `Template`), the cursor, the edit commands, styles and sizes, and the versioned JSON codec (`Codec.swift`). No AppKit. |
-| MathLayout | `Sources/MathLayout` | Lays out an equation into boxes and draws them. Reads the OpenType MATH table of STIX Two Math (`MathTable/`). `FontTable.swift` is the only place that names fonts. One renderer draws the screen, the PDF and the PNG. |
+| MathLayout | `Sources/MathLayout` | Lays out an equation into boxes and draws them. Reads the OpenType MATH table of STIX Two Math (`MathTable/`). `FontTable.swift` is the only place that names fonts. `RightToLeft.swift` lays out Hebrew and Arabic text as a line. One renderer draws the screen, the PDF and the PNG. |
 | MathExport | `Sources/MathExport` | PDF with the equation data inside (`PDFExport.swift`, `Payload.swift`), PNG, LaTeX, MathML, the LaTeX for the Pages equation dialog, and the TeX reader. |
 | EditorUI | `Sources/EditorUI` | The editor window, the equation view, menus, palettes, dialogs, preferences and key bindings. `EquationHost` says where an equation comes from and goes to. |
 | PagesBridge | `Sources/PagesBridge` | Everything that talks to Pages: the Cmd+E hot key, key events, Accessibility (AX) calls, the clipboard snapshot, the baseline shift and the native-equation fallback. `PagesHost` is the `EquationHost` for Pages. |

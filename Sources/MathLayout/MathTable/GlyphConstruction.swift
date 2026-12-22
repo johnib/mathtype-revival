@@ -61,14 +61,14 @@ enum AssemblyLayout {
         // Enough repeats that the extenders alone exceed the target, so the loop ends.
         let minExtender = extenders.map(\.fullAdvance).min() ?? 0
         let maxRepeats = extenders.isEmpty ? 0
-            : min(10_000, Int((target / Double(max(1, minExtender - minConnectorOverlap))).rounded(.up)) + 1)
+            : Int(min(10_000, (max(0, target) / Double(max(1, minExtender - minConnectorOverlap))).rounded(.up) + 1))
 
-        for repeats in 0...maxRepeats {
+        /// The parts with `repeats` of each extender, and the largest and least overlaps.
+        func assemble(_ repeats: Int) -> (seq: [GlyphPart], maxOv: [Double], minOv: [Double], largest: Double) {
             var seq: [GlyphPart] = []
             for p in assembly.parts {
                 if p.isExtender { seq += Array(repeating: p, count: repeats) } else { seq.append(p) }
             }
-            if seq.isEmpty { continue }
             // A part with a zero connector (the STIX → head starts with 0) would only touch the
             // extender, and the antialiased edges leave a hairline at high zoom (#173). Overlap such a
             // connection by `seamOverlap` units: the extender's end hides under the part's start.
@@ -77,23 +77,31 @@ enum AssemblyLayout {
                     min(seamOverlap, Double(max($0.endConnectorLength, $1.startConnectorLength))))
             }
             let minOv = maxOv.map { min(Double(minConnectorOverlap), $0) }
-            let total = seq.reduce(0.0) { $0 + Double($1.fullAdvance) }
-            let largest = total - minOv.reduce(0, +)
-            guard largest >= target || repeats == maxRepeats else { continue }
-
-            let slack = zip(maxOv, minOv).map { $0 - $1 }
-            let shrink = max(0, min(slack.reduce(0, +), largest - target))
-            let loosen = waterFill(slack, amount: shrink)
-            let overlaps = zip(minOv, loosen).map { $0 + $1 }
-
-            var offsets: [Double] = [0]
-            for i in 1..<max(1, seq.count) {
-                offsets.append(offsets[i - 1] + Double(seq[i - 1].fullAdvance) - overlaps[i - 1])
-            }
-            let size = offsets.last! + Double(seq.last!.fullAdvance)
-            return Result(parts: seq, offsets: offsets, overlaps: overlaps, size: size, repeats: repeats)
+            return (seq, maxOv, minOv, seq.reduce(0.0) { $0 + Double($1.fullAdvance) } - minOv.reduce(0, +))
         }
-        return nil
+
+        // The fewest repeats that reach the target. The size grows with each repeat, so halve the range:
+        // one more at a time took 17 s for a 10,000 pt letter under a 1 pt root (#510).
+        var low = assembly.parts.contains { !$0.isExtender } ? 0 : min(1, maxRepeats), high = maxRepeats
+        while low < high {
+            let mid = (low + high) / 2
+            if assemble(mid).largest >= target { high = mid } else { low = mid + 1 }
+        }
+        let repeats = low
+        let (seq, maxOv, minOv, largest) = assemble(repeats)
+        guard !seq.isEmpty else { return nil }
+
+        let slack = zip(maxOv, minOv).map { $0 - $1 }
+        let shrink = max(0, min(slack.reduce(0, +), largest - target))
+        let loosen = waterFill(slack, amount: shrink)
+        let overlaps = zip(minOv, loosen).map { $0 + $1 }
+
+        var offsets: [Double] = [0]
+        for i in 1..<max(1, seq.count) {
+            offsets.append(offsets[i - 1] + Double(seq[i - 1].fullAdvance) - overlaps[i - 1])
+        }
+        let size = offsets.last! + Double(seq.last!.fullAdvance)
+        return Result(parts: seq, offsets: offsets, overlaps: overlaps, size: size, repeats: repeats)
     }
 
     /// Splits `amount` over connections as equally as possible, each capped by

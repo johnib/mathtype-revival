@@ -1,35 +1,53 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// The parts of a key-down event that the matcher reads. Built from NSEvent
 /// by `EditorKeyHandler`, or directly in tests.
-public struct KeyInput: Hashable, Sendable {
+public struct KeyInput: Sendable {
     public var keyCode: UInt16
     public var modifiers: KeyStroke.Modifiers
     /// `NSEvent.characters`: what the key types (Shift applied).
     public var characters: String
     /// `NSEvent.charactersIgnoringModifiers`: Shift applied, Cmd/Control/Option not.
     public var charactersIgnoringModifiers: String
+    /// The keyboard layout: it says which letter and character the key has for a shortcut.
+    public var layout: KeyLayout
 
     public init(keyCode: UInt16, modifiers: KeyStroke.Modifiers,
-                characters: String, charactersIgnoringModifiers: String) {
+                characters: String, charactersIgnoringModifiers: String, layout: KeyLayout = .us) {
         self.keyCode = keyCode
         self.modifiers = modifiers
         self.characters = characters
         self.charactersIgnoringModifiers = charactersIgnoringModifiers
+        self.layout = layout
     }
 
-    /// The strokes this input can match: by key code first, then by character.
+    /// The Latin letter of the key on this layout.
+    var letter: Character? { layout.letter(keyCode, modifiers) }
+
+    /// The strokes this input can match: the letter or the key first, then the character.
     var strokes: [KeyStroke] {
-        var s = [KeyStroke(modifiers, .code(keyCode))]
-        if !charactersIgnoringModifiers.isEmpty {
-            s.append(KeyStroke(modifiers, .character(charactersIgnoringModifiers)))
+        guard layout.keys[keyCode] != nil else {
+            // Space, Tab, arrows, F keys, and the keys of the number pad and of Japanese keyboards.
+            let s = charactersIgnoringModifiers
+            return [KeyStroke(modifiers, .code(keyCode))] + (s.isEmpty ? [] : [KeyStroke(modifiers, .character(s))])
         }
-        return s
+        let key = layout.key(keyCode, modifiers).map { KeyStroke(modifiers, .code($0)) }
+        return (key.map { [$0] } ?? []) + layout.characters(keyCode, modifiers)
     }
+
+    /// Cmd with the letter of a command that each Mac app has: Quit, Close, Update, the Edit menu, Hide
+    /// and Minimize, and the comma of Settings. The menu gets it, not a shortcut of the editor.
+    var isMenuCommand: Bool {
+        guard modifiers == .command else { return false }
+        return letter.map { Self.menuLetters.contains($0) }
+            ?? layout.characters(keyCode, modifiers).contains(.char(",", .command))
+    }
+
+    static let menuLetters: Set<Character> = ["q", "w", "s", "x", "c", "v", "z", "y", "a", "h", "m"]
 }
 
 /// State machine for one- and two-stroke shortcuts (Cmd+T, Control+M and Cmd+G
-/// prefixes). Esc or a key with no binding after a prefix cancels the prefix.
-/// No timeout.
+/// prefixes). Esc or a key with no binding after a prefix cancels the prefix, and a menu command
+/// (`KeyInput.isMenuCommand`) cancels it and goes on to the menu. No timeout.
 public struct KeySequenceMatcher: Sendable {
     public enum Result: Hashable, Sendable {
         case command(EditorCommand)
@@ -67,6 +85,7 @@ public struct KeySequenceMatcher: Sendable {
     public mutating func reset() { pendingPrefix = nil }
 
     public mutating func feed(_ input: KeyInput) -> Result {
+        if input.isMenuCommand { pendingPrefix = nil; return .unmatched }
         guard let prefix = pendingPrefix else {
             for stroke in input.strokes {
                 if let c = single[stroke] { return .command(c) }
@@ -76,14 +95,14 @@ public struct KeySequenceMatcher: Sendable {
         }
         pendingPrefix = nil
         if input.keyCode == KeyCodes.escape { return .cancelled }
+        for stroke in input.strokes {
+            if let c = double[[prefix, stroke]] { return .command(c) }
+        }
         if prefix == table.greekPrefix {
             return greekLetter(input).map { .command(.greekCharacter($0)) } ?? .cancelled
         }
         if let style = table.oneShots[prefix] {
             return typedCharacter(input).map { .command(.styledCharacter($0, style)) } ?? .cancelled
-        }
-        for stroke in input.strokes {
-            if let c = double[[prefix, stroke]] { return .command(c) }
         }
         return .cancelled
     }
@@ -97,14 +116,14 @@ public struct KeySequenceMatcher: Sendable {
     }
 
     /// The Latin letter typed (Shift gives the capital), mapped to Greek.
-    /// Uses the typed character when it is a Latin letter, else the letter on
-    /// the physical key, so Cmd+G works on Hebrew or Russian layouts too.
+    /// Uses the typed character when it is a Latin letter, else the Latin letter
+    /// of the key, so Cmd+G works on Hebrew or Russian layouts too.
     private func greekLetter(_ input: KeyInput) -> Character? {
         guard input.modifiers.isSubset(of: .shift) else { return nil }
         var latin: Character?
         if input.characters.count == 1, let c = input.characters.first, c.isASCII, c.isLetter {
             latin = c
-        } else if let c = KeyCodes.letter(for: input.keyCode) {
+        } else if let c = input.letter {
             latin = c
         }
         guard var letter = latin else { return nil }

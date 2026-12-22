@@ -25,6 +25,7 @@ public enum NativeInsertFlow {
     /// the close commits no picture. If the insert fails, the editor comes back with the
     /// equation and the error is thrown.
     public static func run(_ editor: EditorWindowController, inserter: NativeEquationInserter) async throws {
+        guard editor.equationView.completeTeXEntry() else { return } // the status bar says why (#499)
         let equation = editor.equationView.state.equation
         guard !equation.root.items.isEmpty else { NSSound.beep(); return }
         editor.window?.orderOut(nil)
