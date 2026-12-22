@@ -904,11 +904,11 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     hold.take(try keyDown(kVK_ANSI_E, "e"))
     hold.release()
     #expect(replayed.map(\.text) == ["x", "\u{E9}"])
-    // A dead key left at the end comes back as the accent itself.
+    // A dead key left at the end comes back as the key itself: the next key, after the hold, composes.
     hold.use(layout: layout)
     hold.take(try keyDown(kVK_ANSI_E, "\u{B4}", .maskAlternate))
     hold.release()
-    #expect(replayed.map(\.text) == ["\u{B4}"])
+    #expect(replayed == [HeldKey(text: nil, keyCode: CGKeyCode(kVK_ANSI_E), flags: CGEventFlags.maskAlternate.rawValue)])
 }
 
 /// #141: edit again on a clicked picture deleted only the picture; its U+200B stayed, and the

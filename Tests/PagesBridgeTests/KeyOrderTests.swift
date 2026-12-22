@@ -45,6 +45,7 @@ private final class FakeKeyboard {
         hold.keyboardApp = { getpid() }
         hold.allowedFront = nil // any: a real app switch on this Mac must not change the test
         hold.beep = { [weak self] in self?.beeps += 1 }
+        hold.gap = 0
         host.keys = pages
         ClipboardLoan.on(pasteboard).quiet = .zero
         host.shifter = RecordingShifter(selection)
@@ -121,6 +122,41 @@ private final class FakeKeyboard {
     func mainQueue() async { await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } } }
 
     func forgetQueue() { queue = [] }
+
+    func takeQueue() -> [CGEvent] {
+        defer { queue = [] }
+        return queue
+    }
+
+    /// The hold of the open (`withRefill`).
+    var open: KeyboardHold!
+
+    /// What the user does while the held keys are typed again: after so many events of ours (0: before the
+    /// first one). It is at the taps before our next event.
+    func user(typesAt positions: [Int: @MainActor () throws -> Void]) throws {
+        var posts = 0
+        input.onPost = { [unowned self] in
+            if posts == 0 { #expect(throws: Never.self) { try positions[0]?() } }
+            press($0)
+            posts += 1
+            #expect(throws: Never.self) { try positions[posts]?() }
+        }
+    }
+
+    /// The text that `refill` has typed.
+    func output(_ refill: Refill) -> String {
+        if [.close, .closeFastInsert].contains(refill) { return typedIntoPages }
+        let text = String(String.UnicodeScalarView(equation.root.items.compactMap(\.char?.scalar)))
+        return refill == .open ? text : String(text.dropFirst())
+    }
+
+    func event(_ code: Int, _ text: String, _ flags: CGEventFlags = []) throws -> CGEvent {
+        let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState),
+                                     virtualKey: CGKeyCode(code), keyDown: true))
+        e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
+        e.flags = flags
+        return e
+    }
 
     private func type(_ s: String) {
         if editor.isOpen {
@@ -455,4 +491,423 @@ func aCmdSInPagesNextToAnEditorThatIsNotKeyHoldsNothing(fastInsert: Bool) async 
     #expect(try !starts(kVK_ANSI_S, "s", [.maskCommand, .maskShift]))
     #expect(try !starts(kVK_ANSI_E, "e", .maskCommand))
 }
+
+// MARK: Keys typed while the held keys are typed again
+
+/// Seen on screen: Cmd+E, then `abcdxyzw` with 20 ms between the keys, gave "adbxcyzw". A key that the
+/// user typed between two of the held keys went past the rest of them. The held keys are 3, so 6 events:
+/// here the user types after each of them, before the first one (0), and after the last one.
+@MainActor
+@Test(arguments: [true, false])
+func aKeyTypedDuringTheRefillWaitsForTheHeldKeys(toEditor: Bool) throws {
+    for position in 0...6 {
+        let input = FakeInput()
+        try LiveSystem.$testInput.withValue(input) {
+            let hold = KeyboardHold()
+            hold.gap = 0
+            hold.keyboardApp = { getpid() }
+            hold.editorHasKeyboard = { true }
+            hold.hold()
+            let tap = try #require(input.taps.first)
+            var got: [String?] = []
+            func press(_ e: CGEvent) { if !tap.isUp || tap.passes(e.type, e), e.type == .keyDown { got.append(HeldKey(e).text) } }
+            func user(_ text: String) throws {
+                for down in [true, false] {
+                    let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 0, keyDown: down))
+                    e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
+                    press(e)
+                }
+            }
+            for text in ["a", "b", "c"] { try user(text) }
+            #expect(got.isEmpty)
+            var posts = 0
+            input.onPost = { e in
+                if position == 0, posts == 0 { #expect(throws: Never.self) { try user("d") } }
+                press(e)
+                posts += 1
+                if posts == position { #expect(throws: Never.self) { try user("d") } }
+            }
+            hold.release(toEditor: toEditor)
+            #expect(got == ["a", "b", "c", "d"], "typed after \(position) events")
+            #expect(!hold.isHolding)
+            #expect(!tap.isUp)
+        }
+    }
+}
+
+/// The user goes on during the refill, one key for each event of it. Then a long word.
+@MainActor
+@Test(arguments: Refill.allCases)
+func aUserWhoGoesOnDuringTheRefillKeepsTheOrder(_ refill: Refill) async throws {
+    try await withRefill(refill) { k, afterTheRefill in
+        let word = "defghijklmnopqrstuvwyz".map(String.init)
+        var user: [Int: @MainActor () throws -> Void] = [:]
+        for (i, c) in word.enumerated() { user[i] = { try k.press(kVK_ANSI_A, c) } }
+        try k.user(typesAt: user)
+        try await afterTheRefill()
+        #expect(k.output(refill) == "abc" + word.joined())
+    }
+}
+
+/// Cmd+W is still down while the held keys go into Pages: its repeats stay out (they closed the window).
+@MainActor
+@Test func theRepeatsOfAHeldCmdWStayOutDuringTheRefill() async throws {
+    try await withKeyboard(fastInsert: true) { k in
+        try k.press(kVK_ANSI_W, "w", .maskCommand, letsGo: false)
+        for text in ["a", "b", "c"] { k.hold.take(try k.event(0, text)) }
+        var user: [Int: @MainActor () throws -> Void] = [:]
+        for position in 0...6 {
+            user[position] = {
+                k.isRepeating = true
+                try k.press(kVK_ANSI_W, "w", .maskCommand, letsGo: false)
+                k.isRepeating = false
+            }
+        }
+        try k.user(typesAt: user)
+        await k.handleKeys()
+        #expect(k.typedIntoPages == "abc")
+        #expect(k.pastes == 1)
+        #expect(k.beeps == 0)
+        #expect(k.queued == 0)
+    }
+}
+
+/// A held Cmd+S goes to the editor again and starts an Update. What comes after it waits for that one,
+/// also the keys that the user types now.
+@MainActor
+@Test(arguments: [true, false], [0, 3])
+func theKeysAfterAHeldCmdSWaitForItsUpdate(fastInsert: Bool, after position: Int) async throws {
+    try await withKeyboard(fastInsert: fastInsert) { k in
+        for (code, text, flags) in [cmdS, abc[0], cmdS, abc[1]] { try k.press(code, text, flags) }
+        try k.user(typesAt: [position: { try k.press(kVK_ANSI_C, "c") }])
+        await k.handleKeys()
+        #expect(k.underWay == [])
+        #expect(k.equation == Equation(root: Slot(text: "xabc")))
+        #expect(k.pastes == 2)
+        #expect(!k.hold.isHolding)
+    }
+}
+
+/// The editor has just opened, and the held keys go into it. A Cmd+W now is for the editor, after them,
+/// and the letters after it are for Pages.
+@MainActor
+@Test(arguments: [0, 3, 5])
+func aCmdWDuringTheRefillOfTheOpen(after position: Int) async throws {
+    try await withRefill(.open) { k, afterTheRefill in
+        try k.user(typesAt: [position: {
+            for (code, text, flags) in [cmdW, (kVK_ANSI_Y, "y", []), (kVK_ANSI_Z, "z", [])] { try k.press(code, text, flags) }
+        }])
+        try await afterTheRefill()
+        #expect(k.output(.open) == "abc")
+        #expect(k.typedIntoPages == "yz")
+        #expect(k.pastes == 1)
+    }
+}
+
+/// The tap has its own thread. It gets a key while the hold still is on, and the hold ends before the key is
+/// kept: the key goes on to the app. Kept, it was lost.
+@MainActor
+@Test func aKeyAtTheEndOfTheHoldIsNotLost() throws {
+    let hold = KeyboardHold()
+    hold.keyboardApp = { getpid() }
+    hold.beginHolding()
+    nonisolated(unsafe) var looks = 0
+    hold.isStartKey = { [unowned hold] _ in
+        looks += 1
+        if looks == 2 { MainActor.assumeIsolated { hold.release() } } // the last look before the key is kept
+        return false
+    }
+    let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 0, keyDown: true))
+    #expect(hold.handle(.keyDown, e) != nil)
+    #expect(looks == 2)
+    #expect(!hold.isHolding)
+    #expect(hold.kept.isEmpty)
+}
+
+/// Our last key is posted and not at the tap yet. A key of the user that is there first waits: else it was
+/// before our last key.
+@MainActor
+@Test func theHoldWaitsUntilItsLastKeyHasPassed() throws {
+    let input = FakeInput()
+    try LiveSystem.$testInput.withValue(input) {
+        let hold = KeyboardHold()
+        hold.keyboardApp = { getpid() }
+        hold.lastKeyWait = 60
+        hold.gap = 0
+        hold.hold()
+        let tap = try #require(input.taps.first)
+        hold.take(try event("a"))
+        hold.take(try event("b"))
+        nonisolated(unsafe) let users = try event("c")
+        nonisolated(unsafe) var passed: [String?] = [] // by one queue at a time
+        let events = DispatchQueue(label: "events of macOS")
+        let released = DispatchSemaphore(value: 0)
+        var posts = 0
+        input.onPost = { e in
+            nonisolated(unsafe) let e = e
+            posts += 1
+            let isLast = posts == 4
+            events.async {
+                if isLast {
+                    // Time for a release that does not wait to end. The right one ends only after our last event.
+                    _ = released.wait(timeout: .now() + 0.05)
+                    if tap.passes(.keyDown, users) { passed.append("c") }
+                    passed.append("last event")
+                }
+                if tap.passes(e.type, e), e.type == .keyDown { passed.append(HeldKey(e).text) }
+            }
+        }
+        hold.release()
+        released.signal()
+        events.sync {}
+        #expect(passed == ["a", "b", "last event", "c"])
+        #expect(!tap.isUp)
+    }
+    func event(_ text: String) throws -> CGEvent {
+        let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 0, keyDown: true))
+        e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
+        return e
+    }
+}
+
+/// Our keys do not come back to the tap (a password field somewhere: macOS hides the keys from taps). The
+/// hold ends all the same.
+@MainActor
+@Test func theHoldEndsWhenItsKeysDoNotComeBack() async throws {
+    try await withRefill(.open) { k, _ in
+        k.open.lastKeyWait = 0
+        k.input.onPost = { _ in }
+        k.open.release()
+        #expect(!k.open.isHolding)
+        #expect(k.input.posted.count == 6)
+    }
+}
+
+/// A program that types faster than the held keys go out, without an end: the hold ends all the same.
+@MainActor
+@Test func theHoldEndsAlsoWhenTheKeysNeverStop() async throws {
+    try await withRefill(.open) { k, _ in
+        var time = ContinuousClock.now
+        k.open.now = { time }
+        var posts = 0
+        k.input.onPost = { e in
+            time += .milliseconds(100)
+            posts += 1
+            if posts < 2000 { try? k.press(kVK_ANSI_D, "d") }
+            k.press(e)
+        }
+        k.open.release()
+        #expect(!k.open.isHolding)
+        #expect(posts < 2000)
+        #expect(k.open.kept.isEmpty)
+        // The next hold keeps keys as before.
+        k.open.hold()
+        try k.press(kVK_ANSI_D, "d")
+        #expect(k.open.kept.count == 1)
+        k.open.releaseWithoutTyping()
+    }
+}
+
+/// Pages answers the question which app has the keyboard only when it has handled the key before: 70 ms.
+/// The user types a key each 40 ms and does not stop. The order is right, and the hold ends while he types.
+@MainActor
+@Test func aRefillSlowerThanTheUserKeepsTheOrderAndEnds() async throws {
+    try await withRefill(.open) { k, _ in
+        var time = ContinuousClock.now
+        var nextKey = time + .milliseconds(40)
+        var typed = 3 // abc
+        k.open.now = { time }
+        k.open.keyboardApp = {
+            time += .milliseconds(70)
+            while nextKey <= time, typed < 500 {
+                try? k.press(kVK_ANSI_A, "\(typed),")
+                typed += 1
+                nextKey += .milliseconds(40)
+            }
+            return getpid()
+        }
+        k.open.release()
+        #expect(!k.open.isHolding)
+        #expect(typed < 100) // seconds of typing, not all of it
+        #expect(k.takeQueue().map { HeldKey($0).text } == ["a", "b", "c"] + (3..<typed).map { "\($0)," })
+    }
+}
+
+/// macOS tells the tap which app a key goes to. Then nobody has to ask Pages for each key.
+@MainActor
+@Test(arguments: [Refill.open, .updateFastInsert, .close])
+func theRefillAsksOnceWhichAppHasTheKeyboard(_ refill: Refill) async throws {
+    try await withRefill(refill) { k, afterTheRefill in
+        var asked = 0
+        for hold in [k.hold, k.open!] {
+            hold.allowedFront = { $0 == getpid() }
+            hold.keyboardApp = { asked += 1; return getpid() }
+            hold.editorHasKeyboard = { asked += 1; return true }
+        }
+        k.input.onPost = { e in
+            e.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(getpid()))
+            k.press(e)
+        }
+        try await afterTheRefill()
+        #expect(k.output(refill) == "abc")
+        // One more: `startKeyWasHandled` can ask too.
+        #expect((1...2).contains(asked))
+    }
+}
+
+/// Keys for the editor, and macOS says that they go to Pages: that is no answer that the editor has the
+/// keyboard. The question is asked for each key, and with a no the rest stays out of Pages.
+@MainActor
+@Test func keysForTheEditorAreNotSentOnAnAnswerForPages() throws {
+    let input = FakeInput()
+    try LiveSystem.$testInput.withValue(input) {
+        let hold = KeyboardHold()
+        var beeps = 0, asked = 0
+        hold.gap = 0
+        hold.beep = { beeps += 1 }
+        hold.editorHasKeyboard = { asked += 1; return asked < 3 }
+        hold.hold()
+        hold.setAllowedTargets([42, getpid()])
+        let tap = try #require(input.taps.first)
+        for code in [kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D] {
+            hold.take(try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true)))
+        }
+        input.onPost = { e in
+            e.setIntegerValueField(.eventTargetUnixProcessID, value: 42)
+            _ = tap.passes(e.type, e)
+        }
+        hold.release(toEditor: true)
+        #expect(asked == 3)
+        #expect(input.posted.count == 4)
+        #expect(beeps == 1)
+        #expect(!hold.isHolding)
+    }
+}
+
+/// The keyboard goes to another app between the question and the key: macOS says so at the tap. The key does
+/// not go there, nor does the rest, also not when the user is back at once.
+@MainActor
+@Test(arguments: [0, 3])
+func aKeyOnItsWayToAnotherAppIsStoppedAtTheTap(after position: Int) async throws {
+    try await withRefill(.open) { k, _ in
+        k.open.setAllowedTargets([getpid()])
+        k.open.allowedFront = { $0 == getpid() }
+        var posts = 0
+        k.input.onPost = { e in
+            e.setIntegerValueField(.eventTargetUnixProcessID, value: posts == position ? 999 : Int64(getpid()))
+            posts += 1
+            k.press(e)
+        }
+        k.open.release()
+        #expect(k.takeQueue().map { HeldKey($0).text } == Array(["a", "b"].prefix((position + 1) / 2)))
+        #expect(k.beeps == 1)
+        #expect(!k.open.isHolding)
+        #expect(k.open.kept.isEmpty)
+    }
+}
+
+/// The user goes to another app during the refill: the rest is dropped with one beep, and the hold is over.
+/// The keys for that app go to it.
+@MainActor
+@Test(arguments: [1, 3])
+func aSwitchDuringTheRefillDropsTheRest(after position: Int) async throws {
+    try await withRefill(.open) { k, _ in
+        var keyboard = getpid()
+        k.open.keyboardApp = { keyboard }
+        k.open.allowedFront = { $0 == getpid() }
+        k.open.setAllowedTargets([getpid()])
+        try k.user(typesAt: [position: {
+            try k.press(kVK_ANSI_D, "d") // before the switch
+            keyboard = 999
+            try k.press(kVK_ANSI_X, "x", target: 999)
+        }])
+        let typed = (position + 1) / 2
+        k.open.release()
+        #expect(k.input.posted.count == typed * 2)
+        #expect(k.queued == typed + 1)
+        #expect(!k.open.isHolding)
+        #expect(k.open.kept.isEmpty)
+        #expect(k.beeps == 1)
+        k.forgetQueue()
+    }
+}
+
+/// A dead key (Option+E) as the last held key: it is typed again as the key itself, so the app makes the
+/// letter with the next key, which can come now or while the dead key is on its way.
+@MainActor
+@Test(arguments: [2, 3])
+func aDeadKeyDuringTheRefillWorksWithTheNextKey(nextAfter position: Int) async throws {
+    var dead: UInt32 = 0
+    guard let layout = HeldKey.currentLayout(), // none in CI
+          HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: .maskAlternate, layout: layout, deadKeys: true, state: &dead) == "",
+          HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: [], layout: layout) == "e" else { return } // not US
+    try await withKeyboard(fastInsert: true) { k in
+        let hold = k.hold
+        hold.hold(keepAppKeys: false)
+        hold.use(layout: layout)
+        hold.take(try k.event(kVK_ANSI_A, "a"))
+        try k.user(typesAt: [1: { try k.press(kVK_ANSI_E, "", .maskAlternate) },
+                             position: { try k.press(kVK_ANSI_E, "e") }])
+        hold.release()
+        let got = k.takeQueue()
+        if position == 2 { // before the dead key went out: one letter, made here
+            #expect(got.map { HeldKey($0).text } == ["a", "\u{E9}"])
+        } else {
+            #expect(got.map { $0.getIntegerValueField(.keyboardEventKeycode) }.suffix(2) == [Int64(kVK_ANSI_E), Int64(kVK_ANSI_E)])
+            #expect(got.map { $0.flags.contains(.maskAlternate) } == [false, true, false])
+        }
+    }
+}
+}
+
+/// Where the held keys `abc` go.
+enum Refill: CaseIterable {
+    /// After Cmd+E: into the new editor.
+    case open
+    /// After Cmd+S: into the editor.
+    case update, updateFastInsert
+    /// After Cmd+W: into Pages.
+    case close, closeFastInsert
+}
+
+/// `body` runs with `abc` held. Its second argument lets them go, and handles all keys.
+@MainActor
+private func withRefill(_ refill: Refill, _ body: @MainActor (FakeKeyboard, _ afterTheRefill: @MainActor () async throws -> Void) async throws -> Void) async throws {
+    let input = FakeInput()
+    try await LiveSystem.$testInput.withValue(input) {
+        // As in the app: the tap of the open is up before the one of the commit.
+        let open = KeyboardHold.forOpen(isPages: { _ in true })
+        open.frontmost = { getpid() }
+        open.keyboardApp = { getpid() }
+        open.gap = 0
+        if refill == .open { open.arm() }
+        let k = FakeKeyboard(input, fastInsert: [.open, .updateFastInsert, .closeFastInsert].contains(refill))
+        k.open = open
+        open.beep = { k.beeps += 1 }
+        defer {
+            open.disarm()
+            k.end()
+        }
+        switch refill {
+        case .open:
+            try k.press(kVK_ANSI_E, "e", .maskCommand)
+            k.forgetQueue()
+            for (code, text, flags) in abc { try k.press(code, text, flags) }
+            open.hold()
+            open.disarm() // the editor is key
+            #expect(k.queued == 0)
+            try await body(k) {
+                open.release()
+                await k.handleKeys()
+                #expect(!open.isHolding)
+                #expect(k.input.taps[0].isUp == false)
+            }
+        case .update, .updateFastInsert, .close, .closeFastInsert:
+            try k.press(kVK_ANSI_X, "x")
+            await k.handleKeys()
+            let isUpdate = [.update, .updateFastInsert].contains(refill)
+            for (code, text, flags) in [isUpdate ? cmdS : cmdW] + abc { try k.press(code, text, flags) }
+            try await body(k) { await k.handleKeys() }
+        }
+    }
 }

@@ -20,7 +20,7 @@ final class FakeInput: SystemInput {
 
     private(set) var taps: [Tap] = []
     private(set) var posted: [(event: CGEvent, pid: pid_t?)] = []
-    /// Gets each posted event, as macOS sends it on.
+    /// Gets each posted event, as macOS sends it on. nil: it goes through the taps, and no further.
     var onPost: ((CGEvent) -> Void)?
     private var hotKeys: Set<[UInt32]> = []
     var mouseState = MouseState()
@@ -48,7 +48,8 @@ final class FakeInput: SystemInput {
         nonisolated(unsafe) let event = event
         MainActor.assumeIsolated {
             posted.append((event, pid))
-            onPost?(event)
+            if let onPost { return onPost(event) }
+            if pid == nil { _ = taps.reversed().first { $0.isUp && !$0.passes(event.type, event) } }
         }
     }
 

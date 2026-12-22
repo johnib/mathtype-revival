@@ -49,7 +49,19 @@ public extension KeyboardHolding {
 public enum OwnEvents {
     public static let userData: Int64 = 0x4D54_5256 // "MTRV"
 
-    public static func isOurs(_ e: CGEvent) -> Bool { e.getIntegerValueField(.eventSourceUserData) == userData }
+    public static func isOurs(_ e: CGEvent) -> Bool { e.getIntegerValueField(.eventSourceUserData) & 0xFFFF_FFFF == userData }
+
+    /// The mark for one event that types a held key again: ours, with its own number. The tap knows by it
+    /// when the last one has passed.
+    static func nextMark() -> Int64 {
+        lock.withLock {
+            count = (count + 1) & 0x7FFF_FFFF
+            return count << 32 | userData
+        }
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var count: Int64 = 0
 }
 
 /// A key the user pressed while the keyboard was held.
@@ -213,13 +225,40 @@ public final class KeyboardHold: @unchecked Sendable {
     /// A dead key typed while held, waiting for the next key (#113).
     private var deadKeyState: UInt32 = 0
     private var deadKeyPending = false
+    /// The dead key that waits: its key code and flags.
+    private var deadKey = HeldKey(text: nil, keyCode: 0, flags: 0)
+    /// The last key typed again was a dead key: the app composes it with the next key.
+    private var appHasDeadKey = false
+    /// The marks of the first and the last event of the refill; `lastPosted` is nil once the tap has seen it.
+    private var firstPosted: Int64?
+    private var lastPosted: Int64?
+    /// Counts each time the tap has seen `lastPosted`.
+    private let lastKeyPassed = DispatchSemaphore(value: 0)
+    /// The refill is for our editor.
+    private var refillsEditor = false
+    /// macOS says at the tap that these keys go to an app they are for: `keyboardApp` is not needed.
+    private var refillTargetIsKnown = false
+    /// A key typed again was on its way to another app: the tap drops it and all after it.
+    private var refillIsLost = false
+    /// How many the tap has dropped so.
+    private var lostKeys = 0
+    /// After each key typed again. A sleep takes up to twice the time that it is given.
+    var gap: TimeInterval = 0.004
+    /// The longest wait for `lastKeyPassed`: macOS hides all keys from taps while a password field has the
+    /// keyboard.
+    var lastKeyWait: TimeInterval = 0.5
+    /// The refill takes longer than `hurryAfter` when more keys come as fast as we type, or the question
+    /// `keyboardApp` is slow: then the gap is shorter, and one answer counts for `hurryAnswer`.
+    private static let hurryAfter: Duration = .seconds(1), hurryAnswer: Duration = .milliseconds(100)
+    /// The last resort, for a program that never stops: from then on new keys pass, and the hold ends.
+    private static let refillLimit: Duration = .seconds(10)
+    private var takesNoMore = false
     /// Shortcuts typed while held: dropped, not typed again (#113).
     private var droppedShortcuts = 0
     private var counts: (kept: Int, droppedShortcuts: Int)?
     /// The counts of the last hold that ended (#320).
     public var lastCounts: (kept: Int, droppedShortcuts: Int)? { lock.withLock { counts } }
-    /// Types the held keys again (tests replace it; nil: `type`, one key at a time, each only
-    /// while an allowed app is in front).
+    /// Types the held keys again (tests replace it; nil: `post`, one key at a time).
     public var replay: (@MainActor ([HeldKey]) -> Void)?
     /// The front app, as of the last switch the main run loop got (tests replace it). For the tap,
     /// which then follows the switches.
@@ -258,28 +297,148 @@ public final class KeyboardHold: @unchecked Sendable {
     /// app is Pages all the time.
     public var editorHasKeyboard: @MainActor () -> Bool = { KeyboardFocus.pid() == getpid() }
 
-    /// Types `keys` again while an allowed app is in front (`toEditor`: while our editor has the
-    /// keyboard); stops with a beep when not.
-    @MainActor
-    func deliver(_ keys: [HeldKey], toEditor: Bool = false) {
-        guard !keys.isEmpty else { return }
-        func mayType() -> Bool { toEditor ? editorHasKeyboard() : frontIsAllowed() }
-        if let replay {
-            if mayType() { replay(keys) } else { keptOut(keys.count) }
-            return
+    private enum RefillStep {
+        case type(HeldKey, targetIsKnown: Bool)
+        case waitForLastKey, over, lost
+    }
+
+    /// The next step of the refill. One step for the tap: a key that it gets is kept before this look, or
+    /// goes on after it, behind all of ours.
+    private func nextStep(isDropped: (HeldKey) -> Bool) -> RefillStep {
+        lock.withLock {
+            if refillIsLost { return .lost }
+            if keptKeys.isEmpty { keepDeadKey() }
+            dropKept(isDropped)
+            if !keptKeys.isEmpty { return .type(keptKeys.removeFirst(), targetIsKnown: refillTargetIsKnown) }
+            if lastPosted != nil { return .waitForLastKey }
+            holding = false
+            return .over
         }
-        for (i, k) in keys.enumerated() {
-            guard mayType() else { keptOut(keys.count - i); return }
-            // Not marked as ours for the editor: after a held Cmd+W the rest is for Pages, and
-            // the close's hold must keep it (#181).
-            Self.type([k], marked: !toEditor)
+    }
+
+    /// Types the held keys again, in order, and ends the hold. The hold goes on in the meantime: a key that
+    /// the user types now waits behind the others (it went past them before). The keys go out only while an
+    /// allowed app has the keyboard (`toEditor`: our editor); when not, the rest is dropped with a beep.
+    /// The tap sees which app each key goes to. Until macOS has told it, `keyboardApp` is asked for each
+    /// key: with Pages that took about 70 ms each time.
+    /// Returns the number of keys, without the shortcuts in `isDropped`, and how often it asked.
+    @MainActor
+    private func refill(toEditor: Bool, isDropped: (HeldKey) -> Bool) -> (keys: Int, questions: Int) {
+        lock.withLock {
+            refillsEditor = toEditor
+            refillTargetIsKnown = false
+            refillIsLost = false
+            lostKeys = 0
+            firstPosted = nil
+        }
+        let start = now()
+        var count = 0
+        var questions = 0
+        var asked: ContinuousClock.Instant?
+        while true {
+            let inHurry = now() - start > Self.hurryAfter
+            if now() - start > Self.refillLimit { lock.withLock { takesNoMore = true } }
+            switch nextStep(isDropped: isDropped) {
+            case .over: return (count, questions)
+            case .waitForLastKey: waitForLastKey()
+            case .lost: return (count + dropTheRest(isDropped, more: 0), questions)
+            case .type(let key, let targetIsKnown):
+                count += 1
+                let isAnswered = targetIsKnown || inHurry && asked.map { now() - $0 < Self.hurryAnswer } == true
+                if !isAnswered {
+                    questions += 1
+                    guard toEditor ? editorHasKeyboard() : frontIsAllowed() else {
+                        return (count + dropTheRest(isDropped, more: 1), questions)
+                    }
+                    asked = now()
+                }
+                if let replay {
+                    let more = lock.withLock { () -> [HeldKey] in
+                        defer { keptKeys = [] }
+                        return keptKeys
+                    }
+                    count += more.count
+                    replay([key] + more)
+                    continue
+                }
+                let events = Self.events(for: key)
+                // Cmd+S or Cmd+W in the editor: the rest waits for its commit. The hold goes on as if the
+                // tap had started it at this key.
+                if toEditor, let down = events.first, isStartKey(down) {
+                    let n = lock.withLock { startHold(target: 0) }
+                    post(events, gap: gap)
+                    endUnclaimed(n, free: 0)
+                    return (count, questions)
+                }
+                post(events, gap: inHurry ? gap / 8 : gap)
+                if count == 1 { waitForLastKey() } // now it is known if macOS tells the target
+            }
         }
     }
 
     @MainActor
-    private func keptOut(_ n: Int) {
-        Diag.log(.keyhold, .notice, "key hold: \(n) keys not typed: another app has the keyboard")
+    private func waitForLastKey() {
+        while lock.withLock({ lastPosted != nil }) {
+            if lastKeyPassed.wait(timeout: .now() + lastKeyWait) == .timedOut { lock.withLock { lastPosted = nil } }
+        }
+    }
+
+    /// Another app has the keyboard. Ends the hold; returns how many keys were still kept. `more`: dropped
+    /// by the caller.
+    @MainActor
+    private func dropTheRest(_ isDropped: (HeldKey) -> Bool, more: Int) -> Int {
+        waitForLastKey() // the tap keeps those on their way from the other app
+        let (rest, lost) = lock.withLock { () -> (Int, Int) in
+            holding = false
+            keepDeadKey()
+            dropKept(isDropped)
+            defer { keptKeys = [] }
+            return (keptKeys.count, lostKeys)
+        }
+        Diag.log(.keyhold, .notice, "key hold: \(rest + lost + more) keys not typed: another app has the keyboard")
         beep()
+        return rest
+    }
+
+    /// With the lock.
+    private func dropKept(_ isDropped: (HeldKey) -> Bool) {
+        let all = keptKeys.count
+        keptKeys.removeAll(where: isDropped)
+        droppedShortcuts += all - keptKeys.count
+    }
+
+    /// Posts the events of one held key, marked as ours.
+    @MainActor
+    private func post(_ events: [CGEvent], gap: TimeInterval) {
+        for e in events {
+            let mark = OwnEvents.nextMark()
+            e.setIntegerValueField(.eventSourceUserData, value: mark)
+            lock.withLock {
+                guard tap != nil, holding else { return firstPosted = nil } // a late key: no refill
+                firstPosted = firstPosted ?? mark
+                lastPosted = mark
+            }
+            LiveSystem.input.post(e, to: nil)
+        }
+        Thread.sleep(forTimeInterval: gap)
+    }
+
+    /// The tap got an event of ours. False: it is one of the refill and would go to another app.
+    private func passesOurs(_ event: CGEvent) -> Bool {
+        let mark = event.getIntegerValueField(.eventSourceUserData)
+        let target = Self.target(of: event)
+        let (passes, isLast) = lock.withLock { () -> (Bool, Bool) in
+            guard mark != OwnEvents.userData, let firstPosted, mark >= firstPosted else { return (true, false) }
+            // For the editor only our own app is the answer: next to it, Pages can be the front app.
+            refillTargetIsKnown = refillsEditor ? target == getpid() : target > 0
+            if target > 0, allowedTargets?.contains(target) == false { refillIsLost = true }
+            if refillIsLost, event.type == .keyDown { lostKeys += 1 }
+            let isLast = mark == lastPosted
+            if isLast { lastPosted = nil }
+            return (!refillIsLost, isLast)
+        }
+        if isLast { lastKeyPassed.signal() }
+        return passes
     }
     /// Says that held shortcuts were dropped (tests replace it).
     public var beep: @MainActor () -> Void = { NSSound.beep() }
@@ -330,13 +489,7 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         let layout = HeldKey.currentLayout()
         lock.withLock {
-            if !fromTap {
-                keptKeys = []
-                fromOurApp = 0
-                deadKeyState = 0
-                deadKeyPending = false
-                droppedShortcuts = 0
-            }
+            if !fromTap { forgetKept() }
             self.layout = layout
         }
         startTap()
@@ -434,10 +587,11 @@ public final class KeyboardHold: @unchecked Sendable {
             DispatchQueue.main.async { Diag.log(.keyhold, .error, "key hold: macOS turned the event tap off; on again") }
             return Unmanaged.passUnretained(event)
         }
-        if !OwnEvents.isOurs(event), isRepeatOfTheStartKey(type, event) { return nil }
+        if OwnEvents.isOurs(event) { return passesOurs(event) ? Unmanaged.passUnretained(event) : nil }
+        if isRepeatOfTheStartKey(type, event) { return nil }
         // Armed: the start key goes on to its handler and starts the hold; until then every event
         // passes.
-        if type == .keyDown, !OwnEvents.isOurs(event), isStartKey(event) {
+        if type == .keyDown, isStartKey(event) {
             if isForThisHold(event) {
                 lock.withLock { startKeyDown = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode)) }
             }
@@ -456,8 +610,8 @@ public final class KeyboardHold: @unchecked Sendable {
         case .pass: return Unmanaged.passUnretained(event)
         case .drop: return nil
         case .keep:
-            take(event)
-            return nil
+            // The hold can have ended since the look above: the key passes, and is not lost.
+            return take(event, onlyWhileHeld: true) ? nil : Unmanaged.passUnretained(event)
         }
     }
 
@@ -503,17 +657,30 @@ public final class KeyboardHold: @unchecked Sendable {
         guard isForThisHold(event) else { return nil }
         return lock.withLock {
             guard armed, !holding else { return nil }
-            startTarget = Self.target(of: event)
-            holding = true
-            depth = 0
-            keptKeys = []
-            fromOurApp = 0
-            deadKeyState = 0
-            deadKeyPending = false
-            droppedShortcuts = 0
-            startKeyHolds += 1
-            return startKeyHolds
+            forgetKept()
+            return startHold(target: Self.target(of: event))
         }
+    }
+
+    /// The hold is on from a start key, and its handler takes it later. With the lock.
+    private func startHold(target: pid_t) -> Int {
+        startTarget = target
+        holding = true
+        takesNoMore = false
+        depth = 0
+        startKeyHolds += 1
+        return startKeyHolds
+    }
+
+    /// With the lock.
+    private func forgetKept() {
+        keptKeys = []
+        fromOurApp = 0
+        deadKeyState = 0
+        deadKeyPending = false
+        appHasDeadKey = false
+        droppedShortcuts = 0
+        takesNoMore = false
     }
 
     /// The hold that start key press `n` started, if its handler never took it in
@@ -639,46 +806,56 @@ public final class KeyboardHold: @unchecked Sendable {
     /// unless it is to our editor: typed again into Pages after the commit, Cmd+Z would undo our
     /// insert and Cmd+S would save (#113). Text goes
     /// through the layout's dead keys, so Option+E, E comes back as é.
-    func take(_ event: CGEvent) {
+    /// False: not kept, the hold is over (`onlyWhileHeld`).
+    @discardableResult
+    func take(_ event: CGEvent, onlyWhileHeld: Bool = false) -> Bool {
         let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
         // Not for the open's hold: a second Cmd+E is superscript.
         let startsACommit = isStartKey(event) && !keepsShortcuts
-        lock.withLock {
+        return lock.withLock {
+            if onlyWhileHeld, !holding || takesNoMore { return false }
+            let afterTypedDeadKey = appHasDeadKey
+            appHasDeadKey = false
             // Cmd+S again and again: one more Update after this one does it.
-            if startsACommit, let last = keptKeys.last, last.isShortcut, last.keyCode == code { return }
+            if startsACommit, let last = keptKeys.last, last.isShortcut, last.keyCode == code { return true }
             if !event.flags.intersection([.maskCommand, .maskControl]).isEmpty {
                 keptKeys.append(HeldKey(event, layout: layout))
-                return
+                return true
             }
             guard let layout else {
                 keptKeys.append(HeldKey(event))
-                return
+                return true
+            }
+            // As the key itself, not as text: the app has the dead key, and composes.
+            if afterTypedDeadKey, HeldKey.ownText(of: event, layout: layout) == nil {
+                keptKeys.append(HeldKey(text: nil, keyCode: code, flags: event.flags.rawValue))
+                return true
             }
             var state = deadKeyState
             let afterDeadKey = deadKeyPending
             let text = HeldKey.translate(code, flags: event.flags, layout: layout, deadKeys: true, state: &state)
             deadKeyState = state
             deadKeyPending = text == ""
-            if deadKeyPending { return } // a dead key: wait for the next key
+            if deadKeyPending { // wait for the next key
+                deadKey = HeldKey(text: nil, keyCode: code, flags: event.flags.rawValue)
+                return true
+            }
             var key = HeldKey(event, layout: layout)
             if let text, HeldKey.isPrintable(text),
                afterDeadKey || HeldKey.ownText(of: event, layout: layout) == nil { key.text = text }
             keptKeys.append(key)
+            return true
         }
     }
 
-    /// A dead key left at the end: its accent alone (the layout's dead key + space).
-    private func flushDeadKey() {
-        defer {
-            deadKeyState = 0
-            deadKeyPending = false
-        }
-        guard deadKeyPending, let layout else { return }
-        var state = deadKeyState
-        if let t = HeldKey.translate(CGKeyCode(kVK_Space), flags: [], layout: layout, deadKeys: true, state: &state),
-           !t.isEmpty {
-            keptKeys.append(HeldKey(text: t, keyCode: CGKeyCode(kVK_Space), flags: 0))
-        }
+    /// A dead key left at the end is typed again as the key itself: the next key can come after the hold,
+    /// and the app composes the two. With the lock.
+    private func keepDeadKey() {
+        guard deadKeyPending else { return }
+        keptKeys.append(deadKey)
+        deadKeyState = 0
+        deadKeyPending = false
+        appHasDeadKey = true
     }
 
     /// The keyboard layout for the held keys (hold reads the current one).
@@ -704,7 +881,13 @@ public final class KeyboardHold: @unchecked Sendable {
             Diag.log(.keyhold, .info, "key hold: a late key typed into Pages")
             let key = HeldKey(text: HeldKey.isPrintable(chars) ? chars : nil, keyCode: e.keyCode,
                               flags: UInt64(e.modifierFlags.rawValue))
-            MainActor.assumeIsolated { deliver([key]) }
+            MainActor.assumeIsolated {
+                guard frontIsAllowed() else {
+                    Diag.log(.keyhold, .notice, "key hold: a late key not typed: another app has the keyboard")
+                    return beep()
+                }
+                if let replay { replay([key]) } else { post(Self.events(for: key), gap: gap) }
+            }
             return nil
         }
         guard held else { return e }
@@ -738,8 +921,6 @@ public final class KeyboardHold: @unchecked Sendable {
             return true
         }
         if outer { return }
-        // Armed: the next hold can start at any start key; it follows the front app (#216).
-        if !lock.withLock({ armed }) { stopWatchingFront() }
         // A close's hold: keep the monitor a little longer for keys our app gets late (#181).
         if let m = localMonitor {
             if typing, lock.withLock({ keepAppKeys }) {
@@ -759,59 +940,56 @@ public final class KeyboardHold: @unchecked Sendable {
             }
         }
         let system = systemShortcuts()
-        let (keys, dropped, keepTap) = lock.withLock { () -> ([HeldKey], Int, Bool) in
-            holding = false
+        // A shortcut of macOS, or a Quit, would come after the user has gone on.
+        let isDropped = { [keepsShortcuts] (k: HeldKey) in
+            k.isShortcut && (!keepsShortcuts && !toEditor || k.isSystemShortcut(system))
+        }
+        let failed = lock.withLock { () -> Int in
             keepAppKeys = false
-            flushDeadKey()
-            let all = keptKeys.count
-            // A shortcut of macOS, or a Quit, would come after the user has gone on.
-            keptKeys.removeAll { $0.isShortcut && (!keepsShortcuts && !toEditor || $0.isSystemShortcut(system)) }
-            droppedShortcuts += all - keptKeys.count
-            let r = (keptKeys, droppedShortcuts, armed || startKeyDown != nil)
-            keptKeys = []
             fromOurApp = 0
-            droppedShortcuts = 0
-            return r
+            startTarget = 0
+            if typing { return 0 }
+            holding = false
+            keepDeadKey()
+            dropKept(isDropped)
+            defer { keptKeys = [] }
+            return keptKeys.count
         }
-        if !keepTap { stopTap() }
-        guard typing else {
-            lock.withLock { counts = (0, dropped) }
-            Diag.log(.keyhold, .notice, "key hold: off, \(keys.count) keys dropped after a failure, \(dropped) shortcuts dropped")
-            if !keys.isEmpty || dropped > 0 { beep() }
-            return
+        let start = now()
+        let (typed, questions) = typing ? refill(toEditor: toEditor, isDropped: isDropped) : (0, 0)
+        let (dropped, isOver, stopsWatching, stopsTap) = lock.withLock { () -> (Int, Bool, Bool, Bool) in
+            defer { droppedShortcuts = 0 }
+            counts = (typed, droppedShortcuts)
+            return (droppedShortcuts, !holding, !holding && !armed, !holding && !armed && startKeyDown == nil)
         }
-        lock.withLock { counts = (keys.count, dropped) }
+        // Armed: the next hold can start at any start key; it follows the front app (#216).
+        if stopsWatching { stopWatchingFront() }
+        if stopsTap { stopTap() }
         // Counts only: the keys themselves are the user's text.
-        Diag.log(.keyhold, .info, "key hold: off, \(keys.count) keys typed again, \(dropped) shortcuts dropped")
-        deliver(keys, toEditor: toEditor)
-        if dropped > 0 { beep() }
+        if typing {
+            Diag.log(.keyhold, .info, "key hold: \(isOver ? "off" : "on for the next commit"), \(typed) keys typed again, \(dropped) shortcuts dropped, "
+                + "in \(Int((now() - start) / .milliseconds(1))) ms, asked for the keyboard \(questions) times")
+        } else {
+            Diag.log(.keyhold, .notice, "key hold: off, \(failed) keys dropped after a failure, \(dropped) shortcuts dropped")
+        }
+        if failed > 0 || dropped > 0 { beep() }
     }
 
     /// Text as Unicode strings with no modifiers (exact characters, whatever the modifier
-    /// state is now); other keys as the same key and modifiers. A short gap between keys.
-    /// `marked`: as our own keys (`OwnEvents`), so no hold keeps them.
-    @MainActor
-    public static func type(_ keys: [HeldKey], marked: Bool = true) {
+    /// state is now); other keys as the same key and modifiers.
+    private static func events(for k: HeldKey) -> [CGEvent] {
         let src = CGEventSource(stateID: .privateState)
-        for k in keys {
+        return [true, false].compactMap { isDown in
             let code: CGKeyCode = k.text == nil ? k.keyCode : 0
-            guard let down = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false) else { continue }
+            let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: isDown)
             if let text = k.text {
                 let u = Array(text.utf16)
-                down.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
-                up.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
-                down.flags = []
-                up.flags = []
+                e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
+                e?.flags = []
             } else {
-                down.flags = CGEventFlags(rawValue: k.flags)
-                up.flags = CGEventFlags(rawValue: k.flags)
+                e?.flags = CGEventFlags(rawValue: k.flags)
             }
-            for e in [down, up] {
-                if marked { e.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData) }
-                LiveSystem.input.post(e, to: nil)
-            }
-            Thread.sleep(forTimeInterval: 0.008)
+            return e
         }
     }
 }
