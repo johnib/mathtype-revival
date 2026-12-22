@@ -1,0 +1,737 @@
+{
+  "name": "MathType Revival: Usage",
+  "description": "Who uses the app, which versions, and which features. Dataset mathtype-revival. Counts of people are counts of mtr.install.id, a random ID of one install.",
+  "charts": [
+    {
+      "name": "Installs each day",
+      "description": "New installs.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.install"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Launches each day",
+      "description": "Launches of the app.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.launch"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "DAU",
+      "description": "Distinct installs that were active on each UTC day.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.active_day"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "WAU",
+      "description": "Distinct active installs in the last 7 days (one number).",
+      "show": "stat",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.active_day"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 604800,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "MAU",
+      "description": "Distinct active installs in the last 30 days (one number).",
+      "show": "stat",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.active_day"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 2592000
+      }
+    },
+    {
+      "name": "Active installs by app version",
+      "description": "Which versions run.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.active_day"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "service.version"
+        ],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Active installs by macOS version",
+      "description": "",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.active_day"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "os.version"
+        ],
+        "time_range": 604800,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Active installs by Pages version",
+      "description": "Pages version is on the open span, not on the active-day event.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.open"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.pages.version"
+        ],
+        "time_range": 604800,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Active installs by Pages variant",
+      "description": "pages or creator_studio.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.open"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.pages.variant"
+        ],
+        "time_range": 604800,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Active installs by locale",
+      "description": "Language and region codes only.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.active_day"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.locale.language",
+          "mtr.locale.region"
+        ],
+        "time_range": 604800,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Opens by source",
+      "description": "How the editor was opened.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.open"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.open.source"
+        ],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Opens by mode",
+      "description": "new, edit_again and the other modes.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.open"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.open.mode"
+        ],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Share of edit-again opens",
+      "description": "AVG of the calculated field is_edit_again.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "AVG",
+            "column": "is_edit_again"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.open"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Exports by format",
+      "description": "Copy, Copy as LaTeX, Copy as MathML.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.export.copied"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.export.format"
+        ],
+        "time_range": 2592000,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Preference changes",
+      "description": "Which counted preferences users change, and to which value.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.prefs.changed"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.prefs.key",
+          "mtr.prefs.value"
+        ],
+        "orders": [
+          {
+            "op": "COUNT",
+            "order": "descending"
+          }
+        ],
+        "time_range": 2592000
+      }
+    },
+    {
+      "name": "Palette picks, part 1 of 5",
+      "description": "Sum of the picks from each palette, over the closed editor windows.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.relational"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.spaces"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.embellishments"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.operators"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.arrows"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.editor.closed"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Palette picks, part 2 of 5",
+      "description": "Sum of the picks from each palette, over the closed editor windows.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.logical"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.setTheory"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.miscellaneous"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.greekLower"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.greekUpper"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.editor.closed"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Palette picks, part 3 of 5",
+      "description": "Sum of the picks from each palette, over the closed editor windows.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.fences"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.fractions"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.scripts"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.sums"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.integrals"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.editor.closed"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Palette picks, part 4 of 5",
+      "description": "Sum of the picks from each palette, over the closed editor windows.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.bars"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.labeledArrows"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.products"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.matrices"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.boxes"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.editor.closed"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Palette picks, part 5 of 5",
+      "description": "Sum of the picks from each palette, over the closed editor windows.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.small_bar"
+          },
+          {
+            "op": "SUM",
+            "column": "mtr.palette.picks.tabbed_bar"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.editor.closed"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 604800
+      }
+    },
+    {
+      "name": "Editor windows by outcome",
+      "description": "How editor windows close.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.editor.closed"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.editor.outcome"
+        ],
+        "time_range": 2592000,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Funnel step 1: installs",
+      "description": "Distinct installs that sent mtr.app.install. The four funnel charts are four numbers, not one cohort: the same install is in each only if it did the step in the time range.",
+      "show": "stat",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.install"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 2592000
+      }
+    },
+    {
+      "name": "Funnel step 2: Accessibility granted",
+      "description": "Distinct installs with the permission on.",
+      "show": "stat",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.permission.ax"
+          },
+          {
+            "column": "mtr.ax.granted",
+            "op": "=",
+            "value": true
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 2592000
+      }
+    },
+    {
+      "name": "Funnel step 3: first open",
+      "description": "Distinct installs with an mtr.open that ended ok.",
+      "show": "stat",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.open"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          },
+          {
+            "column": "mtr.outcome",
+            "op": "=",
+            "value": "ok"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 2592000
+      }
+    },
+    {
+      "name": "Funnel step 4: first commit ok",
+      "description": "Distinct installs with an mtr.commit that ended ok.",
+      "show": "stat",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.commit"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          },
+          {
+            "column": "mtr.outcome",
+            "op": "=",
+            "value": "ok"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 2592000
+      }
+    }
+  ]
+}

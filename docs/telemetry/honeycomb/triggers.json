@@ -1,0 +1,111 @@
+{
+  "description": "Triggers. The Free plan allows 2: make the first two. Send both to the owner's email in the web page (no address is stored here). Make and test them in the dev environment first.",
+  "triggers": [
+    {
+      "name": "Commit failure rate above 10%",
+      "description": "More than 1 commit in 10 did not end ok, over 4 hours.",
+      "query": {
+        "calculations": [
+          {
+            "op": "AVG",
+            "column": "commit_failed"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.commit"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 14400
+      },
+      "frequency_seconds": 3600,
+      "threshold": {
+        "op": ">",
+        "value": 0.1
+      },
+      "recipients": [
+        {
+          "type": "email",
+          "target": "<owner email, set in the web page>"
+        }
+      ],
+      "not_expressible": "Issue 329 asks for at least 20 commits in the window. A trigger has one calculation, so the count cannot be a second condition. The runbook has a first step: read the count of commits before anything else."
+    },
+    {
+      "name": "Crash",
+      "description": "At least one mtr.crash event in the last hour.",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.crash"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 3600
+      },
+      "frequency_seconds": 3600,
+      "threshold": {
+        "op": ">",
+        "value": 0
+      },
+      "recipients": [
+        {
+          "type": "email",
+          "target": "<owner email, set in the web page>"
+        }
+      ]
+    }
+  ],
+  "optional_when_the_plan_allows": [
+    {
+      "kind": "trigger",
+      "name": "No events in 24 hours",
+      "description": "The app sends nothing. See the runbook, section No events.",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 86400
+      },
+      "frequency_seconds": 3600,
+      "threshold": {
+        "op": "<",
+        "value": 1
+      },
+      "recipients": [
+        {
+          "type": "email",
+          "target": "<owner email, set in the web page>"
+        }
+      ]
+    },
+    {
+      "kind": "service_level_objective",
+      "name": "99% of commits are ok over 7 days",
+      "indicator": "commit_ok",
+      "target_percent": 99,
+      "time_period_days": 7
+    }
+  ]
+}

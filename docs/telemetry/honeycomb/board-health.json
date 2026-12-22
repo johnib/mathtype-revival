@@ -1,0 +1,579 @@
+{
+  "name": "MathType Revival: Health",
+  "description": "Do commits work, how fast is it, what crashes, and is the key abused. Dataset mathtype-revival. Add the filter deployment.environment.name = release when the dataset has dev events too.",
+  "charts": [
+    {
+      "name": "Commit failure rate by app version",
+      "description": "AVG of commit_failed with the count of commits.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "AVG",
+            "column": "commit_failed"
+          },
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.commit"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "service.version"
+        ],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Commit failure rate by Pages version",
+      "description": "",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "AVG",
+            "column": "commit_failed"
+          },
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.commit"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.pages.version"
+        ],
+        "time_range": 604800
+      }
+    },
+    {
+      "name": "Commit failure rate by fast insert",
+      "description": "mtr.fast_insert true or false.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "AVG",
+            "column": "commit_failed"
+          },
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.commit"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.fast_insert"
+        ],
+        "time_range": 604800
+      }
+    },
+    {
+      "name": "Top error codes of flows",
+      "description": "Root spans that ended with a code. Look up the code in runbook.md.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          },
+          {
+            "column": "mtr.error.code",
+            "op": "exists"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.error.code",
+          "name"
+        ],
+        "orders": [
+          {
+            "op": "COUNT",
+            "order": "descending"
+          }
+        ],
+        "limit": 20,
+        "time_range": 604800
+      }
+    },
+    {
+      "name": "Top error codes outside a flow",
+      "description": "The mtr.error events (once per code and source each UTC day and install).",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.error"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.error.code",
+          "mtr.error.source"
+        ],
+        "orders": [
+          {
+            "op": "COUNT",
+            "order": "descending"
+          }
+        ],
+        "limit": 20,
+        "time_range": 604800
+      }
+    },
+    {
+      "name": "Open time",
+      "description": "Heatmap and p95 of the open flow.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "HEATMAP",
+            "column": "duration_ms"
+          },
+          {
+            "op": "P95",
+            "column": "duration_ms"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.open"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Commit time",
+      "description": "Heatmap and p95 of the commit flow.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "HEATMAP",
+            "column": "duration_ms"
+          },
+          {
+            "op": "P95",
+            "column": "duration_ms"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.commit"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Launch time",
+      "description": "Heatmap and p95 of mtr.launch.ms (ms).",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "HEATMAP",
+            "column": "mtr.launch.ms"
+          },
+          {
+            "op": "P95",
+            "column": "mtr.launch.ms"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.launch"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Share of slow opens",
+      "description": "AVG of is_slow_open (more than 1500 ms).",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "AVG",
+            "column": "is_slow_open"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.open"
+          },
+          {
+            "column": "trace.parent_id",
+            "op": "does-not-exist"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "service.version"
+        ],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Step time by step name",
+      "description": "p95 of each commit step.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "P95",
+            "column": "duration_ms"
+          },
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "in",
+            "value": [
+              "front",
+              "select",
+              "caret",
+              "paste",
+              "default",
+              "select_picture",
+              "baseline"
+            ]
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "name"
+        ],
+        "time_range": 604800
+      }
+    },
+    {
+      "name": "Selection state at open",
+      "description": "What the read of the selection found.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "name",
+            "op": "=",
+            "value": "mtr.edit_again.read"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.selection.state"
+        ],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Crashes and hangs by stack hash",
+      "description": "One hash is one crash site. Symbolicate its frames (runbook.md).",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "in",
+            "value": [
+              "mtr.crash",
+              "mtr.hang"
+            ]
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "event.name",
+          "mtr.stack.hash",
+          "mtr.crash.app_version"
+        ],
+        "orders": [
+          {
+            "op": "COUNT",
+            "order": "descending"
+          }
+        ],
+        "limit": 20,
+        "time_range": 2592000
+      }
+    },
+    {
+      "name": "Crash-free installs, part 1: installs that crashed",
+      "description": "Distinct installs with a crash, by the version that crashed. Crash-free share = 1 - part 1 / part 2, for the same version.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.crash"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.crash.app_version"
+        ],
+        "time_range": 2592000
+      }
+    },
+    {
+      "name": "Crash-free installs, part 2: active installs",
+      "description": "Distinct active installs, by version.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT_DISTINCT",
+            "column": "mtr.install.id"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.app.active_day"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "service.version"
+        ],
+        "time_range": 2592000
+      }
+    },
+    {
+      "name": "Stalls by phase",
+      "description": "Main thread stalls longer than 1 s, by the flow step that ran.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.stall"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.stall.phase"
+        ],
+        "orders": [
+          {
+            "op": "COUNT",
+            "order": "descending"
+          }
+        ],
+        "limit": 20,
+        "time_range": 604800
+      }
+    },
+    {
+      "name": "Stalls by length",
+      "description": "",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.stall"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.stall.ms"
+        ],
+        "time_range": 604800
+      }
+    },
+    {
+      "name": "Events dropped by the exporter",
+      "description": "Sum of mtr.count. More than 0 means the app queue was full.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "SUM",
+            "column": "mtr.count"
+          }
+        ],
+        "filters": [
+          {
+            "column": "event.name",
+            "op": "=",
+            "value": "mtr.telemetry.dropped"
+          }
+        ],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Volume by app version (key abuse)",
+      "description": "A service.version that is not a released version is a sign of abuse.",
+      "show": "line",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "service.version"
+        ],
+        "time_range": 604800,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Volume each day (key abuse)",
+      "description": "More than 3 times the 7-day median in one day starts the proxy work (proxy-plan.md).",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [],
+        "filter_combination": "AND",
+        "breakdowns": [],
+        "time_range": 2592000,
+        "granularity": 86400
+      }
+    },
+    {
+      "name": "Volume by install (key abuse)",
+      "description": "One install that sends far more than the others.",
+      "show": "bar",
+      "query": {
+        "calculations": [
+          {
+            "op": "COUNT"
+          }
+        ],
+        "filters": [],
+        "filter_combination": "AND",
+        "breakdowns": [
+          "mtr.install.id"
+        ],
+        "orders": [
+          {
+            "op": "COUNT",
+            "order": "descending"
+          }
+        ],
+        "limit": 10,
+        "time_range": 86400
+      }
+    }
+  ]
+}
