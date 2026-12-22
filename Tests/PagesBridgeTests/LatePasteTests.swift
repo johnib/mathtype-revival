@@ -3402,6 +3402,28 @@ func theAppsOwnRightDoesNotMoveThePlace(_ user: (does: String, result: String)) 
     #expect(f.line == user.result)
 }
 
+/// #603: another equation is directly before or after the one that the user selected as text.
+@MainActor
+@Test(arguments: [("", "[q].", "cd", 1), ("", "[q]", "", 1), ("[p]", "", "cd", 1), ("[p]", "", "", 1), ("[p]", "[q]", "", 1),
+                  ("", "[q].", "", 2), ("", "[x]", "cd", 1)])
+func anEquationNextToTheOldOne(_ before: String, _ after: String, _ end: String, _ length: Int) async throws {
+    let f = try await Fixture.editing(.selection, before: "ab", after: end, zeroWidthSpace: length == 2)
+    defer { f.pasteboard.releaseGlobally() }
+    if !after.isEmpty { f.pages.put(String(after.dropFirst().first!), try pdf(String(after.dropFirst().first!)), at: 2 + length, zeroWidthSpace: after.hasSuffix(".")) }
+    if !before.isEmpty { f.pages.put("p", try pdf("p"), at: 2, zeroWidthSpace: false) }
+    let i = before.isEmpty ? 2 : 3
+    f.pages.selected = i..<i + length
+    f.host = try #require(try await f.open())
+    f.setUp(f.host)
+    if after == "[x]" { // two equal ones: no guess, and nothing changes
+        #expect(try await f.close("y") == .selectionChanged)
+        #expect(f.line == "ab[x][x]|cd")
+        return
+    }
+    #expect(try await f.close("y") == nil)
+    #expect(f.line == "ab" + before + "[y].|" + after + end)
+}
+
 /// #592: the close finds something else selected, and says that the old equation stays (MTR-303). The user clicks the
 /// old equation, or selects it as text, and closes again: it is replaced. Each close said that Pages has no
 /// insertion point. A click in the text puts the new one in there.

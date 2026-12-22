@@ -974,7 +974,10 @@ public final class PagesHost: EquationHost {
         let characters = Array(copied.text), picture = Character("\u{FFFC}")
         let follows = copied.scalars.suffix(2) == ["\u{FFFC}", "\u{200B}"]
         Diag.log(.commit, .info, "U+200B check: \(Self.ms(since: start)) ms, \(characters.count) characters, U+200B: \(follows ? "yes" : "no")")
-        if copied.equation != selectedEquation {
+        if characters == [picture, picture] {
+            try await selectOursOfTwo()
+            selectedLength = 1
+        } else if copied.equation != selectedEquation {
             Diag.log(.commit, .error, "the selection in Pages is not what was expected: nothing deleted")
             try sendToPages(.right)
             insertAtTheCaret(theOldOneStays: true)
@@ -993,6 +996,30 @@ public final class PagesHost: EquationHost {
             try sendToPages(.right)
             insertAtTheCaret(theOldOneStays: true)
             throw PagesBridgeError.selectionChanged
+        }
+    }
+
+    /// Ours and the equation directly before or after it are selected (#603): look at each one alone. It leaves
+    /// ours selected, or the caret directly before it. Two equal ones: nothing says which one the user selected.
+    private func selectOursOfTwo() async throws {
+        try sendToPages(.left)
+        guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+        var isOurs: [Bool] = []
+        for keys in [[KeySender.Key.right, .shiftLeft], [.right, .right, .shiftLeft]] {
+            for key in keys { try sendToPages(key) }
+            let copied = try await copySelectionOrLeaveIt(characters: 1)
+            isOurs.append(copied.isEquation(selectedEquation) && copied.characters == 1)
+        }
+        guard isOurs[0] != isOurs[1] else {
+            Diag.log(.commit, .error, "not clear which of the two equations is the old one: nothing deleted")
+            try sendToPages(.right)
+            insertAtTheCaret(theOldOneStays: true)
+            throw PagesBridgeError.selectionChanged
+        }
+        if isOurs[0] {
+            try sendToPages(.left)
+            guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+            try sendToPages(.left)
         }
     }
 

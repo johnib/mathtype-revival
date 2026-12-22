@@ -29,6 +29,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - An edit of an equation that is alone in the document takes less than a second. It took more than 3 seconds.
 - After the message that the old equation is not selected (MTR-303), a click on that equation and a close replace it.
   Each close said that Pages has no insertion point.
+- An edit of an equation directly before another equation, selected as text, replaces it. It stopped with MTR-303.
 - A change in Functions Recognized does not change the look of old equations: each equation keeps the names that it
   was made with.
 - With a Hebrew, Arabic, Russian or Greek keyboard layout on, an equation goes into Pages as fast as with a Latin one
