@@ -41,7 +41,11 @@ private final class SlowDialog: NativeEquationDialog, KeySending {
 
     init(_ pasteboard: NSPasteboard) { self.pasteboard = pasteboard }
 
+    /// Called for each key, before Pages handles it.
+    var onKey: (() -> Void)?
+
     func send(_ key: KeySender.Key) throws {
+        onKey?()
         keys.append(key)
         waiting.append(key)
         catchUp()
@@ -89,9 +93,12 @@ private final class SlowDialog: NativeEquationDialog, KeySending {
 private final class Fixture {
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     let dialog: SlowDialog
-    let host = PagesHost(app: .current)
+    let host: PagesHost
 
-    init() {
+    /// `editing`: the editor is on an equation that the user clicked in Pages.
+    init(editing: Bool = false) {
+        host = PagesHost(app: .current, editing: editing ? Equation(root: Slot(text: "x")) : nil,
+                         target: editing ? .object : nil)
         pasteboard.clearContents()
         pasteboard.setString("OLD", forType: .string)
         dialog = SlowDialog(pasteboard)
@@ -226,4 +233,49 @@ func theClipboardIsBackWhenTheEquationDialogIsGone(pagesQuits: Bool) async throw
     f.pasteboard.setString("NEW", forType: .string)
     await f.clipboardWait()
     #expect(f.clipboard == "NEW")
+}
+
+/// Whether Pages has a selection: `next`, one answer for each read, then a caret.
+@MainActor
+private final class ScriptedSelection: SelectionReading {
+    var next: [Bool?] = []
+    /// Called with the last answer of `next`.
+    var onLast: (() -> Void)?
+    func hasSelection(pid: pid_t) -> Bool? {
+        guard !next.isEmpty else { return false }
+        defer { if next.isEmpty { onLast?() } }
+        return next.removeFirst()
+    }
+}
+
+/// Pages did not answer a Cmd+C of ours, and the insert gave up (MTR-302). The next insert waits
+/// for that answer before it uses the clipboard. An answer after that replaced the LaTeX, and with
+/// it the user's old clipboard was lost.
+@MainActor
+@Test func aLateCopyAnswerDoesNotReplaceTheLaTeX() async throws {
+    let f = Fixture(editing: true)
+    defer { f.pasteboard.releaseGlobally() }
+    let selection = ScriptedSelection()
+    f.host.selection = selection
+    f.host.selectionUnchanged = true
+    f.host.objectCopyTimeout = 0.05
+    f.host.lateCopyTimeout = 0.05
+    selection.next = [true] + Array(repeating: nil, count: 1000)
+    await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.insert() }
+
+    var answers = 0
+    let lateAnswer: @MainActor () -> Void = { [pasteboard = f.pasteboard] in
+        guard answers == 0 else { return }
+        answers += 1
+        pagesCopy(rich: "n", plain: "n", pdf: nil, to: pasteboard)
+    }
+    // It comes while the insert waits for it, else with the first key into the dialog.
+    f.host.lateCopyTimeout = 30
+    selection.next = [nil, nil, false, nil, nil, false]
+    selection.onLast = lateAnswer
+    f.dialog.onKey = lateAnswer
+    try await f.insert()
+    #expect(answers == 1)
+    #expect(f.dialog.text == "x")
+    #expect(f.clipboard == "OLD")
 }

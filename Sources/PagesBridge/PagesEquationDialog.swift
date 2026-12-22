@@ -276,6 +276,9 @@ extension PagesHost {
         if try await keepAnUnknownSelection(), try await waitForSelection(false) == false {
             throw PagesBridgeError.keysNotHandled
         }
+        // As in `commit` (#175): the late answer to a Cmd+C of ours would replace the LaTeX on the
+        // clipboard, and look like a new copy of the user's, so their old clipboard was lost.
+        try await settleCopies()
         do {
             try await dialog.insert(latex: pages.latex, pid: app.processIdentifier)
         } catch {

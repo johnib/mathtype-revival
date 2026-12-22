@@ -70,7 +70,7 @@ let pagesType = NSPasteboard.PasteboardType("com.apple.iWork.TSPNativeData")
 /// is in it) as TSPData, the rich text (U+FFFC for each picture) as flat RTFD, and plain
 /// text where a picture is a space.
 @MainActor
-private func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard) {
+func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard) {
     let item = NSPasteboardItem()
     item.setData(Data(), forType: pagesType)
     if let pdf { item.setData(pdf, forType: tspType) }
