@@ -120,6 +120,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - TeX entry puts the lines of `aligned`, `align` and `split` where their `&` is, also before a `+` or a word, and `align`
   takes more pairs in a line with no gap in a pair. A line that starts with its `=` has it under the `=` of the
   other lines, also with Format > Align At =.
+- TeX entry drops comments (`%` up to the end of the line), reads `~` as a space, and reads `$x>0$` in `\text{}` as math.
+  All of them went into the equation as characters, with no message.
 
 ## [0.2.1] - 2026-12-22
 

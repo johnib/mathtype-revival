@@ -242,9 +242,10 @@ list goes in as its text.
 | Fences | `\left( ... \right)` with `( ) [ ] \{ \} \langle \rangle \lfloor \lceil \|` and `.` for no fence; `\middle` |
 | Marks | `\vec`, `\hat`, `\bar`, `\tilde`, `\dot`, `\ddot`, `\breve`, `\not`, `\cancel`; `\overline`, `\underline`, `\widehat`, `\overbrace`, `\underbrace`, `\overrightarrow`; `\overset{a}{b}`, `\underset{a}{b}`, `\boxed` |
 | Labeled arrows | `\xrightarrow[below]{above}`, `\xleftarrow`, `\xleftrightarrow`, `\xrightleftharpoons` |
-| Styles | `\text{...}` (the spaces stay), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}` |
+| Styles | `\text{...}` (the spaces stay; `$x>0$` and `\(x>0\)` in it are math), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}` |
 | Rows and columns | `\begin{matrix}`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, and `array` with its columns, lines and `\hline`: `&` between cells, `\\` between rows |
-| Spaces | `\,` `\;` `\quad` and a backslash with a space. `$` signs are dropped |
+| Spaces | `\,` `\;` `\quad`, `~`, and a backslash with a space. `$` signs are dropped |
+| Comments | `%` and the rest of its line are dropped. For the percent sign type `\%` |
 
 A mark on one letter is a mark; on more, it is a template around them. After `\sum` and `\int`, one item with its
 scripts is the operand.

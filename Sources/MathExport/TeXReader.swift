@@ -55,37 +55,59 @@ public enum TeXReader {
         case rowSpace // between `\\` or `\\*` and a `[` or `*`: only there a space can change the equation (#541)
     }
 
-    /// Spaces are dropped, but not in the group of a text command.
+    /// Spaces are dropped, but not in the group of a text command. There $...$ and \(...\) are math again. A comment
+    /// (from a % to the end of the line, and the spaces that start the next one) is no token, and ~ is a space (#545).
     static func tokenize(_ s: String) -> [Token] {
         var out: [Token] = []
-        var spaceAt = -1 // the place in `out` of the last space that was dropped
         // Scalars: a letter and a combining mark after it are one Character.
         let a = Array(s.unicodeScalars)
         var i = 0
-        var textDepth = 0 // open braces of a \text group; 0: math
+        var spaceAt = -1 // the place in `out` of the last space that was dropped
+        // The \text groups that are open and the math in them, each with its open braces. `isText`: the last one is text.
+        var outer: [(isText: Bool, braces: Int)] = []
+        var isText = false, braces = 0
+        func open(text: Bool) {
+            outer.append((isText, braces))
+            (isText, braces) = (text, 0)
+        }
+        func close() { if let o = outer.popLast() { (isText, braces) = o } }
         while i < a.count {
             let c = a[i]
             i += 1
-            if c == "\\" {
+            switch c {
+            case "\\":
                 let start = i
                 while i < a.count, TokenString.isLetter(a[i]) { i += 1 }
                 if i > start {
                     out.append(.command(String(String.UnicodeScalarView(a[start..<i]))))
                 } else if i < a.count {
                     out.append(.command(String(a[i])))
+                    if a[i] == "(", isText { open(text: false) }
+                    if a[i] == ")", !isText, braces == 0 { close() }
                     i += 1
                 } else {
                     out.append(.char("\\"))
                 }
                 continue
+            case "%":
+                while i < a.count, !isNewline(a[i]) { i += 1 }
+                while i < a.count, a[i].properties.isWhitespace { i += 1 }
+                continue
+            case "~":
+                out.append(isText ? .char(" ") : .command(" "))
+                continue
+            case "$":
+                if isText { open(text: false) } else if braces == 0 { close() }
+            case "{":
+                if !isText, case .command(let name)? = out.last, textCommands.contains(name) { open(text: true) }
+                braces += 1
+            case "}":
+                if !isText, braces == 0, !outer.isEmpty { close() } // the math in the text has no end: an error
+                braces = max(0, braces - 1)
+                if isText, braces == 0 { close() }
+            default: break
             }
-            if c == "{" {
-                if textDepth > 0 { textDepth += 1 }
-                else if case .command(let name)? = out.last, textCommands.contains(name) { textDepth = 1 }
-            } else if c == "}", textDepth > 0 {
-                textDepth -= 1
-            }
-            if textDepth == 0, c.properties.isWhitespace {
+            if !isText, c.properties.isWhitespace {
                 spaceAt = out.count
                 continue
             }
@@ -94,6 +116,10 @@ public enum TeXReader {
             out.append(.char(c))
         }
         return out
+    }
+
+    private static func isNewline(_ c: Unicode.Scalar) -> Bool {
+        (0x0A...0x0D).contains(c.value) || c == "\u{85}" || c == "\u{2028}" || c == "\u{2029}"
     }
 
     // MARK: Tables
@@ -621,7 +647,9 @@ public enum TeXReader {
             i += 1
             switch t {
             case .char("{"): i -= 1; return group().parts
-            case .char("$"): return [] // the math of $x^2$
+            case .char("$"): // the math of $x^2$; in \mathrm{if $x$} an error of TeX
+                if style != nil { isIncomplete = true }
+                return []
             case .rowSpace: return []
             case .char("\\"): // the last character, with no command after it
                 isIncomplete = true
@@ -725,9 +753,16 @@ public enum TeXReader {
             return ("\\" + name).unicodeScalars.map { .item(.char(Char($0, style: .text, color: color))) }
         }
 
-        /// `\text{...}`: its characters, spaces too.
+        /// `\text{...}`: its characters, spaces too, and the math in it.
         private mutating func text() -> [Part] {
             let old = style
+            func math(_ p: inout Parser, to end: Token) -> [Part] {
+                p.style = nil
+                let l = p.list(until: [end, .char("}")])
+                p.close(end)
+                p.style = .text
+                return l.parts
+            }
             style = .text
             defer { style = old }
             guard next == .char("{") else { return argument().parts }
@@ -740,6 +775,8 @@ public enum TeXReader {
                 i += 1
                 switch t {
                 case .char("{"), .char("}"), .rowSpace: break
+                case .char("$"): out += math(&self, to: .char("$"))
+                case .command("("): out += math(&self, to: .command(")"))
                 case .char(let c): out.append(character(c))
                 case .command(let n):
                     if let s = TeXReader.textSymbols[n] {

@@ -214,6 +214,40 @@ private func latex(_ s: Slot) -> String { LaTeXWriter.latex(Equation(root: s)) }
     #expect(text("a\\ b") == "a b")
 }
 
+/// #545: a % and what follows it on the line, and the spaces that start the next line, are not in the equation.
+@Test func commentsAreDropped() {
+    #expect(text("a+b % the sum\n+c") == "a+b+c" && text("a+b % the sum\r\n+c") == "a+b+c")
+    #expect(text("a % \\frac{1}{2") == "a" && TeXReader.problem(in: "a % \\frac{1}{2") == nil, "up to the end")
+    #expect(text("%\n\\frac% numerator\n  {a}{b}") == "(a)/(b)")
+    #expect(text("50\\% of") == "50%of" && text("\\text{50\\% of}") == "50% of")
+    #expect(text("\\text{for % x\n   all}") == "for all" && TeXReader.problem(in: "\\text{100%}") == .notComplete)
+    // In a row space: the comment takes the new line away, but not a space before it.
+    #expect(rows("\\begin{matrix}a\\\\% c\n [2pt]b\\end{matrix}") == [["a"], ["b"]])
+    #expect(rows("\\begin{matrix}a\\\\ % c\n [2pt]b\\end{matrix}") == [["a"], ["[2pt]b"]])
+}
+
+/// #545: ~ is the space of `\ `.
+@Test func aTieIsASpace() {
+    #expect(read("a~b") == read("a\\ b") && read("\\text{a~b}") == read("\\text{a b}"))
+    #expect(text("25~^{\\circ}\\mathrm{C}") == "25 °C")
+    #expect(text("a\\sim b") == "a\u{223C}b" && latex(read("\\text{\\textasciitilde{}}")) == "\\text{\\textasciitilde{}}")
+}
+
+/// #545: $...$ and \(...\) in \text are math.
+@Test func mathInText() {
+    for tex in ["\\text{if $x > 0$, then}", "\\text{if \\(x > 0\\), then}", "\\mbox{if $x > 0$, then}"] {
+        let s = read(tex)
+        #expect(s == read("\\text{if }x>0\\text{, then}"), "\(tex)")
+        #expect(TeXReader.problem(in: tex) == nil && read(latex(s)) == s)
+    }
+    #expect(read("\\text{$\\frac{a}{b}$ and $x_i$}").items.compactMap(\.template?.kind) == [.fraction, .subscript])
+    #expect(text("\\text{a $b \\text{ c $d e$ f}$ g}") == "a b c de f g", "text in the math in text")
+    #expect(text("\\text{\\$5}") == "$5")
+    for tex in ["\\text{if $x > 0}", "\\text{a $x} b$", "\\text{a \\(x$ b}", "\\mathrm{if $x$}"] {
+        #expect(TeXReader.problem(in: tex) == .notComplete, "\(tex)")
+    }
+}
+
 @Test func stylesAndLetters() {
     #expect(text("\\mathbb{R}\\mathbb{Z}\\mathbb{K}") == "\u{211D}\u{2124}\u{1D542}")
     let v = read("\\mathbf{v}\\boldsymbol{\\alpha}")
@@ -359,7 +393,7 @@ func everyTemplateComesBack(kind: TemplateKind) {
 /// user is that the equation has no room.
 @MainActor
 @Test(arguments: [("\\begin{matrix}", "\\end{matrix}"), ("\\vec", "x"), ("{}^{", "}"), ("{\\backprime}", "x"), ("\\overset{a}{", "}"),
-                  ("\\mathbf{\\sum ", "}"), ("\\underset{\\sim}{a", "}"), ("{a}/{", "}"), ("\\left\\langle a\\middle|", "\\right\\rangle")])
+                  ("\\mathbf{\\sum ", "}"), ("\\underset{\\sim}{a", "}"), ("{a}/{", "}"), ("\\left\\langle a\\middle|", "\\right\\rangle"), ("\\text{$", "$}")])
 func newCommandsThatAreTooDeepAreRefused(_ open: String, _ close: String) {
     let tex = String(repeating: open, count: 3_000) + (close == "x" ? "x" : String(repeating: close, count: 3_000))
     #expect(TeXReader.items(tex) == nil)
@@ -400,7 +434,8 @@ func incompleteTeXOfTheNewCommandsIsAProblem(_ tex: String) {
                  "\\int", "\\limits", "x", "1", " ", "\\", "\\\\", "&", "\\alpha", "\\,", "e\u{301}", "\u{5E9}", "%", "$", "/",
                  "\\begin{matrix}", "\\end{matrix}", "\\begin{array}{r@{}l|c}", "\\end{array}", "\\hline", "\\color[RGB]{1,2,3}",
                  "\\color", "\\text{", "\\mathbf", "\\vec", "\\overset", "\\underset{\\sim}", "\\mathop", "{\\backprime}", "\\sin", "\\not",
-                 "\\begin{", "\\hspace", "\\scriptscriptstyle"]
+                 "\\begin{", "\\hspace", "\\scriptscriptstyle", "~", "\n", "\\(", "\\)", "\\lim", "\\begin{align}", "\\end{align}", "[2pt]",
+                 "\\operatorname*"]
     for _ in 0..<20_000 {
         let tex = (0..<random(25)).map { _ in parts[random(parts.count)] }.joined()
         _ = LaTeXWriter.latex(Equation(root: Slot(items: TeXReader.items(tex) ?? [])))
