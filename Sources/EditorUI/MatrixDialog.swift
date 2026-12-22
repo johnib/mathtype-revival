@@ -66,6 +66,7 @@ public final class MatrixDialog {
     public let linesPreview: MatrixLinesView
     public let clearLinesButton: NSButton
     private var observers: [NSObjectProtocol] = []
+    private var check: AlertCheck!
 
     public init(_ spec: MatrixSpec) {
         alert = AppAlert.editorDialog()
@@ -122,6 +123,10 @@ public final class MatrixDialog {
                     MainActor.assumeIsolated { self?.sizeChanged() }
                 })
         }
+        check = AlertCheck(alert) { [weak self] in
+            guard let self else { return nil }
+            return Self.rule("Rows").problem(rowsField) ?? Self.rule("Columns").problem(columnsField)
+        }
     }
 
     isolated deinit {
@@ -148,7 +153,7 @@ public final class MatrixDialog {
                           rowLines: Template.normalized(linesPreview.rowLines, count: size.rows - 1))
     }
 
-    /// Shows the dialog modally. Returns nil on Cancel or a bad value.
+    /// Shows the dialog modally. Returns nil on Cancel. With a bad value the dialog stays open (#505).
     public static func run(_ spec: MatrixSpec) -> MatrixSpec? {
         let d = MatrixDialog(spec)
         guard Presentation.presenter.runModal(d.alert) == .alertFirstButtonReturn else { return nil }
@@ -156,7 +161,7 @@ public final class MatrixDialog {
     }
 
     /// The variable-size row / column dialog: one field, the number of elements.
-    /// Returns nil on Cancel or a bad value.
+    /// Returns nil on Cancel. With a bad value the dialog stays open (#505).
     public static func runVector(row: Bool, length: Int) -> Int? {
         let alert = AppAlert.editorDialog()
         alert.messageText = row ? "Variable-size row" : "Variable-size column"
@@ -167,21 +172,25 @@ public final class MatrixDialog {
         field.frame = NSRect(x: 0, y: 0, width: 60, height: 22)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
-        return parse(length: field.stringValue)
+        let check = AlertCheck(alert) { rule(row ? "Columns" : "Rows").problem(field) }
+        return withExtendedLifetime(check) {
+            guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
+            return parse(length: field.stringValue)
+        }
+    }
+
+    nonisolated private static func rule(_ name: String) -> NumberRule {
+        NumberRule(name: name, range: 1...Double(maximum), whole: true)
     }
 
     /// The length from the field, or nil if it is not a number in 1...maximum.
     nonisolated public static func parse(length: String) -> Int? {
-        guard let n = Int(length.trimmingCharacters(in: .whitespaces)), (1...maximum).contains(n) else { return nil }
-        return n
+        rule("").value(length).map { Int($0) }
     }
 
     /// The size from the two fields, or nil if either is not a number in 1...maximum.
     nonisolated public static func parse(rows: String, columns: String) -> (rows: Int, columns: Int)? {
-        guard let r = Int(rows.trimmingCharacters(in: .whitespaces)),
-              let c = Int(columns.trimmingCharacters(in: .whitespaces)),
-              (1...maximum).contains(r), (1...maximum).contains(c) else { return nil }
+        guard let r = parse(length: rows), let c = parse(length: columns) else { return nil }
         return (r, c)
     }
 }

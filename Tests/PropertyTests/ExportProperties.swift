@@ -171,6 +171,94 @@ func latexProblems(_ s: String, expectedAmpersands: Int) -> String? {
     return nil
 }
 
+/// Errors that TeX finds in output with balanced braces (#503): two superscripts or two subscripts on
+/// one base, and a row that starts with `[` or `*`, which `\\\\` reads as its own argument. A small copy of
+/// how TeX reads math, independent of the writer.
+func texProblem(_ s: String) -> String? {
+    let a = Array(s.unicodeScalars)
+    var i = 0
+    func isLetter(_ c: Unicode.Scalar) -> Bool { (0x41...0x5A).contains(c.value) || (0x61...0x7A).contains(c.value) }
+    /// Skips a group, from its `{` (for \text, where `'` is a plain character).
+    func skipGroup() {
+        var depth = 0
+        while i < a.count {
+            if a[i] == "\\" { i += 2; continue }
+            if a[i] == "{" { depth += 1 } else if a[i] == "}" { depth -= 1 }
+            i += 1
+            if depth == 0 { return }
+        }
+    }
+    /// The start of a row or an aligned body.
+    func rowStart(_ after: String) -> String? {
+        var j = i
+        while j < a.count, a[j] == " " { j += 1 }
+        return j < a.count && (a[j] == "[" || a[j] == "*") ? "\(after) reads '\(a[j])' as its argument" : nil
+    }
+    func list(inGroup: Bool) -> String? {
+        var sub = false, sup = false, prime = false // of the base so far; prime: directly after a '
+        while i < a.count {
+            let c = a[i]
+            switch c {
+            case " ": i += 1
+            case "'":
+                if sup, !prime { return "double superscript (') at \(i)" }
+                sup = true; prime = true; i += 1
+            case "^", "_":
+                if c == "^", sup, !prime { return "double superscript at \(i)" }
+                if c == "_", sub { return "double subscript at \(i)" }
+                if c == "^" { sup = true } else { sub = true }
+                prime = false
+                i += 1
+                guard i < a.count, a[i] == "{" else { return "a script without a group at \(i)" }
+                i += 1
+                if let p = list(inGroup: true) { return p }
+            case "{":
+                i += 1
+                if let p = list(inGroup: true) { return p }
+                sub = false; sup = false; prime = false
+            case "}":
+                i += 1
+                return inGroup ? nil : "} without {"
+            case "\\":
+                var j = i + 1
+                while j < a.count, isLetter(a[j]) { j += 1 }
+                let word = String(String.UnicodeScalarView(a[(i + 1)..<j]))
+                if word.isEmpty {
+                    let symbol = a[i + 1]
+                    i += 2
+                    if symbol == "\\", let p = rowStart("a line break") { return p }
+                } else {
+                    i = j
+                    if word == "limits" || word == "nolimits" { continue }
+                    if word == "text" { skipGroup() }
+                    if word == "mathchar" { i += 3 } // '26: octal
+                    if word == "begin" {
+                        let from = i
+                        skipGroup()
+                        if String(String.UnicodeScalarView(a[from..<i])) == "{aligned}", let p = rowStart("aligned") { return p }
+                    }
+                }
+                sub = false; sup = false; prime = false
+            default:
+                sub = false; sup = false; prime = false; i += 1
+            }
+        }
+        return nil
+    }
+    return list(inGroup: false)
+}
+
+@Test func theTeXCheckFindsErrors() {
+    for bad in ["x^{2}^{3}", "x^{2}'", "x'_{i}^{2}", "x_{i}'_{j}", "\\frac{x^{2}^{3}}{2}", "a\\\\[0,1]", "a\\\\ *b", "x^{2} ^{3}",
+                "\\begin{aligned}[a]", "\\sum\\limits_{i}^{n} ^{\\circ}"] {
+        #expect(texProblem(bad) != nil, "\(bad)")
+    }
+    for good in ["x^{2}_{i}", "x''^{2}", "x'^{2}", "x^{2}{}'", "{x^{2}}^{3}", "a\\\\{}[0,1]", "\\text{a'b'}'", "x^{2}y^{3}",
+                 "{\\mathchar'26\\mkern-9mu\\lambda}'", "\\begin{array}[t]{l}[a]\\\\b\\end{array}"] {
+        #expect(texProblem(good) == nil, "\(good)")
+    }
+}
+
 extension HAlignment {
     /// The array column spec: Align At = / . is a split column pair (#164).
     var latexColumn: String {
@@ -209,7 +297,9 @@ func latexIsBalancedAndEscaped(chunk: Int) {
             default: return n
             }
         }
-        if let p = latexProblems(out, expectedAmpersands: cells) { return "\(p) in: \(out)" }
+        if let p = latexProblems(out, expectedAmpersands: cells) ?? texProblem(out) { return "\(p) in: \(out)" }
+        let pages = LaTeXWriter.latex(eq.root, pages: true)
+        if let p = texProblem(pages) { return "\(p) in the LaTeX for Pages: \(pages)" }
         // Column alignments survive (#121): a matrix with a non-centered column and every
         // pile are an array with one l / c / r per column.
         for t in eq.allTemplates {

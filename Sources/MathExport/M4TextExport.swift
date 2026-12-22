@@ -72,12 +72,14 @@ extension LaTeXWriter {
             return { "\\left\(l)\(sep)\($0[0])\\right\(r)" }
         case .bigOperator(let op, let limits):
             let cmd = operatorCommand(op)
+            // An operand that starts with a script would give it to the operator (#503).
+            let operand: @Sendable (String) -> String = { $0.hasPrefix("'") || $0.hasPrefix("^") ? "{}" + $0 : $0 }
             switch limits {
-            case .none: return { "\(cmd) \($0[0])" }
-            case .under: return { "\(cmd)\\limits_{\($0[1])} \($0[0])" }
-            case .underOver: return { "\(cmd)\\limits_{\($0[1])}^{\($0[2])} \($0[0])" }
-            case .sub: return { "\(cmd)\\nolimits_{\($0[1])} \($0[0])" }
-            case .subSup: return { "\(cmd)\\nolimits_{\($0[1])}^{\($0[2])} \($0[0])" }
+            case .none: return { "\(cmd) \(operand($0[0]))" }
+            case .under: return { "\(cmd)\\limits_{\($0[1])} \(operand($0[0]))" }
+            case .underOver: return { "\(cmd)\\limits_{\($0[1])}^{\($0[2])} \(operand($0[0]))" }
+            case .sub: return { "\(cmd)\\nolimits_{\($0[1])} \(operand($0[0]))" }
+            case .subSup: return { "\(cmd)\\nolimits_{\($0[1])}^{\($0[2])} \(operand($0[0]))" }
             }
         case .bar(let b):
             switch b {
@@ -121,8 +123,8 @@ extension LaTeXWriter {
             if let x {
                 switch labels {
                 case .upper: return { "\(x){\($0[0])}" }
-                case .lower: return { "\(x)[\($0[0])]{}" }
-                case .both: return { "\(x)[\($0[1])]{\($0[0])}" }
+                case .lower: return { "\(x)[\(optional($0[0]))]{}" }
+                case .both: return { "\(x)[\(optional($0[1]))]{\($0[0])}" }
                 }
             }
             // A long arrow over a short one (or the other way): the short one at script size (#158).
@@ -141,10 +143,10 @@ extension LaTeXWriter {
         case .matrix(let rows, let columns):
             return { s in
                 let body = (0..<rows).map { r in (0..<columns).map { s[r * columns + $0] }.joined(separator: "&") }
-                return "\\begin{matrix}" + body.joined(separator: "\\\\") + "\\end{matrix}"
+                return "\\begin{matrix}" + joinRows(body) + "\\end{matrix}"
             }
         case .pile:
-            return { "\\begin{array}{l}" + $0.joined(separator: "\\\\") + "\\end{array}" }
+            return { "\\begin{array}{l}" + joinRows($0) + "\\end{array}" }
         case .box(let sides):
             // A full box is \boxed; other sides are an array's rules (#158).
             if sides == .all { return { "\\boxed{\($0[0])}" } }
@@ -171,7 +173,8 @@ extension LaTeXWriter {
 
     /// A character token with its embellishments (innermost first).
     static func embellished(_ token: String, _ marks: [Embellishment]) -> String {
-        var t = token
+        // The degree sign is a superscript already: a group, so that a prime can follow it (#503).
+        var t = token.hasPrefix("^") && !marks.isEmpty ? "{\(token)}" : token
         for e in marks {
             switch e {
             case .prime: t += "'"

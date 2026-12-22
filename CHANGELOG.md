@@ -36,6 +36,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A close, an Update or a copy with an open TeX entry does not lose the typed TeX: it goes into the equation. If it
   is not complete or has an unknown command, the editor stays open and the status bar says why. Paste and Undo
   work on the TeX entry, not on the equation behind it.
+- The dialogs take a decimal comma where the region of the Mac uses one (10,5). With a value that a dialog
+  cannot take, it stays open, marks the field and says what the field takes; before, it closed and dropped
+  the value. Functions Recognized also adds a name that is still in the field at OK.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
@@ -66,6 +69,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A bug report that waits for a connection goes out one time, also when two sends start at the same time.
 - Copy as LaTeX and Copy as MathML keep each mark over a bold, text or function character, and MathML over a number:
   a bold v with an arrow is `\vec{\mathbf{v}}`. Bold digits and small Greek letters are bold.
+- Copy as LaTeX gives no LaTeX error for a row that starts with `[` or `*`, for a degree sign or a prime after a
+  superscript, and for a `]` in the index of a root or in the label under an arrow.
 
 ## [0.2.1] - 2026-12-22
 
