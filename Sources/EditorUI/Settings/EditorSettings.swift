@@ -20,7 +20,9 @@ public struct StyleFont: Hashable, Codable, Sendable {
 /// The layout reads them through `layout`.
 @MainActor
 public final class EditorSettings {
-    public static let shared = EditorSettings()
+    /// Those of the user. The app takes them in main.swift, and two menus read them. No parameter has them as its default:
+    /// a test got them by accident, and left its values to the next run (`noTestLeavesSettingsOnTheMac`).
+    public static let shared = EditorSettings(defaults: .standard)
 
     /// Styles in Define Styles order.
     public static let styleOrder: [Style] = [.text, .function, .variable, .lcGreek, .ucGreek, .symbol,
@@ -69,7 +71,7 @@ public final class EditorSettings {
     /// Called after a dialog changes a table.
     public var onChange: (() -> Void)?
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults) {
         self.defaults = defaults
         styles = Self.factoryStyles
         sizes = Self.factorySizes

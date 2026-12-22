@@ -279,7 +279,7 @@ public final class DefineSizesDialog: DefineDialog {
     public private(set) var fields: [SizeRole: NSTextField] = [:]
     public private(set) var incrementField: NSTextField!
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         super.init(title: "Define Sizes", settings: settings, contentHeight: CGFloat(Self.rows.count) * Self.rowHeight,
                    width: 380, defines: true, hasFields: true)
         for (i, (role, name, unit)) in Self.rows.enumerated() {
@@ -337,7 +337,7 @@ public final class DefineSpacingDialog: DefineDialog {
     static let spacingRow: CGFloat = 22
     static let visibleRows = 15
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         let rows = SpacingDimension.allCases.count
         super.init(title: "Define Spacing", settings: settings,
                    contentHeight: CGFloat(Self.visibleRows) * Self.spacingRow + 4, width: 400, defines: true, hasFields: true)
@@ -495,7 +495,7 @@ public final class DefineStylesDialog: DefineDialog {
     /// The form that shows. Not from the state of the buttons: a click changes that before the action.
     public private(set) var isSimple = true
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         let n = EditorSettings.styleOrder.count
         simpleButton = NSButton(radioButtonWithTitle: "Simple", target: nil, action: nil)
         advancedButton = NSButton(radioButtonWithTitle: "Advanced", target: nil, action: nil)
@@ -655,7 +655,7 @@ public final class OtherStyleDialog: DefineDialog {
     /// Called with the choice on OK.
     public var onChoose: ((FontChoice) -> Void)?
 
-    public init(settings: EditorSettings = .shared, initial: FontChoice? = nil) {
+    public init(settings: EditorSettings, initial: FontChoice? = nil) {
         font = NSPopUpButton(frame: .zero, pullsDown: false)
         bold = NSButton(checkboxWithTitle: "Bold", target: nil, action: nil)
         italic = NSButton(checkboxWithTitle: "Italic", target: nil, action: nil)
@@ -689,7 +689,7 @@ public final class OtherSizeDialog: DefineDialog {
     public private(set) var field: NSTextField!
     public var onChoose: ((Double) -> Void)?
 
-    public init(settings: EditorSettings = .shared, initial: Double = 12) {
+    public init(settings: EditorSettings, initial: Double = 12) {
         super.init(title: "Other Size", settings: settings, contentHeight: Self.rowHeight, width: 360, hasFields: true)
         factoryButton.isHidden = true
         applyButton.isHidden = true
@@ -716,7 +716,7 @@ public final class OtherZoomDialog: DefineDialog {
     /// The zoom chosen (1 = 100%).
     public var onChoose: ((CGFloat) -> Void)?
 
-    public init(settings: EditorSettings = .shared, initial: CGFloat = EditorSettings.defaultZoom) {
+    public init(settings: EditorSettings, initial: CGFloat = EditorSettings.defaultZoom) {
         super.init(title: "Other Zoom", settings: settings, contentHeight: Self.rowHeight, width: 360, hasFields: true)
         factoryButton.isHidden = true
         applyButton.isHidden = true

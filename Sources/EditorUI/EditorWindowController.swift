@@ -66,7 +66,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// app active, so the host app (Pages) stays in front and answers at once after the close.
     public let keepsHostInFront: Bool
 
-    public init(host: EquationHost = StandaloneHost(), settings: EditorSettings = .shared,
+    public init(host: EquationHost = StandaloneHost(), settings: EditorSettings,
                 keepsHostInFront: Bool = false) {
         self.host = host
         self.settings = settings

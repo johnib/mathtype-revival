@@ -26,7 +26,7 @@ public enum ColorMenu {
     public static let editTitle = "Edit Color Menu…"
 
     /// The menu's delegate: it fills the menu from the stored list each time it opens (#234).
-    static let delegate = ColorMenuDelegate()
+    static let delegate = ColorMenuDelegate(settings: .shared)
 
     static func menu() -> NSMenu {
         let m = NSMenu(title: title)
@@ -153,7 +153,7 @@ extension EditorSettings {
 @MainActor
 public final class ColorMenuDelegate: NSObject, NSMenuDelegate {
     let settings: EditorSettings
-    public init(settings: EditorSettings = .shared) { self.settings = settings }
+    public init(settings: EditorSettings) { self.settings = settings }
     public func menuNeedsUpdate(_ menu: NSMenu) { ColorMenu.fill(menu, with: settings.menuColors) }
 }
 
@@ -167,7 +167,7 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
     /// Asks for a name and a color, starting from the given one. Nil: cancelled. Tests replace it.
     public var prompt: (MenuColor) -> MenuColor? = { EditColorMenuDialog.runPrompt($0) }
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         super.init(title: "Edit Color Menu", settings: settings, contentHeight: 230, width: 440)
         factoryButton.title = "Default Settings"
         applyButton.isHidden = true

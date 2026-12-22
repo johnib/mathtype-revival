@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let system: AppSystem
     private let settings: EditorSettings
 
-    init(system: AppSystem = AppSystem(), settings: EditorSettings = .shared) {
+    init(system: AppSystem = AppSystem(), settings: EditorSettings) {
         self.system = system
         self.settings = settings
         super.init()

@@ -32,7 +32,7 @@ MainActor.assumeIsolated {
     // The real keyboard, Cmd+E and clipboard: before the delegate, which makes the key hold.
     LiveSystem.turnOn()
     let app = NSApplication.shared
-    let delegate = AppDelegate()
+    let delegate = AppDelegate(settings: .shared)
     app.delegate = delegate
     app.setActivationPolicy(.accessory)
     app.run()

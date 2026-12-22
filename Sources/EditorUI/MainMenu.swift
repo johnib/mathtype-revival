@@ -125,7 +125,7 @@ public enum MainMenu {
     ]
 
     /// The Preferences menu's delegate (a menu does not keep its delegate).
-    static let recentPreferences = RecentPreferencesMenu()
+    static let recentPreferences = RecentPreferencesMenu(settings: .shared)
 
     private static func preferencesMenu() -> NSMenu {
         let m = NSMenu()
