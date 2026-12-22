@@ -7,6 +7,19 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Changed
+
+- The equation goes into Pages faster: the app waits for what Pages shows, with no fixed pause after
+  each key.
+- A close on a clicked equation is faster, most of all with Fast Insert on: the app does not wait for the
+  menus of Pages after it deletes the old equation.
+
+### Fixed
+
+- After the close on a clicked equation that floats on the page, Pages has no insertion point. The
+  message says so (MTR-206), not that Pages did not answer in time. An empty close removes such an
+  equation with no message.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed

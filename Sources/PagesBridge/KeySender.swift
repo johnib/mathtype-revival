@@ -50,7 +50,8 @@ public struct KeySender: Sendable {
         }
     }
 
-    /// Pause after each key so the target handles it before the next step.
+    /// Pause after each key so the target handles it before the next step. A commit has none: it waits
+    /// for what Pages shows (`PagesHost.sendToPages`).
     public var gap: TimeInterval
 
     /// Post to this app only (`CGEvent.postToPid`), not to the front app: a key can then
@@ -65,7 +66,7 @@ public struct KeySender: Sendable {
     }
 
     /// The same sender, posting to `pid` only.
-    public func posting(to pid: pid_t) -> KeySender { KeySender(gap: gap, targetPID: pid) }
+    public func posting(to pid: pid_t, gap: TimeInterval? = nil) -> KeySender { KeySender(gap: gap ?? self.gap, targetPID: pid) }
 
     public func send(_ key: Key) throws {
         // Our own state, not the session's: our Shift+arrows must not change the modifier
@@ -84,7 +85,7 @@ public struct KeySender: Sendable {
         up.setIntegerValueField(.eventSourceUserData, value: OwnEvents.userData)
         LiveSystem.input.post(down, to: targetPID)
         LiveSystem.input.post(up, to: targetPID)
-        Thread.sleep(forTimeInterval: gap)
+        if gap > 0 { Thread.sleep(forTimeInterval: gap) }
     }
 }
 

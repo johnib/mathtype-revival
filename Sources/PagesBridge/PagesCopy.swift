@@ -31,6 +31,8 @@ struct PagesCopy {
 
     static let attempts = 3
 
+    static let pauseForTheRest: @MainActor () async throws -> Void = { try await Task.sleep(for: .milliseconds(50)) }
+
     let keys: any KeySending
     let pasteboard: NSPasteboard
     var timeout: TimeInterval
@@ -40,13 +42,28 @@ struct PagesCopy {
     let settle: @MainActor (Int) async throws -> Bool
     /// Pages' copy is on the pasteboard.
     var answered: @MainActor () -> Void
+    /// Pages may write the types in steps; give it a moment.
+    var pauseForTheRest: @MainActor () async throws -> Void = Self.pauseForTheRest
+    /// Asked while no answer is there, with the time of the wait. True: nothing is selected, so none will
+    /// come (`settle` still looks for a late one).
+    var nothingToCopy: @MainActor (ContinuousClock.Instant) throws -> Bool = { _ in false }
 
-    func ask<Value>(_ read: @MainActor (NSPasteboard) -> Value) async throws -> Answer<Value> {
+    /// `isWhole`: the value says all there is to know, so there is no wait for more.
+    func ask<Value>(_ read: @MainActor (NSPasteboard) -> Value,
+                    isWhole: @MainActor (Value) -> Bool = { _ in false }) async throws -> Answer<Value> {
         for _ in 1...Self.attempts {
             let start = pasteboard.changeCount
             try keys.send(.copy)
             var copied = try await waitForPages(since: start)
-            if !copied { copied = try await settle(start) }
+            if copied {
+                if let value = readInOnePiece(read), isWhole(value) {
+                    answered()
+                    return .read(value)
+                }
+                try await pauseForTheRest()
+            } else {
+                copied = try await settle(start)
+            }
             if !copied, pasteboard.changeCount == start { return .none }
             if copied {
                 answered()
@@ -62,13 +79,10 @@ struct PagesCopy {
         var time = FreeTime()
         let end = time.now + .seconds(timeout)
         while pasteboard.changeCount == start {
-            guard time.now < end else { return false }
-            try await time.pause(.milliseconds(20))
+            guard try !nothingToCopy(time.now), time.now < end else { return false }
+            try await time.pause(.milliseconds(5))
         }
-        guard PagesSelection.isFromPages(pasteboard) else { return false }
-        // Pages may write the types in steps; give it a moment.
-        try await Task.sleep(for: .milliseconds(50))
-        return true
+        return PagesSelection.isFromPages(pasteboard)
     }
 
     private func readInOnePiece<Value>(_ read: @MainActor (NSPasteboard) -> Value) -> Value? {
