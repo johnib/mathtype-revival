@@ -28,7 +28,8 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     case keysNotHandled
     /// Another app came to the front during the commit: its keys stopped there (#191).
     case pagesLostFront(pasted: Bool)
-    /// Pages did not handle the paste in time: the equation may not be in (#188).
+    /// Pages did not handle the paste in time, or other programs wrote to the clipboard each time the
+    /// app looked at the equation with Cmd+C: the equation may not be in (#188).
     case insertNotConfirmed
     /// A sheet or dialog came up in Pages during the paste: the equation may not be in (#180).
     case pagesShowedDialogDuringInsert
@@ -81,7 +82,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
                 ? "another app came to the front during the insert; the equation may be in the document but not finished. Check the text, then close the editor again"
                 : "another app came to the front; nothing was pasted. Close the editor again with Pages in front"
         case .keysNotHandled: "Pages did not answer in time (it is busy); nothing was pasted. Close the editor again in a moment"
-        case .insertNotConfirmed: "Pages did not answer in time (it is busy); the equation may not be in the document. Check the text, then close the editor again"
+        case .insertNotConfirmed: "Pages did not show the equation in time (it is busy, or another program changed the clipboard); the equation may not be in the document. Check the text, then close the editor again"
         case .pagesShowsDialog: "Pages shows a dialog; nothing was pasted. Close the dialog in Pages, then close the editor again"
         case .noTextCaret: "Pages has no insertion point in the text; nothing was pasted. Click in the text in Pages where the equation goes, then close the editor again"
         case .pagesShowedDialogDuringInsert:

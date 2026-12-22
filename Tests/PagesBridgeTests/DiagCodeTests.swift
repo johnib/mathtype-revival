@@ -101,7 +101,7 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
     (.pagesLostFront(pasted: true), .pagesLostFrontPasted, .resultUnknown, false,
      "another app came to the front during the insert; the equation may be in the document but not finished. Check the text, then close the editor again"),
     (.insertNotConfirmed, .insertNotConfirmed, .resultUnknown, false,
-     "Pages did not answer in time (it is busy); the equation may not be in the document. Check the text, then close the editor again"),
+     "Pages did not show the equation in time (it is busy, or another program changed the clipboard); the equation may not be in the document. Check the text, then close the editor again"),
     (.pagesShowedDialogDuringInsert, .pagesShowedDialogDuringInsert, .resultUnknown, true,
      "Pages showed a dialog during the paste; the equation may not be in the document. Close the dialog, check the text, then close the editor again"),
     (.selectionChanged, .selectionChanged, .nothingInserted, false,
