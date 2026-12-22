@@ -474,7 +474,8 @@ public final class DefineStylesDialog: DefineDialog {
     public let italicLowerCaseGreek: NSButton
     private var headers: [NSTextField] = []
     private var simpleViews: [NSView] = []
-    public var isSimple: Bool { simpleButton.state == .on }
+    /// The form that shows. Not from the state of the buttons: a click changes that before the action.
+    public private(set) var isSimple = true
 
     public init(settings: EditorSettings = .shared) {
         let n = EditorSettings.styleOrder.count
@@ -548,6 +549,7 @@ public final class DefineStylesDialog: DefineDialog {
 
     @objc func modeChanged(_ sender: NSButton) {
         let simple = sender === simpleButton
+        guard simple != isSimple else { return } // a click on the form that shows (#573)
         // Carry the values over: Simple shows its form of the Advanced rows, Advanced the mapped rows.
         let current = shownStyles(simple: !simple)
         setMode(simple: simple)
@@ -555,6 +557,7 @@ public final class DefineStylesDialog: DefineDialog {
     }
 
     private func setMode(simple: Bool) {
+        isSimple = simple
         simpleButton.state = simple ? .on : .off
         advancedButton.state = simple ? .off : .on
         for v in simpleViews { v.isHidden = !simple }

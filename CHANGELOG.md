@@ -149,6 +149,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   one.
 - Customize Keyboard does not take a letter alone as a shortcut: the letter could then not be typed. The first key needs
   Cmd or Control, or it is a function key. A letter that you assigned before types again.
+- A click on Simple or Advanced in Define Styles keeps your changes when that form shows already.
 
 ## [0.2.1] - 2026-12-22
 
