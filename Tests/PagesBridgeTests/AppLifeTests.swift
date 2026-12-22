@@ -46,6 +46,12 @@ final class AppForTest {
     /// What a Cmd+E finds in Pages.
     var selection: PagesHost?
     private(set) var selectionReads = 0
+    /// The reads of the document name that Pages has not answered yet.
+    private var nameReads: [@MainActor @Sendable (String?) -> Void] = []
+    func pagesSaysTheDocumentName() {
+        nameReads.forEach { $0("Thesis") }
+        nameReads = []
+    }
     private(set) var delegate: AppDelegate!
     /// For the first run, and Fast Insert.
     private(set) var defaults: UserDefaults!
@@ -73,6 +79,7 @@ final class AppForTest {
             return self?.selection
         }
         system.noteTheLostHotKey = {}
+        system.readDocumentName = { [weak self] _, done in self?.nameReads.append(done) }
         // Not the real ones: they are for all the tests that run now.
         system.hasTheClipboard = { [weak self] in self?.hasTheClipboard == true }
         system.giveClipboardBack = { [weak self] in
@@ -682,6 +689,31 @@ func aHiddenFastInsertEditorDoesNotTrustTheSelection(hidden: Bool) async throws 
     editor.onClose = { onClose?($0); trusted = host.selectionUnchanged }
     await app.close(editor)
     #expect(trusted == !hidden)
+}
+
+}
+
+// MARK: The title (#631)
+
+extension AppLifeTests {
+
+/// The title names a document only when the close puts the equation there, also when Pages gives the name late.
+@MainActor
+@Test func theTitleNamesTheDocumentOnlyWhenTheEquationGoesThere() async throws {
+    let app = AppForTest()
+    app.front = app.pages
+    let editor = try app.newEquation("x")
+    app.pagesSaysTheDocumentName()
+    #expect(editor.window?.title == "Equation")
+    // With no permission the Cmd+E gives it no place in Pages.
+    app.hasAccessibility = false
+    await app.commandE()
+    app.pagesSaysTheDocumentName()
+    #expect(editor.window?.title == "Equation")
+    app.hasAccessibility = true
+    await app.commandE()
+    app.pagesSaysTheDocumentName()
+    #expect(editor.window?.title == "Equation in Thesis")
 }
 
 }
