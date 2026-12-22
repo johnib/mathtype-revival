@@ -7,6 +7,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Added
+
+- The menu of the menu bar icon shows the version, and also the commit for a build that is not a
+  release. Click the line to copy it. About and Copy Diagnostics show the same text.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed

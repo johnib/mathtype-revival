@@ -34,8 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let started = Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000
         return max(0, Int((Date().timeIntervalSince1970 - started) * 1_000))
     }
-    /// Help, Report a Bug, Copy Diagnostics (#282, #328, #371).
-    private lazy var support = SupportActions(inputs: { [weak self] in self?.diagnosticsInputs() ?? Self.emptyInputs })
+    /// Help, Report a Bug, Copy Diagnostics (#282, #328, #371), About and the version line (#481).
+    private lazy var support = SupportActions(version: BuildInfo.current.versionText,
+                                              inputs: { [weak self] in self?.diagnosticsInputs() ?? Self.emptyInputs })
     /// The app that was in front when the editor opened; Close and Return goes back to it.
     private var returnApp: NSRunningApplication?
     /// The edit-again read of a Cmd+E; a second Cmd+E during it is ignored.
@@ -115,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let help = mainMenu.item(withTitle: "Help")?.submenu {
             for item in help.items { item.target = support }
         }
+        support.showAboutFrom(mainMenu)
         // Reports that could not be sent before go now, and then every 30 minutes (#371). Only
         // reports the user sent with Report a Bug; telemetry has its own exporter.
         let outbox = support.outbox
@@ -154,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item.target = support
             menu.addItem(item)
         }
+        menu.addItem(support.versionItem())
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "")

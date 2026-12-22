@@ -37,7 +37,7 @@ final class FrontEnv: SupportEnvironment {
 @MainActor
 @Test(.noVisibleWindows) func menuItemsBringTheAppToTheFrontAtTheClick() async {
     let env = FrontEnv()
-    let support = SupportActions(environment: env, inputs: { DiagnosticsReport.Inputs(
+    let support = SupportActions(environment: env, version: "Version 0.1.0", inputs: { DiagnosticsReport.Inputs(
         appVersion: "1", build: "1", commit: "c", bundleID: "b", signature: "s", buildKind: "debug", macOS: "27",
         arch: "arm64", pagesVersion: nil, pagesLanguage: nil, pagesRunning: false, accessibility: false,
         hotKey: "?", lastErrorReference: nil, fastInsert: false) }, logLines: { [] })

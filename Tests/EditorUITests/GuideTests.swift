@@ -90,7 +90,7 @@ final class GuideEnv: SupportEnvironment {
 @MainActor
 @Test(.noVisibleWindows) func helpShowsTheBundledGuideAndFallsBackToTheWebOnlyWithoutIt() {
     let env = GuideEnv()
-    let support = SupportActions(environment: env, inputs: { DiagnosticsReportTestInputs.make() })
+    let support = SupportActions(environment: env, version: "Version 0.1.0", inputs: { DiagnosticsReportTestInputs.make() })
     support.guideMarkdown = { "# Bundled guide" }
     support.openHelp(nil)
     #expect(env.opened.isEmpty, "no web page")

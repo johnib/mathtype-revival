@@ -42,7 +42,7 @@ private func someInputs() -> DiagnosticsReport.Inputs {
 
 @MainActor
 private func support(_ env: ModalEnv) -> SupportActions {
-    SupportActions(environment: env, inputs: { someInputs() }, logLines: { [] },
+    SupportActions(environment: env, version: "Version 0.1.0", inputs: { someInputs() }, logLines: { [] },
                    outbox: ReportOutbox(directory: FileManager.default.temporaryDirectory
                        .appending(path: "mtr-415-\(UUID().uuidString)"), transport: FakeRelay()),
                    installID: { "test" })

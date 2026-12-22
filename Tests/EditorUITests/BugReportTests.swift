@@ -198,7 +198,7 @@ final class FakeReportEnv: SupportEnvironment {
     defer { try? FileManager.default.removeItem(at: dir) }
     let env = FakeReportEnv()
     let id = "0E984725-C51C-4BF4-9960-E1C80E27ABA0"
-    let support = SupportActions(environment: env, inputs: { var i = inputs(); i.installID = id; return i },
+    let support = SupportActions(environment: env, version: "Version 0.1.0", inputs: { var i = inputs(); i.installID = id; return i },
                                  logLines: { [] }, outbox: ReportOutbox(directory: dir, transport: FakeRelay()),
                                  installID: { install })
     await support.reportBug()
@@ -212,7 +212,7 @@ final class FakeReportEnv: SupportEnvironment {
     defer { try? FileManager.default.removeItem(at: dir) }
     let relay = FakeRelay()
     let env = FakeReportEnv()
-    let support = SupportActions(environment: env, inputs: { inputs() }, logLines: { ["[app] x"] },
+    let support = SupportActions(environment: env, version: "Version 0.1.0", inputs: { inputs() }, logLines: { ["[app] x"] },
                                  outbox: ReportOutbox(directory: dir, transport: relay),
                                  installID: { install })
     // Cancel: nothing sent, nothing said.
