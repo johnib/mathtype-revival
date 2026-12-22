@@ -158,6 +158,10 @@ Close the editor, then delete the one that floats.
 With only a caret, Cmd+E always opens a new, empty equation, even right after an existing one
 (as in MathType).
 
+To use an equation again at another place in Pages, select it with Shift and an arrow key (press it two
+times: the picture, and the invisible character after it). Then copy and paste. A copy of an equation
+that you clicked floats on the page and is not in the text (#621).
+
 ## File > Update
 
 File > Update (Cmd+S) puts the equation into Pages and keeps the editor open. The next Update or
@@ -528,9 +532,10 @@ too, and ” is two.
   stops with a message (MTR-305, MTR-308), and these two invisible characters can stay in the text. The
   next close of the editor takes them out if the insertion point is directly after them, and Edit > Undo
   in Pages does it too. They normally change nothing that you see, but a line can break there.
-- In a right-to-left paragraph (Hebrew, Arabic), a Latin letter typed right after an equation
-  is drawn over the equation; Hebrew text typed there is placed correctly. The text itself is in
-  the right order. Pages draws it so when a zero-width space follows a picture, the same with a
+- Put a space between an equation and a word of the other direction. Without it, Pages can draw the two
+  on top of each other: an equation directly after a Hebrew or Arabic word in a left-to-right line
+  (#630), or a Latin letter typed directly after an equation in a right-to-left paragraph. The text
+  itself is in the right order. Pages draws it so when a zero-width space follows a picture, the same with a
   picture pasted by hand, without this app. The app needs the zero-width space (see the next
   item), and no other invisible character avoids it: Pages draws the same overlap with U+200D
   and U+FEFF, and removes U+2060 and U+200F (#398).
