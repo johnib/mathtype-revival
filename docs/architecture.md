@@ -69,6 +69,9 @@ that editor a `PagesHost` for a new equation that leaves what is selected (`chan
    editor opens with that equation. The read accepts only what step 4 can replace: a clicked picture, or
    a text selection with that one picture (`Copied.isEquation`). For two selected objects, or a floating
    picture, Pages copies the PDF and no text: Cmd+E then opens no editor and says why (MTR-304).
+   In a table cell a double-click on an equation selects only the U+200B after it (#610). When the copy has only
+   invisible characters of the app, it looks at what is before them with Shift+Left and Cmd+C: an equation is
+   opened, anything else gets its selection back. Any other Cmd+E sends one Cmd+C, as before.
 4. On close, the commit reads the selection again with Cmd+C and replaces the picture only when it
    is still the selection: the user can click in Pages while the editor is open. One exception:
    with Fast Insert, when the editor had the keyboard all the time and Pages' menus show that an

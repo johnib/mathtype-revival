@@ -1292,6 +1292,8 @@ public final class PagesHost: EquationHost {
         func isOnly(_ wanted: Equation?) -> Bool {
             isEquation(wanted) && !isObject && scalars == ["\u{FFFC}", "\u{200B}"]
         }
+        /// Characters that the app puts in, and nothing else.
+        var isInvisible: Bool { !isObject && !hasMore && !text.isEmpty && !scalars.contains("\u{FFFC}") }
         /// A picture or a U+200B: maybe ours.
         var hasOurCharacters: Bool { scalars.contains("\u{FFFC}") || scalars.contains("\u{200B}") }
     }
@@ -1731,7 +1733,8 @@ public final class PagesHost: EquationHost {
             return try await PagesCopy.settle(on: pb, since: start, pid: app.processIdentifier, selection: selection,
                                               limit: copyTimeout)
         }, answered: { clipboard.pagesCopied() }, isRead: { clipboard.copyIsRead() }, pauseForTheRest: pauseForTheRest)
-        let clicked = selected == true && textCaret.hasTextFocus(pid: app.processIdentifier) == false
+        let hasTextFocus = selected == true ? textCaret.hasTextFocus(pid: app.processIdentifier) : nil
+        let clicked = hasTextFocus == false
         var answer: PagesCopy.Answer<Copied>
         do {
             answer = try await copy.ask({ Copied($0) }, isWhole: { $0.isWhole(clicked: clicked) })
@@ -1740,7 +1743,17 @@ public final class PagesHost: EquationHost {
         }
         switch answer {
         case .read(let copied):
-            guard let equation = copied.equation else { return nil }
+            guard let equation = copied.equation else {
+                guard hasTextFocus == true, copied.isInvisible else { return nil }
+                do {
+                    return try await equation(before: copied, keys: keys, copy: copy, clipboard: clipboard).map {
+                        PagesHost(app: app, editing: $0.equation, target: .selection, selectedLength: $0.characters)
+                    }
+                } catch {
+                    try? keys.send(KeySender.Key.right.inTextOrder)
+                    return unknownSelection()
+                }
+            }
             if copied.hasMore { throw PagesBridgeError.selectionNotOnlyEquation }
             // As the close asks before it deletes: else it could never replace this one (#476).
             guard copied.isEquation(equation) else { throw PagesBridgeError.selectionNotInTheText }
@@ -1757,6 +1770,41 @@ public final class PagesHost: EquationHost {
             // Something is selected, not known what: the commit must not replace it (#178).
             return unknownSelection()
         }
+    }
+
+    /// Only invisible characters of ours are selected. In a table cell a double-click on an equation selects its
+    /// U+200B, and Pages draws the highlight over the picture too (#610). When our equation is directly before
+    /// them, it is selected with them now. Else the selection is as it was, and nil.
+    /// Keys go out only for such a selection, so any other Cmd+E takes no longer.
+    private static func equation(before selected: Copied, keys: any KeySending, copy: PagesCopy,
+                                 clipboard: ClipboardLoan) async throws -> Copied? {
+        func send(_ key: KeySender.Key) throws { try keys.send(key.inTextOrder) }
+        func selectAgain() throws {
+            try send(.right)
+            for _ in selected.scalars { try send(.shiftLeft) }
+        }
+        try selectAgain() // from its end, so that the next Shift+Left goes over what is before it
+        var last = selected
+        // The mark of a stop can be between the equation and what is selected.
+        for _ in 0...mark.count {
+            try send(.shiftLeft)
+            try clipboard.keepNewCopy()
+            let most = last.characters + 1
+            let copied = try await copy.ask({ Copied($0, characters: most) }, isWhole: { $0.isWhole(clicked: false) }).value()
+            guard copied.scalars.count == most, copied.scalars.suffix(last.scalars.count) == last.scalars[...] else {
+                // The start of the text, or the user clicked and it is not known what is selected.
+                if copied.scalars == last.scalars { try selectAgain() } else { try send(.right) }
+                return nil
+            }
+            if copied.isEquation(copied.equation) {
+                Diag.log(.open, .info, "invisible characters selected: the equation before them is selected too")
+                return copied
+            }
+            last = copied
+            guard copied.isInvisible else { break }
+        }
+        try selectAgain()
+        return nil
     }
 
     static let flatRTFD = NSPasteboard.PasteboardType("com.apple.flat-rtfd")

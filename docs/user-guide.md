@@ -145,7 +145,8 @@ the editor's shortcuts still work. Off by default; the change applies from the n
 
 ## Edit an equation again
 
-1. Click the equation in Pages once (or select only it with Shift+arrow).
+1. Click the equation in Pages once (or select only it with Shift+arrow). In a table cell a click does not
+   select it: double-click the equation there.
 2. Press Cmd+E. The editor opens with that equation.
 3. Change it and press Cmd+W. The new equation replaces the old one.
 

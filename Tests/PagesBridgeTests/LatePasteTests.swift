@@ -763,9 +763,9 @@ extension Fixture {
     }
 
     /// Cmd+E on what is selected.
-    fileprivate func open() async throws -> PagesHost? {
+    fileprivate func open(copyTimeout: TimeInterval = 30) async throws -> PagesHost? {
         try await PagesHost.editSelection(in: .current, keys: pages, pasteboard: pasteboard, selection: menus,
-                                          textCaret: menus, isTrusted: true, copyTimeout: 30,
+                                          textCaret: menus, isTrusted: true, copyTimeout: copyTimeout,
                                           pauseForTheRest: { [pasteboard] in SteppedPasteboard.finish(pasteboard) },
                                           pagesAnswers: { _ in true })
     }
@@ -1323,6 +1323,8 @@ final class Menus: SelectionReading, TextCaretReading {
     let pages: SlowPages
     var isFront = true
     var leavesAtTheNextRead = false
+    /// A table cell is selected, and not its text: Edit > Copy is on, Insert > Line Break is off.
+    var aCellIsSelected = false
     /// All items are off for so many reads more: Pages is in front, and its window is not key again yet.
     var offForReads = 0
     /// Text is selected, and the menus still show the caret of before for so many reads.
@@ -1341,7 +1343,7 @@ final class Menus: SelectionReading, TextCaretReading {
     nonisolated func hasTextFocus(pid: pid_t) -> Bool? {
         MainActor.assumeIsolated {
             pages.state == .blocked ? nil : isFront && offForReads == 0 && !pages.objectSelected && !pages.nothingSelected
-                && !pages.menusShowTheOldObject
+                && !pages.menusShowTheOldObject && !aCellIsSelected
         }
     }
 }
@@ -3942,5 +3944,114 @@ private func randomDocument(_ seed: UInt64) async throws {
         let hasACaret = !f.pages.objectSelected && f.pages.selected.isEmpty
         expected = !isIn && hasACaret ? f.seen.replacingOccurrences(of: "|", with: "[y]|") : nil
         log += " user \(f.line)"
+    }
+}
+
+/// #610: in a table cell a double-click on an equation selects only the U+200B after it, and Pages draws the highlight
+/// over the picture too. Cmd+E opens the equation, and the close goes over it.
+@Suite(.noVisibleWindows) struct InvisibleSelectionTests {}
+
+extension InvisibleSelectionTests {
+
+/// In a line, `<>` is the double-click. Also with the mark of a stop after the equation.
+@MainActor
+@Test(arguments: [("ab", ".", ""), ("ab", ".", "cd"), ("", ".", ""), ("ab\n", ".", "\ncd"), ("ab", ".~", "cd"), ("ab", "..~", "cd")],
+      [false, true])
+func aDoubleClickInACellOpensTheEquation(_ cell: (before: String, invisible: String, after: String), remove: Bool) async throws {
+    let f = try await Fixture.editing(.selection, before: cell.before, after: cell.after)
+    defer { f.pasteboard.releaseGlobally() }
+    let i = cell.before.count + 1
+    f.pages.items.insert(contentsOf: cell.invisible.map { $0 == "." ? .zeroWidthSpace : .nonJoiner }, at: i)
+    for first in i..<i + cell.invisible.count where f.pages.items[first] == .zeroWidthSpace {
+        f.pages.selected = first..<i + cell.invisible.count
+        let host = try #require(try await f.open(), "\(f.line)")
+        #expect(host.original == Equation(root: Slot(text: "x")))
+        #expect(f.pages.selected == i - 1..<i + cell.invisible.count)
+        #expect(f.clipboard == "OLD")
+        f.host = host
+    }
+    f.setUp(f.host)
+    #expect(try await f.close(remove ? nil : "y") == nil)
+    #expect(f.line == cell.before + (remove ? "|" : "[y].|") + cell.after)
+}
+
+/// No equation directly before it: the selection is as it was, and Cmd+E opens an empty editor.
+@MainActor
+@Test(arguments: ["ab<.>cd", "<.>cd", "ab\n<.>", "<.~>", "ab<.~>c", "[x].b<.>c", "[x]b.<.>", "[x]\n<.>", "<.>[x]."])
+func anInvisibleSelectionOfTheUserStays(_ line: String) async throws {
+    let f = try Fixture.showing(line)
+    defer { f.pasteboard.releaseGlobally() }
+    #expect(try await f.open() == nil)
+    #expect(f.line == line)
+    #expect(f.clipboard == "OLD")
+    #expect(!f.pages.sent.contains { $0 == .backspace || $0 == .paste })
+}
+
+/// The user clicks, or Pages throws keys away, during the look: never an equation that is not selected, no letter goes.
+@MainActor
+@Test(.manyCommits, arguments: [false, true])
+func aStopOfThatLookLosesNoLetter(_ click: Bool) async throws {
+    for n in 1...8 {
+        let f = try Fixture.showing("ab[x]<.>cd")
+        defer { f.pasteboard.releaseGlobally() }
+        let first = f.pages.sent.count
+        if click {
+            var keys = 0
+            f.pages.onHandled = { [unowned f] _ in keys += 1; if keys == n { f.pages.click(2) } }
+        } else {
+            f.pages.thrownAway = first + n..<first + n + 1
+        }
+        let host = try? await f.open(copyTimeout: 0.03)
+        f.pages.onHandled = nil
+        f.pages.thrownAway = 0..<0
+        let place = f.line
+        f.host = host ?? PagesHost(app: .current)
+        f.setUp(f.host)
+        for _ in 0..<3 where try await f.close("y") != nil {}
+        #expect(f.pages.text == "abcd", "key \(n): \(place) -> \(f.line)")
+        #expect(f.pages.pictures.contains("y"), "key \(n): \(place) -> \(f.line)")
+    }
+}
+
+/// Any other Cmd+E sends one Cmd+C and nothing else, as before.
+@MainActor
+@Test(arguments: ["ab<[x].>cd", "ab<[x]>.cd", "a<b>cd"])
+func anotherCmdEIsAsFastAsBefore(_ line: String) async throws {
+    let f = try Fixture.showing(line)
+    defer { f.pasteboard.releaseGlobally() }
+    _ = try await f.open()
+    #expect(f.pages.sent == [.copy])
+}
+
+/// A selected cell, and not its text: Pages has no insertion point. No key, which would go to another cell.
+@MainActor
+@Test func aSelectedCellGetsNoKeys() async throws {
+    let f = try Fixture.showing("ab[x]<.>")
+    defer { f.pasteboard.releaseGlobally() }
+    f.menus.aCellIsSelected = true
+    #expect(try await f.open() == nil)
+    #expect(f.pages.sent == [.copy])
+}
+}
+
+extension Fixture {
+    /// The document of a `line`, with what is selected.
+    fileprivate static func showing(_ line: String) throws -> Fixture {
+        let f = Fixture("")
+        var start = 0, end = 0, name: String?
+        for c in line {
+            switch c {
+            case "[": name = ""
+            case "]":
+                f.pages.put(name!, try pdf(name!), at: f.pages.items.count, zeroWidthSpace: false)
+                name = nil
+            case _ where name != nil: name!.append(c)
+            case "<": start = f.pages.items.count
+            case ">": end = f.pages.items.count
+            default: f.pages.items.append(c == "." ? .zeroWidthSpace : c == "~" ? .nonJoiner : .text(c))
+            }
+        }
+        f.pages.selected = start..<end
+        return f
     }
 }
