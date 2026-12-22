@@ -193,13 +193,17 @@ Style > Define, Size > Define and Format > Define Spacing open beside the editor
 its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
+A size or a spacing can have the decimal sign of your region or a point (10,5 or 10.5). With a value that
+a dialog cannot take, OK keeps the dialog open, marks the field and says what the field takes: a size
+from 1 to 1000 pt or %, a spacing from 0 to 10000 %.
+
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
 or saves the current ones as the preferences for new equations. Load from File… and Save to File…
 read and write the styles, sizes and spacing as a `.mtrprefs` file (this app's format, not MathType's
 .eqp); a loaded file is also kept for new equations.
 
 Preferences > Functions Recognized… lists the names the Math style sets upright (sin, cos, log…):
-Add a name (1 to 15 letters) or Remove one; Reset gives the factory list. Copy as LaTeX writes a
+Add a name (1 to 15 Latin letters) or Remove one; Reset gives the factory list. Copy as LaTeX writes a
 name TeX does not know as `\mathrm{...}`. Preferences > Cut and Copy Preferences… chooses what
 Cut and Copy put on the clipboard: the equation picture (default), or LaTeX or MathML text, with
 an optional translator-name comment and the equation data in a comment, so Paste in the editor gets
@@ -235,7 +239,7 @@ first line, the middle, or the last line of the pile or matrix on the baseline; 
 current one.
 
 Format > Line Spacing… sets the spacing of the pile line with the insertion point (from the line
-above; in, cm, pt, pi or % of Full; Default Settings is 150%). It is on only when the insertion
+above; in, cm, pt, pi or % of Full, also typed after the number, as in 18 pt; Default Settings is 150%). It is on only when the insertion
 point is in a pile line (start one with Return). Format > Fence Alignment… sets how the
 selected fence (or the one around the insertion point) lines up: centered on the math axis (the
 default), fitted to its contents, or fitted and then centered; it also sets the default for new

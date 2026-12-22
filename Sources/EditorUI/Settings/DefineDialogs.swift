@@ -43,14 +43,21 @@ public class DefineDialog: NSObject {
 
     static let checkboxRow: CGFloat = 26
     static let newEquationsTitle = "Use for new equations"
+    static let messageRow: CGFloat = 20
+
+    /// Says why OK or Apply did not take a value (#505); in dialogs with a text field.
+    public let messageLabel = NSTextField(labelWithString: "")
+    private var mark: FieldMark!
 
     /// `defines`: a Define dialog (a panel with "Use for new equations"), else an Other dialog (a sheet).
+    /// `hasFields`: room for `messageLabel`.
     init(title: String, settings: EditorSettings, contentHeight: CGFloat, width: CGFloat = minimumWidth,
-         defines: Bool = false) {
+         defines: Bool = false, hasFields: Bool = false) {
         let width = max(width, Self.minimumWidth)
         self.settings = settings
         presentsAsSheet = !defines
-        let height = contentHeight + Self.buttonBar + 16 + (defines ? Self.checkboxRow : 0)
+        let bar = Self.buttonBar + (hasFields ? Self.messageRow : 0)
+        let height = contentHeight + bar + 16 + (defines ? Self.checkboxRow : 0)
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                         styleMask: [.titled], backing: .buffered, defer: false)
         panel.title = title
@@ -58,6 +65,15 @@ public class DefineDialog: NSObject {
         panel.appearance = NSAppearance(named: .aqua)
         super.init()
         let content = panel.contentView!
+        mark = FieldMark { [weak self] in self?.messageLabel.stringValue = $0 ?? "" }
+        if hasFields {
+            messageLabel.font = .systemFont(ofSize: 11)
+            messageLabel.textColor = .systemRed
+            messageLabel.lineBreakMode = .byTruncatingTail
+            messageLabel.frame = NSRect(x: 18, y: Self.buttonBar, width: width - 36, height: 16)
+            messageLabel.setAccessibilityIdentifier("dialog.message")
+            content.addSubview(messageLabel)
+        }
         factoryButton = button("Factory Settings", #selector(factoryPressed(_:)), x: 16, width: 130)
         let right = width - 16
         okButton = button("OK", #selector(okPressed(_:)), x: right - 80, width: 80)
@@ -69,7 +85,7 @@ public class DefineDialog: NSObject {
         if defines {
             let box = NSButton(checkboxWithTitle: Self.newEquationsTitle, target: nil, action: nil)
             box.state = .on
-            box.frame = NSRect(x: 18, y: Self.buttonBar + 2, width: 220, height: 18)
+            box.frame = NSRect(x: 18, y: bar + 2, width: 220, height: 18)
             box.setAccessibilityIdentifier("define.useForNewEquations")
             content.addSubview(box)
             forNewEquationsBox = box
@@ -116,18 +132,6 @@ public class DefineDialog: NSObject {
         return f
     }
 
-    static func format(_ v: Double) -> String {
-        v == v.rounded() ? String(Int(v)) : String(format: "%g", v)
-    }
-
-    static func number(_ field: NSTextField) -> Double? {
-        let t = field.stringValue.trimmingCharacters(in: .whitespaces)
-            .replacingOccurrences(of: "%", with: "").replacingOccurrences(of: "pt", with: "")
-            .trimmingCharacters(in: .whitespaces)
-        guard let v = Double(t), v.isFinite, v >= 0 else { return nil }
-        return v
-    }
-
     // MARK: Subclass hooks
 
     /// Shows the settings values in the fields.
@@ -136,34 +140,36 @@ public class DefineDialog: NSObject {
     func fillFactory() {}
     /// Writes the fields to the settings.
     public func apply() {}
-    /// The field whose value OK or Apply cannot take, if any (nil: all good).
-    func invalidField() -> NSTextField? { nil }
+    /// The first field whose value OK or Apply cannot take (nil: all good).
+    func problem() -> FieldProblem? { nil }
 
     // MARK: Buttons
 
-    @objc func factoryPressed(_ sender: Any?) { fillFactory() }
+    @objc func factoryPressed(_ sender: Any?) {
+        mark.clear()
+        fillFactory()
+    }
     /// After OK or Apply took the values (#322: the change is counted, not its values).
     public var onApplied: (() -> Void)?
 
     @objc func applyPressed(_ sender: Any?) {
-        if accepted() {
+        if accepted(problem()) {
             apply()
             onApplied?()
         }
     }
     @objc func okPressed(_ sender: Any?) {
-        guard accepted() else { return }
+        guard accepted(problem()) else { return }
         apply()
         onApplied?()
         close()
     }
 
-    /// A bad value: beep, and the dialog stays open with that field selected (#93).
-    private func accepted() -> Bool {
-        guard let field = invalidField() else { return true }
-        NSSound.beep()
-        panel.makeFirstResponder(field)
-        field.selectText(nil)
+    /// A bad value: beep, and the dialog stays open with that field marked and selected (#93, #505).
+    func accepted(_ problem: FieldProblem?) -> Bool {
+        mark.clear()
+        guard let p = problem else { return true }
+        mark.show(p)
         return false
     }
     @objc func cancelPressed(_ sender: Any?) { close() }
@@ -177,6 +183,7 @@ public class DefineDialog: NSObject {
     /// `toolbarHeight`: the height of the editor's top part (title bar and toolbar) that the
     /// panel keeps clear when it must cover some of the editor (#451).
     public func show(on window: NSWindow?, toolbarHeight: CGFloat = 0) {
+        mark.clear()
         fill()
         if let window, presentsAsSheet {
             Presentation.presenter.beginSheet(panel, on: window)
@@ -257,7 +264,7 @@ public final class DefineSizesDialog: DefineDialog {
 
     public init(settings: EditorSettings = .shared) {
         super.init(title: "Define Sizes", settings: settings, contentHeight: CGFloat(Self.rows.count) * Self.rowHeight,
-                   width: 380, defines: true)
+                   width: 380, defines: true, hasFields: true)
         for (i, (role, name, unit)) in Self.rows.enumerated() {
             let y = top - CGFloat(i + 1) * Self.rowHeight
             _ = label(name, frame: NSRect(x: 20, y: y + 3, width: 200, height: 18))
@@ -276,21 +283,29 @@ public final class DefineSizesDialog: DefineDialog {
 
     func show(_ t: SizeTable) {
         for (role, f) in fields {
-            f.stringValue = Self.format(role == .full ? t.fullPoints : (t.percent[role] ?? 100))
+            f.stringValue = FieldValue.text(role == .full ? t.fullPoints : (t.percent[role] ?? 100))
         }
-        incrementField.stringValue = Self.format(t.increment)
+        incrementField.stringValue = FieldValue.text(t.increment)
     }
 
     override func fill() { show(settings.sizes) }
     override func fillFactory() { show(EditorSettings.factorySizes) }
 
+    private var values: [(rule: NumberRule, field: NSTextField, role: SizeRole?)] {
+        Self.rows.compactMap { role, name, unit in
+            let range = role == .full ? SizeDefinition.fullRange : role == nil ? SizeDefinition.incrementRange : SizeDefinition.percentRange
+            return (role.map { fields[$0] } ?? incrementField).map { (NumberRule(name: name, range: range, unit: unit), $0, role) }
+        }
+    }
+
+    override func problem() -> FieldProblem? { values.lazy.compactMap { $0.rule.problem($0.field) }.first }
+
     public override func apply() {
         var t = settings.sizes
-        for (role, f) in fields {
-            guard let v = Self.number(f), v > 0 else { continue }
-            if role == .full { t.fullPoints = v } else { t.percent[role] = v }
+        for (rule, field, role) in values {
+            guard let v = rule.value(field) else { continue }
+            if let role { if role == .full { t.fullPoints = v } else { t.percent[role] = v } } else { t.increment = v }
         }
-        if let v = Self.number(incrementField), v > 0 { t.increment = v }
         settings.setSizes(t, forNewEquations: forNewEquations)
     }
 }
@@ -307,7 +322,7 @@ public final class DefineSpacingDialog: DefineDialog {
     public init(settings: EditorSettings = .shared) {
         let rows = SpacingDimension.allCases.count
         super.init(title: "Define Spacing", settings: settings,
-                   contentHeight: CGFloat(Self.visibleRows) * Self.spacingRow + 4, width: 400, defines: true)
+                   contentHeight: CGFloat(Self.visibleRows) * Self.spacingRow + 4, width: 400, defines: true, hasFields: true)
         // A scrolling list of rows: label, value, unit.
         let docHeight = CGFloat(rows) * Self.spacingRow
         let doc = FlippedView(frame: NSRect(x: 0, y: 0, width: 350, height: docHeight))
@@ -343,15 +358,23 @@ public final class DefineSpacingDialog: DefineDialog {
     }
 
     func show(_ values: [SpacingDimension: Double]) {
-        for (dim, f) in fields { f.stringValue = Self.format(values[dim] ?? dim.factoryValue) }
+        for (dim, f) in fields { f.stringValue = FieldValue.text(values[dim] ?? dim.factoryValue) }
     }
 
     override func fill() { show(settings.spacing) }
     override func fillFactory() { show(EditorSettings.factorySpacing) }
 
+    private static func rule(_ dim: SpacingDimension) -> NumberRule {
+        NumberRule(name: dim.label, range: Equation.spacingRange, unit: "%")
+    }
+
+    override func problem() -> FieldProblem? {
+        SpacingDimension.allCases.lazy.compactMap { dim in self.fields[dim].flatMap { Self.rule(dim).problem($0) } }.first
+    }
+
     public override func apply() {
         var v = settings.spacing
-        for (dim, f) in fields { if let n = Self.number(f) { v[dim] = n } }
+        for (dim, f) in fields { if let n = Self.rule(dim).value(f) { v[dim] = n } }
         settings.setSpacing(v, forNewEquations: forNewEquations)
     }
 }
@@ -640,24 +663,20 @@ public final class OtherSizeDialog: DefineDialog {
     public var onChoose: ((Double) -> Void)?
 
     public init(settings: EditorSettings = .shared, initial: Double = 12) {
-        super.init(title: "Other Size", settings: settings, contentHeight: Self.rowHeight, width: 360)
+        super.init(title: "Other Size", settings: settings, contentHeight: Self.rowHeight, width: 360, hasFields: true)
         factoryButton.isHidden = true
         applyButton.isHidden = true
         _ = label("Size:", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 50, height: 18))
         field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherSize")
         _ = label("pt", frame: NSRect(x: 146, y: top - Self.rowHeight + 3, width: 30, height: 18))
-        field.stringValue = Self.format(initial)
+        field.stringValue = FieldValue.text(initial)
     }
 
-    override func invalidField() -> NSTextField? {
-        guard let v = Self.number(field), v > 0 else { return field }
-        return nil
-    }
+    private let rule = NumberRule(name: "Size", range: SizeDefinition.fullRange, unit: "pt")
 
-    public override func apply() {
-        guard let v = Self.number(field), v > 0 else { NSSound.beep(); return }
-        onChoose?(v)
-    }
+    override func problem() -> FieldProblem? { rule.problem(field) }
+
+    public override func apply() { if let v = rule.value(field) { onChoose?(v) } }
 }
 
 // MARK: Other Zoom
@@ -670,23 +689,19 @@ public final class OtherZoomDialog: DefineDialog {
     public var onChoose: ((CGFloat) -> Void)?
 
     public init(settings: EditorSettings = .shared, initial: CGFloat = EditorSettings.defaultZoom) {
-        super.init(title: "Other Zoom", settings: settings, contentHeight: Self.rowHeight, width: 360)
+        super.init(title: "Other Zoom", settings: settings, contentHeight: Self.rowHeight, width: 360, hasFields: true)
         factoryButton.isHidden = true
         applyButton.isHidden = true
         _ = label("Zoom:", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 50, height: 18))
         field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherZoom")
         _ = label("%", frame: NSRect(x: 146, y: top - Self.rowHeight + 3, width: 30, height: 18))
-        field.stringValue = Self.format((initial * 100).rounded())
+        field.stringValue = FieldValue.text((initial * 100).rounded())
     }
 
-    override func invalidField() -> NSTextField? {
-        guard let v = Self.number(field), EditorSettings.zoomRange.contains(CGFloat(v) / 100) else { return field }
-        return nil
-    }
+    private let rule = NumberRule(name: "Zoom", range: Double(EditorSettings.zoomRange.lowerBound) * 100...Double(EditorSettings.zoomRange.upperBound) * 100,
+                                  unit: "%")
 
-    public override func apply() {
-        let range = EditorSettings.zoomRange
-        guard let v = Self.number(field), range.contains(CGFloat(v) / 100) else { NSSound.beep(); return }
-        onChoose?(CGFloat(v) / 100)
-    }
+    override func problem() -> FieldProblem? { rule.problem(field) }
+
+    public override func apply() { if let v = rule.value(field) { onChoose?(CGFloat(v) / 100) } }
 }
