@@ -227,7 +227,7 @@ pasted text with TeX markup is read as TeX too (see Cut, Copy and Paste).
 A close (Cmd+W), an Update (Cmd+S), a copy, Select All, and a command from the toolbar or a menu that changes the
 equation put the open TeX entry in first. If the TeX is not complete, or has a command that the app does not know,
 the editor stays open, the command does nothing, and the status bar says what to
-do. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry. Cmd+Z takes the TeX
+do. A click in the equation does the same, and then the insertion point goes to the place that you clicked. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry. Cmd+Z takes the TeX
 entry away, and Cmd+Y brings it back.
 
 The app reads all that its own Copy as LaTeX writes. It does not know all of TeX: a command that is not in this
@@ -476,7 +476,7 @@ Help (in the editor's menu bar and in the menu-bar icon's menu, also with the ed
 | Item | What it does |
 |---|---|
 | MathType Revival Help | Shows this guide in a window. It ships inside the app and works offline; "This guide online" at the top opens the web page. |
-| Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. If it cannot save the report either, for example with a full disk, the form stays with your text and says so. |
+| Report a Bug… | Opens a form: say what happened, and add your email if you want a reply (it is not made public). The form shows the diagnostics that go with the report, and you can change them. Nothing is sent until you press Send. Then the app says "Thank you. Report #N was sent." Without a connection it keeps the report and says "Your report will be sent when you are online."; it sends it at the next launch or within 30 minutes. If it cannot save the report either, for example with a full disk, the form stays with your text and says so; also when the report is not accepted. |
 | Copy Diagnostics… | Shows the diagnostics text, which you can change, and copies it. It has the versions, the signature, Accessibility, the Cmd+E state, the last error reference, the fast insert state, the crash and hang reports that macOS gave the app (time, version and numbers), the last 20 flows and the last 10 errors (with their MTR-### references) from the diagnostics file in `~/Library/Logs/MathType Revival/`, and the app's last 400 log lines. It has no equation, document, clipboard or settings content; the home folder shows as `~` and the user and host names are taken out. |
 | Version 0.2.1 | Only in the menu-bar icon's menu: the version that runs. Click it to copy the text. A build that is not a release also shows its commit, for example `Version 0.2.1 (dev 72f6a48)`. About shows the same text. |
 
