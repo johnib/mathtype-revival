@@ -152,6 +152,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   too wide.
 - The status bar shows the size of what is in a selected template: 24 for a fraction with a size of 24. It showed the
   size around it.
+- With a template selected, the Style in the status bar and the check marks in the Style and Size menus show what is in
+  it. The style was always Math, and the menus had no check mark.
 - An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
   subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
