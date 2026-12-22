@@ -567,7 +567,9 @@ public final class PagesHost: EquationHost {
         try sendToPages(.paste, isTheMark: true)
         var copied: Copied?
         if oldZeroWidthSpaceMayFollow {
-            // The character after the mark too, or, at the end of the text, the one before it.
+            // The character after the mark too, or, at the end of the text, the one before it. One case is wrong and
+            // does no harm to the text: the old equation had no U+200B, stood at the end of the text and directly
+            // after another equation. Then the third U+200B is that of the other one, and it goes.
             copied = try await select((.right, 1), (.shiftLeft, 3))
             if let text = copied?.scalars, text != Self.mark, text != Self.markAndItsNext {
                 // A character of the user is selected with it.
@@ -643,8 +645,9 @@ public final class PagesHost: EquationHost {
     private func lookForTheMarkOfAStop() async throws -> Bool {
         guard markMayBeThere, try look() == .selection else { return false }
         let copied = try await copySelection(clicked: onlyAnObjectIsSelected()).value()
-        guard copied.scalars == Self.mark || copied.scalars == Self.markAndItsNext else {
-            if target == .lastInsert, copied.scalars.starts(with: Self.mark), copied.text.count == 3 {
+        // Three U+200B after a paste can also be that of the equation and a mark: a double-click in a cell.
+        guard copied.scalars == Self.mark || (copied.scalars == Self.markAndItsNext && !mustFindTheEquation) else {
+            if target == .lastInsert, copied.scalars.starts(with: Self.mark), copied.text.count == 3, !copied.isInvisible {
                 // The look after the delete of a clicked picture: the app's own Right went over that character.
                 try sendToPages(.right)
                 try sendToPages(.left)

@@ -97,6 +97,8 @@ exactly them also next to a word of another direction (#625).
   and the old one goes too when it is directly before it. There is no search: the equation goes where the
   caret is.
 - So a mark can stay in the text in rare cases. Nobody sees it, and it counts as nothing in a selection.
+- Two U+200B can also be there from before. When Pages loses the Cmd+V of the mark directly after them, the
+  equation goes over those two: no character of the user.
 - A paste over a selection has no mark: the selection is in the paragraph.
 
 ## The rule for the keys

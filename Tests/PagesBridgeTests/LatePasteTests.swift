@@ -3268,7 +3268,11 @@ private func theNextCloseWithNoClick(_ s: Situation, keysAreLost: Bool) async th
         f.pages.thrownAway = 0..<0
         f.pagesIsBack()
         await f.pagesAsked(1)
-        do { try await f.host.commit(pdf("z")) } catch { Issue.record("key \(n): \(error) \(f.pages.items) after \(stopped)") }
+        var error = try await f.close("z")
+        // Pages lost the paste over the mark and the old U+200B: the same three as after an equation. One message.
+        let isThree = stopped == "ab<.~.>cd" && error == .equationNotFound
+        if isThree { error = try await f.close("z") }
+        #expect(error == nil, "key \(n): \(f.line) after \(stopped)")
         if s.target == .selection, !s.zeroWidthSpace {
             // The look at what follows a picture with no U+200B can move the caret away from it: it stays then.
             #expect(f.pages.text == "abcd" && f.pages.pictures.contains("z"), "key \(n)")
@@ -3277,11 +3281,29 @@ private func theNextCloseWithNoClick(_ s: Situation, keysAreLost: Bool) async th
             // Not each key of the look after a delete came: the caret can be after the character that follows.
             let isOver = s.target == .object && ["ab.~c|d", "ab.~<c>d", "ab.<~c>d"].contains(stopped)
             #expect(f.seen == (isOver ? "abc[z]|d" : "ab[z]|cd"), "key \(n): \(f.line) after \(stopped)")
-            #expect(!f.line.contains("~") || isOver || stopped.contains("~.") || stopped.contains("~<"), "key \(n): \(f.line) after \(stopped)")
+            #expect(!f.line.contains("~") || isOver || isThree || stopped.contains("~.") || stopped.contains("~<"), "key \(n): \(f.line) after \(stopped)")
         }
         #expect(f.clipboard == "OLD", "key \(n)")
         if keys < n { break } // the commit has fewer keys
     }
+}
+
+/// Two stops, then a double-click on the equation in a cell: it selects the U+200B of the equation and the mark of the
+/// first stop. That is not "the mark is still selected, so the equation is not in".
+@MainActor
+@Test(.manyCommits, arguments: 5...12)
+func aDoubleClickAfterTwoStopsAddsNoEquation(_ n: Int) async throws {
+    let f = try await Fixture.stoppedAtTheMark("", "")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.click(0)
+    f.pagesLosesTheFront(afterKeys: n)
+    _ = try await f.close("x")
+    f.pagesIsBack()
+    guard let i = f.pages.items.firstIndex(of: .picture("x")) else { return } // the stop was before the paste
+    f.pages.drag(i + 1..<f.pages.items.count)
+    let place = f.line
+    #expect(try await f.close("y") == .equationNotFound, "\(place) -> \(f.line)")
+    #expect(f.pages.pictures == ["x"], "\(place) -> \(f.line)")
 }
 
 /// In a list item, macOS puts the label into the rich text of each copy: a tab, the marker, a tab. Only a real
