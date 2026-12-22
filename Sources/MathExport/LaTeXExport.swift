@@ -84,16 +84,19 @@ public enum LaTeXWriter {
                 let style = resolved[i].style
                 if let space = spaces[c.scalar] {
                     // MathType spaces are Text style; write them as math spaces (#90).
-                    out.append(embellished(space, c.embellishments))
+                    let marked = embellished(space, c.embellishments)
+                    out.append(pages || c.embellishments.isEmpty ? marked : colored(marked, own(c.color)))
                     i += 1
                 } else if style == .function {
                     // A run of function letters: up to the end of a known name, else to the
                     // last Function-style letter.
                     var run: [Char] = []
-                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function, d.color == c.color {
+                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function,
+                          spaces[d.scalar] == nil, d.color == c.color {
                         run.append(d)
                         i += 1
-                        if resolved[i - 1].endsFunction { break }
+                        // A prime goes after the group.
+                        if resolved[i - 1].endsFunction || d.embellishments.last?.placement == .after { break }
                     }
                     let fn = functionName(run)
                     // \mathop keeps the function spacing around the colored group.
@@ -143,9 +146,16 @@ public enum LaTeXWriter {
             after = last.embellishments
             run[run.count - 1].embellishments = []
         }
+        if run.count == 1, !run[0].embellishments.isEmpty { // as for \mathbf: \vec{\mathrm{v}}
+            after = run[0].embellishments + after
+            run[0].embellishments = []
+        }
         let name = String(String.UnicodeScalarView(run.map(\.scalar)))
         let marked = run.contains { !$0.embellishments.isEmpty }
-        let inside = run.map { embellished(escapeText(String(Character($0.scalar))), $0.embellishments) }.joined()
+        // \mathrm drops a space.
+        let inside = run.map {
+            embellished($0.scalar == " " ? "\\ " : escapeText(String(Character($0.scalar))), $0.embellishments)
+        }.joined()
         return embellished(!marked && AutoStyle.functionNames.contains(name) ? "\\" + name : "\\mathrm{\(inside)}", after)
     }
 
@@ -154,7 +164,7 @@ public enum LaTeXWriter {
     static func isMathbf(_ s: Unicode.Scalar) -> Bool {
         if s.isASCII { return s.properties.isAlphabetic || s.properties.numericType != nil || s == " " }
         if (0x391...0x3A9).contains(s.value) { return true }
-        return !token(for: s).hasPrefix("\\") && s.properties.isAlphabetic && greek[s] == nil
+        return !token(for: s).hasPrefix("\\") && s.properties.isAlphabetic
     }
 
     /// The color of the colored template group being written, for its slots (#443).
@@ -196,7 +206,7 @@ public enum LaTeXWriter {
         let cells = t.slots.indices.map { i in splitCell(t.slots[i], align[i % columns]).joined(separator: "&") }
         let rows = stride(from: 0, to: cells.count, by: columns).map { cells[$0..<min($0 + columns, cells.count)].joined(separator: "&") }
         let body = rows.indices.map { r in
-            r == 0 ? rows[r] : "\\\\" + (t.rowLine(r - 1) != .none ? "\\hline " + rows[r] : rowStart(rows[r]))
+            r == 0 ? rows[r] : "\\\\" + (t.rowLine(r - 1) != .none ? "\\hline " : "") + rowStart(rows[r])
         }.joined()
         let position = t.verticalAlignment == .top ? "[t]" : t.verticalAlignment == .bottom ? "[b]" : ""
         return "\\begin{array}\(position){\(spec)}" + body + "\\end{array}"
@@ -208,10 +218,10 @@ public enum LaTeXWriter {
     }
 
     /// A row after `\\` (or `\begin{aligned}`), which reads a `[` after it as an optional argument and
-    /// takes a `*`: `{}` before them (#503).
+    /// takes a `*`: `{}` before them (#503). An empty row at the end would not count as one (#514).
     static func rowStart(_ row: String) -> String {
         let first = row.unicodeScalars.first { $0 != " " }
-        return first == "[" || first == "*" ? "{}" + row : row
+        return first == nil || first == "[" || first == "*" ? "{}" + row : row
     }
 
     /// An optional argument ends at the first `]`: braces around one that has a `]` (#503).
@@ -388,15 +398,11 @@ struct TokenString {
             a.removeSubrange((open - 1)...)
         }
         if token.hasPrefix("_") {
-            // _{i}^{2}: the ^ is not directly after a '.
+            // _{i}^{2}: the ^ is not directly after a '. Only a subscript with a superscript ends in a group
+            // after ^.
             let t = Array(token.unicodeScalars)
-            var depth = 0
-            let end = t.indices.dropFirst().first { i in
-                if t[i - 1] == "\\" { return false }
-                depth += t[i] == "{" ? 1 : t[i] == "}" ? -1 : 0
-                return depth == 0
-            }
-            return sub || sup && end.map { $0 + 1 < t.count && t[$0 + 1] == "^" } == true
+            let last = Self.groupStart(t) ?? 0
+            return sub || sup && last > 0 && t[last - 1] == "^"
         }
         return sup && !afterPrime
     }

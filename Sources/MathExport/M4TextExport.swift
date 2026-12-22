@@ -63,6 +63,18 @@ extension LaTeXWriter {
         }
     }
 
+    /// Two arrows with no command of their own: a long arrow over a short one (or the other way), the short
+    /// one at script size (#158).
+    static func arrowPair(_ a: ArrowKind) -> String {
+        switch a {
+        case .largeOverSmall: "\\mathrel{\\substack{\\rightarrow\\\\\\scriptscriptstyle\\leftarrow}}"
+        case .smallOverLarge: "\\mathrel{\\substack{\\scriptscriptstyle\\rightarrow\\\\\\leftarrow}}"
+        case .largeOverSmallHarpoon: "\\mathrel{\\substack{\\rightharpoonup\\\\\\scriptscriptstyle\\leftharpoondown}}"
+        case .smallOverLargeHarpoon: "\\mathrel{\\substack{\\scriptscriptstyle\\rightharpoonup\\\\\\leftharpoondown}}"
+        default: "\\rightleftarrows"
+        }
+    }
+
     static func m4Mapping(_ kind: TemplateKind) -> TemplateMapping? {
         switch kind {
         case .fence(let o, let c):
@@ -127,14 +139,7 @@ extension LaTeXWriter {
                 case .both: return { "\(x)[\(optional($0[1]))]{\($0[0])}" }
                 }
             }
-            // A long arrow over a short one (or the other way): the short one at script size (#158).
-            let arrows: String = switch a {
-            case .largeOverSmall: "\\mathrel{\\substack{\\rightarrow\\\\\\scriptscriptstyle\\leftarrow}}"
-            case .smallOverLarge: "\\mathrel{\\substack{\\scriptscriptstyle\\rightarrow\\\\\\leftarrow}}"
-            case .largeOverSmallHarpoon: "\\mathrel{\\substack{\\rightharpoonup\\\\\\scriptscriptstyle\\leftharpoondown}}"
-            case .smallOverLargeHarpoon: "\\mathrel{\\substack{\\scriptscriptstyle\\rightharpoonup\\\\\\leftharpoondown}}"
-            default: "\\rightleftarrows"
-            }
+            let arrows = arrowPair(a)
             switch labels {
             case .upper: return { "\\overset{\($0[0])}{\(arrows)}" }
             case .lower: return { "\\underset{\($0[0])}{\(arrows)}" }

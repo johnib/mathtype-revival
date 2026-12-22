@@ -39,8 +39,8 @@ func helpPrintsTheUsageAndSucceeds(_ flag: String) throws {
 
 @Test(arguments: ["render", "dump", "latex", "mathml"])
 func commandHelpPrintsThatCommandsUsage(_ command: String) throws {
-    for flag in ["-h", "--help"] {
-        let r = try mtr(command, flag)
+    for arguments in [[command, "-h"], [command, "--help"], ["help", command]] {
+        let r = try mtr(arguments[0], arguments[1])
         #expect(r.status == 0)
         #expect(r.out.hasPrefix("usage: mtr \(command) "))
         #expect(r.err.isEmpty)

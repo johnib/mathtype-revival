@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import MathCore
+import MathLayout
 
 /// Base for the Define Styles / Sizes / Spacing dialogs: a panel with rows and
 /// the buttons Factory Settings, Apply, Cancel, OK (docs/reference/mathtype6-mac-ui.md
@@ -329,7 +330,7 @@ public final class DefineSpacingDialog: DefineDialog {
         for (i, dim) in SpacingDimension.allCases.enumerated() {
             let y = CGFloat(i) * Self.spacingRow
             // Rows with no layout meaning here say so (#157).
-            let l = NSTextField(labelWithString: EditorSettings.unusedDimensions.contains(dim) ? "\(dim.label) (not used)" : dim.label)
+            let l = NSTextField(labelWithString: Spacing.unusedDimensions.contains(dim) ? "\(dim.label) (not used)" : dim.label)
             l.font = .systemFont(ofSize: 12)
             l.frame = NSRect(x: 8, y: y + 2, width: 230, height: 18)
             let f = NSTextField(frame: NSRect(x: 244, y: y, width: 64, height: 21))
