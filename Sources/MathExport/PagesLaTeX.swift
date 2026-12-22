@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// LaTeX for Pages' Insert > Equation dialog (the native-equation fallback, #130). Pages

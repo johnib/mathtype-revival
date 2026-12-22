@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Writes the build identity and, for a release, the telemetry key into an Info.plist (#326).
 #
 # Usage: scripts/telemetry-plist.sh <Info.plist>

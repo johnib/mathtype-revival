@@ -3,9 +3,9 @@
 Thank you for helping. This file says how to build the app, how to test it, and how to send a
 change.
 
-Please read the [LICENSE](LICENSE) first. It is not a standard open source license: it has
-terms about who may use the code and about AI training. A contribution is made under the same
-license.
+Please read the [LICENSE](LICENSE) (MITNC-1.0) first. It is a source-available license, not an
+open source license: it has terms about who may use the code and about AI training. A contribution
+is made under the same license.
 
 ## Set up
 
@@ -87,6 +87,9 @@ The commands and exit codes: [docs/mtr.md](docs/mtr.md) (also `man mtr` after th
 Open an issue with the bug or feature form. For a bug, give the macOS version, the Pages version
 and the app version, and the steps. Do not paste the text of private documents.
 
+Issues are the only public channel: this project does not use GitHub Discussions. For a question,
+use the feature form.
+
 Security problems: do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Send a change
@@ -99,7 +102,9 @@ Security problems: do not open a public issue. See [SECURITY.md](SECURITY.md).
    the PR (see [docs/testing.md](docs/testing.md)).
 6. If you change what the user sees, update [docs/user-guide.md](docs/user-guide.md). Also add
    one line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
-7. Open a pull request and fill in the template. CI runs the build and the tests.
+7. A new source file needs the SPDX license line: run `scripts/spdx-headers.sh` after `git add`.
+   `LicenseRef-MITNC-1.0` stands for the full text of [LICENSE](LICENSE), with its added term.
+8. Open a pull request and fill in the template. CI runs the build and the tests.
 
 ### Commit messages
 

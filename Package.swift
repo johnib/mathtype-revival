@@ -1,4 +1,5 @@
 // swift-tools-version: 6.0
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import PackageDescription
 
 let package = Package(

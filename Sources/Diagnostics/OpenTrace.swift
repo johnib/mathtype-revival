@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 // The open's trace (#319): how the editor was opened, what it opened, why an open was refused.

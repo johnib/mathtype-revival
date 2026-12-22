@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import CoreText
 import Foundation
 import MathCore
@@ -186,10 +187,10 @@ public struct Spacing: Equatable, Sendable {
     public var matrixRowSpacing: Double = 150
     /// Gap between matrix columns (Define Spacing 3, Matrix column spacing 100%).
     public var matrixColumnSpacing: Double = 100
-    /// Least ink gap between pile lines and matrix rows (Define Spacing 20, MinGap 8%).
+    /// Least ink gap between pile lines and matrix rows (Define Spacing 20, 8%).
     public var minimumGap: Double = 8
     /// Gap between a character and its marks, and between a slot and its accent
-    /// (Define Spacing 24, EmbellGap 12.5%).
+    /// (Define Spacing 24, 12.5%).
     public var embellishmentGap: Double = 12.5
     /// A stretchy mark on a character (bar, arrow) is at least this % of the character's ink width.
     public var embellishmentStretch: Double = 75

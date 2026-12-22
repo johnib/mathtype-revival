@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Prints the release version: ReleaseVersion.version in Sources/MathCore/Version.swift, the one
 # place it is set (the app's Info.plist, mtr --version, the zip name and the cask all use it).
 set -euo pipefail

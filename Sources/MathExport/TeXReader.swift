@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// Reads a common subset of TeX into equation items (#249): TeX entry from the keyboard and

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 // Puts eq.pdf on pasteboard as RTFD text attachment, shifted down by 3pt (descent).
 let d = try! Data(contentsOf: URL(fileURLWithPath: "eq.pdf"))

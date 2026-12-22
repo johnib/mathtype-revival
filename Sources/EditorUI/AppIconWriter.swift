@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 
 /// Writes the app icon as an `.iconset` folder, for `iconutil -c icns` in `scripts/bundle.sh`.

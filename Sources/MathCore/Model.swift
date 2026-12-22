@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// One character in a slot.
 public struct Char: Equatable, Sendable {
     public var scalar: Unicode.Scalar

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// The small bar and the tabbed bar (docs/reference/mathtype6-mac-ui.md section 3).

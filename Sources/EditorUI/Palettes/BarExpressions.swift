@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// The equations that tabbed-bar cells insert (#44), built from the editor's

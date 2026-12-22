@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 
 /// Puts the editor's windows, sheets, palette popups and alerts on the screen.

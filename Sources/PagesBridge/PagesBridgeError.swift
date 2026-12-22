@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import ApplicationServices
 import Diagnostics
 import Foundation

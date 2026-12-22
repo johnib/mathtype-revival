@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 // Editor feature use (#322): which features are used, never what was typed. Picks are counted

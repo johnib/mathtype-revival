@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Release build -> build/MathTypeRevival.app (menu bar app), with the mtr CLI in
 # Contents/MacOS/mtr and its man page and completions in Contents/Resources (the cask links
 # them).

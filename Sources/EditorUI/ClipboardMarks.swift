@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 
 /// The marks of https://nspasteboard.org: types next to the content that tell a clipboard manager

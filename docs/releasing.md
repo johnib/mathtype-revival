@@ -56,7 +56,8 @@ tags can use this environment.
    workflow then checks that the designated requirement of the app contains the pinned
    certificate.
 4. It creates the GitHub release `v<x.y.z>`. The notes are the `CHANGELOG.md` section of the
-   version and the dSYM UUID lines. The assets are the zip, the dSYM zip and `SHA256SUMS`.
+   version, the license, the trademark notice of `NOTICE` and the dSYM UUID lines (`scripts/release-notes.sh`).
+   The assets are the zip, the dSYM zip and `SHA256SUMS`.
 5. It runs `scripts/cask.sh v<x.y.z> <zip>`, which writes `version` and `sha256` into
    `Casks/mathtype-revival.rb`. It pushes this cask to `johnib/homebrew-tap` (`main`) over SSH
    with the deploy key `TAP_DEPLOY_KEY`. The commit is "mathtype-revival <x.y.z>".
@@ -139,10 +140,14 @@ and builds one OTLP/HTTP JSON log record `mtr.release.downloads` for each asset 
 `checksums` / `other`, `mtr.release.download_count`). `mtr` ships inside the app zip, so the
 `app_zip` count is its count too. Without `--send` it only prints the records. With `--send` it
 posts them to `$OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs` (default Honeycomb) with
-`HONEYCOMB_INGEST_KEY`, and needs `MTR_TELEMETRY_DATASET`, which waits for the product name
-(#274) and the Honeycomb environment (#307). A weekly workflow, the semantic layer entries and
-the "Usage" board chart come with #307 and #329. `scripts/tests/release-stats-test.sh` checks it
-with a fixture and a stubbed `curl`.
+`HONEYCOMB_INGEST_KEY`, and needs `MTR_TELEMETRY_DATASET` (the dataset `mathtype-revival`, #307).
+The names are in [telemetry/semantic-layer.md](telemetry/semantic-layer.md), and
+`scripts/tests/release-stats-test.sh` compares them with the script (a fixture and a stubbed
+`curl`).
+
+No workflow runs it yet. The key is a secret of the environment `release`, and only `v*` tags can
+use that environment. A scheduled workflow runs on `main`, so it needs its own environment with
+its own ingest key (#330). The "Usage" board chart comes with #329.
 
 ## Read a crash or hang report (#325)
 

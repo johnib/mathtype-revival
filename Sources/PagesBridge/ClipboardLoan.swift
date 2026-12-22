@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import Diagnostics
 import EditorUI
@@ -21,6 +22,11 @@ import EditorUI
 /// Pages' answer has no mark, so a clipboard manager records it when it looks in that time, and
 /// Universal Clipboard brings it to other devices. The user's clipboard goes back over it as soon as
 /// the app has read it (`copyIsRead`), also between two looks of one commit (#479).
+///
+/// For a copy, Pages clears the pasteboard first and writes its types some ms later, all under one change
+/// count (seen on screen). The app can look at any moment of that. So what is kept as the user's is never
+/// an empty pasteboard in place of what is kept already, and never what Pages wrote for a Cmd+C of ours
+/// (#486).
 ///
 /// Pages has handled its keys when it answers a Cmd+C, or when it answers Accessibility for a
 /// moment (`quiet`) and no mouse button is down. While a button is down in the text, Pages answers
@@ -51,6 +57,9 @@ final class ClipboardLoan {
 
     private let pasteboard: NSPasteboard
     private var saved: PasteboardSnapshot?
+    /// What `saved` was before a new copy that came while a Cmd+C of ours was out, and the change count of
+    /// that copy. When it turns out to be Pages' copy, not whole yet, this counts again.
+    private var replaced: (saved: PasteboardSnapshot, count: Int)?
     /// The loan is over; only a late Cmd+C answer is waited for.
     private var restored = false
     /// At `ours`, the user's clipboard is on the pasteboard, not something of ours or of Pages.
@@ -65,6 +74,11 @@ final class ClipboardLoan {
     private var pages: Pages?
     private var pasteWaits = false
     private var copyWaits = false
+    /// A Cmd+C of ours went out since `borrow`, answered or not.
+    private var copyWasSent = false
+    /// The change count when our Cmd+C counted as handled, with something new on the pasteboard that was not
+    /// Pages' copy yet: under this count Pages may still write its types.
+    private var countOfTheCopy: Int?
 
     /// Waits for Pages after a `giveBack` that could not give back yet (tests await it).
     private(set) var waiting: Task<Void, Never>?
@@ -85,12 +99,12 @@ final class ClipboardLoan {
     func sent(_ key: KeySender.Key, to pages: @autoclosure () -> Pages) {
         if self.pages == nil || key == .paste { self.pages = pages() }
         if key == .paste { pasteWaits = true }
-        if key == .copy { copyWaits = true }
+        if key == .copy { (copyWaits, copyWasSent) = (true, true) }
     }
 
     /// Pages answered a Cmd+C: it handled the keys before it, and its copy is on the pasteboard.
     func pagesCopied() {
-        keysHandled()
+        keysHandled() // also takes back what was kept of this copy
         ours = pasteboard.changeCount
         written = nil
         isBack = false
@@ -106,12 +120,14 @@ final class ClipboardLoan {
 
     /// Pages has handled all keys, or cannot be asked.
     func keysHandled() {
+        dropWhatPagesWrote()
         if isLateAnswer {
             ours = pasteboard.changeCount
             written = nil
             restored = false
             isBack = false
         }
+        if copyWaits, pasteboard.changeCount != ours { countOfTheCopy = pasteboard.changeCount }
         pages = nil
         pasteWaits = false
         copyWaits = false
@@ -170,6 +186,7 @@ final class ClipboardLoan {
     func borrow() {
         waiting?.cancel()
         waiting = nil
+        copyWasSent = false
         if saved != nil, !isNewCopy { return }
         keepTheClipboard()
     }
@@ -182,11 +199,34 @@ final class ClipboardLoan {
         restored = false
         isBack = true
         written = nil
+        replaced = nil
     }
 
     /// Before the app writes to the pasteboard, or Pages does for it: what the user copied since
     /// `borrow` is their clipboard now.
-    func keepNewCopy() { if saved != nil, isNewCopy { keepTheClipboard() } }
+    func keepNewCopy() {
+        dropWhatPagesWrote()
+        guard let old = saved else { return }
+        if isNewCopy {
+            keepTheClipboard()
+            if copyWasSent { replaced = (old, ours) }
+        } else if isBack, old.items.isEmpty, pasteboard.changeCount == ours, !isEmpty {
+            keepTheClipboard() // the user's own copy was not whole yet at `borrow`
+        }
+    }
+
+    /// What was kept as a new copy of the user's is Pages' answer to our Cmd+C: the same change count, so the
+    /// same writer, and now it has Pages' types.
+    private func dropWhatPagesWrote() {
+        guard let r = replaced, pasteboard.changeCount == r.count, PagesSelection.isFromPages(pasteboard) else { return }
+        Diag.log(.commit, .notice, "the new copy on the clipboard was from Pages, for the app: not kept")
+        saved = r.saved
+        replaced = nil
+        isBack = false
+    }
+
+    /// Nothing on the pasteboard: another program is about to write, or it was cleared.
+    private var isEmpty: Bool { (pasteboard.types ?? []).isEmpty }
 
     /// Our equation is on the pasteboard now.
     func wroteEquation() {
@@ -202,10 +242,14 @@ final class ClipboardLoan {
         copyWaits && pasteboard.changeCount != ours && PagesSelection.isFromPages(pasteboard)
     }
 
-    /// The user copied something. Not our equation, written again by a clipboard manager. Two
-    /// writes while a Cmd+C of ours is out: Pages' answer, and a program that acted on it.
+    /// The user copied something. Not an empty pasteboard: Pages, or another program, writes in a moment.
+    /// Not what Pages wrote for a Cmd+C of ours, answered or not. Not our equation, written again by a
+    /// clipboard manager. Two writes while a Cmd+C of ours is out: Pages' answer, and a program that acted
+    /// on it.
     private var isNewCopy: Bool {
-        guard pasteboard.changeCount != ours, !isLateAnswer else { return false }
+        guard pasteboard.changeCount != ours, !isEmpty else { return false }
+        if copyWaits || copyWasSent || pasteboard.changeCount == countOfTheCopy,
+           PagesSelection.isFromPages(pasteboard) { return false }
         if let written, pasteboard.data(forType: written.type) == written.data { return false }
         return !copyWaits || restored || pasteboard.changeCount == ours + 1
     }
@@ -213,7 +257,10 @@ final class ClipboardLoan {
     /// The app is done with the pasteboard: the user's clipboard goes back, now or when Pages
     /// has handled the Cmd+V.
     func giveBack() {
+        dropWhatPagesWrote()
         guard let saved else { return }
+        let isNewCopy = isNewCopy
+        copyWasSent = false // from here on the user can copy in Pages
         if isNewCopy {
             Diag.log(.commit, .info, "a new copy is on the clipboard: it stays")
             return end()
@@ -223,7 +270,7 @@ final class ClipboardLoan {
             waiting = Task { await waitForPages() }
             return
         }
-        if !isBack || pasteboard.changeCount != ours { restore(saved) }
+        if !isThere(saved) { restore(saved) }
         restored = true
         if copyWaits, keysMayWait {
             waiting = Task { await waitForPages() } // its answer would replace the user's clipboard
@@ -233,8 +280,17 @@ final class ClipboardLoan {
         end()
     }
 
+    /// The user's content is on the pasteboard.
+    private func isThere(_ saved: PasteboardSnapshot) -> Bool {
+        isBack && pasteboard.changeCount == ours && (saved.items.isEmpty || !isEmpty)
+    }
+
     private func restore(_ saved: PasteboardSnapshot) {
         saved.restore(to: pasteboard)
+        if !saved.items.isEmpty, isEmpty { // another program cleared it in the same moment
+            Diag.log(.commit, .error, "the user's clipboard is not back: written again")
+            saved.restore(to: pasteboard)
+        }
         ours = pasteboard.changeCount
         written = nil
         isBack = true
@@ -245,6 +301,9 @@ final class ClipboardLoan {
         written = nil
         restored = false
         isBack = false
+        replaced = nil
+        copyWasSent = false
+        countOfTheCopy = nil
         waiting = nil
     }
 
@@ -277,9 +336,10 @@ final class ClipboardLoan {
 
     /// Our app quits: the user's clipboard goes back in any case, now.
     func giveBackNow() {
+        dropWhatPagesWrote()
         guard let saved else { return }
         waiting?.cancel()
-        if !isNewCopy, !isBack || pasteboard.changeCount != ours { restore(saved) }
+        if !isNewCopy, !isThere(saved) { restore(saved) }
         end()
     }
 }

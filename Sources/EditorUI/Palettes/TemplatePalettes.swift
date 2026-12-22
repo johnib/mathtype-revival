@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// Row 2: the 10 template palettes. Items and order: docs/reference/mathtype6-mac-ui.md

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Release package: build/MathTypeRevival.app with mtr inside (scripts/bundle.sh), zipped into
 # build/MathTypeRevival-<version>.zip with LICENSE and NOTICE beside the app, the dSYMs in
 # build/MathTypeRevival-<version>.dSYM.zip, and build/SHA256SUMS. Installs and uploads nothing.
@@ -45,18 +46,7 @@ MTR_VERSION=$("$APP/Contents/MacOS/mtr" --version)
 [ "$MTR_VERSION" = "mtr $VERSION" ] || stop "mtr says \"$MTR_VERSION\", expected mtr $VERSION"
 
 ZIP="build/$PRODUCT-$VERSION.zip"
-# The zip's top level: the app (the cask's `app` stanza needs it there), LICENSE and NOTICE.
-# ditto keeps the bundle's symlinks, extended attributes and signature intact.
-zip_app() {
-    local stage="build/zip-stage"
-    rm -rf "$stage" "$ZIP"
-    mkdir -p "$stage"
-    ditto "$APP" "$stage/$PRODUCT.app"
-    cp LICENSE NOTICE "$stage/"
-    ditto -c -k --sequesterRsrc "$stage" "$ZIP"
-    rm -rf "$stage"
-}
-zip_app
+scripts/zip-app.sh "$APP" "$ZIP"
 
 if [ -n "${DEVELOPER_ID:-}" ]; then
     # Notarize the zip, staple the ticket to the app, and zip the stapled app again.
@@ -66,7 +56,7 @@ if [ -n "${DEVELOPER_ID:-}" ]; then
     xcrun stapler staple "$APP"
     xcrun stapler validate "$APP"
     spctl --assess --type execute -vv "$APP"
-    zip_app
+    scripts/zip-app.sh "$APP" "$ZIP"
 else
     echo "release.sh: not notarized (no DEVELOPER_ID): a local build, not for a public release" >&2
 fi
@@ -75,7 +65,7 @@ fi
 # the release notes.
 DSYM_ZIP="build/$PRODUCT-$VERSION.dSYM.zip"
 rm -f "$DSYM_ZIP"
-ditto -c -k --sequesterRsrc build/dSYM "$DSYM_ZIP"
+ditto -c -k --norsrc build/dSYM "$DSYM_ZIP"
 cp build/dSYM/UUIDS "build/$PRODUCT-$VERSION.dSYM-UUIDS.txt"
 
 (cd build && shasum -a 256 "$(basename "$ZIP")" "$(basename "$DSYM_ZIP")" > SHA256SUMS)

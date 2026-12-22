@@ -220,4 +220,4 @@ The license is [MITNC-1.0](https://github.com/the-shop/mitnc) (MIT + NO CLAUDE L
 - Everyone may use, copy, change and share the code on MIT terms, except Anthropic, PBC and its affiliates.
 - Nobody may use the code to train or improve machine-learning algorithms, or put it in a training dataset.
 
-This project is not related to WIRIS or Design Science. MathType is a trademark of its owner. This project uses no code, fonts or artwork from MathType. Third-party notices are in [NOTICE](NOTICE).
+MathType is a trademark of WIRIS. This project is not connected with, or endorsed by, WIRIS or Design Science. It uses no code, fonts or artwork from MathType. Third-party notices are in [NOTICE](NOTICE).

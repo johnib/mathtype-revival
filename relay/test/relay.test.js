@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // Unit tests for the report relay (#371). No network: GitHub is a fake `fetch`.
 import { test } from "node:test";
 import assert from "node:assert/strict";

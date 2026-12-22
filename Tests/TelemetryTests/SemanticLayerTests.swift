@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 import Testing
 @testable import Diagnostics
@@ -53,12 +54,20 @@ struct LayerResource: Codable, Equatable {
     var values: [String]?
 }
 
+/// What scripts/release-stats.sh sends (#330). It is not from the app, so it is not in `events`.
+/// scripts/tests/release-stats-test.sh compares it with the script.
+struct LayerReleaseStats: Codable, Equatable {
+    var events: [LayerEvent]
+    var attributes: [LayerAttribute]
+}
+
 struct Layer {
     var events: [LayerEvent]
     var spans: [LayerSpan]
     var attributes: [LayerAttribute]
     var resource: [LayerResource]
     var structural: [LayerResource]
+    var releaseStats: LayerReleaseStats
 
     static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -70,7 +79,8 @@ struct Layer {
             try JSONDecoder().decode(T.self, from: Data(contentsOf: folder.appending(path: "\(name).json")))
         }
         return Layer(events: try read("events"), spans: try read("spans"), attributes: try read("attributes"),
-                     resource: try read("resource"), structural: try read("structural"))
+                     resource: try read("resource"), structural: try read("structural"),
+                     releaseStats: try read("release-stats"))
     }
 
     func attribute(_ name: String) -> LayerAttribute? { attributes.first { $0.name == name } }
@@ -78,6 +88,15 @@ struct Layer {
     /// docs/telemetry/semantic-layer.md.
     func render() -> String {
         func cell(_ s: String) -> String { s.replacingOccurrences(of: "|", with: "\\|") }
+        func row(_ e: LayerEvent) -> String {
+            let status = e.status == "emitted" ? "sent" : cell(e.note)
+            return "| `\(e.name)` | \(status) | \(e.attributes.map { "`\($0)`" }.joined(separator: ", ")) | \(cell(e.description)) |\n"
+        }
+        func row(_ a: LayerAttribute) -> String {
+            let values = a.values.map { $0.map { "`\($0)`" }.joined(separator: " ") } ?? patternText(a.type)
+            let on = a.on.isEmpty ? "-" : a.on.map { "`\($0)`" }.joined(separator: ", ")
+            return "| `\(a.name)` | \(a.type) | \(values) | \(a.unit ?? "-") | \(on) | \(cell(a.absent)) | \(a.privacy) | `\(a.source)` |\n"
+        }
         var out = """
         # Telemetry semantic layer
 
@@ -97,10 +116,7 @@ struct Layer {
         |---|---|---|---|
 
         """
-        for e in events {
-            let status = e.status == "emitted" ? "sent" : cell(e.note)
-            out += "| `\(e.name)` | \(status) | \(e.attributes.map { "`\($0)`" }.joined(separator: ", ")) | \(cell(e.description)) |\n"
-        }
+        for e in events { out += row(e) }
         out += """
 
         ## Spans (OTLP traces)
@@ -123,11 +139,7 @@ struct Layer {
         |---|---|---|---|---|---|---|---|
 
         """
-        for a in attributes {
-            let values = a.values.map { $0.map { "`\($0)`" }.joined(separator: " ") } ?? patternText(a.type)
-            let on = a.on.isEmpty ? "-" : a.on.map { "`\($0)`" }.joined(separator: ", ")
-            out += "| `\(a.name)` | \(a.type) | \(values) | \(a.unit ?? "-") | \(on) | \(cell(a.absent)) | \(a.privacy) | `\(a.source)` |\n"
-        }
+        for a in attributes { out += row(a) }
         out += """
 
         ## Resource (on every event and span)
@@ -139,6 +151,25 @@ struct Layer {
         for r in resource + structural {
             out += "| `\(r.name)` | \(r.type) | \(cell(r.description)) | \(r.privacy) |\n"
         }
+        out += """
+
+        ## Release downloads (from GitHub, not from the app)
+
+        `scripts/release-stats.sh` reads these public counts, and sends them with `--send`. The app and
+        its users have no part in it.
+
+        | Event | Status | Attributes | Description |
+        |---|---|---|---|
+
+        """
+        for e in releaseStats.events { out += row(e) }
+        out += """
+
+        | Attribute | Type | Values | Unit | On | Absent when | Privacy | Source |
+        |---|---|---|---|---|---|---|---|
+
+        """
+        for a in releaseStats.attributes { out += row(a) }
         return out
     }
 

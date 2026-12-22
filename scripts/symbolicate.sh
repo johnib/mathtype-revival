@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Symbolicates stack frames of a release build with its dSYM (atos): function, file and line.
 #
 # Usage: scripts/symbolicate.sh <frames> <dsym>
@@ -13,7 +14,7 @@
 # A MetricKit frame whose binaryUUID differs from the dSYM's is not looked up: "UUID mismatch".
 set -euo pipefail
 
-[ $# -eq 2 ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -eq 2 ] || { sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 FRAMES=$1
 DSYM_ARG=$2
 [ -f "$FRAMES" ] || { echo "symbolicate.sh: cannot read $FRAMES" >&2; exit 1; }

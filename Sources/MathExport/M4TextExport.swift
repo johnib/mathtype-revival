@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// A template-kind lookup: a dictionary for the parameter-free kinds plus a function

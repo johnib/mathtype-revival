@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// The shortcut text for a palette item, from the key binding table.
 /// Format: strokes joined by ", " (for example "⌃M, 2", "⌘G, A").
 public enum PaletteShortcuts {

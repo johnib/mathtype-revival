@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 
 /// Kinds of tab stops on the ruler (MathType 6: left, center, right, relational, decimal).

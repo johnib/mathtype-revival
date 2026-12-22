@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Diagnostics
 
 /// The Pages UI element or wait an Accessibility step was for (#310): a closed set, so errors

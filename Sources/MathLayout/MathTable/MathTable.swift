@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// One ready-made size variant of a glyph (MathGlyphVariantRecord).
 public struct GlyphVariant: Equatable, Sendable {
     public var glyph: UInt16

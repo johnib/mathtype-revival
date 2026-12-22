@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import Foundation
 import Testing
@@ -125,6 +126,22 @@ final class FakeSupportEnv: SupportEnvironment {
     #expect(env.about == [version])
 
     #expect(await support.text().contains("- App: \(version), build 396, commit abc1234, release\n"))
+}
+
+/// #274: About shows the trademark notice, with the same text as NOTICE, which ships in the app.
+@MainActor
+@Test(.noVisibleWindows) func aboutNamesTheOwnerOfTheMathTypeTrademark() throws {
+    let options = AboutPanel.options(version: "Version 0.2.1 (dev 72f6a48)")
+    #expect(options[.applicationVersion] as? String == "0.2.1 (dev 72f6a48)")
+    #expect(options[.version] as? String == "", "no second version in parentheses")
+    let credits = try #require(options[.credits] as? NSAttributedString).string
+    #expect(credits.contains("MathType is a trademark of WIRIS."))
+    #expect(credits.contains("not connected with, or endorsed by, WIRIS"))
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let notice = try String(contentsOf: root.appending(path: "NOTICE"), encoding: .utf8)
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    #expect(notice.contains(credits))
 }
 
 @MainActor

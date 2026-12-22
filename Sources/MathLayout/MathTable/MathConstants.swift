@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// All MathConstants fields, in the order of the OpenType spec.
 /// Lengths are in points for the font size they were made for (design units
 /// times size / unitsPerEm). The three `...Percent...` fields are percentages

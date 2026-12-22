@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
 /// How sure we are of a fact, as in docs/reference/mathtype6-mac-ui.md.

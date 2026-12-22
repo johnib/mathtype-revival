@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # Tests scripts/signing-identity.sh with a stubbed `security` on the PATH. Run it from
 # anywhere: scripts/tests/signing-identity-test.sh. Exit 0 when every case passes.
 set -euo pipefail

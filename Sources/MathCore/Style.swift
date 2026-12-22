@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// MathType character styles. The font for each style lives in one table:
 /// `FontTable` in MathLayout.
 public enum Style: String, Codable, CaseIterable, Sendable {

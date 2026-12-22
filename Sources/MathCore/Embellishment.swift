@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /// A mark on one character, from the Embellishments palette
 /// (docs/reference/mathtype6-mac-ui.md section 2, symbol palette 3).
 public enum Embellishment: String, Codable, CaseIterable, Sendable {

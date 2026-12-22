@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Foundation
 
 // Lifecycle, permission, hot key and error events (#318): installs, updates, launches, daily

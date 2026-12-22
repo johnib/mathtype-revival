@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import ApplicationServices
 // Dumps the AX tree of the front Pages window.

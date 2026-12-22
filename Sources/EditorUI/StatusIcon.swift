@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 
 /// The icons, drawn in code (no artwork files): a radical over an empty slot.
