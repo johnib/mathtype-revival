@@ -151,6 +151,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   after Size > Other or Larger. They kept the size from before.
 - Text with a separate accent, as in file names and some PDFs, goes in with one character for the letter and its accent:
   café has four. The accent came after the letter.
+- An accent from the popup that shows when you hold a key replaces the letter. It went in after it.
 
 ## [0.2.1] - 2026-12-22
 
