@@ -44,17 +44,66 @@ private final class LoadHost: EquationHost {
     #expect(settings.styles[.text]?.italic == false)
 }
 
-/// Styles that are the ones for new equations are not written into the payload.
+/// #498: an equation keeps the look it was made with. The preferences for new equations change after it;
+/// opened and closed with no change, its picture and its data stay the same.
 @MainActor
-@Test(.noVisibleWindows, .ownDefaults) func stylesForNewEquationsAreNotWrittenIntoThePayload() throws {
-    let settings = EditorSettings(defaults: testDefaults("styles429b"))
-    let c = EditorWindowController(host: LoadHost(nil), settings: settings)
-    c.equationView.insertText("ab", replacementRange: NSRange(location: NSNotFound, length: 0))
-    var own = settings.styles
-    own[.text]?.italic = true
-    settings.setStyles(own, forNewEquations: true)
+@Test(.noVisibleWindows, .ownDefaults) func anOldEquationKeepsItsLookAfterThePreferencesChange() throws {
+    let settings = EditorSettings(defaults: testDefaults("look498"))
+    func picture(_ equation: Equation?, typing text: String = "") throws -> EquationPDF {
+        let c = EditorWindowController(host: LoadHost(equation), settings: settings)
+        c.equationView.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        guard case .made(let pdf) = c.currentPicture() else { throw CocoaError(.featureUnsupported) }
+        return pdf
+    }
+    let made = try picture(nil, typing: "x=ab")
+    let old = try #require(PDFReader.read(made.data)?.equation)
+    // Define Sizes, Define Styles and Define Spacing with "Use for new equations" on.
+    settings.reloadSaved()
+    var sizes = settings.sizes
+    sizes.fullPoints = 24
+    settings.setSizes(sizes)
+    var styles = settings.styles
+    styles[.variable] = StyleFont("Courier", bold: true)
+    settings.setStyles(styles)
+    var spacing = settings.spacing
+    spacing[.operatorSpacing] = 300
+    settings.setSpacing(spacing)
+
+    let again = try picture(old)
+    #expect(again.size == made.size)
+    #expect(PDFReader.read(again.data)?.equation == old)
+    // It is still not the preference: a new equation has the new look, and so has the equation when the user asks for it.
+    #expect(try picture(nil, typing: "x=ab").size.height > made.size.height * 1.5)
+    let c = EditorWindowController(host: LoadHost(old), settings: settings)
+    c.loadPreferencesForNewEquations(nil)
+    #expect(settings.sizes.fullPoints == 24 && settings.styles[.variable]?.family == "Courier")
+}
+
+/// An equation from a version that did not keep them opens with the preferences for new equations.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func anEquationWithoutDefinitionsOpensWithThePreferencesForNewEquations() throws {
+    let settings = EditorSettings(defaults: testDefaults("look498b"))
+    var sizes = settings.sizes
+    sizes.fullPoints = 24
+    settings.setSizes(sizes)
+    let json = #"{"formatVersion":6,"root":{"size":"full","items":[{"char":{"ch":"x"}}]}}"#
+    let c = EditorWindowController(host: LoadHost(try EquationCodec.decode(Data(json.utf8))), settings: settings)
+    #expect(settings.sizes.fullPoints == 24)
     guard case .made(let pdf) = c.currentPicture() else { Issue.record("no picture"); return }
-    #expect(try #require(PDFReader.read(pdf.data)?.equation).styles == nil)
+    #expect(PDFReader.read(pdf.data)?.equation.sizes?.full == 24, "from now on it keeps them")
+}
+
+/// The data stays readable for 0.2.0 and 0.2.1: the version and the three tables that they know, complete.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theLookIsWrittenInTheFormatOfVersion6() throws {
+    let settings = EditorSettings(defaults: testDefaults("look498c"))
+    let c = EditorWindowController(host: LoadHost(nil), settings: settings)
+    let eq = c.withDefinitions(Equation(root: Slot(text: "x")))
+    #expect(eq.formatVersion == 6)
+    #expect(eq.styles?.count == EditorSettings.factoryStyles.count)
+    #expect(eq.sizes?.isValid == true && eq.sizes?.percent.count == EditorSettings.factorySizes.percent.count)
+    #expect(eq.spacing?.count == SpacingDimension.allCases.count)
+    #expect(try EquationCodec.encode(eq).count < EquationCodec.Limits.maxDefinitionBytes)
 }
 
 /// #436: Size > Define and Define Spacing with "Use for new equations" off are the equation's own

@@ -107,6 +107,40 @@ private func queued(_ dir: URL) -> [URL] {
     #expect(await outbox.pendingCount() == 0)
 }
 
+/// A relay whose first answer waits until another part of the test has run.
+private final class SlowRelay: ReportTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _bodies: [Data] = []
+    var bodies: [Data] { lock.withLock { _bodies } }
+    /// Runs during the first send.
+    nonisolated(unsafe) var during: (() async -> Void)?
+    func send(_ body: Data) async throws -> Int {
+        let n = lock.withLock { _bodies.append(body); return _bodies.count }
+        if n == 1 { await during?() }
+        return 41 + n
+    }
+}
+
+/// #511: the send at launch, the one every 30 minutes and the one after a new report can overlap.
+/// Each waiting report goes out one time, and the next send still works.
+@Test(.noVisibleWindows) func twoSendsAtOnceSendAQueuedReportOneTime() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let offline = ReportOutbox(directory: dir, transport: FakeRelay(errors: [.network, .network]))
+    #expect(await offline.submit(report("first")) == .queued)
+    #expect(await offline.submit(report("second")) == .queued)
+    let relay = SlowRelay()
+    let outbox = ReportOutbox(directory: dir, transport: relay)
+    relay.during = { #expect(await outbox.flush() == [], "the send that runs has them") }
+    #expect(await outbox.flush() == [42, 43])
+    let sent = try relay.bodies.map { try JSONDecoder().decode(BugReport.self, from: $0).whatHappened }
+    #expect(sent == ["first", "second"])
+    #expect(queued(dir).isEmpty)
+    // The next send is not blocked by the one before.
+    #expect(await ReportOutbox(directory: dir, transport: FakeRelay(errors: [.network])).submit(report("third")) == .queued)
+    #expect(await outbox.flush() == [44])
+}
+
 @Test(.noVisibleWindows) func aRefusedReportIsNotQueued() async throws {
     let dir = tempDir()
     defer { try? FileManager.default.removeItem(at: dir) }

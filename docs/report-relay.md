@@ -12,7 +12,9 @@ app (Send) --HTTPS JSON--> relay --GitHub REST, token--> issue (labels bug, from
 If the relay cannot be reached, or answers 429 or 5xx, the app keeps the report in
 `~/Library/Application Support/<bundle id>/Reports/` (at most 20) and sends it again at the next
 launch and every 30 minutes. It tells the user "Your report will be sent when you are online." Any
-other 4xx drops the report.
+other 4xx drops the report. Only one send of the queue runs at a time (#511). A report leaves the queue
+when the relay has answered: if the app quits, or the connection breaks, before the answer, the report goes
+out again, so that no report is lost. Two issues with the same Report ID are the same report.
 
 ## What the relay does
 

@@ -234,13 +234,13 @@ public struct Equation: Equatable, Sendable {
     /// Format > Inline Equation (#219): the equation sits in a line of text (MathML
     /// display="inline") or is a display equation (display="block"). The picture is the same.
     public var isInline = true
-    /// The equation's own style definitions (Style > Define with "Use for new equations" off,
-    /// #429), by style name ("text", "function"...); nil: the styles for new equations.
+    /// The equation's own style definitions (Style > Define, #429), by style name ("text", "function"...).
+    /// The editor always writes them, and the two tables below (#498). Nil: from a version that left out what
+    /// was the same as the preferences for new equations; those are used.
     public var styles: [String: StyleDefinition]?
-    /// The equation's own Define Sizes (#436); nil: the sizes for new equations.
+    /// The equation's own Define Sizes (#436).
     public var sizes: SizeDefinition?
-    /// The equation's own Define Spacing values, by dimension name (#436); nil: the spacing for
-    /// new equations.
+    /// The equation's own Define Spacing values, by dimension name (#436).
     public var spacing: [String: Double]?
 
     public init(root: Slot = Slot(), formatVersion: Int = Equation.currentFormatVersion) {

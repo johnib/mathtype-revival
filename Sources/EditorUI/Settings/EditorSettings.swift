@@ -196,58 +196,23 @@ public final class EditorSettings {
         onChange?()
     }
 
-    /// The styles for new equations: the factory ones with the saved Define Styles.
-    public var stylesForNewEquations: [Style: StyleFont] {
-        var out = Self.factoryStyles
-        if let data = defaults.data(forKey: Self.stylesKey),
-           let d = try? JSONDecoder().decode([String: StyleFont].self, from: data) {
-            for (k, v) in d { if let st = Style(rawValue: k) { out[st] = v } }
-        }
-        return out
-    }
+    // The look of the equation for its payload (#429, #436): always all of it. Left out when it was the same as
+    // the preferences for new equations, an old equation got the new ones at the next open (#498).
 
-    /// The equation's own styles for its payload (#429): nil when they are the styles for new
-    /// equations.
-    public var equationStyles: [String: StyleDefinition]? {
-        guard styles != stylesForNewEquations else { return nil }
-        return Dictionary(uniqueKeysWithValues: styles.map {
+    public var equationStyles: [String: StyleDefinition] {
+        Dictionary(uniqueKeysWithValues: styles.map {
             ($0.key.rawValue, StyleDefinition($0.value.family, bold: $0.value.bold, italic: $0.value.italic))
         })
     }
 
-    /// The sizes for new equations: the factory ones with the saved Define Sizes.
-    public var sizesForNewEquations: SizeTable {
-        var out = Self.factorySizes
-        if let data = defaults.data(forKey: Self.sizesKey), let d = try? JSONDecoder().decode(Stored.self, from: data) {
-            if let f = d.full { out.fullPoints = f }
-            for (k, v) in d.percent ?? [:] { if let r = SizeRole(rawValue: k) { out.percent[r] = v } }
-            if let i = d.increment { out.increment = i }
-        }
-        return out
+    public var equationSizes: SizeDefinition {
+        SizeDefinition(full: sizes.fullPoints,
+                       percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
+                       increment: sizes.increment)
     }
 
-    /// The spacing for new equations: the factory values with the saved Define Spacing.
-    public var spacingForNewEquations: [SpacingDimension: Double] {
-        var out = Self.factorySpacing
-        if let data = defaults.data(forKey: Self.spacingKey),
-           let d = try? JSONDecoder().decode([String: Double].self, from: data) {
-            for (k, v) in d { if let sd = SpacingDimension(rawValue: k) { out[sd] = v } }
-        }
-        return out
-    }
-
-    /// The equation's own sizes for its payload (#436): nil when they are the sizes for new equations.
-    public var equationSizes: SizeDefinition? {
-        guard sizes != sizesForNewEquations else { return nil }
-        return SizeDefinition(full: sizes.fullPoints,
-                              percent: Dictionary(uniqueKeysWithValues: sizes.percent.map { ($0.key.rawValue, $0.value) }),
-                              increment: sizes.increment)
-    }
-
-    /// The equation's own spacing for its payload (#436): nil when it is the spacing for new equations.
-    public var equationSpacing: [String: Double]? {
-        guard spacing != spacingForNewEquations else { return nil }
-        return Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) })
+    public var equationSpacing: [String: Double] {
+        Dictionary(uniqueKeysWithValues: spacing.map { ($0.key.rawValue, $0.value) })
     }
 
     /// An equation opened again: its own sizes and spacing, for it only (#436).

@@ -193,6 +193,10 @@ Style > Define, Size > Define and Format > Define Spacing open beside the editor
 its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
+Each equation keeps the styles, sizes and spacing that it was made with, also when you change them for new
+equations later. To give an old equation the new ones, open it and choose Preferences > Equation Preferences >
+Load from Preferences for New Equations. An equation from version 0.2.1 or older can have no such data:
+it opens with the ones for new equations.
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
 or saves the current ones as the preferences for new equations. Load from File… and Save to File…
 read and write the styles, sizes and spacing as a `.mtrprefs` file (this app's format, not MathType's
@@ -299,6 +303,15 @@ opened the editor with Cmd+E from Pages. Pages owns that equation: edit it with 
 Cmd+E.
 
 ## Shortcuts
+
+The shortcuts follow the keyboard layout, as the menus of macOS do:
+
+- The letter counts, not the place of the key: on Dvorak, Cmd+F is the key that types f.
+- On a layout with no Latin letters (Hebrew, Russian, Greek), use the Latin letter or sign of the key, for
+  the second key too: Cmd+T, then the N key.
+- If a character needs Option, hold Option too. On a German keyboard, `[` is Option+5, so Cmd+Option+5 gives
+  brackets. The key at the place of `[` on a U.S. keyboard (Cmd+Ü) does the same.
+- Cmd+Q, W, S, X, C, V, Z, Y, A, H and M are always the menu commands.
 
 | Keys | What it does |
 |---|---|
