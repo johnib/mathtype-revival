@@ -30,6 +30,9 @@ private final class SlowPages: KeySending, SelectionReading {
     /// Right after `stateAfter`.
     var onBlocked: (() -> Void)?
     var waiting: [KeySender.Key] = []
+    /// A mouse button is down on one of Pages' controls: Accessibility answers, and Pages throws
+    /// the keys away (seen on screen). The numbers of the keys (in `sent`) that it gets then.
+    var thrownAway = 0..<0
     /// How many Cmd+C with a selection it handled.
     var copies = 0
     var isRunning = true
@@ -49,6 +52,7 @@ private final class SlowPages: KeySending, SelectionReading {
 
     func send(_ key: KeySender.Key) throws {
         sent.append(key.asArrow)
+        if thrownAway.contains(sent.count - 1) { return }
         waiting.append(key.asArrow)
         if let s = stateAfter, s.key == key.asArrow { stateAfter = nil; state = s.state; onBlocked?() }
         handleKeys()
@@ -801,5 +805,82 @@ func theEndOfTheTextIsNotAStall(_ target: PagesHost.Target) async throws {
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.commit(pdf("y"))
     #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+}
+
+/// Pages throws the keys away that come while a mouse button is down on one of its controls. The
+/// next close must find out what Pages did with the last ones: the equation stays the only one, at
+/// its place.
+@Suite(.noVisibleWindows) struct DroppedKeysTests {}
+
+extension Fixture {
+    /// The caret after `before`, with `after` behind it.
+    fileprivate convenience init(before: String, after: String) {
+        self.init(before + after)
+        pages.selected = before.count..<before.count
+        host.lateCopyTimeout = 30
+    }
+
+    /// The mouse button goes down before the key number `n` of a commit, and up after it.
+    fileprivate func commitWithADrop(from n: Int, _ pdf: EquationPDF) async {
+        pages.thrownAway = pages.sent.count + n..<Int.max
+        try? await host.commit(pdf)
+        pages.thrownAway = 0..<0
+        await pagesAsked(1) // the user needs a moment for the next close
+    }
+
+    fileprivate func document(_ before: String, _ equation: String?, _ after: String) -> [SlowPages.Item] {
+        before.map(SlowPages.Item.text) + (equation.map { [.picture($0), .zeroWidthSpace] } ?? [])
+            + after.map(SlowPages.Item.text)
+    }
+}
+
+/// The first key that Pages throws away, and the text before and after the caret. At the start of
+/// the text, the drop of the Cmd+V has its own test, and a drop from the Shift+Left on the picture
+/// leaves the old U+200B, which nobody sees.
+private let drops = (0..<8).flatMap { n in
+    [("ab", "cd"), ("ab", ""), ("", "cd")].map { (key: n, before: $0.0, after: $0.1) }
+}.filter { $0.before != "" || 1...4 ~= $0.key }
+
+extension DroppedKeysTests {
+
+/// The keys of a commit: Cmd+V, Shift+Left twice, Right, Left, Shift+Left, Right, Right. Seen on
+/// screen: from the Cmd+V on, the next close put the equation at the start of the next line; from
+/// the Shift+Left on, it put a second one there.
+@MainActor
+@Test(arguments: drops)
+func theNextCloseLeavesOneEquationAtItsPlace(_ drop: (key: Int, before: String, after: String)) async throws {
+    let f = Fixture(before: drop.before, after: drop.after)
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithADrop(from: drop.key, try pdf("x"))
+    #expect(f.pages.items == f.document(drop.before, drop.key == 0 ? nil : "x", drop.after))
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document(drop.before, "y", drop.after))
+    #expect(f.clipboard == "OLD")
+}
+
+/// The same with an empty equation: the close takes out the equation that is in, and nothing else.
+@MainActor
+@Test(arguments: drops)
+func anEmptyCloseAfterADropTakesOnlyTheEquationOut(_ drop: (key: Int, before: String, after: String)) async throws {
+    let f = Fixture(before: drop.before, after: drop.after)
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithADrop(from: drop.key, try pdf("x"))
+    try await f.host.removeEquation()
+    #expect(f.pages.items == f.document(drop.before, nil, drop.after))
+    #expect(f.clipboard == "OLD")
+}
+
+/// The Cmd+V is thrown away with the caret at the start of the text. Shift+Left selects nothing
+/// there, so the app cannot tell if the old Cmd+V still comes: it says so and pastes nothing.
+@MainActor
+@Test func aDroppedPasteAtTheStartOfTheText() async throws {
+    let f = Fixture(before: "", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithADrop(from: 0, try pdf("x"))
+    await #expect(throws: PagesBridgeError.insertNotConfirmed) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == f.document("", nil, "cd"))
+    f.pages.isRunning = false // ends the wait
+    await f.clipboardWait()
 }
 }

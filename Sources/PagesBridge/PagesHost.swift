@@ -812,17 +812,20 @@ public final class PagesHost: EquationHost {
     /// that selection).
     /// Returns true when the old picture was deleted here (`.object`).
     @discardableResult
-    func selectTarget() async throws -> Bool {
+    func selectTarget(lookAgain: Bool = true) async throws -> Bool {
         switch target {
         case .lastInsert:
             // The picture and its U+200B; or only the picture, from where the last commit
             // stopped (#218): its U+200B is then deleted after it (`deleteSelection`).
             var select = lastInsertSelect
+            // The last commit's keys leave a selection, and there is none: the user clicked, or
+            // Pages has not handled the keys yet, or it threw them away (a mouse button down on one
+            // of its controls). A key that takes the selection back would move the caret, past the
+            // end of the line.
+            if selection.canRead, selection.hasSelection(pid: app.processIdentifier) != true {
+                select = select.isEmpty ? Self.selectFromAfter : select.filter { $0 == .shiftLeft }
+            }
             let moves = select.filter { $0 == .shiftLeft }
-            // The first key takes back the selection that the last commit left. The user has
-            // already done that with a click: the key would move their caret.
-            if select.count > moves.count, !clipboard.pasteMayComeLate,
-               selection.hasSelection(pid: app.processIdentifier) == false { select = moves }
             for key in select {
                 try sendToPages(key)
                 // From here until the Cmd+C shows our picture, the selection can be the user's text.
@@ -840,10 +843,11 @@ public final class PagesHost: EquationHost {
                 return false
             }
             // Pages can take over a second to answer right after it comes to the front (#132).
-            let found: (equation: Equation?, hasMore: Bool)
+            let found: (equation: Equation?, hasMore: Bool, end: [Unicode.Scalar])
             do {
                 found = try await copy(timeout: objectCopyTimeout) {
-                    (PagesSelection.equationPDF(on: $0)?.contents.equation, Self.hasMoreThanThePicture($0))
+                    (PagesSelection.equationPDF(on: $0)?.contents.equation, Self.hasMoreThanThePicture($0),
+                     Array(Self.copiedText($0).unicodeScalars.suffix(2)))
                 }.value()
             } catch let error as PagesBridgeError where !error.isLostFront {
                 Diag.log(.commit, .error, "no clear answer to Cmd+C: nothing changed")
@@ -853,8 +857,17 @@ public final class PagesHost: EquationHost {
                 lastInsertSelect = moves == Self.selectFromAfter ? Self.selectFromAfter : [.shiftLeft]
                 throw error
             }
-            guard let last = lastInsertPDF.flatMap(PDFReader.read)?.equation ?? original,
-                  found.equation == last, !found.hasMore else {
+            let last = lastInsertPDF.flatMap(PDFReader.read)?.equation ?? original
+            // Our picture at the end of a selection that is too long: Pages handled more or fewer
+            // keys of the last commit than it seemed. Look once more, from that end: "the caret
+            // moved" would put a second equation in.
+            if lookAgain, last != nil, found.equation == last, found.hasMore,
+               found.end.last == "\u{FFFC}" || found.end == ["\u{FFFC}", "\u{200B}"] {
+                try sendToPages(.right)
+                lastInsertSelect = found.end.last == "\u{FFFC}" ? [.shiftLeft] : Self.selectFromAfter
+                return try await selectTarget(lookAgain: false)
+            }
+            guard last != nil, found.equation == last, !found.hasMore else {
                 Diag.log(.commit, .info, "the caret moved since the last commit: insert at the caret")
                 try sendToPages(.right)
                 target = .caret
