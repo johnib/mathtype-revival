@@ -163,3 +163,25 @@ private func key(_ code: Int, _ text: String, _ flags: CGEventFlags = []) throws
     #expect(input.posted.map(\.event.type) == [.keyDown, .keyUp])
     #expect(input.posted.allSatisfy { $0.pid == 42 && $0.event.flags.contains(.maskCommand) && OwnEvents.isOurs($0.event) })
 }
+
+/// Settings of a test are in a folder of their own, which the test deletes (`testDefaults`). With a name and no path, macOS
+/// keeps them in ~/Library/Preferences for ever, one file more for each run (#618).
+@Test func noTestLeavesSettingsOnTheMac() throws {
+    let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    /// What makes or writes settings, and what a line with it must have.
+    let isAPath = #"suiteName: (OwnDefaults\.suite\(|\w+\.appending\(path: "settings"\)\.path\))"#
+    let writes = #"UserDefaults\(suiteName:|UserDefaults\.standard\b|\bsetPersistentDomain\(|CFPreferencesSet\w+\("#
+    var scanned = 0, wrong: [String] = []
+    for case let file as URL in try #require(FileManager.default.enumerator(at: tests, includingPropertiesForKeys: nil))
+    where file.pathExtension == "swift" && file.lastPathComponent != "RealSystemSafetyTests.swift" {
+        scanned += 1
+        for (i, line) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated() {
+            let code = line.components(separatedBy: "//").first ?? ""
+            guard code.range(of: writes, options: .regularExpression) != nil,
+                  code.range(of: isAPath, options: .regularExpression) == nil else { continue }
+            wrong.append("\(file.lastPathComponent):\(i + 1) \(code.trimmingCharacters(in: .whitespaces))")
+        }
+    }
+    #expect(scanned > 100, "the scan found the files")
+    #expect(wrong.isEmpty, "use testDefaults:\n\(wrong.joined(separator: "\n"))")
+}

@@ -266,12 +266,12 @@ private func sample(_ a: LayerAttribute) -> TelemetryValue? {
 
 // MARK: 2. Code and layer list the same names
 
-@Test func semanticLayerListsEveryEventSpanAndAttributeOfTheCode() throws {
+@Test(.ownDefaults) func semanticLayerListsEveryEventSpanAndAttributeOfTheCode() throws {
     let layer = try Layer.load()
     #expect(layer.events.map(\.name) == TelemetryEvent.allCases.map(\.rawValue))
     #expect(layer.attributes.map(\.name) == TelemetryAttribute.allCases.map(\.rawValue))
     #expect(layer.spans.map(\.name) == SpanName.allCases.map(\.rawValue) + FlowStep.allCases.map(\.rawValue))
-    let resourceKeys = TelemetryResource.attributes(build: BuildInfo(info: [:]), defaults: UserDefaults(suiteName: "mtr-layer-\(UUID())")!)
+    let resourceKeys = TelemetryResource.attributes(build: BuildInfo(info: [:]), defaults: testDefaults("layer"))
         .map(\.key)
     #expect(layer.resource.map(\.name) == resourceKeys)
     // Every attribute an event or span names is in the layer.
@@ -307,7 +307,7 @@ private func sample(_ a: LayerAttribute) -> TelemetryValue? {
 
 // MARK: 3. Encoded samples hold only layer names and allowed values
 
-@Test func encodedSamplesHoldOnlyLayerNamesAndAllowedValues() throws {
+@Test(.ownDefaults) func encodedSamplesHoldOnlyLayerNamesAndAllowedValues() throws {
     let layer = try Layer.load()
     var items: [ExportItem] = []
     for e in layer.events {
@@ -319,7 +319,7 @@ private func sample(_ a: LayerAttribute) -> TelemetryValue? {
         items.append(ExportItem(event: TelemetryRecord(event: TelemetryEvent(rawValue: e.name)!, attributes: attrs, time: Date())))
     }
     let resource = OTLP.resource(TelemetryResource.attributes(build: BuildInfo(info: [:]),
-                                                             defaults: UserDefaults(suiteName: "mtr-layer-\(UUID())")!))
+                                                             defaults: testDefaults("layer")))
     let scope = OTLP.Scope(name: "test", version: "1")
     let logs = try JSONSerialization.jsonObject(with: OTLP.logs(items, resource: resource, scope: scope)) as! [String: Any]
     let records = (((logs["resourceLogs"] as! [[String: Any]])[0]["scopeLogs"] as! [[String: Any]])[0]["logRecords"] as! [[String: Any]])

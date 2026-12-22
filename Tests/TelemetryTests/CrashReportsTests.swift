@@ -96,8 +96,8 @@ private func events() throws -> [(TelemetryEvent, [TelemetryAttribute: Telemetry
 }
 
 /// MTRDebugCrash forces a crash only in a dev build, once.
-@Test func theDebugCrashIsForDevBuildsOnlyAndOnce() {
-    let d = UserDefaults(suiteName: "mtr-debug-crash-\(UUID().uuidString)")!
+@Test(.ownDefaults) func theDebugCrashIsForDevBuildsOnlyAndOnce() {
+    let d = testDefaults("debug crash")
     d.set(true, forKey: CrashReports.debugCrashKey)
     #expect(!CrashReports.takeDebugCrash(channel: .release, defaults: d))
     #expect(CrashReports.takeDebugCrash(channel: .dev, defaults: d))
