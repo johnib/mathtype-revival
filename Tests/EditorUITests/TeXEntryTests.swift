@@ -245,3 +245,96 @@ func closeWithTeXThatCannotBeReadKeepsTheEditorOpen(_ typed: String, _ says: Str
     type(v, "q")
     #expect(!v.validateMenuItem(redo))
 }
+
+// #547: a command from the toolbar or a menu while a TeX entry is open.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aToolbarPickEndsTheTeXEntryFirst() throws {
+    let (c, _) = editorTakingTeX("x+\\alpha")
+    let v = c.equationView
+    let toolbar = try #require(c.paletteToolbar)
+    let fraction = try #require(PaletteCatalog.allItems.first { $0.action == .command(.fraction) })
+    let expression = try #require(PaletteCatalog.allItems.first { if case .expression = $0.action { true } else { false } })
+    toolbar.onPick?(fraction)
+    #expect(v.texEntry == nil && v.state.equation.linearText == "x+α()/()")
+    type(v, "a")
+    #expect(v.state.equation.linearText == "x+α(a)/()", "the insertion point is in the fraction")
+    // The TeX and the command are two undo steps.
+    v.undo(nil)
+    v.undo(nil)
+    #expect(v.state.equation.linearText == "x+α")
+    v.undo(nil)
+    #expect(v.state.equation.linearText == "x+")
+    v.redo(nil)
+    v.redo(nil)
+    #expect(v.state.equation.linearText == "x+α()/()")
+    // A cell of the tabbed bar.
+    v.load(.init())
+    type(v, "\\beta")
+    toolbar.onPick?(expression)
+    #expect(v.texEntry == nil && v.state.equation.linearText.hasPrefix("β") && v.state.equation.root.items.count > 1)
+}
+
+/// The commands of the menus, as the menu items send them.
+@MainActor
+private let menuCommands: [(String, (EditorWindowController) -> Void)] = {
+    func item(_ tag: Int) -> NSMenuItem {
+        let i = NSMenuItem()
+        i.tag = tag
+        return i
+    }
+    return [
+        ("Style", { $0.equationView.setStyleFromMenu(item(1)) }), ("Style > Other", { $0.otherStyle(nil) }),
+        ("Size", { $0.equationView.setSizeFromMenu(item(1)) }), ("Size > Other", { $0.otherSize(nil) }),
+        ("Smaller", { $0.equationView.makeSmaller(nil) }), ("Larger", { $0.equationView.makeLarger(nil) }),
+        ("Reset Smaller/Larger", { $0.equationView.resetSmallerLarger(nil) }),
+        ("Color", { $0.equationView.setColorFromMenu(item(1)) }), ("Color > Other", { $0.equationView.otherColor(nil) }),
+        ("Align Left", { $0.equationView.alignLeft(nil) }), ("Align At Top", { $0.equationView.alignAtTop(nil) }),
+        ("Add Row", { $0.equationView.addRowAbove(nil) }), ("Change Matrix", { $0.equationView.changeMatrix(nil) }),
+        ("Line Spacing", { $0.equationView.lineSpacing(nil) }), ("Fence Alignment", { $0.equationView.fenceAlignment(nil) }),
+        ("Inline Equation", { $0.equationView.toggleInlineEquation(nil) }), ("Reset Nudge", { $0.equationView.resetNudge(nil) }),
+    ]
+}()
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func eachMenuCommandEndsTheTeXEntryFirst() {
+    for (name, run) in menuCommands {
+        let (c, _) = editorTakingTeX("\\frac{a}{b}")
+        let v = c.equationView
+        var dialogs: [String] = []
+        v.colorPrompt = { _ in dialogs.append(v.state.equation.linearText); return nil }
+        v.fenceAlignmentPrompt = { _, _ in dialogs.append(v.state.equation.linearText); return nil }
+        run(c)
+        #expect(v.texEntry == nil && v.state.equation.linearText == "(a)/(b)", "\(name)")
+        #expect(dialogs.allSatisfy { $0 == "(a)/(b)" }, "\(name): the dialog comes after the TeX")
+        c.openDialog?.pressCancel()
+
+        // TeX that is not complete: as at a close. Nothing changes, no dialog, and the status bar says why.
+        v.load(.init())
+        dialogs = []
+        type(v, "\\frac{a")
+        let before = v.state
+        run(c)
+        #expect(v.texEntry == "\\frac{a" && v.state == before && dialogs.isEmpty && c.openDialog == nil, "\(name)")
+        #expect(c.statusLabel.stringValue.contains("not complete"), "\(name)")
+        c.closeWithoutCommit()
+    }
+}
+
+/// The color, the style and the size are for what comes next, not for the TeX.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aColorChosenInATeXEntryIsForTheNextText() {
+    let (c, _) = editorTakingTeX("\\alpha")
+    let v = c.equationView, red = EquationColor(red: 255, green: 0, blue: 0)
+    v.applyColor(red)
+    type(v, "x")
+    #expect(v.state.equation.root.items.map { $0.char?.color } == [nil, red])
+}
+
+/// A tab of the toolbar changes nothing in the equation, so the TeX stays open.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aToolbarTabKeepsTheTeXEntryOpen() {
+    let (c, _) = editorTakingTeX("\\frac{a")
+    #expect(c.equationView.perform(EditorCommand.bringTabToFront(1)))
+    #expect(c.equationView.texEntry == "\\frac{a" && c.equationView.texNote == nil)
+}

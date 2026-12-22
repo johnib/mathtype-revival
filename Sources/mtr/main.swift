@@ -13,6 +13,8 @@ let commands: KeyValuePairs = [
     "mathml": ("<eq.json|eq.pdf>", "prints the equation as presentation MathML."),
 ]
 
+let inputNote = "An input can be a pipe, and - is the standard input."
+
 let usage = """
 usage: \(commands.map { "mtr \($0.key) \($0.value.0)" }.joined(separator: "\n       "))
        mtr --version
@@ -20,17 +22,28 @@ usage: \(commands.map { "mtr \($0.key) \($0.value.0)" }.joined(separator: "\n   
 
 \(commands.map { $0.key.padding(toLength: 8, withPad: " ", startingAt: 0) + $0.value.1 }.joined(separator: "\n"))
 
+\(inputNote)
 Add -h to a command for its usage.
 """
 
 /// The usage of one command, for `mtr <command> -h`.
 func usage(of command: String) -> String? {
-    commands.first { $0.key == command }.map { "usage: mtr \($0.key) \($0.value.0)\n\n\($0.value.1)" }
+    commands.first { $0.key == command }.map { "usage: mtr \($0.key) \($0.value.0)\n\n\($0.value.1)\n\(inputNote)" }
+}
+
+/// All of an input: a file, a pipe such as /dev/stdin or <(...), or the standard input for "-". `FileManager` and
+/// `Data(contentsOf:)` refuse a pipe (#551).
+func readInput(_ path: String) -> Data {
+    let file = path == "-" ? .standardInput : FileHandle(forReadingAtPath: path)
+    do {
+        guard let file else { fail("cannot read \(path)") }
+        return try file.readToEnd() ?? Data()
+    } catch { fail("cannot read \(path)") }
 }
 
 /// An equation from a JSON file, or from the payload of one of our PDFs.
 func loadEquation(_ path: String) -> Equation {
-    guard let data = FileManager.default.contents(atPath: path) else { fail("cannot read \(path)") }
+    let data = readInput(path)
     if data.starts(with: Data("%PDF".utf8)) {
         guard let contents = PDFReader.read(data) else { fail("no MTRV1 payload in \(path)") }
         return contents.equation
@@ -58,9 +71,9 @@ case "--version" where args.count == 1:
 case let command? where args.count == 2 && ["-h", "--help"].contains(args[1]) && usage(of: command) != nil:
     print(usage(of: command)!)
 case "render" where args.count == 3:
-    let input = URL(fileURLWithPath: args[1]), output = URL(fileURLWithPath: args[2])
+    let output = URL(fileURLWithPath: args[2]), input = readInput(args[1])
     do {
-        let equation = try EquationCodec.decode(Data(contentsOf: input))
+        let equation = try EquationCodec.decode(input)
         // The equation's own styles, sizes and spacing (#516).
         let layout = LinearLayout(of: equation)
         switch output.pathExtension.lowercased() {
@@ -78,8 +91,7 @@ case "render" where args.count == 3:
         fail("\(error)")
     }
 case "dump" where args.count == 2:
-    guard let data = FileManager.default.contents(atPath: args[1]) else { fail("cannot read \(args[1])") }
-    guard let contents = PDFReader.read(data) else { fail("no MTRV1 payload in \(args[1])") }
+    guard let contents = PDFReader.read(readInput(args[1])) else { fail("no MTRV1 payload in \(args[1])") }
     let json = (try? EquationCodec.encode(contents.equation, pretty: true)).map { String(decoding: $0, as: UTF8.self) } ?? "?"
     print(json)
     // Not on standard output: `mtr dump eq.pdf > eq.json` gives a file for `mtr render` (#516).

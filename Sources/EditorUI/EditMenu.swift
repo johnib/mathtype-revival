@@ -51,12 +51,15 @@ extension EquationView {
         case unreadable
         /// Over a limit of an equation (`EquationCodec.Limits`, #510).
         case tooLarge
+        /// The paste is in, without this color (#540).
+        case unknownColor(String)
 
         var text: String {
             switch self {
             case .waits: "Paste waits for the copy from your other device…"
             case .notHere: "Not pasted: the copy is not on this Mac yet. Paste again in a moment. (\(DiagCode.clipboardNotHere.reference))"
             case .changed: "Not pasted: something changed in the wait. Paste again."
+            case .unknownColor(let name): "Pasted without the color \(name): it is not known."
             case .tooLarge:
                 "Not pasted: an equation takes \(EquationCodec.Limits.maxDepth) templates inside each other and \(EquationCodec.Limits.maxItems) characters."
             case .unreadable: "Not pasted: the equation is from a newer version of the app, or its data is damaged."
@@ -132,7 +135,7 @@ extension EquationView {
             guard completeTeXEntry() else { return }
         }
         let items: [Item]?
-        var isNewText = false
+        var isNewText = false, note: PasteNote?
         switch pasted {
         case .equation(let eq)?:
             // Nothing here yet: the same equation as the copied one, with its look (#515).
@@ -141,13 +144,16 @@ extension EquationView {
         case .text(let t)?:
             isNewText = true
             // Pasted TeX, when TeX entry is on (#249).
-            items = workspacePreferences.allowTeXEntry && TeXReader.looksLikeTeX(t) ? TeXReader.items(t) : Self.items(forText: t)
+            let isTeX = workspacePreferences.allowTeXEntry && TeXReader.looksLikeTeX(t)
+            items = isTeX ? TeXReader.items(t) : Self.items(forText: t)
+            if isTeX, case .unknownColor(let c)? = TeXReader.problem(in: t) { note = .unknownColor(c) }
         case .unreadable?: return refusePaste(.unreadable)
         case nil: items = []
         }
         // Nil: TeX that is too deep.
         if let items, items.isEmpty { return NSSound.beep() }
         guard let items, insert(items: items, inTypingColor: isNewText) else { return refusePaste(.tooLarge) }
+        pasteNote = note
     }
 
     /// The whole equation becomes `equation`, as one undo step; its styles, sizes and spacing go to the settings.

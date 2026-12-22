@@ -34,6 +34,10 @@ public struct KeyCustomization: Codable, Equatable, Sendable {
         }
     }
 
+    /// What a key code means. None: 0.2.1, where it is the place of the key. 2: for a letter, the key of that
+    /// letter on a U.S. keyboard, as in `KeyStroke` (#501, #548). 0.2.1 reads 2 as places, and drops the version.
+    static let currentVersion = 2
+    var version: Int? = currentVersion
     public var assigned: [Stored] = []
     public var removed: [Stored] = []
     public init() {}
@@ -45,6 +49,25 @@ public struct KeyCustomization: Codable, Equatable, Sendable {
 
     static func stored(_ sequence: [KeyStroke], _ command: EditorCommand) -> Stored {
         Stored(command: id(command), strokes: sequence.map(Stroke.init))
+    }
+
+    /// The keys of 0.2.1, saved by their place, as what they have on `layout`: the same key then runs the same command
+    /// (#548). `removed` are keys of the standard table, which are saved as in 0.2.1.
+    func converted(on layout: KeyLayout) -> KeyCustomization {
+        var k = self
+        k.version = Self.currentVersion
+        for i in k.assigned.indices {
+            let old = assigned[i].strokes
+            k.assigned[i].strokes = old.enumerated().map { n, stroke in
+                guard let code = stroke.code, let key = stroke.keyStroke else { return stroke }
+                // The first keys of the app, such as Cmd+T, are now on the key with the letter: "Cmd+T, X" goes with them.
+                if n == 0, old.count > 1, KeyBindingTable.standard.prefixes.contains(key) { return stroke }
+                if let c = layout.key(code, key.modifiers) { return Stroke(.code(c, key.modifiers)) }
+                // A sign at the place of a letter, such as ' for Q on Dvorak.
+                return layout.characters(code, key.modifiers).first.map(Stroke.init) ?? stroke
+            }
+        }
+        return k
     }
 
     /// Assigns `sequence` to `command`. A key that had another command gives this one only.

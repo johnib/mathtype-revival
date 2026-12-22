@@ -84,7 +84,7 @@ final class GuideEnv: SupportEnvironment {
     func copy(_ text: String) {}
     func preview(_ text: String) -> String? { nil }
     func showGuide(html: String) { guides.append(html) }
-    func reportForm(diagnostics: String) -> ReportForm? { nil }
+    func reportForm(_ start: ReportForm, problem: String?) -> ReportForm? { nil }
     func tell(_ message: String) {}
 }
 

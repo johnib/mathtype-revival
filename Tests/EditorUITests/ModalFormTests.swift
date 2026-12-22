@@ -28,7 +28,7 @@ private final class ModalEnv: SupportEnvironment {
     func open(_ url: URL) {}
     func copy(_ text: String) {}
     func preview(_ text: String) -> String? { modalPass(); return nil }
-    func reportForm(diagnostics: String) -> ReportForm? { formShown = true; modalPass(); return nil }
+    func reportForm(_ start: ReportForm, problem: String?) -> ReportForm? { formShown = true; modalPass(); return nil }
     func tell(_ message: String) { modalPass() }
 }
 
