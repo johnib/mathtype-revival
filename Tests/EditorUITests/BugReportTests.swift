@@ -322,6 +322,39 @@ final class FakeReportEnv: SupportEnvironment {
     #expect(shown.count == 2 && env.told.count == 1 && relay.bodies.count == 4)
 }
 
+/// #557: the same for a report that is refused. Nothing goes out again until the user presses Send.
+@MainActor
+@Test(.noVisibleWindows) func theFormKeepsAReportThatIsRefused() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let relay = FakeRelay(errors: [.rejected(400), .rejected(413)])
+    let env = FakeReportEnv()
+    let support = SupportActions(environment: env, version: "Version 0.1.0", inputs: { inputs() }, logLines: { ["[app] x"] },
+                                 outbox: ReportOutbox(directory: dir, transport: relay), installID: { install })
+    let typed = ReportForm(whatHappened: "It froze", email: "me@example.com", diagnostics: "long")
+    let changed = ReportForm(whatHappened: "It froze", email: "", diagnostics: "short")
+    var shown: [(ReportForm, String?)] = [], sentBefore: [Int] = []
+    env.form = { start, problem in
+        shown.append((start, problem))
+        sentBefore.append(relay.bodies.count)
+        return shown.count == 1 ? typed : changed
+    }
+    await support.reportBug()
+    #expect(shown.map(\.1) == [nil, ReportMessages.refused, ReportMessages.refused])
+    #expect(shown.dropFirst().map(\.0) == [typed, changed])
+    #expect(sentBefore == [0, 1, 2], "one send for each press")
+    #expect(env.told == ["Thank you. Report #42 was sent."] && queued(dir).isEmpty)
+    // Cancel ends it, with no other message.
+    relay.failNext([.rejected(400)])
+    shown = []
+    env.form = { start, problem in
+        shown.append((start, problem))
+        return shown.count == 1 ? typed : nil
+    }
+    await support.reportBug()
+    #expect(shown.count == 2 && env.told.count == 1 && relay.bodies.count == 4)
+}
+
 /// The real form has the text again, and the problem before its usual text.
 @MainActor
 @Test(.noVisibleWindows) func theRealFormShowsTheTextAndTheProblem() throws {

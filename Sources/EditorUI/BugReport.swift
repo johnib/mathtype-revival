@@ -255,8 +255,9 @@ public struct ReportForm: Sendable, Equatable {
 public enum ReportMessages {
     public static func sent(_ n: Int) -> String { "Thank you. Report #\(n) was sent." }
     public static let queued = "Your report will be sent when you are online."
-    public static let refused = "The report could not be sent. Please try again later."
-    /// In the form, which opens again with the text.
+    /// This and the next one: in the form, which opens again with the text.
+    public static let refused = "The report was not accepted. Your text is still here. You can change it and press Send to try "
+        + "again, or copy the text."
     public static let notSaved = "The report could not be sent now, and the app could not save it to send it later. "
         + "Your text is still here. Press Send to try again, or copy the text."
     public static let formTitle = "Report a Bug"
