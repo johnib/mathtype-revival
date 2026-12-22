@@ -74,12 +74,17 @@ typing. An empty equation puts nothing in. Your clipboard is kept.
 
 Do not click in Pages before the equation is in. If you do, the app stops, because it cannot know
 where the insertion point is (MTR-308, or MTR-403 when the equation is in: it can sit too high then).
-Look at the text, then close the editor again.
+Look at the text, then close the editor again. A click in the editor itself does not stop an Update.
 
-If Pages does not answer (MTR-401), it can still paste later. The equation then stays on the
-clipboard until Pages has handled the paste, or until you copy something or quit Pages. If you quit
-MathType Revival in that time, it waits for Pages for 5 seconds, then it puts your clipboard back. If
-Pages is still blocked after that, it can paste your old clipboard when it answers again.
+If the app stops after it deleted the old equation, the message says so. Close the editor again: the
+new equation goes in at the insertion point. If you use Edit > Undo in Pages first, the old equation is
+back. Click it, then close the editor: the new one replaces it.
+
+If Pages does not show the equation in time (MTR-401), it can still paste later. The equation then
+stays on the clipboard until Pages has handled the paste, or until you copy something or quit Pages.
+If you quit MathType Revival in that time, it waits for Pages for 5 seconds, then it puts your
+clipboard back. If Pages is still blocked after that, it can paste your old clipboard when it answers
+again.
 
 If the app does not find the equation again after such a stop, it says so (MTR-404) and puts nothing
 in. Look for the equation in the document. If it is there, click it, then close the editor again to
@@ -91,7 +96,8 @@ changes the clipboard each time, the app stops with MTR-307. Turn that program o
 close the editor again.
 
 The app keeps the keys that you type while the equation goes in, and types them after it. If the
-app stops with a message, it drops these keys with a beep when it does not know a safe place for them.
+app stops with a message, it drops these keys with a beep when it does not know a safe place for
+them. It also drops shortcuts such as Cmd+Tab: press them again.
 
 To delete an equation from the editor, empty it (Cmd+A, Delete) and close: the equation that
 File > Update put in, or the one you opened to edit, is taken out of Pages.

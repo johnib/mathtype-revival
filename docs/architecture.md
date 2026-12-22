@@ -84,9 +84,11 @@ replaces or pastes, and each Baseline Shift step, needs a proof from the same co
   | A clicked picture | on | off |
   | Nothing | off | off |
 
-- That nothing changed since: Pages is still in front, and the mouse did nothing. macOS counts the
-  mouse events (`MouseState`). With a button down, Pages keeps the keys for later or throws
-  them away.
+- That nothing changed since: Pages is still in front, and there was no mouse press outside our own
+  windows (`MousePresses`). An event tap that only listens is up during a commit and sees each press
+  within 4 ms. The press that started the commit is older than the commit and does not count. With
+  no tap, the button state at each look counts. With a button down, Pages keeps the keys for later or
+  throws them away: a commit starts only with no button down.
 
 A commit sends its first key only when Pages has handled the keys of the commit before it. Without
 a proof the commit stops with a message, and the next close looks again. If it cannot find the
@@ -97,7 +99,12 @@ The app cannot take a key back. When the user presses the mouse button in the mo
 one key and Pages' work on it, that one key can still go to the wrong place.
 
 When a new equation starts with text selected in Pages, the paste replaces that text, as any
-paste does. This is only for the first try. After a commit that stopped, a selection is kept.
+paste does. This is only for the first try of an editor. After a commit that stopped, for any reason, a
+selection is kept: the equation goes in after it.
+
+When a commit stops after it deleted the old equation, the user can bring that one back with Edit >
+Undo. So the next close looks for the old equation, selected or directly before the caret, and
+replaces it. If it is not there, the new one goes in at the caret.
 
 ## The fallback: a native Pages equation
 
