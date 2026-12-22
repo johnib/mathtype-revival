@@ -884,3 +884,87 @@ func anEmptyCloseAfterADropTakesOnlyTheEquationOut(_ drop: (key: Int, before: St
     await f.clipboardWait()
 }
 }
+
+/// A mouse button down on the text: Pages keeps the keys and handles them after the release, and the
+/// release puts the caret where the mouse is (seen on screen). So the caret can move between two of
+/// our keys. The next close must not put a second equation in: it replaces the first one, or it
+/// stops with a message and changes nothing.
+@Suite(.noVisibleWindows) struct LateKeysMovedCaretTests {}
+
+extension Fixture {
+    /// "ab|cd" and a commit of `x` while the button is down: its keys are the Cmd+V and Shift+Left twice.
+    fileprivate static func commitWithTheButtonDownOnTheText() async throws -> Fixture {
+        let f = Fixture(before: "ab", after: "cd")
+        f.pages.state = .tracking
+        await f.commitWithNoAnswer(try pdf("x"))
+        #expect(f.pages.waiting == [.paste, .shiftLeft, .shiftLeft])
+        return f
+    }
+
+    /// The release: Pages handles `keys` of the waiting keys, the caret goes to `place`, then the
+    /// other keys.
+    fileprivate func release(after keys: Int, caretTo place: Int) {
+        let waiting = pages.waiting
+        pages.waiting = Array(waiting.prefix(keys))
+        pages.state = .working
+        pages.selected = place..<place
+        for key in waiting.dropFirst(keys) { try? pages.send(key) }
+    }
+
+    /// Closes with `y`: one equation, or an error and no change. The user's text stays.
+    fileprivate func closeMakesNoSecondEquation() async throws {
+        let before = pages.items
+        do {
+            try await host.commit(pdf("y"))
+            #expect(pages.pictures == ["y"])
+        } catch is PagesBridgeError {
+            #expect(pages.items == before)
+        }
+        #expect(pages.text == "abcd")
+    }
+}
+
+/// Where the release puts the caret in "ab[x][U+200B]cd": before the equation (the place where the
+/// caret was), in the text before it, at the start and at the end of the text.
+private let releases = (1...3).flatMap { keys in [2, 1, 0, 6].map { (keysBefore: keys, caret: $0) } }
+
+extension LateKeysMovedCaretTests {
+
+@MainActor
+@Test(arguments: releases)
+func theNextCloseMakesNoSecondEquation(_ release: (keysBefore: Int, caret: Int)) async throws {
+    let f = try await Fixture.commitWithTheButtonDownOnTheText()
+    defer { f.pasteboard.releaseGlobally() }
+    f.release(after: release.keysBefore, caretTo: release.caret)
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+    try await f.closeMakesNoSecondEquation()
+    f.pages.isRunning = false // ends a wait for Pages
+    await f.clipboardWait()
+}
+
+/// The user closes a second time while the button is still down.
+@MainActor
+@Test(arguments: releases)
+func aSecondCloseBeforeTheReleaseMakesNoSecondEquation(_ release: (keysBefore: Int, caret: Int)) async throws {
+    let f = try await Fixture.commitWithTheButtonDownOnTheText()
+    defer { f.pasteboard.releaseGlobally() }
+    await f.commitWithNoAnswer(try pdf("y"))
+    f.release(after: release.keysBefore, caretTo: release.caret)
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+    try await f.closeMakesNoSecondEquation()
+    f.pages.isRunning = false
+    await f.clipboardWait()
+}
+
+/// The release puts the caret somewhere before Pages handles any key: all of them work there.
+@MainActor
+@Test(arguments: [0, 1, 2, 4])
+func aCaretMovedBeforeThePasteLeavesOneEquationThere(caret: Int) async throws {
+    let f = try await Fixture.commitWithTheButtonDownOnTheText()
+    defer { f.pasteboard.releaseGlobally() }
+    f.release(after: 0, caretTo: caret)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document(String("abcd".prefix(caret)), "y", String("abcd".dropFirst(caret))))
+    #expect(f.clipboard == "OLD")
+}
+}
