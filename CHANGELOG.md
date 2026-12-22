@@ -152,6 +152,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Text with a separate accent, as in file names and some PDFs, goes in with one character for the letter and its accent:
   café has four. The accent came after the letter.
 - An accent from the popup that shows when you hold a key replaces the letter. It went in after it.
+- The bars of two letters next to each other do not run together: an over-bar or under-bar is as long as its letter is
+  wide. M̅ and then N̅ looked like the bar of the product MN. An old equation gets the shorter bar when you open it and
+  put it in again.
 
 ## [0.2.1] - 2026-12-22
 

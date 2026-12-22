@@ -196,6 +196,8 @@ public struct Spacing: Equatable, Sendable {
     public var embellishmentGap: Double = 12.5
     /// A stretchy mark on a character (bar, arrow) is at least this % of the character's ink width.
     public var embellishmentStretch: Double = 75
+    /// Shortest bar over or under a character; for a narrower one the bar is as wide as its ink.
+    public var shortestBar: Double = 25
     /// Box lines (Define Spacing 26, BoxStrokeThick 5%).
     public var boxStrokeThickness: Double = 5
     /// Space between the content and the box lines.

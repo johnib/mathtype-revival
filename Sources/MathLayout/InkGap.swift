@@ -28,6 +28,20 @@ extension Piece {
         return out
     }
 
+    /// How far the ink reaches to the left and to the right for a line along its top or its bottom (#571). `slant`: the ink
+    /// of a slanted letter goes to that line along the slant, so a line over it does not begin over the letter before.
+    func extent(atTop: Bool, slant: Double) -> ClosedRange<Double> {
+        let y0 = atTop ? ink.maxY : ink.minY
+        var low = Double.infinity, high = -Double.infinity
+        for r in outline(step: max(Double(ink.height) / 24, 0.01), where: { _ in true }) {
+            low = min(low, Double(r.minX) + slant * Double(y0 - (atTop ? r.maxY : r.minY)))
+            high = max(high, Double(r.maxX) + slant * Double(y0 - (atTop ? r.minY : r.maxY)))
+        }
+        guard low < high else { return Double(ink.minX)...Double(ink.maxX) }
+        low = max(low, Double(ink.minX))
+        return low...max(low, min(high, Double(ink.maxX)))
+    }
+
     /// Small boxes along the outlines, where `isNear` says, not larger than `step` on a slant.
     private func outline(step: Double, where isNear: (CGRect) -> Bool) -> [CGRect] {
         var out: [CGRect] = []

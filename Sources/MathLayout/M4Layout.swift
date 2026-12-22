@@ -437,6 +437,7 @@ extension LinearLayout {
         let font = fonts.font(for: ch, style: style, points: points)
         let charStart = x
         let charInk = run(String(Character(Self.drawnScalar(ch, in: font))), font, style, inkMetrics: false)
+        let letter = p.runs[p.runs.count - 1]
         // MathType spaces have their own width, whatever the font gives (#90).
         if let w = ch.scalar == Slot.alignmentMark ? 0 : MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
             x += w - p.runs[last].advance
@@ -455,7 +456,8 @@ extension LinearLayout {
             run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true, dy: primeRaise)
         }
 
-        addMarks(marks, to: &p, base: charInk.isNull ? CGRect(x: 0, y: 0, width: x, height: 0) : charInk, style: style, points: points,
+        addMarks(marks, to: &p, base: charInk.isNull ? CGRect(x: 0, y: 0, width: x, height: 0) : charInk,
+                 letter: charInk.isNull ? nil : Piece(runs: [letter], ink: charInk), style: style, points: points,
                  // Marks over an italic letter center on its top accent attachment (#171).
                  attach: topAccentAttachment(ch, style: style, points: points).map { $0 + charStart })
         p.width = x
@@ -478,8 +480,8 @@ extension LinearLayout {
     }
 
     /// Draws the marks over, under and across a character with the ink `base` into `p`. `attach`: the x
-    /// over which the marks over it center; nil: the middle of the ink.
-    func addMarks(_ marks: [Embellishment], to p: inout Piece, base: CGRect, style: Style, points: Double, attach: Double?) {
+    /// over which the marks over it center; nil: the middle of the ink. `letter`: the character with no marks, for its bars.
+    func addMarks(_ marks: [Embellishment], to p: inout Piece, base: CGRect, letter: Piece? = nil, style: Style, points: Double, attach: Double?) {
         let mf = MathFontCache.font(size: points)
         let gap = spacing.embellishmentGap * points / 100
         // Italic letters lean right: marks over them move right, marks under them left.
@@ -495,8 +497,19 @@ extension LinearLayout {
             let cx = over ? (attach ?? Double(base.midX) + lean) : Double(base.midX) - lean
             let origin = CGPoint(x: cx - Double(b.midX),
                                  y: over ? top + gap - Double(b.minY) : bottom - gap - Double(b.maxY))
-            let placed = b.offsetBy(dx: origin.x, dy: origin.y)
-            p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin, bounds: placed))
+            var placed = b.offsetBy(dx: origin.x, dy: origin.y)
+            if e == .overBar || e == .underBar {
+                // A bar is as long as the letter is wide, so the bars of two letters do not run together (#571). Over a
+                // very narrow one (i, l) it is a little longer.
+                let slant = style == .variable || style == .lcGreek ? FontTable.slant : 0
+                let ends = letter?.extent(atTop: over, slant: slant) ?? Double(base.minX)...Double(base.maxX)
+                let middle = (ends.lowerBound + ends.upperBound) / 2
+                let width = max(ends.upperBound - ends.lowerBound, min(Double(base.width), spacing.shortestBar * points / 100))
+                placed = CGRect(x: middle - width / 2, y: Double(b.minY + origin.y), width: width, height: Double(b.height))
+                p.addRule(placed)
+            } else {
+                p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin, bounds: placed))
+            }
             if over { top = Double(placed.maxY) } else { bottom = Double(placed.minY) }
         }
         let t = spacing.strikeThickness * points / 100

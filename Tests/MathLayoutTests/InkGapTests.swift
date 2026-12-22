@@ -125,3 +125,50 @@ func aPrimeStaysClearOfTheHookOfItsLetter(_ mark: Embellishment) {
         #expect(engine.layout(fraction).width - before.layout(fraction).width < 0.1, "\(s) next to a fraction")
     }
 }
+
+// MARK: The bars of two letters (#571)
+
+/// The free space between the bars of `left` and `right`, side by side.
+private func spaceBetweenBars(_ left: [Item], _ right: [Item]) -> Double {
+    var row = engine.layout(Slot(items: Slot(items: left).colored(red).items + right))
+    row.runs = []
+    return space(in: row, scale: 10) { $0 == red }
+}
+
+/// M and N, each with a bar, looked like one bar, which is the bar of the product.
+@Test(.timeLimit(.minutes(1)), arguments: [(Embellishment.overBar, BarKind.over), (.underBar, .under)])
+func theBarsOfTwoLettersDoNotRunTogether(_ mark: Embellishment, _ kind: BarKind) {
+    let all = "MNATVYxyfjilθλφ12".map(String.init)
+    for a in all {
+        for b in all {
+            let gap = spaceBetweenBars(letters(a, mark), letters(b, mark))
+            #expect(gap > 0.35 && gap < 6 || gap == .infinity, "\(a)\(b): \(gap)") // infinity: at different heights
+        }
+    }
+    #expect(spaceBetweenBars(letters("M", mark), letters("N", mark)) < 1.5)
+    // The bar templates, and one of each.
+    #expect(spaceBetweenBars([t(.bar(kind), "M")], [t(.bar(kind), "N")]) > 0.35)
+    #expect(spaceBetweenBars(letters("f", mark), [t(.bar(kind), "N")]) > 0.35)
+}
+
+/// A bar is over its letter: not wider than the ink, and not much shorter.
+@Test(.timeLimit(.minutes(1))) func aBarIsAsWideAsItsLetter() throws {
+    for s in "MNATVxfgilθλ12" {
+        for mark in [Embellishment.overBar, .underBar] {
+            let r = engine.layout(Slot(items: letters(String(s), mark)))
+            let letter = CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds)
+            let bar = try #require(r.rules.first).rect
+            #expect(bar.width <= letter.width + 1e-6 && Double(bar.width) > 0.55 * Double(letter.width), "\(mark) of \(s): \(bar) over \(letter)")
+            #expect(bar.minX > letter.minX - 1 && bar.maxX < letter.maxX + 1, "\(mark) of \(s): \(bar) over \(letter)")
+        }
+    }
+    // It has the color of its letter.
+    #expect(engine.layout(Slot(items: Slot(items: letters("x", .overBar)).colored(red).items)).rules.map(\.color) == [red])
+}
+
+/// Letters whose bars are not near stay where they are.
+@Test(.timeLimit(.minutes(1))) func aBarDoesNotMoveTheNextLetter() {
+    let bar = engine.layout(Slot(items: letters("M", .overBar) + letters("N"))), plain = engine.layout(Slot(items: letters("MN")))
+    #expect(bar.runs.map(\.x) == plain.runs.map(\.x) && bar.width == plain.width)
+    #expect(engine.layout(Slot(items: letters("MN", .overBar))).width == plain.width)
+}

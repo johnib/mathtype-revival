@@ -233,6 +233,14 @@ public struct LinearLayout: Sendable {
         // The item before, with no nudge, and its place. Nil: right-to-left text.
         var previous: (piece: Piece, x: Double)?
         let inkGap = spacing.inkGap * points / 100
+        /// More space before item `i`, with the ink `next`, when its bar would run into the bar of the item before (#571).
+        func spaceBetweenBars(before i: Int, _ next: Piece, at x: Double) -> Double {
+            guard let left = previous else { return 0 }
+            return zip(Self.bars(of: slot.items[i - 1], left.piece), Self.bars(of: slot.items[i], next)).reduce(0) { out, bars in
+                guard let a = bars.0, let b = bars.1 else { return out }
+                return max(out, left.x + a.upperBound + inkGap - x - b.lowerBound)
+            }
+        }
         // The slots of the next item, when a left script needed them before that item's turn.
         var nextSlots: [Piece]?
 
@@ -301,6 +309,9 @@ public struct LinearLayout: Sendable {
                 if let left = previous, slot.items[i - 1].template != nil, !cp.ink.isNull, cp.ink.minX < 0 {
                     x += left.piece.distance(to: cp, at: x - left.x, gap: min(inkGap, -Double(cp.ink.minX)))
                 }
+                let space = spaceBetweenBars(before: i, cp, at: x)
+                x += space
+                caretX[i] += space
                 previous = (cp, x)
                 // A nudge moves the character only: the pen and the insertion points stay (#219).
                 cp.translate(dx: x + (ch.nudge?.dx ?? 0), dy: ch.nudge?.dy ?? 0)
@@ -310,6 +321,7 @@ public struct LinearLayout: Sendable {
                 piece.descent = max(piece.descent, cp.descent)
                 x += cp.width
                 piece.runs += cp.runs
+                children.rules += cp.rules
                 children.glyphs += cp.glyphs
                 children.strokes += cp.strokes
             case .template(let t):
@@ -345,6 +357,9 @@ public struct LinearLayout: Sendable {
                     x += space
                     caretX[i] += space
                 }
+                let space = spaceBetweenBars(before: i, tp, at: x)
+                x += space
+                caretX[i] += space
                 previous = (tp, x)
                 tp.translate(dx: x + (t.nudge?.dx ?? 0), dy: t.nudge?.dy ?? 0)
                 itemInk.append(tp.ink)
@@ -380,6 +395,23 @@ public struct LinearLayout: Sendable {
                                  isPile: slot.items.count == 1 && slot.items[0].template?.kind == .pile, lines: spans)]
         piece.merge(children)
         return piece
+    }
+
+    /// From where to where the bar over `item` goes, and the one under it: the mark on a character, and the bar template.
+    private static func bars(of item: Item, _ piece: Piece) -> [ClosedRange<Double>?] {
+        switch item {
+        case .char(let c):
+            guard c.embellishments.contains(where: { $0 == .overBar || $0 == .underBar }) else { return [nil, nil] }
+            func ends(_ rule: Rule?) -> ClosedRange<Double>? { rule.map { Double($0.rect.minX)...Double($0.rect.maxX) } }
+            return [ends(piece.rules.first { $0.rect.minY > 0 }), ends(piece.rules.first { $0.rect.minY <= 0 })]
+        case .template(let t):
+            let whole = 0...piece.width
+            return switch t.kind {
+            case .bar(.over), .bar(.overDouble): [whole, nil]
+            case .bar(.under), .bar(.underDouble): [nil, whole]
+            default: [nil, nil]
+            }
+        }
     }
 
     private func layoutSlots(of t: Template, path: SlotPath, item: Int) -> [Piece] {
