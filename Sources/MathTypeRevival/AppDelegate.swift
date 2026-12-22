@@ -337,9 +337,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         showHotKeyFailure(reference: DiagCode.hotKeyRegistration.reference, from: front)
     }
 
+    /// With an alert or a form of the app up, an editor would get no key and no click (#620). The welcome says "press
+    /// Cmd+E": it closes, and then the editor opens. Any other one comes to the front, as it can have text of the user.
+    private func waitsForTheModalWindow(then open: @escaping @MainActor () -> Void) -> Bool {
+        guard let modal = system.modalWindow() else { return false }
+        if modal === welcome?.window {
+            Diag.log(.open, .info, "the welcome is open: close it first")
+            system.endModal()
+            ModalQueue.run(open) // after the end of the welcome
+        } else {
+            Diag.log(.open, .info, "an alert or a form is open: no editor now")
+            openKeys.cancel()
+            system.takeFront { true }
+            Presentation.presenter.show(modal)
+        }
+        return true
+    }
+
     /// Cmd+E in Pages: edit the selected equation, or a new one.
     func hotKeyPressed() {
         lostHotKeys = 0
+        guard !waitsForTheModalWindow(then: { [weak self] in self?.hotKeyPressed() }) else { return }
         let front = system.front()
         Diag.log(.hotkey, .notice, "hot key Cmd+E",
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
@@ -489,6 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// A new equation from the menu bar, a reopen or the launch hook.
     func openNew(source: OpenSource) {
+        guard !waitsForTheModalWindow(then: { [weak self] in self?.openNew(source: source) }) else { return }
         // A status menu click does not activate us, so the front app is the one to return to.
         let front = system.front()
         let flow = Flow.begin(.open)
@@ -648,7 +667,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     // MARK: First run (#293)
 
-    private let loginItem: LoginItemService = AppLoginItem()
+    private var loginItem: any LoginItemService { system.loginItem }
+    /// While it is open.
+    private var welcome: NSAlert?
 
     @objc func toggleLaunchAtLogin(_ sender: Any?) {
         do {
@@ -664,9 +685,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    private func showFirstRunMessages() {
-        if FirstRun.shouldShowWelcome() {
-            FirstRun.markWelcomeShown()
+    func showFirstRunMessages() {
+        if FirstRun.shouldShowWelcome(defaults: system.defaults) {
+            FirstRun.markWelcomeShown(defaults: system.defaults)
             let w = FirstRun.welcome(appName: AppInfo.name, accessibilityGranted: system.hasAccessibility(),
                                      telemetryOn: TelemetryController.shared?.sink.isEnabled == true)
             let alert = AppAlert.make()
@@ -676,8 +697,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             let login = NSButton(checkboxWithTitle: "Open \(AppInfo.name) at login", target: nil, action: nil)
             login.state = loginItem.isEnabled ? .on : .off
             alert.accessoryView = login
+            welcome = alert
             present(alert) { [weak self] r in
                 guard let self else { return }
+                self.welcome = nil
                 if (login.state == .on) != self.loginItem.isEnabled { self.toggleLaunchAtLogin(nil) }
                 if w.buttons.first == FirstRun.openAccessibilityTitle, r == .alertFirstButtonReturn {
                     AccessibilityPermission.openSettings()
@@ -685,14 +708,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
         }
         let pagesInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Pages.bundleID) != nil
-        if FirstRun.shouldWarnPagesMissing(pagesInstalled: pagesInstalled) {
+        if FirstRun.shouldWarnPagesMissing(pagesInstalled: pagesInstalled, defaults: system.defaults) {
             let alert = AppAlert.make()
             alert.messageText = "Pages is not installed"
             alert.informativeText = FirstRun.pagesMissingMessage(appName: AppInfo.name)
             alert.addButton(withTitle: "OK")
             alert.showsSuppressionButton = true
-            present(alert) { _ in
-                if alert.suppressionButton?.state == .on { FirstRun.suppressPagesMissing() }
+            present(alert) { [system] _ in
+                if alert.suppressionButton?.state == .on { FirstRun.suppressPagesMissing(defaults: system.defaults) }
             }
         }
         // After the welcome (never on top of it, or of the Accessibility alert): the

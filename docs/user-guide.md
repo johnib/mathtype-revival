@@ -45,7 +45,8 @@ what works and what does not is welcome (open an issue).
 The first time it opens, the app shows a welcome: it lives in the menu bar (the √ icon), Cmd+E in
 Pages opens the editor, and, if needed, how to allow Accessibility. Its "Open … at login" box and
 the menu-bar item Launch at Login start the app when you log in. If Pages is not installed, the app
-says that Cmd+E does nothing until it is (New Equation still works).
+says that Cmd+E does nothing until it is (New Equation still works). Cmd+E in Pages, or New Equation, closes the
+welcome and opens the editor. With another message or form of the app open, that one comes to the front.
 
 If another app or a shortcut of macOS uses Cmd+E, the editor does not open. With the Accessibility permission on, the
 app says so at the second press (MTR-102). It cannot see this when the other program takes the key before all others, as
