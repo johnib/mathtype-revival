@@ -243,6 +243,7 @@ public class DefineDialog: NSObject {
     }
 
     func close() {
+        ColorsPanel.close(for: panel.contentView)
         if let parent = panel.sheetParent { parent.endSheet(panel) } else { panel.orderOut(nil) }
         onClose?()
     }

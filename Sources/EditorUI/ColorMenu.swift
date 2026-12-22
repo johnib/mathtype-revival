@@ -302,9 +302,30 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
         box.addSubview(well)
         alert.accessoryView = box
         alert.window.initialFirstResponder = field
+        defer { ColorsPanel.close(for: box) }
         guard Presentation.presenter.runModal(alert) == .alertFirstButtonReturn else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
         return MenuColor(name: name.isEmpty ? start.name : name, color: ColorMenu.rgb(well.color))
+    }
+}
+
+/// The Colors panel of macOS. A click on a color well opens it, and it stays open without the dialog of the well: each
+/// dialog with a well closes it (#248, #574).
+@MainActor
+enum ColorsPanel {
+    /// The user opened it at least once. Tests replace this and `hide`: they do not show the panel.
+    static var exists: () -> Bool = { NSColorPanel.sharedColorPanelExists }
+    static var hide: ([NSColorWell]) -> Void = { wells in
+        wells.forEach { $0.deactivate() }
+        NSColorPanel.shared.orderOut(nil)
+    }
+
+    /// The dialog that shows `view` closes.
+    static func close(for view: NSView?) {
+        func wells(_ v: NSView) -> [NSColorWell] { (v as? NSColorWell).map { [$0] } ?? v.subviews.flatMap(wells) }
+        let all = view.map(wells) ?? []
+        // Not if the user did not open the panel: `hide` makes it (13 to 49 MB).
+        if !all.isEmpty, exists() { hide(all) }
     }
 }
 
@@ -360,11 +381,7 @@ public final class OtherColorDialog: NSObject {
         current = d
         defer {
             current = nil
-            // Not if the user did not open the panel: each of these calls makes it (13 to 49 MB).
-            if NSColorPanel.sharedColorPanelExists {
-                d.well.deactivate()
-                NSColorPanel.shared.orderOut(nil)
-            }
+            ColorsPanel.close(for: d.well)
         }
         guard Presentation.presenter.runModal(d.alert) == .alertFirstButtonReturn else { return nil }
         return d.color
