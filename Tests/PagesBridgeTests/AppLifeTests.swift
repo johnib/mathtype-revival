@@ -48,6 +48,7 @@ final class AppForTest {
         system.activate = { [weak self] in self?.comesToFront(.current) }
         system.takeFront = { [weak self] _ in self?.comesToFront(.current) }
         system.giveFront = { [weak self] app, _ in self?.comesToFront(app) }
+        system.userIsHere = { _ in true }
         system.runModal = { [weak self] in self?.answer($0) ?? .cancel }
         system.showSheet = { [weak self] alert, _, done in done(self?.answer(alert) ?? .cancel) }
         system.readSelection = { [weak self] _ in
@@ -285,6 +286,147 @@ func quitWaitsForTheCommitThatRuns(fails: Bool) async throws {
     await editor.commitTask?.value
     for _ in 0..<500 where app.quitAnswers.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     #expect(app.quitAnswers == [true])
+}
+
+}
+
+// MARK: Cmd+E in Pages with an editor of New Equation open (#613)
+
+extension AppForTest {
+    /// Cmd+E with Pages in front, until the editor is there.
+    func commandE() async {
+        front = pages
+        delegate.hotKeyPressed()
+        await delegate.openTask?.value
+    }
+
+    /// The host of the open editor works with `document`, not with a real Pages.
+    func connect(_ document: SlowPages) throws {
+        let host = try #require(editor?.host as? PagesHost), menus = Menus(document)
+        host.keys = document
+        host.selection = menus
+        host.textCaret = menus
+        host.shifter = RecordingShifter(FakeSelection())
+        host.keyboardHold = FakeHold()
+        host.dialogs = FakeDialogs()
+        host.pauseForTheRestOfACopy = { [pasteboard] in SteppedPasteboard.finish(pasteboard) }
+        host.isTrusted = { true }
+        host.isRunning = { _ in true }
+        host.pagesAnswers = { _ in await document.answers() }
+        host.mouse = { document.mouse }
+        host.pagesIsFront = { true }
+        host.activator = {}
+        ClipboardLoan.on(pasteboard).quiet = .zero
+    }
+
+    func close(_ editor: EditorWindowController) async {
+        editor.window?.performClose(nil)
+        // AppKit closes a window one time, when nothing has ordered it in again.
+        if editor.isOpen, editor.windowShouldClose(editor.window!) { editor.windowWillClose(Notification(name: NSWindow.willCloseNotification)) }
+        await editor.commitTask?.value
+        await ClipboardLoan.on(pasteboard).waiting?.value
+    }
+}
+
+private func equation(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equation(root: Slot(text: text))) }
+
+extension AppLifeTests {
+
+@MainActor
+@Test func commandEGivesAnEditorOfNewEquationItsPlaceInPages() async throws {
+    let app = AppForTest(), document = SlowPages("ab", pasteboard: app.pasteboard)
+    let editor = try app.newEquation("x")
+    await app.commandE()
+    #expect(app.editor === editor)
+    #expect(editor.text == "x")
+    #expect(editor.hasUnsavedEquation)
+    try app.connect(document)
+    document.click(1)
+    await app.close(editor)
+    #expect(document.itemsWithoutTheMark == [.text("a"), .picture("x"), .zeroWidthSpace, .text("b")])
+    #expect(app.clipboard == "OLD")
+    #expect(app.fronts.last == "Pages")
+    #expect(app.alerts.isEmpty)
+}
+
+/// An equation of ours that is selected in Pages stays: selected as text, the new one goes in after it.
+@MainActor
+@Test func theSelectedEquationInPagesIsNotReplaced() async throws {
+    let app = AppForTest(), document = SlowPages("ab", pasteboard: app.pasteboard)
+    document.put("y", try equation("y"), at: 1, zeroWidthSpace: true)
+    let editor = try app.newEquation("x")
+    document.drag(1..<3)
+    await app.commandE()
+    #expect(app.selectionReads == 0)
+    try app.connect(document)
+    await app.close(editor)
+    #expect(document.pictures == ["y", "x"])
+    #expect(document.text == "ab")
+    #expect(app.clipboard == "OLD")
+}
+
+/// Clicked, there is no insertion point in the text: nothing goes in, the message says so, and the editor is back with
+/// the equation. A click in the text and a close put it in.
+@MainActor
+@Test func aClickedEquationInPagesIsNotReplaced() async throws {
+    let app = AppForTest(), document = SlowPages("ab", pasteboard: app.pasteboard)
+    document.put("y", try equation("y"), at: 1, zeroWidthSpace: true)
+    let editor = try app.newEquation("x")
+    document.clickPicture(1)
+    await app.commandE()
+    try app.connect(document)
+    await app.close(editor)
+    #expect(document.pictures == ["y"])
+    #expect(document.sent.isEmpty)
+    #expect(editor.isOpen && editor.text == "x")
+    #expect(app.alerts.count == 1)
+    let message = app.alerts.first?.informativeText ?? ""
+    #expect(message.contains("MTR-206") && message.contains("The equation is still in the editor."))
+    document.click(4)
+    await app.close(editor)
+    #expect(document.pictures == ["y", "x"])
+    #expect(app.clipboard == "OLD")
+}
+
+/// With nothing in the editor the Cmd+E is like each other one: it opens the selected equation, or a new one.
+@MainActor
+@Test(arguments: [false, true])
+func commandEReplacesAnEmptyEditorOfNewEquation(selected: Bool) async throws {
+    let app = AppForTest()
+    let empty = try app.newEquation("")
+    let found = PagesHost(app: app.pages, editing: Equation(root: Slot(text: "y")))
+    if selected { app.selection = found }
+    await app.commandE()
+    let editor = try #require(app.editor)
+    #expect(editor !== empty)
+    #expect(!empty.isOpen)
+    #expect(editor.isOpen)
+    #expect(app.selectionReads == 1)
+    #expect(editor.text == (selected ? "y" : ""))
+    #expect(selected ? editor.host === found : (editor.host as? PagesHost)?.target == .caret)
+    #expect(app.clipboard == "OLD")
+    #expect(!app.fronts.contains("Pages"), "Pages has the front all the time")
+}
+
+/// With no permission the app cannot put it into Pages: it says so, and the editor stays as it was.
+@MainActor
+@Test func commandEWithNoPermissionLeavesTheEditorAsItIs() async throws {
+    let app = AppForTest()
+    app.hasAccessibility = false
+    let editor = try app.newEquation("x")
+    await app.commandE()
+    #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
+    #expect(editor.isOpen && editor.host is StandaloneHost && editor.text == "x")
+}
+
+/// In another app the editor of New Equation stays what it is: its close puts the equation on the clipboard.
+@MainActor
+@Test func theCloseOfNewEquationPutsTheEquationOnTheClipboard() async throws {
+    let app = AppForTest()
+    let editor = try app.newEquation("x")
+    await app.close(editor)
+    #expect(app.pasteboard.data(forType: .pdf).flatMap { PDFReader.read($0)?.equation.linearText } == "x")
+    #expect(await app.quit() == true)
 }
 
 }

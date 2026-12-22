@@ -53,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var returnApp: NSRunningApplication?
     /// The edit-again read of a Cmd+E; a second Cmd+E during it is ignored.
     private let editAgain = EditAgainGate()
+    /// The open of a Cmd+E that runs.
+    var openTask: Task<Void, Never>? { editAgain.task }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // The local record of this run and the one before (#312): never sent anywhere.
@@ -327,7 +329,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let front, front.bundleIdentifier == Pages.bundleID {
             flow.setPages(version: Pages.version(at: front.bundleURL), variant: Pages.variant(at: front.bundleURL))
         }
-        if let editor, system.isShown(editor) || editor.isParked {
+        // An editor of New Equation, and no permission: it cannot get a place in Pages yet.
+        let staysOut = !giveTheOpenEditorAPlace(in: front)
+        if !staysOut, let editor, system.isShown(editor) || editor.isParked {
             Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
             flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
             openKeys.cancel()
@@ -404,6 +408,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             flow.refuseOpen(.busy)
             Diag.log(.open, .info, "edit again already running: Cmd+E ignored")
         }
+    }
+
+    /// Cmd+E in Pages with an editor of New Equation open: its equation goes into Pages now, not on the clipboard
+    /// (#613). What is selected in Pages stays, also one of our equations: the user did not open that one. With
+    /// nothing in the editor it closes, and the Cmd+E is like each other one.
+    /// False: the app may not put anything into Pages.
+    private func giveTheOpenEditorAPlace(in front: NSRunningApplication?) -> Bool {
+        guard let front, front.bundleIdentifier == Pages.bundleID, let editor, editor.host is StandaloneHost,
+              system.isShown(editor) || editor.isParked else { return true }
+        guard system.hasAccessibility() else { return false }
+        if !editor.equationView.hasContent {
+            returnApp = nil // Pages has the front already
+            editor.closeWithoutCommit()
+            Diag.log(.open, .info, "empty editor of New Equation: closed for the one of Pages")
+        }
+        guard editor.isOpen else { return true }
+        let host = PagesHost(app: front)
+        host.selectionUnknown = true
+        editor.changeHost(to: host)
+        Diag.log(.open, .notice, "editor of New Equation: its equation goes into Pages now")
+        return true
     }
 
     /// Just before the editor opens: Pages still has the keyboard, and the open does not wait for the
@@ -771,7 +796,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         Diag.log(.commit, .error, "commit failed: \(error)")
         let alertSpan = flow?.child(.alert)
         let pages = (c?.host as? PagesHost)?.app.processIdentifier ?? Pages.running?.processIdentifier
-        guard EditorFocus.userIsHere(pages: pages) else {
+        guard system.userIsHere(pages) else {
             // Another app is in front, chosen by the user: do not take the front from it. The
             // equation stays in the editor; the alert comes when Pages or we are in front.
             Diag.log(.commit, .notice, "commit failed with another app in front: the alert waits for Pages or the editor")
@@ -803,7 +828,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func showCommitAlert(_ error: Error, editor c: EditorWindowController?, alert span: Span?) {
         if let e = error as? PagesBridgeError { lastErrorReference = e.code.reference }
-        if let c, c.window?.isVisible == true, NSApp.activationPolicy() != .regular {
+        if let c, system.isShown(c), NSApp.activationPolicy() != .regular {
             // A failed Close and Return: the editor is back with the equation (#75). Menu bar
             // and Dock icon as at open; the next close returns to Pages again.
             system.setPolicy(.regular)
@@ -812,12 +837,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         let pages = (c?.host as? PagesHost)?.app
         // Not from an app that the user switches to now (#195).
-        system.takeFront { EditorFocus.userIsHere(pages: (pages ?? Pages.running)?.processIdentifier) }
+        system.takeFront { [system] in system.userIsHere((pages ?? Pages.running)?.processIdentifier) }
         if case PagesBridgeError.noAccessibilityPermission = error {
             showAccessibilityAlert(trace: span?.traceID, alert: span)
             return
         }
-        let isOpen = c?.window?.isVisible == true
+        let isOpen = c.map(system.isShown) == true
         let spec = CommitAlert.make(for: error, editorOpen: isOpen, next: (c?.host as? PagesHost)?.nextClose,
                                     emptied: !isOpen && c?.equationView.state.equation.root.items.isEmpty == true,
                                     dialog: (c?.host as? PagesHost)?.seenDialog, trace: span?.traceID)
@@ -847,12 +872,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func showRefusedOpen(_ error: PagesBridgeError, in pages: NSRunningApplication, flow: Span) {
         lastErrorReference = error.code.reference
         // The user went to another app during the read: no alert takes the front from it (#195).
-        guard EditorFocus.userIsHere(pages: pages.processIdentifier) else { return NSSound.beep() }
+        guard system.userIsHere(pages.processIdentifier) else { return NSSound.beep() }
         let span = flow.child(.alert)
         let spec = CommitAlert.refusedOpen(error, trace: flow.traceID)
         span.set(.alertShown, .bool(true))
         Diag.log(.open, .notice, "alert shown: " + ErrorReference.line(code: error.code, trace: flow.traceID))
-        system.takeFront { EditorFocus.userIsHere(pages: pages.processIdentifier) }
+        system.takeFront { [system] in system.userIsHere(pages.processIdentifier) }
         let alert = AppAlert.make()
         alert.messageText = spec.message
         alert.informativeText = spec.info

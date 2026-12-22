@@ -17,6 +17,8 @@ struct AppSystem {
     /// `Activation.activateSelf`: with its second step, while the closure says yes.
     var takeFront: (_ stillWanted: @escaping @MainActor () -> Bool) -> Void = { Activation.activateSelf(stillWanted: $0) }
     var giveFront: (_ to: NSRunningApplication, _ allWindows: Bool) -> Void = { Activation.yieldAndActivate($0, allWindows: $1) }
+    /// Pages or this app is in front: an alert takes the front from no other app.
+    var userIsHere: (_ pages: pid_t?) -> Bool = { EditorFocus.userIsHere(pages: $0) }
     var runModal: (NSAlert) -> Response = { $0.runModal() }
     var showSheet: (NSAlert, NSWindow, _ then: @escaping @MainActor (Response) -> Void) -> Void = { alert, window, done in
         window.makeKeyAndOrderFront(nil)

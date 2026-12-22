@@ -27,7 +27,7 @@ lists are in `Package.swift`.
 | MathExport | `Sources/MathExport` | PDF with the equation data inside (`PDFExport.swift`, `Payload.swift`), PNG, LaTeX, MathML, the LaTeX for the Pages equation dialog, and the TeX reader. |
 | EditorUI | `Sources/EditorUI` | The editor window, the equation view, menus, palettes, dialogs, preferences and key bindings. `EquationHost` says where an equation comes from and goes to. |
 | PagesBridge | `Sources/PagesBridge` | Everything that talks to Pages: the Cmd+E hot key, key events, Accessibility (AX) calls, the clipboard snapshot, the baseline shift and the native-equation fallback. `PagesHost` is the `EquationHost` for Pages. |
-| MathTypeRevival | `Sources/MathTypeRevival` | The app: `AppDelegate` wires the status menu, the hot key and the editor together. |
+| MathTypeRevival | `Sources/MathTypeRevival` | The app: `AppDelegate` wires the status menu, the hot key and the editor together. It asks macOS through `AppSystem`, which the tests replace (`AppLifeTests` in `PagesBridgeTests`). |
 | mtr | `Sources/mtr` | A command-line tool: `render`, `dump`, `latex`, `mathml`. Run `swift run mtr --help`. |
 
 ## Data flow: a new equation
@@ -56,6 +56,9 @@ ClipboardLoan puts the user's clipboard back after each look, as soon as Pages' 
   cannot be taken back: a late one pastes what is on the pasteboard then). At a quit of the app
   it waits 5 s for Pages at most
 ```
+
+An editor of New Equation has a `StandaloneHost`: its close puts the equation on the clipboard. A Cmd+E in Pages gives
+that editor a `PagesHost` for a new equation that leaves what is selected (`changeHost`, #613).
 
 ## Data flow: edit again
 

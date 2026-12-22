@@ -20,7 +20,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// About the width of the MathType 6 window in the reference picture (516 pt, #41).
     public static let defaultWidth: CGFloat = 516
 
-    public let host: EquationHost
+    public private(set) var host: EquationHost
     public let equationView: EquationView
     /// The equation area: scrolls the equation view (#155).
     public let equationScrollView: EquationScrollView
@@ -130,7 +130,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         equationView.onUndo = { [weak self] in self?.usage.undo() }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
-        host.editorTakesKeyboardBack = { [weak self] in self?.takeKeyboardBack(if: $0) ?? false }
+        connectHost()
         equationView.withDefinitions = { [weak self] in self?.withDefinitions($0) ?? $0 }
         equationView.onLook = { [weak self] in self?.applyLook($0) }
         equationView.onPasted = { [weak self] in self?.applyDefinitions(of: $0) }
@@ -145,7 +145,6 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
                 EquationClipboard.write(pdf, to: pasteboard)
             }
         }
-        equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() {
             applyDefinitions(of: eq) // before the layout
             equationView.load(eq)
@@ -170,6 +169,21 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         tracksPosition = true
         bindMenuTargets()
         kept = withDefinitions(equationView.state.equation)
+    }
+
+    private func connectHost() {
+        host.editorTakesKeyboardBack = { [weak self] in self?.takeKeyboardBack(if: $0) ?? false }
+        equationView.pasteboard = host.copyPasteboard
+    }
+
+    /// The equation in the editor goes to `newHost` from now on (#613). Show the editor after this: `newHost` hears
+    /// then that the editor gets the keyboard.
+    public func changeHost(to newHost: EquationHost) {
+        host.editorHasKeyboard(false)
+        host.editorTakesKeyboardBack = nil
+        host = newHost
+        connectHost()
+        kept = nil // not in the new place
     }
 
     // MARK: Window position (#430)
@@ -960,7 +974,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             }
             flow.end(error: failure)
             guard let self else { return }
-            self.kept = failure == nil ? equation : nil
+            if self.host === host { self.kept = failure == nil ? equation : nil }
             // Another app in front: the host did not ask for the keyboard back. A click takes it.
             self.updateIsOver()
             // Over before the callbacks: the app's alert must not keep the commit busy (#99).
