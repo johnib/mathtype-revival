@@ -72,6 +72,8 @@ sends the kept reports.
   Pages, and the next Cmd+W could add a second equation.
 - When you switch to another app during File > Update, that app keeps the front and the keyboard.
   Before, the editor could take them back at the end of the Update.
+- When you leave Pages at the start of an insert, the app does not say that Pages has no insertion
+  point (MTR-206), and its message waits until you come back to Pages.
 - When Pages is blocked during an insert, it never pastes your old clipboard text when it answers
   again. Your clipboard comes back after Pages has handled the paste. The same for Insert as
   Pages Equation: its LaTeX goes into Pages' equation dialog, never your old text.

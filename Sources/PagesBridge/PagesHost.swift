@@ -276,7 +276,7 @@ public final class PagesHost: EquationHost {
         defer { clipboard.giveBack() }
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
-        try refuseIfPagesHasNoTextCaret()
+        try await refuseIfPagesHasNoTextCaret()
         flow.step(.select)
         // Keys that change the selection before the paste: the old picture's select or
         // delete (any target but a caret), or the Right past an unknown selection. Only then
@@ -449,16 +449,19 @@ public final class PagesHost: EquationHost {
     /// Sends `key` to Pages, only while Pages is the front app. With another app in front the
     /// key would go there (the user switched apps right after Cmd+W, #191): stop instead.
     func sendToPages(_ key: KeySender.Key) throws {
-        guard pagesIsFront() else {
-            Diag.log(.commit, .error, "Pages is no longer in front: stop")
-            if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // checked next time
-            throw PagesBridgeError.pagesLostFront(pasted: pasteSent)
-        }
+        try stopIfPagesLostTheFront()
         let posted = movesInTextOrder ? key.inTextOrder : key
         // To Pages' process only, never to the front app (#191).
         if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(posted) } else { try keys.send(posted) }
         if key == .paste { pasteSent = true }
         clipboard.sent(key, to: pagesToAsk)
+    }
+
+    private func stopIfPagesLostTheFront() throws {
+        guard !pagesIsFront() else { return }
+        Diag.log(.commit, .error, "Pages is no longer in front: stop")
+        if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // checked next time
+        throw PagesBridgeError.pagesLostFront(pasted: pasteSent)
     }
 
     private var pagesToAsk: ClipboardLoan.Pages {
@@ -480,17 +483,27 @@ public final class PagesHost: EquationHost {
         selectionUnknown = true
     }
 
-    /// A sheet or dialog in Pages (its close sheet after a Cmd+W, #180) takes the keys: then
-    /// nothing is sent and the equation stays in the editor.
     /// With no text insertion point in Pages (nothing selected, after Esc), a paste goes in as
     /// a floating object in the middle of the page (#449): stop before any key. A clicked picture
     /// (`.object`) has the focus on the picture, not in text. No answer: go on as before.
-    func refuseIfPagesHasNoTextCaret() throws {
+    ///
+    /// Pages also says "no insertion point" while it is not the active app, or not yet again
+    /// after it comes to the front. So a "no" counts only when Pages repeats it, in front before
+    /// and after each read.
+    func refuseIfPagesHasNoTextCaret() async throws {
         guard target != .object, textCaret.hasTextFocus(pid: app.processIdentifier) == false else { return }
+        for _ in 1...3 {
+            try await Task.sleep(for: .milliseconds(50))
+            try stopIfPagesLostTheFront()
+            guard textCaret.hasTextFocus(pid: app.processIdentifier) == false else { return }
+            try stopIfPagesLostTheFront()
+        }
         Diag.log(.commit, .error, "Pages has no text insertion point: nothing pasted")
         throw PagesBridgeError.noTextCaret
     }
 
+    /// A sheet or dialog in Pages (its close sheet after a Cmd+W, #180) takes the keys: then
+    /// nothing is sent and the equation stays in the editor.
     func refuseIfPagesShowsADialog() throws {
         guard dialogs.showsDialog(pid: app.processIdentifier) == true else { return }
         Diag.log(.commit, .error, "Pages shows a dialog: nothing pasted")

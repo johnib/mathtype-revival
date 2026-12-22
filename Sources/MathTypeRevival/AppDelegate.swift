@@ -684,8 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         Diag.log(.commit, .error, "commit failed: \(error)")
         let alertSpan = flow?.child(.alert)
         let pages = (c?.host as? PagesHost)?.app.processIdentifier ?? Pages.running?.processIdentifier
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        guard CommitAlert.showNow(front: front, pages: pages, me: getpid()) else {
+        guard EditorFocus.userIsHere(pages: pages) else {
             // Another app is in front, chosen by the user: do not take the front from it. The
             // equation stays in the editor; the alert comes when Pages or we are in front.
             Diag.log(.commit, .notice, "commit failed with another app in front: the alert waits for Pages or the editor")
@@ -724,7 +723,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             NSApp.applicationIconImage = appIcon
             if let pages = (c.host as? PagesHost)?.app, !pages.isTerminated { returnApp = pages }
         }
-        Activation.activateSelf()
+        let pages = (c?.host as? PagesHost)?.app
+        // Not from an app that the user switches to now (#195).
+        Activation.activateSelf { EditorFocus.userIsHere(pages: (pages ?? Pages.running)?.processIdentifier) }
         if case PagesBridgeError.noAccessibilityPermission = error {
             showAccessibilityAlert(trace: span?.traceID, alert: span)
             return
@@ -738,7 +739,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         alert.messageText = spec.message
         alert.informativeText = spec.info
         for b in spec.buttons { alert.addButton(withTitle: b) }
-        let pages = (c?.host as? PagesHost)?.app
         present(alert, on: c) { r in
             let showsPages = spec.firstButtonShowsPages && r == .alertFirstButtonReturn
             span?.set(.alertAction, .token(showsPages ? AlertAction.showPages : .ok))

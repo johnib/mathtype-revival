@@ -27,6 +27,9 @@ private final class FakeScreen {
     let selection = FakeSelection()
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     var errors: [Error] = []
+    /// Where the user was at each error: the app shows its alert at once only if true.
+    var userWasHere: [Bool] = []
+    private var system: EditorFocus.System!
 
     /// The window server's front app.
     private(set) var front = FakeScreen.pages
@@ -60,8 +63,11 @@ private final class FakeScreen {
         host.pagesIsFront = { [unowned self] in keyboard == Self.pages }
         host.ourAppHasKeyboard = { [unowned self] in keyboard == Self.ourApp }
         keys.observer = { [selection] in selection.keySent($0) }
-        editor.onCommitError = { [unowned self] _, e in errors.append(e) }
-        EditorFocus.connect(editor, pages: { Self.pages }, system: .init(
+        editor.onCommitError = { [unowned self] _, e in
+            errors.append(e)
+            userWasHere.append(EditorFocus.userIsHere(pages: Self.pages, system: system))
+        }
+        system = .init(
             front: { [unowned self] in knownFront },
             keyboard: { [unowned self] in keyboard },
             takeFront: { [unowned self] in
@@ -70,7 +76,8 @@ private final class FakeScreen {
             },
             giveFront: { [unowned self] in bringToFront($0) },
             watchSwitches: { [unowned self] in onSwitch = $0; return {} },
-            me: Self.ourApp))
+            me: Self.ourApp)
+        EditorFocus.connect(editor, pages: { Self.pages }, system: system)
         // The host's check is the last one before the take.
         let take = host.editorTakesKeyboardBack
         host.editorTakesKeyboardBack = { [unowned self] check in
@@ -131,6 +138,25 @@ private final class FakeScreen {
     func end() {
         if editor.isOpen { editor.closeWithoutCommit() }
         pasteboard.releaseGlobally()
+    }
+}
+
+/// Pages' Insert > Line Break with a caret in the text: off while Pages is not the active app.
+/// `onRead` runs before each read.
+@MainActor
+private final class MenuOfPages: TextCaretReading {
+    let screen: FakeScreen
+    /// Pages has the front, and has not turned its menu on again yet: this many reads.
+    var readsBehind = 0
+    var onRead: ((Int) -> Void)?
+    private var reads = 0
+    init(_ screen: FakeScreen) { self.screen = screen }
+    func hasTextFocus(pid: pid_t) -> Bool? {
+        reads += 1
+        onRead?(reads)
+        guard screen.front == FakeScreen.pages else { return false }
+        readsBehind -= 1
+        return readsBehind < 0
     }
 }
 
@@ -261,5 +287,49 @@ func keysHeldInAnUpdateNeverGoToTheAppThatCameToTheFront(fastInsert: Bool) async
     #expect(here(front: 2, keyboard: 2))
     #expect(!here(front: 1, keyboard: 3)) // the app has not heard of the switch
     #expect(!here(front: 3, keyboard: 2))
+}
+
+/// The user leaves Pages as the commit reads its menu. The item is off then, although Pages has a
+/// caret in the text: not "no insertion point" (MTR-206), and the alert waits for the user.
+@MainActor
+@Test(arguments: [true, false], [1, 2, 3])
+func aSwitchAsTheCommitLooksForTheCaretIsALostFront(fastInsert: Bool, atRead: Int) async {
+    let s = FakeScreen(fastInsert: fastInsert)
+    defer { s.end() }
+    let menu = MenuOfPages(s)
+    menu.readsBehind = atRead - 1
+    menu.onRead = { [unowned s] in if $0 == atRead { s.bringToFront(FakeScreen.thirdApp) } }
+    s.host.textCaret = menu
+    await s.update()
+    #expect(s.errors.map { $0 as? PagesBridgeError } == [.pagesLostFront(pasted: false)])
+    #expect(s.userWasHere == [false])
+    #expect(s.keys.sent.isEmpty)
+    #expect(s.front == FakeScreen.thirdApp)
+}
+
+/// Pages came to the front again a moment ago, and its menu does not say it yet.
+@MainActor
+@Test(arguments: [1, 2, 3])
+func aMenuThatIsBehindIsReadAgain(readsBehind: Int) async {
+    let s = FakeScreen(fastInsert: true)
+    defer { s.end() }
+    let menu = MenuOfPages(s)
+    menu.readsBehind = readsBehind
+    s.host.textCaret = menu
+    await s.update()
+    #expect(s.errors.isEmpty, "\(s.errors)")
+    #expect(s.keys.sent.count == updateKeys)
+}
+
+/// Pages in front with nothing selected: still MTR-206, and the alert comes at once.
+@MainActor
+@Test func pagesInFrontWithNoCaretIsStillRefused() async {
+    let s = FakeScreen(fastInsert: true)
+    defer { s.end() }
+    s.host.textCaret = FakeCaret(false)
+    await s.update()
+    #expect(s.errors.map { $0 as? PagesBridgeError } == [.noTextCaret])
+    #expect(s.userWasHere == [true])
+    #expect(s.keys.sent.isEmpty)
 }
 }
