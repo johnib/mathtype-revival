@@ -3402,6 +3402,45 @@ func theAppsOwnRightDoesNotMoveThePlace(_ user: (does: String, result: String)) 
     #expect(f.line == user.result)
 }
 
+/// #592: the close finds something else selected, and says that the old equation stays (MTR-303). The user clicks the
+/// old equation, or selects it as text, and closes again: it is replaced. Each close said that Pages has no
+/// insertion point. A click in the text puts the new one in there.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection], ["click", "selection", "text"])
+func aClickOnTheOldEquationAfterAWrongSelection(_ target: PagesHost.Target, then: String) async throws {
+    let f = try await Fixture.at(target, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.drag(0..<1)
+    #expect(try await f.close("y") == .selectionChanged)
+    let info = CommitAlert.make(for: PagesBridgeError.selectionChanged, editorOpen: true, next: f.host.nextClose).info
+    #expect(info.contains(Advice.clickItIfItIsThere.text) && info.contains(Advice.clickInTheTextIfItIsNotThere.text))
+    switch then {
+    case "click": f.pages.clickPicture(2)
+    case "selection": f.pages.drag(2..<4)
+    default: f.pages.click(6)
+    }
+    #expect(try await f.close("y") == nil)
+    #expect(f.line == (then == "text" ? "ab[x].cd[y].|" : "ab[y].|cd"))
+}
+
+/// The user clicks another equation instead: that one stays, and Pages has no insertion point.
+@MainActor
+@Test func aClickOnAnotherEquationReplacesNothing() async throws {
+    let f = try await Fixture.at(.object, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.click(6)
+    let host = f.host
+    f.host = PagesHost(app: .current)
+    f.setUp(f.host)
+    try await f.host.commit(pdf("z"))
+    f.host = host
+    f.pages.drag(0..<1)
+    #expect(try await f.close("y") == .selectionChanged)
+    f.pages.clickPicture(6)
+    #expect(try await f.close("y") == .noTextCaret)
+    #expect(f.pages.pictures == ["x", "z"])
+}
+
 /// A selection that starts with the mark, or has it in it, is the user's: it stays.
 @MainActor
 @Test(arguments: [(0, 7, ".~hello[x].|"), (0, 3, ".~h[x].|ello"), (3, 7, ".~hello[x].|")])
@@ -3680,8 +3719,6 @@ private func sweep(_ s: Situation) async throws {
                     closes.append(f.line)
                 }
                 let what: Comment = "\(halt) at key \(n), \(then): \(place) -> \(moved) -> \(closes)"
-                // The message said that the old equation stays, and to click in the text: with an object there is no caret.
-                if stopped == .selectionChanged, then == .clicksTheEquation { continue }
                 #expect(isGood, what)
                 #expect(typed.count == letters.count + (then == .types && place.contains("|") ? 1 : 0), what)
                 #expect(f.pages.text == typed, what)
