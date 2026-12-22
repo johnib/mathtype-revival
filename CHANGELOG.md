@@ -31,6 +31,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   never came.
 - A bug report that waited for a connection and was not accepted is not lost: the menu of the menu bar icon says so, and
   the form opens with its text.
+- Cancel in the alert for the Accessibility permission goes back to Pages.
 - The app writes its diagnostics file again after its log folder was deleted while it runs.
 - An equation in an empty line keeps the paragraph style, font, size and color of the line, also for the text after
   it. Pages changed the line to "Default", Helvetica 12. The same for an equation that you edit alone in its line.

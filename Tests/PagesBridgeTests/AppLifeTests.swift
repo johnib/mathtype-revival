@@ -483,3 +483,34 @@ extension AppLifeTests {
 }
 
 }
+
+// MARK: Alerts, and what comes after them (#619, #620)
+
+extension AppLifeTests {
+
+@MainActor
+@Test func cancelInTheAccessibilityAlertGoesBackToPages() async throws {
+    let app = AppForTest()
+    app.hasAccessibility = false
+    await app.commandE()
+    for _ in 0..<500 where app.alerts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
+    #expect(app.fronts.last == "Pages")
+    #expect(app.editor == nil)
+}
+
+/// A close that failed for the same reason: its editor is open again, and keeps the front.
+@MainActor
+@Test func cancelAfterAFailedCloseStaysInTheEditor() async throws {
+    let app = AppForTest(), document = SlowPages("ab", pasteboard: app.pasteboard)
+    let editor = try app.newEquation("x")
+    await app.commandE()
+    try app.connect(document)
+    (editor.host as? PagesHost)?.isTrusted = { false }
+    await app.close(editor)
+    #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
+    #expect(editor.isOpen)
+    #expect(app.fronts.last == "app")
+}
+
+}

@@ -370,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             openKeys.cancel()
             flow.refuseOpen(.noAX, error: .noAccessibilityPermission)
             system.takeFront { true }
-            showAccessibilityAlert(flow: flow)
+            showAccessibilityAlert(flow: flow, from: front)
             return
         }
         // Keys typed before the editor window is key would go into the document (#168).
@@ -861,7 +861,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Not from an app that the user switches to now (#195).
         system.takeFront { [system] in system.userIsHere((pages ?? Pages.running)?.processIdentifier) }
         if case PagesBridgeError.noAccessibilityPermission = error {
-            showAccessibilityAlert(trace: span?.traceID, alert: span)
+            showAccessibilityAlert(trace: span?.traceID, alert: span, from: c.map(system.isShown) == true ? nil : pages)
             return
         }
         let isOpen = c.map(system.isShown) == true
@@ -926,7 +926,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// PagesHost needs Accessibility (key events and the Baseline Shift field). macOS does not
     /// always show its own prompt (#26), so say what to turn on and open the right pane.
     /// `flow`: a refused open (the alert is a child of it); `trace`/`alert`: a failed commit's.
-    private func showAccessibilityAlert(flow: Span? = nil, trace: TraceID? = nil, alert span: Span? = nil) {
+    /// `front`: the app that gets the front back at Cancel; nil: the editor has it.
+    private func showAccessibilityAlert(flow: Span? = nil, trace: TraceID? = nil, alert span: Span? = nil,
+                                        from front: NSRunningApplication?) {
         let span = span ?? flow?.child(.alert)
         // A refused open (Cmd+E or the menu) or a failed commit (#318).
         Lifecycle.shared.axAlertShown(trigger: flow != nil ? .hotkey : .commit)
@@ -944,12 +946,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")
-        present(alert, on: editor) { r in
+        present(alert, on: editor) { [system] r in
             span?.set(.alertAction, .token(r == .alertFirstButtonReturn ? AlertAction.openSettings : .cancel))
             span?.end()
             if r == .alertFirstButtonReturn {
                 Lifecycle.shared.axSettingsOpened()
                 AccessibilityPermission.openSettings()
+            } else if let front, !front.isTerminated {
+                system.giveFront(front, false)
             }
         }
     }
