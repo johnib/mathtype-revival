@@ -41,15 +41,19 @@ extension EquationView {
             .map { .char(Char($0)) }
     }
 
-    /// About a paste from another device, in the status bar.
+    /// About a paste that waits or did nothing, in the status bar.
     enum PasteNote: Equatable {
         case waits, notHere, changed
+        /// Over a limit of an equation (`EquationCodec.Limits`), also for a TeX entry (#510).
+        case tooLarge
 
         var text: String {
             switch self {
             case .waits: "Paste waits for the copy from your other device…"
             case .notHere: "Not pasted: the copy is not on this Mac yet. Paste again in a moment. (\(DiagCode.clipboardNotHere.reference))"
             case .changed: "Not pasted: something changed in the wait. Paste again."
+            case .tooLarge:
+                "Too large: an equation takes \(EquationCodec.Limits.maxDepth) templates inside each other and \(EquationCodec.Limits.maxItems) characters."
             }
         }
     }
@@ -111,7 +115,7 @@ extension EquationView {
     }
 
     private func insertPasted() {
-        let items: [Item]
+        let items: [Item]?
         switch pasted {
         case .equation(let eq)?: items = eq.root.items
         case .text(let t)?:
@@ -119,7 +123,15 @@ extension EquationView {
             items = workspacePreferences.allowTeXEntry && TeXReader.looksLikeTeX(t) ? TeXReader.items(t) : Self.items(forText: t)
         case nil: items = []
         }
-        guard insert(items: items) else { NSSound.beep(); return }
+        insertOrSayWhyNot(items)
+    }
+
+    /// Nil: TeX that is too deep. False: not inserted, and the status bar says why.
+    @discardableResult
+    func insertOrSayWhyNot(_ items: [Item]?) -> Bool {
+        if let items, insert(items: items) { return true }
+        if items?.isEmpty == true { NSSound.beep() } else { refusePaste(.tooLarge) }
+        return false
     }
 
     @objc public override func selectAll(_ sender: Any?) {

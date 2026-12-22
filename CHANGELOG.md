@@ -33,6 +33,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Customize Keyboard names the command of each key that is in use, such as Cmd+/, the first keys of two-key
   shortcuts and the menu keys. It does not assign a key that the menu always gets, such as Cmd+W. The
   tooltips and the status bar show your keys.
+- Extreme input does not crash or stall the editor: a very large size in Define Sizes, in the preferences or
+  in an equation, TeX with thousands of open braces, and left scripts inside each other. The sizes have
+  limits, and the status bar says when pasted or typed TeX is too large.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to

@@ -172,7 +172,12 @@ public struct LinearLayout: Sendable {
 
     // MARK: Slots
 
+    /// For a test: counts the slots that a layout works on (#510).
+    final class Counter: @unchecked Sendable { var slots = 0 }
+    @TaskLocal static var counter: Counter?
+
     private func layoutSlot(_ slot: Slot, path: SlotPath) -> Piece {
+        Self.counter?.slots += 1
         let resolved = slot.resolved()
         let full = sizes.fullPoints
         let points = sizes.points(slot.size)
@@ -181,6 +186,8 @@ public struct LinearLayout: Sendable {
         var x = 0.0
         var children = Piece()
         var itemInk: [CGRect] = []
+        // The slots of the next item, when a left script needed them before that item's turn.
+        var nextSlots: [Piece]?
 
         let functionSpace = functionSpaces(slot, resolved)
         for (i, item) in slot.items.enumerated() {
@@ -234,10 +241,21 @@ public struct LinearLayout: Sendable {
                     ? slot.items[i - 1].char.map { italicCorrection($0, style: resolved[i - 1].style, in: slot.size) } ?? 0
                     : 0
                 // Left scripts sit on the item on their right: measure it first.
-                let next = t.kind.isLeftScript && i + 1 < slot.items.count
-                    ? inkOfItem(slot.items[i + 1], resolved[i + 1], path: path, item: i + 1, slotSize: slot.size) : nil
-                var tp = layoutTemplate(t, path: path, item: i, slotSize: slot.size, baseInk: base, nextInk: next,
-                                        baseItalic: italic)
+                // Each slot is laid out one time: two times per level is 2^32 at the depth limit (#510).
+                let slots = nextSlots ?? layoutSlots(of: t, path: path, item: i)
+                nextSlots = nil
+                var next: CGRect?
+                if t.kind.isLeftScript, i + 1 < slot.items.count {
+                    switch slot.items[i + 1] {
+                    case .char(let ch):
+                        next = charPiece(ch, style: resolved[i + 1].style, points: sizes.points(for: ch, in: slot.size)).ink
+                    case .template(let n):
+                        let s = layoutSlots(of: n, path: path, item: i + 1)
+                        next = layoutTemplate(n, s, slotSize: slot.size, baseInk: nil, nextInk: nil).ink
+                        nextSlots = s
+                    }
+                }
+                var tp = layoutTemplate(t, slots, slotSize: slot.size, baseInk: base, nextInk: next, baseItalic: italic)
                 tp.colorize(t.color, runs: false)
                 tp.translate(dx: x + (t.nudge?.dx ?? 0), dy: t.nudge?.dy ?? 0)
                 itemInk.append(tp.ink)
@@ -274,23 +292,17 @@ public struct LinearLayout: Sendable {
         return piece
     }
 
-    /// The ink of one item laid out alone at x = 0 (the base of left scripts).
-    private func inkOfItem(_ item: Item, _ r: ResolvedChar, path: SlotPath, item i: Int, slotSize: SizeRole) -> CGRect {
-        switch item {
-        case .char(let ch): return charPiece(ch, style: r.style, points: sizes.points(for: ch, in: slotSize)).ink
-        case .template(let t):
-            return layoutTemplate(t, path: path, item: i, slotSize: slotSize, baseInk: nil, nextInk: nil).ink
-        }
+    private func layoutSlots(of t: Template, path: SlotPath, item: Int) -> [Piece] {
+        t.slots.indices.map { layoutSlot(t.slots[$0], path: path.appending(item: item, slot: $0)) }
     }
 
     // MARK: Templates
 
-    /// Lays out template `t` (item `item` of the slot at `path`). x = 0 is the template's left edge.
+    /// Lays out template `t` with its slots (`layoutSlots`). x = 0 is the template's left edge.
     /// `baseInk` is the ink of the item on the left (scripts), `nextInk` of the item on the right
     /// (left scripts).
-    private func layoutTemplate(_ t: Template, path: SlotPath, item: Int, slotSize: SizeRole,
+    private func layoutTemplate(_ t: Template, _ slots: [Piece], slotSize: SizeRole,
                                 baseInk: CGRect?, nextInk: CGRect?, baseItalic: Double = 0) -> Piece {
-        let slots = t.slots.indices.map { layoutSlot(t.slots[$0], path: path.appending(item: item, slot: $0)) }
         if let p = layoutM4(t, slots, slotSize: slotSize) { return p }
         if let p = layoutMore(t, slots, slotSize: slotSize, nextInk: nextInk ?? .zero) { return p }
         let points = sizes.points(slotSize)

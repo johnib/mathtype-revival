@@ -301,8 +301,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         guard let tex = texEntry else { return }
         texEntry = nil
         let items = TeXReader.items(tex)
-        guard !items.isEmpty else { return }
-        guard insert(items: items) else { NSSound.beep(); return }
+        guard items?.isEmpty != true, insertOrSayWhyNot(items), let items else { return }
         // TeX that ends with a sum, integral or product: the insertion point goes to the end of
         // its operand, as when the template is inserted, so a superscript typed next belongs to
         // the operand (#305; best guess for the 6.x flow).

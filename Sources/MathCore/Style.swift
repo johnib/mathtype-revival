@@ -60,8 +60,11 @@ public struct SizeTable: Equatable, Codable, Sendable {
         .full: 100, .sub: 58, .subSub: 42, .symbol: 150, .subSymbol: 100, .user1: 75, .user2: 150,
     ]
 
-    /// Smallest size Smaller can reach.
+    /// Smallest size Smaller can reach, and the largest one of Larger and of any size: 1000 % of 1000 pt.
     public static let minimumPoints = 1.0
+    public static let maximumPoints = 10_000.0
+    /// Smaller / Larger steps that a character can have.
+    public static let stepRange = -10_000...10_000
 
     public init(fullPoints: Double = 12, percent: [SizeRole: Double] = SizeTable.defaultPercent,
                 increment: Double = 1) {
@@ -71,13 +74,13 @@ public struct SizeTable: Equatable, Codable, Sendable {
     }
 
     public func points(_ role: SizeRole) -> Double {
-        fullPoints * (percent[role] ?? 100) / 100
+        min(Self.maximumPoints, fullPoints * (percent[role] ?? 100) / 100)
     }
 
     /// Point size of a character in a slot of size `slot`: its own role, or an
     /// Other size, plus its Smaller / Larger steps.
     public func points(for char: Char, in slot: SizeRole) -> Double {
         let base = char.pointSize ?? points(char.size ?? slot)
-        return max(Self.minimumPoints, base + Double(char.sizeSteps) * increment)
+        return min(Self.maximumPoints, max(Self.minimumPoints, base + Double(char.sizeSteps) * increment))
     }
 }

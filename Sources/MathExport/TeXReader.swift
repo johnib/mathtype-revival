@@ -5,11 +5,18 @@ import MathCore
 /// pasted TeX. Letters, digits and operators; Greek letters and the symbols the LaTeX writer
 /// knows; \frac; ^ and _ (braced or one token); \sqrt and \sqrt[n]; \sum, \prod, \int (and their
 /// relatives) with limits; \left … \right fences; the spaces \, \; \quad. An unknown command
-/// stays as its text. It never fails: a missing argument is an empty slot.
+/// stays as its text. A missing argument is an empty slot. It fails only for groups and arguments
+/// inside each other over `maxDepth` (#510).
 public enum TeXReader {
-    public static func items(_ tex: String) -> [Item] {
+    /// The parser calls itself for each level: 20,000 braces were too many for the stack of the main thread.
+    /// 32 templates inside each other (`EquationCodec.Limits.maxDepth`) with extra braces are 130 levels.
+    public static let maxDepth = 160
+
+    /// The items of `tex`, or nil when it is too deep.
+    public static func items(_ tex: String) -> [Item]? {
         var p = Parser(tokens: tokenize(tex))
-        return p.sequence(stopAtBrace: false)
+        let items = p.sequence(stopAtBrace: false)
+        return p.isTooDeep ? nil : items
     }
 
     /// True when `text` has TeX markup (a command, a script or a brace group), so Paste reads it
@@ -82,13 +89,31 @@ public enum TeXReader {
     // MARK: Parser
 
     struct Parser {
-        let tokens: [Token]
+        var tokens: [Token]
         var i = 0
+        /// `sequence` and `atom` inside each other: each way that the parser calls itself goes through one.
+        private var depth = 0
+        private(set) var isTooDeep = false
+
+        init(tokens: [Token]) { self.tokens = tokens }
 
         var next: Token? { i < tokens.count ? tokens[i] : nil }
 
+        /// One level down. False: too deep, and the text ends here for all callers.
+        private mutating func enter() -> Bool {
+            guard depth < TeXReader.maxDepth else {
+                isTooDeep = true
+                tokens = []
+                return false
+            }
+            depth += 1
+            return true
+        }
+
         /// Items up to the end, or to the closing brace of the group (consumed).
         mutating func sequence(stopAtBrace: Bool, stopAtRight: Bool = false) -> [Item] {
+            guard enter() else { return [] }
+            defer { depth -= 1 }
             var out: [Item] = []
             while let t = next {
                 if t == .char("}") {
@@ -134,7 +159,8 @@ public enum TeXReader {
 
         /// The items of one token and its arguments.
         mutating func atom() -> [Item] {
-            guard let t = next else { return [] }
+            guard let t = next, enter() else { return [] }
+            defer { depth -= 1 }
             i += 1
             switch t {
             case .char("{"): return sequence(stopAtBrace: true)

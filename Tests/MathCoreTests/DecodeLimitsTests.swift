@@ -161,3 +161,54 @@ private func depth(_ slot: Slot) -> Int {
     #expect(!EquationCodec.fits(eq))
     #expect(EquationCodec.fits(chars(L.maxItems - 1)))
 }
+
+// #510: a number over a limit becomes the largest one: the equation opens, and nothing traps.
+
+private func decodeChar(_ json: String) throws -> Char? {
+    try EquationCodec.decode(Data(#"{"formatVersion":6,"root":{"size":"full","items":[{"char":{"ch":"x",\#(json)}}]}}"#.utf8))
+        .root.items.first?.char
+}
+
+@Test func sizesOverTheLimitsAreTheLargestOnes() throws {
+    #expect(try decodeChar(#""pointSize":1e300"#)?.pointSize == 1000)
+    let small = try #require(try decodeChar(#""pointSize":-1e300"#))
+    #expect(SizeTable().points(for: small, in: .full) == 1)
+    #expect(try decodeChar(#""pointSize":10.5"#)?.pointSize == 10.5)
+    #expect(try decodeChar(#""sizeSteps":9223372036854775807"#)?.sizeSteps == 10_000)
+    #expect(try decodeChar(#""sizeSteps":-9223372036854775808"#)?.sizeSteps == -10_000)
+    let pile = #"{"formatVersion":6,"root":{"size":"full","items":[{"template":{"kind":"pile","slots":[{"size":"full","items":[]},{"size":"full","items":[],"lineSpacing":1e300}]}}]}}"#
+    #expect(try EquationCodec.decode(Data(pile.utf8)).root.items.first?.template?.slots.map(\.lineSpacing) == [nil, 10_000])
+}
+
+@MainActor
+@Test func largerStopsAtTheLastStep() throws {
+    var s = EditorState(equation: chars(1))
+    #expect(r(s.selectAll()))
+    var c = Char("x")
+    c.sizeSteps = Int.max
+    // An equation that did not come from the reader.
+    s = EditorState(equation: Equation(root: Slot(items: [.char(c)])))
+    #expect(SizeTable().points(for: c, in: .full) == SizeTable.maximumPoints)
+    s = EditorState(equation: chars(1))
+    #expect(r(s.selectAll()))
+    for _ in 0..<3 { #expect(r(s.stepSize(by: 10_000 - 1))) }
+    #expect(s.equation.root.items.first?.char?.sizeSteps == 10_000)
+    #expect(try decode(s.equation) == s.equation)
+}
+
+/// A nudge stops where the reader stops, so the equation can be opened again.
+@Test func aNudgeStopsAtTheLimitOfTheReader() throws {
+    var s = EditorState(equation: chars(1))
+    #expect(r(s.selectAll()))
+    for _ in 0..<3 { #expect(r(s.apply(.nudge(dx: 9_000, dy: -9_000)))) }
+    #expect(s.equation.root.items.first?.char?.nudge == Nudge(dx: 9_999, dy: -9_999))
+    #expect(try decode(s.equation) == s.equation)
+}
+
+/// A long run of letters: the search for a function name looks only at the length of a name.
+@Test func functionNamesInALongRunAreFound() {
+    let run = String(repeating: "abxsinycosh", count: 20)
+    let found = Slot(text: run).resolved()
+    #expect(found.filter(\.endsFunction).count == 40)
+    #expect(found.enumerated().filter { $0.element.style == .function }.map(\.offset).prefix(7) == [3, 4, 5, 7, 8, 9, 10])
+}

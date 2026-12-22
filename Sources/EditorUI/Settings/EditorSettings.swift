@@ -217,23 +217,34 @@ public final class EditorSettings {
 
     /// The sizes for new equations: the factory ones with the saved Define Sizes.
     public var sizesForNewEquations: SizeTable {
-        var out = Self.factorySizes
-        if let data = defaults.data(forKey: Self.sizesKey), let d = try? JSONDecoder().decode(Stored.self, from: data) {
-            if let f = d.full { out.fullPoints = f }
-            for (k, v) in d.percent ?? [:] { if let r = SizeRole(rawValue: k) { out.percent[r] = v } }
-            if let i = d.increment { out.increment = i }
+        guard let data = defaults.data(forKey: Self.sizesKey), let d = try? JSONDecoder().decode(Stored.self, from: data) else {
+            return Self.factorySizes
         }
+        return Self.sizes(from: d)
+    }
+
+    /// The factory sizes with those of the preferences or a file. One out of the limits is not taken: a Full
+    /// size of 1e20 crashed Define Sizes at each open (#510).
+    private static func sizes(from d: Stored) -> SizeTable {
+        var out = factorySizes
+        if let f = d.full, SizeDefinition.fullRange.contains(f) { out.fullPoints = f }
+        for (k, v) in d.percent ?? [:] { if let r = SizeRole(rawValue: k), SizeDefinition.percentRange.contains(v) { out.percent[r] = v } }
+        if let i = d.increment, SizeDefinition.incrementRange.contains(i) { out.increment = i }
+        return out
+    }
+
+    /// The same for Define Spacing.
+    private static func spacing(from d: [String: Double]) -> [SpacingDimension: Double] {
+        var out = factorySpacing
+        for (k, v) in d { if let sd = SpacingDimension(rawValue: k), Equation.spacingRange.contains(v) { out[sd] = v } }
         return out
     }
 
     /// The spacing for new equations: the factory values with the saved Define Spacing.
     public var spacingForNewEquations: [SpacingDimension: Double] {
-        var out = Self.factorySpacing
-        if let data = defaults.data(forKey: Self.spacingKey),
-           let d = try? JSONDecoder().decode([String: Double].self, from: data) {
-            for (k, v) in d { if let sd = SpacingDimension(rawValue: k) { out[sd] = v } }
-        }
-        return out
+        guard let data = defaults.data(forKey: Self.spacingKey),
+              let d = try? JSONDecoder().decode([String: Double].self, from: data) else { return Self.factorySpacing }
+        return Self.spacing(from: d)
     }
 
     /// The equation's own sizes for its payload (#436): nil when they are the sizes for new equations.
@@ -323,17 +334,9 @@ public final class EditorSettings {
               file.format == PreferencesFile.formatName else { throw PreferencesFileError.notAPreferencesFile }
         var st = Self.factoryStyles
         for (k, v) in file.styles { if let s = Style(rawValue: k), !v.family.isEmpty { st[s] = v } }
-        var sz = Self.factorySizes
-        if let f = file.sizes.full, SizeDefinition.fullRange.contains(f) { sz.fullPoints = f }
-        for (k, v) in file.sizes.percent ?? [:] {
-            if let r = SizeRole(rawValue: k), SizeDefinition.percentRange.contains(v) { sz.percent[r] = v }
-        }
-        if let i = file.sizes.increment, SizeDefinition.incrementRange.contains(i) { sz.increment = i }
-        var sp = Self.factorySpacing
-        for (k, v) in file.spacing { if let d = SpacingDimension(rawValue: k), Equation.spacingRange.contains(v) { sp[d] = v } }
         styles = st
-        sizes = sz
-        spacing = sp
+        sizes = Self.sizes(from: file.sizes)
+        spacing = Self.spacing(from: file.spacing)
         commit(forNewEquations ? [.styles, .sizes, .spacing] : [])
     }
 
@@ -485,15 +488,8 @@ public final class EditorSettings {
            let d = try? JSONDecoder().decode([String: StyleFont].self, from: data) {
             for (k, v) in d { if let s = Style(rawValue: k) { styles[s] = v } }
         }
-        if let data = defaults.data(forKey: Self.sizesKey), let d = try? JSONDecoder().decode(Stored.self, from: data) {
-            if let f = d.full { sizes.fullPoints = f }
-            for (k, v) in d.percent ?? [:] { if let r = SizeRole(rawValue: k) { sizes.percent[r] = v } }
-            if let i = d.increment { sizes.increment = i }
-        }
-        if let data = defaults.data(forKey: Self.spacingKey),
-           let d = try? JSONDecoder().decode([String: Double].self, from: data) {
-            for (k, v) in d { if let s = SpacingDimension(rawValue: k) { spacing[s] = v } }
-        }
+        sizes = sizesForNewEquations
+        spacing = spacingForNewEquations
         if let z = defaults.object(forKey: Self.zoomKey) as? Double, z.isFinite, Self.zoomRange.contains(CGFloat(z)) {
             zoom = CGFloat(z)
         }

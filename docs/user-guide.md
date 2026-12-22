@@ -214,7 +214,8 @@ Preferences menu; choose one to load it (with Shift: for this equation only).
 
 With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
-the status bar, and press Return to put it in the equation (Escape drops it). With this option on,
+the status bar, and press Return to put it in the equation (Escape drops it). An equation takes 32
+templates inside each other; the status bar says so when TeX has more. With this option on,
 pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
 
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press

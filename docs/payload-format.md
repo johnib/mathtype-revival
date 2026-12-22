@@ -85,6 +85,8 @@ x² + 1/2:
   own Format > Define Spacing, by dimension name (`lineSpacing`, ...), in percent. Both are
   written only with "Use for new equations" off. A reader drops a table with values out of range
   (Full 1–1000 pt, percents 1–1000, spacing 0–10000) and keeps the equation.
+- A reader takes a number of a character or a line that is over its limit as the limit: `pointSize`
+  1000, `sizeSteps` ±10000, `lineSpacing` 0–10000. No size is drawn larger than 10000 pt.
 - Keys that a reader does not know are ignored, so later additions stay readable by older
   readers as far as possible.
 
