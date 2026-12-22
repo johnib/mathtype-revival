@@ -264,7 +264,7 @@ func completeTeXOfTheNewCommandsHasNoProblem(_ tex: String) {
     #expect(TeXReader.problem(in: tex) == nil)
 }
 
-@Test(arguments: ["\\vec", "\\vec{v", "\\text{if ", "\\text", "\\mathbf", "\\begin{matrix}a&b", "\\begin{matrix}a\\end", "\\begin{array}a\\end{array}",
+@Test(arguments: ["\\vec", "\\vec{v", "\\text{if ", "\\text{a{b}", "\\text", "\\mathbf", "\\begin{matrix}a&b", "\\begin{matrix}a\\end", "\\begin{array}a\\end{array}",
                   "a\\end{matrix}", "\\begin", "\\left(x\\middle|", "\\middle|x", "\\overset{a}", "\\color[RGB]{1,2", "\\xrightarrow[a", "x_a_b", "x_a^b^c",
                   "\\int\\limits_0^1_2 x", "\\hspace", "\\mathop"])
 func incompleteTeXOfTheNewCommandsIsAProblem(_ tex: String) {

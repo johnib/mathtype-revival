@@ -53,7 +53,7 @@ import MathExport
         defer { pb.releaseGlobally() }
         let c = editor(pb), v = c.equationView
         // One level more than an equation takes, and more than the parser takes.
-        for n in [level == "{" ? 129 : 33, 100_000] {
+        for n in [level == "{" ? TeXReader.maxDepth + 1 : 33, 100_000] {
             let tex = String(repeating: level, count: n) + "x"
             pb.clearContents()
             pb.setString(tex, forType: .string)

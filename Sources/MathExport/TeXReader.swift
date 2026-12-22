@@ -261,7 +261,18 @@ public enum TeXReader {
         private(set) var isIncomplete = false
         private(set) var unknown: String?
 
-        init(tokens: [Token]) { self.tokens = tokens }
+        /// For each `{`, the index after its `}`; with no `}`, one more than all tokens. Else 0.
+        private let groupEnds: [Int]
+
+        init(tokens: [Token]) {
+            self.tokens = tokens
+            var ends = Array(repeating: 0, count: tokens.count), open: [Int] = []
+            for (k, t) in tokens.enumerated() {
+                if t == .char("{") { open.append(k); ends[k] = tokens.count + 1 }
+                if t == .char("}"), let start = open.popLast() { ends[start] = k + 1 }
+            }
+            groupEnds = ends
+        }
 
         private var next: Token? { i < tokens.count ? tokens[i] : nil }
         /// The next token ends this list.
@@ -273,16 +284,12 @@ public enum TeXReader {
         }
         private func has(_ tex: String, at k: Int? = nil) -> Bool { has(TeXReader.tokenize(tex), at: k) }
 
+        /// A `{` with its `}` is next.
+        private var isGroup: Bool { i < tokens.count && (1...tokens.count).contains(groupEnds[i]) }
+
         /// The index after the group that starts at `k` (`k` + 1 when there is none).
         private func end(ofGroupAt k: Int) -> Int {
-            guard k < tokens.count, tokens[k] == .char("{") else { return min(k + 1, tokens.count) }
-            var open = 0
-            for j in k..<tokens.count {
-                if tokens[j] == .char("{") { open += 1 }
-                if tokens[j] == .char("}") { open -= 1 }
-                if open == 0 { return j + 1 }
-            }
-            return tokens.count
+            min(k < tokens.count && groupEnds[k] > 0 ? groupEnds[k] : k + 1, tokens.count)
         }
 
         /// Consumes `t`, which must be here.
@@ -292,9 +299,9 @@ public enum TeXReader {
 
         /// Skips the group that must be here, and gives its tokens without the braces.
         private mutating func rawGroup() -> ArraySlice<Token> {
-            let start = i
+            let start = i, closed = isGroup
             i = end(ofGroupAt: i)
-            guard i > start + 1, tokens[start] == .char("{"), tokens[i - 1] == .char("}") else { isIncomplete = true; return [] }
+            guard closed else { isIncomplete = true; return [] }
             return tokens[(start + 1)..<(i - 1)]
         }
 
@@ -664,7 +671,7 @@ public enum TeXReader {
             defer { style = old }
             guard next == .char("{") else { return argument().parts }
             let after = end(ofGroupAt: i)
-            if tokens[after - 1] != .char("}") || after == i + 1 { isIncomplete = true }
+            if !isGroup { isIncomplete = true }
             i += 1
             var out: [Part] = []
             while i < after {
