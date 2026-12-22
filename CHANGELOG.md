@@ -42,6 +42,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - The dialogs take a decimal comma where the region of the Mac uses one (10,5). With a value that a dialog
   cannot take, it stays open, marks the field and says what the field takes; before, it closed and dropped
   the value. Functions Recognized also adds a name that is still in the field at OK.
+- Hebrew and Arabic text in an equation reads from right to left, and Arabic letters join. The letters were
+  in the wrong order.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
