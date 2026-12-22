@@ -94,10 +94,14 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     // MARK: Geometry
 
-    /// Baseline origin of the equation in view coordinates (y up, top-left anchored).
+    /// Baseline origin of the equation in view coordinates (y up, top-left anchored). As in the picture for Pages, the
+    /// ink at the left of it has its place: the tail of an f, and what the user moved to the left (#572).
     public var baselineOrigin: CGPoint {
-        CGPoint(x: margin.x, y: bounds.height - margin.y - CGFloat(row.ascent) * zoom)
+        CGPoint(x: margin.x + inkAtTheLeft * zoom, y: bounds.height - margin.y - CGFloat(row.ascent) * zoom)
     }
+
+    /// How far the ink goes to the left of the origin, in layout points.
+    private var inkAtTheLeft: CGFloat { max(0, -row.inkBounds.minX) }
 
     /// The frame of the slot that holds the insertion point.
     public var currentFrame: SlotFrame {
@@ -222,7 +226,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// The size the equation needs at the zoom, with the margins on each side.
     public var contentSize: CGSize {
         let ink = row.inkBounds
-        let width = max(CGFloat(row.width), ink.isNull ? 0 : ink.maxX) * zoom
+        let width = (inkAtTheLeft + max(CGFloat(row.width), ink.isNull ? 0 : ink.maxX)) * zoom
         let ascent = max(CGFloat(row.ascent), ink.isNull ? 0 : ink.maxY)
         let descent = max(CGFloat(row.descent), ink.isNull ? 0 : -ink.minY)
         return CGSize(width: (width + 2 * margin.x).rounded(.up),

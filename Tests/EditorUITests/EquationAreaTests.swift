@@ -124,5 +124,42 @@ private func darkest(in rect: NSRect, of view: NSView) throws -> CGFloat {
     // The equation itself is drawn (the test sees ink where there is some).
     #expect(try darkest(in: c.equationScrollView.frame, of: content) < 0.3)
 }
+
+/// #572: what the user moves to the left, and the tail of a large f, stays in the view.
+@MainActor
+@Test func inkAtTheLeftOfTheEquationShows() throws {
+    let e = EditorDriver()
+    e.type("xy"); e.press(.left); e.press(.left, modifiers: .shift)
+    for _ in 0..<30 { e.press(.left, modifiers: .command) }
+    let nudged = e.view.viewRect(e.view.row.inkBounds)
+    #expect(e.view.bounds.contains(nudged) && nudged.minX >= e.view.margin.x - 0.5, "ink at \(nudged)")
+    #expect(e.view.contentSize.width >= nudged.maxX + e.view.margin.x - 0.5)
+    // The click and the highlight are where the letters are: the y did not move, the x shows 30 pixels to the left.
+    let origin = e.view.baselineOrigin.x
+    #expect(e.controller.ruler?.originX == origin, "the 0 of the ruler is at the start of the equation")
+    for gap in [1, 2, 0] {
+        e.click(e.point(EditorDriver.at(gap)))
+        #expect(e.state.cursor == EditorDriver.at(gap))
+        #expect(abs(e.view.caretRect.minX - (origin + CGFloat(e.view.currentFrame.caretX[gap]) * e.view.zoom)) <= 1)
+    }
+
+    let f = EditorDriver(Equation(root: Slot(items: [.char(Char("f", pointSize: 24))])))
+    f.controller.setZoom(8)
+    #expect(f.view.viewRect(f.view.row.inkBounds).minX >= f.view.margin.x - 0.5)
+    #expect(f.controller.ruler?.originX == f.view.baselineOrigin.x - f.controller.equationScrollView.contentView.bounds.minX)
+    // Nothing at the left: the equation starts at the margin.
+    f.view.load(Equation(root: Slot(text: "b")))
+    #expect(f.view.baselineOrigin.x == f.view.margin.x)
 }
 
+/// #572: in a small window, the letters at the left of the start are in the part that scrolls.
+@MainActor
+@Test func aScrollGetsToTheInkAtTheLeft() throws {
+    let moved = Char("x", nudge: Nudge(dx: -400, dy: 0))
+    let e = EditorDriver(Equation(root: Slot(items: [.char(moved)] + Slot(text: "y").items)))
+    e.press(.left, .left)
+    e.view.scroll(.zero)
+    let ink = e.view.viewRect(e.view.row.inkBounds)
+    #expect(ink.minX >= 0 && ink.minX < e.view.visibleRect.maxX && ink.maxX <= e.view.frame.maxX)
+}
+}

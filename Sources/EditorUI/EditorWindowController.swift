@@ -120,7 +120,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         window.center()
         super.init(window: window)
 
-        equationView.onChange = { [weak self] _ in self?.updateStatus() }
+        equationView.onChange = { [weak self] _ in
+            self?.updateStatus()
+            self?.syncRulerOrigin()
+        }
         equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
         equationView.onUndo = { [weak self] in self?.usage.undo() }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
@@ -432,6 +435,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         settings.setZoom(zoom)
         equationView.zoom = settings.zoom
         ruler?.zoom = settings.zoom
+        syncRulerOrigin()
         updateStatus()
     }
 

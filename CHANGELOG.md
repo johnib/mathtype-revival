@@ -155,6 +155,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - The bars of two letters next to each other do not run together: an over-bar or under-bar is as long as its letter is
   wide. M̅ and then N̅ looked like the bar of the product MN. An old equation gets the shorter bar when you open it and
   put it in again.
+- The editor shows a part of an equation that you moved to the left, and the tail of a large f. They were outside the
+  view, and no scroll got there. The picture in Pages was right.
 
 ## [0.2.1] - 2026-12-22
 
