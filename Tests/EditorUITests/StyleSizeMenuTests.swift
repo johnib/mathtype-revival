@@ -256,6 +256,47 @@ extension StyleSizeMenuTests {
     #expect(e.controller.statusLabel.stringValue.contains("Size: Other = 24 "), "\(e.controller.statusLabel.stringValue)")
 }
 
+/// #597: the status bar and the check marks of the Style and Size menus look at the same characters, also inside a
+/// selected template. The check marks need one style (size) in all of them, as for letters.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theMenusAndTheStatusBarShowWhatIsInsideASelectedTemplate() {
+    func slot(_ text: String, _ style: Style? = nil, points: Double? = nil, font: FontChoice? = nil) -> Slot {
+        Slot(items: Slot(text: text).items.map { item in
+            var c = item.char!
+            c.style = style; c.pointSize = points; c.font = font
+            return .char(c)
+        })
+    }
+    func fraction(_ a: Slot, _ b: Slot) -> Item { .template(Template(.fraction, [a, b])) }
+    /// The start of the status bar, and the items with a check mark, with all of `items` selected.
+    func shown(_ items: [Item]) -> [String] {
+        let c = EditorWindowController(settings: freshSettings())
+        c.equationView.load(Equation(root: Slot(items: items)))
+        c.equationView.state.selectAll()
+        func checked(_ m: NSMenu) -> [String] {
+            m.items.filter { _ = c.validateMenuItem($0); return $0.state == .on }.map(\.title)
+        }
+        let status = c.statusLabel.stringValue.components(separatedBy: "    ").prefix(2).joined(separator: ", ")
+        return [status] + checked(StyleSizeMenus.styleMenu()) + ["|"] + checked(StyleSizeMenus.sizeMenu())
+    }
+    let text = slot("ab", .text), courier = FontChoice(family: "Courier")
+    // As in the issue, and the same as for the letters alone.
+    #expect(shown([fraction(text, text)]) == ["Style: Text, Size: Full = 12", "Text", "|", "Full"])
+    #expect(shown(text.items) == ["Style: Text, Size: Full = 12", "Text", "|", "Full"])
+    #expect(shown([fraction(slot("ab"), slot("c"))]) == ["Style: Variable, Size: Full = 12", "Math", "|", "Full"])
+    #expect(shown(text.items + [fraction(text, Slot(items: [fraction(text, text)]))]) == ["Style: Text, Size: Full = 12", "Text", "|", "Full"], "deeper")
+    // A name of a function is read in its own slot.
+    #expect(shown([fraction(slot("sin"), slot("x"))]) == ["Style: Function, Size: Full = 12", "Math", "|", "Full"])
+    let other = slot("a", .text, points: 24, font: courier)
+    #expect(shown([fraction(other, other)]) == ["Style: Other, Size: Other = 24", StyleSizeMenus.otherStyleTitle, "|", StyleSizeMenus.otherSizeTitle])
+    // The size of the slot that the character is in.
+    #expect(shown([.template(Template(.superscript, [Slot(items: text.items, size: .sub)]))]) == ["Style: Text, Size: Subscript = 7", "Text", "|", "Subscript"])
+    // More than one: the first one in the status bar, and no check mark.
+    #expect(shown([fraction(text, slot("c", .variable, points: 24))]) == ["Style: Text, Size: Full = 12", "|"])
+    #expect(shown(text.items + slot("c", .variable, points: 24).items) == ["Style: Text, Size: Full = 12", "|"])
+    #expect(shown([fraction(Slot(), Slot())]) == ["Style: Math, Size: Full = 12", "|"], "no character")
+}
+
 @MainActor
 @Test func windowStatusUsesTheDefinedFullSize() {
     let settings = freshSettings()
