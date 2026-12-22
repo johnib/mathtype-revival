@@ -187,6 +187,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A pick from the toolbar or a menu also ends the first key of a two-key shortcut, as a click in the equation does.
 - Pasted text with a mark that has no composed letter, such as x̄, p̂ or v⃗, gives the letter with the mark of the
   Embellishments palette. The mark came after the letter. The same in TeX, and Copy as LaTeX writes `\bar{x}`.
+- Copy as LaTeX writes a command for a letter that has its accent in it: `\bar{y}` for ȳ, `\hat{y}` for ŷ, `\acute{e}`
+  for é. LaTeX does not take the letter itself in math. In Text style it stays the letter. TeX entry reads all of them.
 
 ## [0.2.1] - 2026-12-22
 

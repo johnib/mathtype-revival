@@ -20,6 +20,8 @@ public enum PagesLaTeX {
         ("\\llbracket", "[\\!["), ("\\rrbracket", "]\\!]"),
         // ≙: no \stackrel; \overset draws the same.
         ("\\stackrel{\\wedge}{=}", "\\overset{\\wedge}{=}"),
+        // å: no \mathring (Apple's list of what Pages does not take, support.apple.com/102138) (#589).
+        ("\\mathring{", "\\overset{\\circ}{"),
         // ƛ: no \mathchar; Pages takes the character inside \text.
         ("{\\mathchar'26\\mkern-9mu\\lambda}", "\\text{\u{019B}}"),
         // A Text-style dagger: no \textdagger; the character in \text is fine.
@@ -98,7 +100,7 @@ public enum PagesLaTeX {
         "boxed", "hcancel", "substack", "hline",
         // Rewritten above; listed so a missed rewrite is refused, not typed.
         "xleftrightarrow", "xrightleftharpoons", "llbracket", "rrbracket", "stackrel", "mathchar", "mkern",
-        "textdagger", "hspace",
+        "textdagger", "hspace", "mathring",
     ] + textSymbols.map(\.command))
 
     /// `unsupported`: the commands to refuse (tests pass their own).

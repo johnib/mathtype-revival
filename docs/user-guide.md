@@ -247,7 +247,7 @@ second time to go on without the color. Parts with no color of their own get the
 | Scripts | `x^2`, `x_i`, `x'`, `90^\circ`; `{}^{14}C` for a script on the left |
 | Sums and integrals | `\sum`, `\prod`, `\coprod`, `\bigcup`, `\bigcap`, `\int`, `\iint`, `\iiint`, `\oint`, `\oiint`, with `\limits` or `\nolimits`; `\mathop{}` |
 | Fences | `\left( ... \right)` with `( ) [ ] \{ \} \langle \rangle \lfloor \lceil \|` and `.` for no fence; `\middle` |
-| Marks | `\vec`, `\hat`, `\bar`, `\tilde`, `\dot`, `\ddot`, `\breve`, `\not`, `\cancel`; `\overline`, `\underline`, `\widehat`, `\overbrace`, `\underbrace`, `\overrightarrow`; `\overset{a}{b}`, `\underset{a}{b}`, `\boxed` |
+| Marks | `\vec`, `\hat`, `\bar`, `\tilde`, `\dot`, `\ddot`, `\breve`, `\not`, `\cancel`; `\overline`, `\underline`, `\widehat`, `\overbrace`, `\underbrace`, `\overrightarrow`; `\overset{a}{b}`, `\underset{a}{b}`, `\boxed`; `\acute`, `\grave`, `\check` and `\mathring` for a letter that has the accent in it (é, å) |
 | Labeled arrows | `\xrightarrow[below]{above}`, `\xleftarrow`, `\xleftrightarrow`, `\xrightleftharpoons` |
 | Styles | `\text{...}` (the spaces stay; `$x>0$` and `\(x>0\)` in it are math), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}`, `\color{red}` (also black, white, green, blue, cyan, magenta and yellow) |
 | Rows and columns | `\begin{matrix}`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, and `array` with its columns, lines and `\hline`: `&` between cells, `\\` between rows |
@@ -377,7 +377,8 @@ When the status bar says "Not pasted", press Cmd+V again.
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
 `x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. With a selection, both take only the
 selection. ℝ, 𝔼 and the other double-struck capitals are written as
-`\mathbb{R}` ... (needs the amssymb package, as `\backprime` does). A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
+`\mathbb{R}` ... (needs the amssymb package, as `\backprime` does). A letter with one accent is a command in math, such as `\bar{y}` for ȳ, and the
+letter itself in Text style. A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
 amsmath package). A mark from the Embellishments palette is around its character: `\vec{\mathbf{v}}`, and for a
 repeating decimal `0.\bar{3}`. Every toolbar symbol is written as a command, not raw
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
