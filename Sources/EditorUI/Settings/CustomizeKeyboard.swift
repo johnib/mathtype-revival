@@ -299,7 +299,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
             assignedToLabel.stringValue = if case .firstKey(let key, let first) = use {
                 "\(key) alone is \(describe(first)). Use a different first key."
             } else {
-                "\(shortcutField.strokes[0]) is always \(describe(use)). Use a different key."
+                "\(shortcutField.strokes.first(where: \.isMenuCommand) ?? first) is always \(describe(use)). Use a different key."
             }
             return
         }

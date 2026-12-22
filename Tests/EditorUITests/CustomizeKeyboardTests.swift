@@ -496,6 +496,81 @@ private func keys(of command: EditorCommand, in settings: EditorSettings) -> [St
     #expect(d.currentKeys == ["⌘F"])
 }
 
+// #635: the menu takes these keys also after a first key.
+
+@MainActor
+private func menuKeys() -> [(event: NSEvent, name: String)] {
+    KeyInput.menuLetters.sorted().map { (Keys.letter($0, .command), "⌘\($0.uppercased())") } + [(Keys.punct(",", .command), "⌘,")]
+}
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aMenuKeyIsNotTheSecondKeyOfAShortcut() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.squareRoot)
+    // After a first key of the app, ⌘G, ⌘B, and a new first key.
+    for first in [Keys.letter("t", .command), Keys.letter("g", .command), Keys.letter("b", .command), Keys.letter("y", .control)] {
+        for (event, name) in menuKeys() {
+            let alone = press([event], in: d)
+            d.assign()
+            let refusal = d.assignedToLabel.stringValue
+            #expect(refusal.hasPrefix("\(name) is always ") && refusal.hasSuffix(". Use a different key."), "\(refusal)")
+            #expect(press([first, event], in: d) == alone, "\(name)")
+            d.assign()
+            #expect(d.assignedToLabel.stringValue == refusal && settings.keyCustomization.isEmpty && d.shortcutField.strokes.count == 2)
+        }
+    }
+    _ = press([Keys.letter("t", .command), Keys.letter("w", .command)], in: d)
+    d.assign()
+    #expect(d.assignedToLabel.stringValue == "⌘W is always Close and Return (menu). Use a different key.")
+    // The same letters with no Cmd, or with Shift too, and another menu key work, in the dialog and in the editor.
+    let c = EditorWindowController(settings: settings), v = c.equationView
+    c.window?.makeFirstResponder(v)
+    for second in [Keys.letter("w"), Keys.letter("w", [.command, .shift]), Keys.digit("2", .command)] {
+        let events = [Keys.letter("t", .command), second]
+        _ = press(events, in: d)
+        d.assign()
+        #expect(d.shortcutField.strokes.isEmpty)
+        v.state = EditorState()
+        for e in events where !v.performKeyEquivalent(with: e) { v.keyDown(with: e) }
+        #expect(v.state.equation.root.items.first?.template?.kind == .squareRoot, "\(second)")
+    }
+}
+
+/// What an older version saved does not show, and its first key is free again.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aSavedShortcutWithAMenuKeyIsNotInTheList() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    var k = KeyCustomization()
+    k.assign([KeyBindingTable.templatePrefix, .letter("w", .command)], to: .squareRoot)
+    k.assign([.letter("y", .control), .letter("q", .command)], to: .squareRoot)
+    k.assign([KeyBindingTable.templatePrefix, .char(",", .command)], to: .squareRoot)
+    k.assign([.letter("s", .command)], to: .squareRoot)
+    k.assign([.letter("p", .command)], to: .squareRoot)
+    settings.setKeyCustomization(k)
+    d.show(on: nil)
+    d.select(.squareRoot)
+    #expect(d.currentKeys == ["⌘R", "⌘P"])
+    // The menu gets the key, and nothing waits for a second one.
+    let c = EditorWindowController(settings: settings), v = c.equationView
+    c.window?.makeFirstResponder(v)
+    #expect(v.performKeyEquivalent(with: Keys.letter("t", .command)) && !v.performKeyEquivalent(with: Keys.letter("w", .command)))
+    #expect(v.keys.pendingPrefixDescription == nil && v.state.equation.root.isEmpty)
+    _ = press([Keys.letter("y", .control)], in: d)
+    d.assign()
+    #expect(d.currentKeys == ["⌘R", "⌘P", "⌃Y"])
+    d.resetSelection()
+    #expect(settings.keyCustomization.isEmpty)
+}
+
+@Test(.noVisibleWindows, .ownDefaults) func noStandardShortcutHasAMenuKey() {
+    for b in KeyBindingTable.standard.bindings {
+        for stroke in b.sequence {
+            #expect(!stroke.isMenuCommand, "\(PaletteShortcuts.format(b.sequence))")
+        }
+    }
+}
+
 // #580: the key field shows that it has the keyboard.
 
 @MainActor

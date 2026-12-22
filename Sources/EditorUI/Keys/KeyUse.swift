@@ -12,7 +12,7 @@ enum KeyUse: Equatable {
     case greekPrefix
     /// ⌘B: the next character has this style, also with that key (⌘B, X).
     case oneShot(Style)
-    /// A command of the menu. `isFixed`: the menu always gets the key (`KeyInput.isMenuCommand`).
+    /// A command of the menu. `isFixed`: the menu always gets the key, also as the second one (`KeyStroke.isMenuCommand`).
     case menu(String?, isFixed: Bool)
     /// Two keys, and the first one alone has this use already: the second is never read.
     indirect case firstKey(KeyStroke, KeyUse)
@@ -59,14 +59,12 @@ extension KeyBindingTable {
     @MainActor func use(of sequence: [KeyStroke], menu: NSMenu) -> KeyUse? {
         guard let first = sequence.first else { return nil }
         let inMenu = menu.title(of: first)
-        if first.modifiers == .command, let letter = first.letter ?? (first == .char(",", .command) ? "," : nil),
-           letter == "," || KeyInput.menuLetters.contains(letter) {
-            return .menu(inMenu, isFixed: true)
-        }
+        if first.isMenuCommand { return .menu(inMenu, isFixed: true) }
         if let c = KeyCustomization.owner(of: sequence, in: self) { return .command(c) }
         let alone: KeyUse? = KeyCustomization.owner(of: [first], in: self).map { .command($0) }
         if sequence.count > 1 {
             if let alone { return .firstKey(first, alone) }
+            if sequence[1].isMenuCommand { return .menu(menu.title(of: sequence[1]), isFixed: true) } // #635
             if first == greekPrefix, let l = sequence[1].letter, sequence[1].modifiers.isSubset(of: .shift) {
                 let latin = sequence[1].modifiers.contains(.shift) ? Character(l.uppercased()) : l
                 return GreekKeyMap.greek(for: latin).map { .command(.greekCharacter($0)) }
@@ -85,6 +83,11 @@ extension KeyBindingTable {
 extension KeyStroke {
     var letter: Character? {
         if case .code(let c) = key { KeyCodes.letter(for: c) } else { nil }
+    }
+
+    /// The menu always gets it, also after a first key: as `KeyInput.isMenuCommand`, for a kept key.
+    var isMenuCommand: Bool {
+        modifiers == .command && (letter.map(KeyInput.menuLetters.contains) ?? (self == .char(",", .command)))
     }
 
     /// Cmd or Control, or a function key: the first key of a shortcut that a user can assign (#567).
