@@ -1,0 +1,27 @@
+{
+  "description": "Calculated fields (derived columns) of the dataset mathtype-revival. Make each one in the Honeycomb web page: Dataset settings > Schema > Calculated fields. Dev environment first, then release.",
+  "calculated_fields": [
+    {
+      "alias": "commit_failed",
+      "expression": "IF(EQUALS($mtr.outcome, \"ok\"), 0, 1)",
+      "use": "AVG on root spans named mtr.commit: the share of commits that did not end ok."
+    },
+    {
+      "alias": "is_slow_open",
+      "expression": "IF(GT($duration_ms, 1500), 1, 0)",
+      "use": "AVG on root spans named mtr.open: the share of opens that took more than 1500 ms."
+    },
+    {
+      "alias": "is_edit_again",
+      "expression": "IF(EQUALS($mtr.open.mode, \"edit_again\"), 1, 0)",
+      "use": "AVG on root spans named mtr.open: the share of opens that edit an equation again. Not in issue 329; added to give the share as one number."
+    }
+  ],
+  "optional_calculated_fields": [
+    {
+      "alias": "commit_ok",
+      "expression": "IF(AND(EQUALS($name, \"mtr.commit\"), NOT(EXISTS($trace.parent_id))), EQUALS($mtr.outcome, \"ok\"))",
+      "use": "The indicator of the optional service level objective in triggers.json. Only for a plan that has service level objectives. Check in the web page that IF with two arguments is accepted."
+    }
+  ]
+}
