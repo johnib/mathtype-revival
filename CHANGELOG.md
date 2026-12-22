@@ -119,6 +119,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Report a Bug does not say that a report will be sent later when it could not be saved, for example with a full disk.
   The form comes back with your text and says so.
 - `mtr` reads an equation from a pipe, such as `mtr latex <(cat eq.json)`, and `-` is the standard input.
+- Telemetry does not wait for days after the clock of the Mac goes back, and an event from a wrong time in the future
+  is deleted after 7 days too.
 
 ## [0.2.1] - 2026-12-22
 

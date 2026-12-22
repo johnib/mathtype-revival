@@ -69,8 +69,13 @@ final class TestClock: @unchecked Sendable {
     private let lock = NSLock()
     // Now: the queue file's age is read from its real modification time.
     private var t = Date()
+    private var up: TimeInterval = 1_000
     var now: Date { lock.withLock { t } }
-    func advance(_ s: TimeInterval) { lock.withLock { t += s } }
+    var uptime: TimeInterval { lock.withLock { up } }
+    /// Time goes on, and that is never back.
+    func advance(_ s: TimeInterval) { lock.withLock { t += s; up += max(0, s) } }
+    /// Someone sets the clock of the Mac.
+    func set(_ s: TimeInterval) { lock.withLock { t += s } }
 }
 
 private struct Rig {
@@ -100,7 +105,7 @@ private struct Rig {
         return OTLPExporter(config: config, resource: [("service.name", "mathtype-revival"), ("mtr.install.id", installID)],
                             version: version,
                             folder: folder, session: OTLPExporter.makeSession(protocols: [Stub.self]),
-                            defaults: d, now: { clock.now }, jitter: { 1.0 })
+                            defaults: d, now: { clock.now }, uptime: { clock.uptime }, jitter: { 1.0 })
     }
 
     func cleanUp() {
@@ -322,18 +327,18 @@ func onlyTheRequestThatFailedIsSentAgain(failed: String, codes: [Int]) async thr
     rig.stub.answer(503)
     let x = rig.exporter()
     await x.add([event(1)])
-    let t0 = rig.clock.now
+    let t0 = rig.clock.uptime
     #expect(await x.flush() == .retryLater)
-    #expect(await x.nextAttempt == t0.addingTimeInterval(60))
+    #expect(await x.nextAttempt == t0 + 60)
     #expect(await x.flush() == .skipped, "not before its time")
     #expect(rig.stub.requests.count == 1)
     rig.clock.advance(61)
     #expect(await x.flush() == .retryLater)
-    #expect(await x.nextAttempt == rig.clock.now.addingTimeInterval(120), "twice as long")
+    #expect(await x.nextAttempt == rig.clock.uptime + 120, "twice as long")
     rig.clock.advance(121)
     rig.stub.answer(429, headers: ["Retry-After": "900"])
     #expect(await x.flush() == .retryLater)
-    #expect(await x.nextAttempt == rig.clock.now.addingTimeInterval(900))
+    #expect(await x.nextAttempt == rig.clock.uptime + 900)
     rig.clock.advance(901)
     rig.stub.answer(400)
     #expect(await x.flush() == .dropped)
@@ -349,11 +354,10 @@ func onlyTheRequestThatFailedIsSentAgain(failed: String, codes: [Int]) async thr
     let x = rig.exporter()
     await x.add([event(1)])
     for _ in 0..<12 {
-        _ = await x.flush()
         rig.clock.advance(7 * 3_600)
+        _ = await x.flush()
     }
-    rig.clock.advance(-7 * 3_600)
-    #expect(await x.nextAttempt == rig.clock.now.addingTimeInterval(6 * 3_600))
+    #expect(await x.nextAttempt == rig.clock.uptime + 6 * 3_600)
 }
 
 /// A 401 (the key was deleted) stops all sends and clears the queue, until the app version
@@ -481,4 +485,66 @@ final class LockedLines: @unchecked Sendable {
     #expect(item.attributes["mtr.pages.variant"] == .string("creator_studio"))
     #expect(item.attributes["mtr.open.keys_replayed"] == .int(2))
     #expect(item.attributes["mtr.outcome"] == .string("ok"))
+}
+
+// #552: the clock of the Mac was wrong and goes back.
+
+/// A wait is as long as it was, also when the clock goes back or forward in it.
+@Test(arguments: [-3 * 86_400, -61, 3 * 86_400] as [TimeInterval])
+func aWaitDoesNotChangeWithTheClock(_ change: TimeInterval) async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503, 200)
+    let x = rig.exporter()
+    await x.add([event(1, at: rig.clock.now)])
+    #expect(await x.flush() == .retryLater)
+    rig.clock.set(change)
+    rig.clock.advance(59)
+    #expect(await x.flush() == .skipped, "not before its time")
+    rig.clock.advance(2)
+    #expect(await x.flush() == .sent)
+}
+
+/// The real clock of the waits goes on.
+@Test func theClockOfTheWaitsGoesForward() async throws {
+    let first = OTLPExporter.uptime()
+    try await Task.sleep(for: .milliseconds(20))
+    let passed = OTLPExporter.uptime() - first
+    #expect(passed >= 0.02 && passed < 60, "in seconds")
+}
+
+/// Events from the time when the clock was ahead are deleted after 7 days too, not 7 days after that time comes again.
+/// They stay in their order, and a newer event with a right time does not change.
+@Test func eventsWithATimeInTheFutureAreDeletedAfterSevenDays() async throws {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503)
+    let a = rig.exporter()
+    await a.add([event(1, at: rig.clock.now), event(2, at: rig.clock.now.addingTimeInterval(100))])
+    rig.clock.advance(100)
+    rig.clock.set(-6 * 86_400)
+    await a.flush()
+    #expect(await a.buffer.map(\.end) == [ExportItem.nanos(rig.clock.now) - 100_000_000_000, ExportItem.nanos(rig.clock.now)])
+    rig.clock.advance(86_400)
+    await a.add([event(3, at: rig.clock.now)])
+    // Also after a new start.
+    let b = rig.exporter()
+    await b.load()
+    #expect(await counts(b) == [.int(1), .int(2), .int(3)])
+    rig.clock.advance(6 * 86_400 + 1)
+    await b.flush()
+    #expect(await counts(b) == [.int(3)])
+}
+
+/// A second or two is no change of the clock: the time of the event stays.
+@Test func aSmallStepOfTheClockChangesNoEvent() async {
+    let rig = Rig()
+    defer { rig.cleanUp() }
+    rig.stub.answer(503)
+    let x = rig.exporter()
+    let item = event(1, at: rig.clock.now)
+    await x.add([item])
+    rig.clock.set(-2)
+    await x.flush()
+    #expect(await x.buffer == [item])
 }

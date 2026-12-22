@@ -9,17 +9,21 @@ import Foundation
 /// - Disk: the queue is kept as JSONL in `folder` after each change (1 MB at most), so queued items
 ///   survive a quit or a crash. Its file name has the install ID: a queue never goes out with another
 ///   ID (#508).
-/// - Age: an item is deleted after 7 days, from memory and disk (PRIVACY.md).
+/// - Age: an item is deleted after 7 days, from memory and disk (PRIVACY.md). One with a time in the future, as the
+///   clock went back, is as old as now (#552).
 /// - One time (#508): items leave the queue, on disk too, before their request, and come back only when
 ///   the request failed. After a quit during a request the next run does not send them again.
 /// - Retry: a transport error, 429 or 5xx waits 60 s, then twice as long each time up to
-///   6 h, with jitter; `Retry-After` wins. Another 4xx drops the batch.
+///   6 h, with jitter; `Retry-After` wins. Another 4xx drops the batch. A new time of the clock does not change
+///   a wait (#552).
 /// - 401 or 403: the key was revoked. Sending stops and the queue is cleared until the app
 ///   version changes (deleting the key is the remote off switch).
 actor OTLPExporter {
     static let memoryLimit = 500
     static let diskLimit = 1_000_000
     static let maxAge: TimeInterval = 7 * 86_400
+    /// So far ahead a time is right: macOS corrects the clock in small steps all the time.
+    static let clockStep: TimeInterval = 60
     static let firstDelay: TimeInterval = 60
     static let maxDelay: TimeInterval = 6 * 3_600
     static let flushAt = 100
@@ -35,6 +39,7 @@ actor OTLPExporter {
     private let session: URLSession
     private let defaults: UserDefaults
     private let now: @Sendable () -> Date
+    private let uptime: @Sendable () -> TimeInterval
     private let jitter: @Sendable () -> Double
 
     private(set) var buffer: [ExportItem] = []
@@ -45,7 +50,8 @@ actor OTLPExporter {
     private(set) var closed = false
     private(set) var dropped = 0
     private(set) var stopped = false
-    private(set) var nextAttempt: Date?
+    /// In the time of `uptime`.
+    private(set) var nextAttempt: TimeInterval?
     private var failures = 0
     private var sending = false
     private var loaded = false
@@ -57,6 +63,7 @@ actor OTLPExporter {
     init(config: TelemetryConfig, resource: [(key: String, value: String)], version: String, folder: URL,
          session: URLSession = OTLPExporter.makeSession(), defaults: UserDefaults = .standard,
          now: @escaping @Sendable () -> Date = { Date() },
+         uptime: @escaping @Sendable () -> TimeInterval = { OTLPExporter.uptime() },
          jitter: @escaping @Sendable () -> Double = { Double.random(in: 0.8...1.2) }) {
         self.config = config
         self.resource = OTLP.resource(resource)
@@ -67,12 +74,16 @@ actor OTLPExporter {
         self.session = session
         self.defaults = defaults
         self.now = now
+        self.uptime = uptime
         self.jitter = jitter
         // Stopped by a 401/403 for this version: stays stopped; a new version tries again.
         if let v = defaults.string(forKey: Self.stoppedVersionKey) {
             if v == version { stopped = true } else { defaults.removeObject(forKey: Self.stoppedVersionKey) }
         }
     }
+
+    /// Seconds since a fixed time, with the sleep of the Mac. Nobody can set this clock.
+    static func uptime() -> TimeInterval { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9 }
 
     /// No cookies, no cache, nothing kept between launches.
     static func makeSession(protocols: [AnyClass]? = nil) -> URLSession {
@@ -133,12 +144,19 @@ actor OTLPExporter {
         buffer.removeFirst(over)
     }
 
-    /// Deletes the items that are older than 7 days (or that far in the future: the clock was wrong).
+    /// Deletes the items that are older than 7 days (or that far in the future: the clock was wrong). Others in the
+    /// future go back together, the newest one to now: their 7 days begin here at the latest.
     private func deleteOld() {
-        let t = now().timeIntervalSince1970
+        let now = now(), t = now.timeIntervalSince1970, date = ExportItem.nanos(now)
         let count = buffer.count
         buffer.removeAll { abs(t - Double($0.end) / 1e9) > Self.maxAge }
-        if buffer.count != count { persist() }
+        let limit = date + UInt64(Self.clockStep * 1e9)
+        let newest = buffer.map(\.end).max() ?? 0
+        for i in buffer.indices where buffer[i].end > limit {
+            buffer[i].start -= min(buffer[i].start, newest - date)
+            buffer[i].end -= newest - date
+        }
+        if buffer.count != count || newest > limit { persist() }
     }
 
     private func persist() {
@@ -172,7 +190,7 @@ actor OTLPExporter {
         guard !stopped else { return .stopped }
         guard !closed else { return .skipped }
         deleteOld() // also while nothing can be sent
-        if let next = nextAttempt, now() < next { return .skipped }
+        if let next = nextAttempt, uptime() < next { return .skipped }
         guard !sending, !buffer.isEmpty || dropped > 0 else { return .skipped }
         sending = true
         defer { sending = false }
@@ -215,7 +233,7 @@ actor OTLPExporter {
         if result == .retryLater {
             failures += 1
             let backoff = min(Self.maxDelay, Self.firstDelay * pow(2, Double(failures - 1))) * jitter()
-            nextAttempt = now().addingTimeInterval(wait ?? backoff)
+            nextAttempt = uptime() + (wait ?? backoff)
         } else {
             failures = 0
             nextAttempt = nil
