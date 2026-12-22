@@ -112,6 +112,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   number of arguments always ends with 64, and `mtr help <command>` works.
 - TeX entry and pasted TeX keep the colors of the TeX: they came out in the color for new text. `\color{red}` and the
   other standard color names work too, and the status bar says when a color is not known.
+- A pick from the toolbar or a menu during TeX entry puts the typed TeX in first, as Return does. The TeX went into the
+  new template, or into another place.
 
 ## [0.2.1] - 2026-12-22
 

@@ -94,6 +94,7 @@ extension EquationView {
     /// Style menu or shortcut: restyles the selection or sets the typing style.
     @discardableResult
     public func applyStyle(_ choice: StyleChoice) -> Bool {
+        guard completeTeXEntry() else { return false }
         var s = state
         guard s.applyStyle(choice) else { return false }
         state = s
@@ -102,6 +103,7 @@ extension EquationView {
 
     @discardableResult
     public func applySize(_ choice: SizeChoice) -> Bool {
+        guard completeTeXEntry() else { return false }
         var s = state
         guard s.applySize(choice) else { return false }
         state = s
@@ -111,6 +113,7 @@ extension EquationView {
     /// Inserts an expression (a tabbed-bar cell) at the insertion point.
     @discardableResult
     public func insert(items: [Item], inTypingColor: Bool = false) -> Bool {
+        guard completeTeXEntry() else { return false }
         var s = state
         guard s.insert(items: items, inTypingColor: inTypingColor) else { return false }
         state = s
@@ -119,6 +122,7 @@ extension EquationView {
 
     @discardableResult
     public func stepSize(by delta: Int) -> Bool {
+        guard completeTeXEntry() else { return false }
         var s = state
         guard s.stepSize(by: delta) else { return false }
         state = s
@@ -157,6 +161,7 @@ extension EquationView {
     @objc public func makeLarger(_ sender: Any?) { stepSize(by: 1) }
 
     @objc public func resetSmallerLarger(_ sender: Any?) {
+        guard completeTeXEntry() else { return }
         var s = state
         guard s.resetSizeSteps() else { return }
         state = s

@@ -70,6 +70,7 @@ extension EquationView {
     /// Format > Color: colors the selection or the next typed characters.
     @discardableResult
     public func applyColor(_ color: EquationColor?) -> Bool {
+        guard completeTeXEntry() else { return false }
         var s = state
         guard s.applyColor(color) else { return false }
         state = s
@@ -88,6 +89,7 @@ extension EquationView {
     }
 
     @objc public func otherColor(_ sender: Any?) {
+        guard completeTeXEntry() else { return }
         let current = state.currentColors.count == 1 ? state.currentColors.first! : nil
         guard let c = colorPrompt(current) else { return }
         applyColor(c)

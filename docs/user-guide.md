@@ -224,8 +224,9 @@ the status bar, and press Return to put it in the equation (Escape drops it). An
 templates inside each other; the status bar says so when TeX has more. With this option on,
 pasted text with TeX markup is read as TeX too (see Cut, Copy and Paste).
 
-A close (Cmd+W), an Update (Cmd+S), a copy or Select All puts the open TeX entry in first. If the TeX is not
-complete, or has a command that the app does not know, the editor stays open and the status bar says what to
+A close (Cmd+W), an Update (Cmd+S), a copy, Select All, and a command from the toolbar or a menu that changes the
+equation put the open TeX entry in first. If the TeX is not complete, or has a command that the app does not know,
+the editor stays open, the command does nothing, and the status bar says what to
 do. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry. Cmd+Z takes the TeX
 entry away, and Cmd+Y brings it back.
 

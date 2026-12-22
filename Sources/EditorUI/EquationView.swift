@@ -431,9 +431,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// There is something for the document, also when it is only a TeX entry.
     public var hasContent: Bool { !state.equation.root.items.isEmpty || texEntry != nil }
 
-    /// Before a command that reads the whole equation (a close, an Update, a copy): puts an open TeX entry in, as
-    /// Return does. False: that would not give all that was typed. The entry stays as it is,
-    /// the command must not go on, and `texNote` says why (#499).
+    /// Before a command that reads or changes the equation (a close, an Update, a copy, a pick from the toolbar or a menu,
+    /// #547): puts an open TeX entry in, as Return does and as an undo step of its own. False: that would not give all
+    /// that was typed. The entry stays as it is, the command must not go on, and `texNote` says why (#499).
     public func completeTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
         switch TeXReader.problem(in: tex) {
@@ -465,13 +465,15 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     private func finishTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
         let items = TeXReader.items(tex)
+        var s = state
         // Nil: too deep for the reader (#510).
-        guard let items, items.isEmpty || insert(items: items, inTypingColor: true) else {
+        guard let items, items.isEmpty || s.insert(items: items, inTypingColor: true) else {
             texNote = "The equation has no room for this TeX: it takes \(EquationCodec.Limits.maxDepth) templates inside each other. "
                 + "Press Esc to drop it."
             NSSound.beep()
             return false
         }
+        state = s
         texEntry = nil
         // TeX that ends with a sum, integral or product: the insertion point goes to the end of
         // its operand, as when the template is inserted, so a superscript typed next belongs to
@@ -586,6 +588,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Nudge (Cmd+arrows) moves the selection one screen pixel: 1 pt at 100%, 1/8 pt at 800% (#219).
     @discardableResult
     public func perform(_ command: EditorCommand) -> Bool {
+        switch command {
+        case .focusToolbar, .bringTabToFront: break // nothing for the equation
+        default: guard completeTeXEntry() else { return false }
+        }
         if let kind = Self.templateKind(for: command) { return perform(.insertTemplate(kind)) }
         switch command {
         case .greekCharacter(let c):
@@ -718,6 +724,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Applies one edit command (also the entry point for tests).
     @discardableResult
     public func perform(_ command: EditCommand) -> Bool {
+        guard completeTeXEntry() else { return false }
         var s = state
         s.fenceDefaults = fenceDefaults
         let ok: Bool
