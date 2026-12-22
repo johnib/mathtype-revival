@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+import AppKit
+import EditorUI
+import PagesBridge
+
+/// What the app delegate asks of macOS and of Pages (tests replace it: no window, no front, no alert).
+@MainActor
+struct AppSystem {
+    typealias Response = NSApplication.ModalResponse
+
+    var front: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
+    var hasAccessibility: () -> Bool = { AccessibilityPermission.isGranted }
+    /// The editor's window is on the screen: not parked, and not away for a native insert.
+    var isShown: (EditorWindowController) -> Bool = { $0.window?.isVisible == true }
+    var setPolicy: (NSApplication.ActivationPolicy) -> Void = { NSApp.setActivationPolicy($0) }
+    var activate: () -> Void = { NSApp.activate() }
+    /// `Activation.activateSelf`: with its second step, while the closure says yes.
+    var takeFront: (_ stillWanted: @escaping @MainActor () -> Bool) -> Void = { Activation.activateSelf(stillWanted: $0) }
+    var giveFront: (_ to: NSRunningApplication, _ allWindows: Bool) -> Void = { Activation.yieldAndActivate($0, allWindows: $1) }
+    /// Pages or this app is in front: an alert takes the front from no other app.
+    var userIsHere: (_ pages: pid_t?) -> Bool = { EditorFocus.userIsHere(pages: $0) }
+    var runModal: (NSAlert) -> Response = { $0.runModal() }
+    var showSheet: (NSAlert, NSWindow, _ then: @escaping @MainActor (Response) -> Void) -> Void = { alert, window, done in
+        window.makeKeyAndOrderFront(nil)
+        alert.beginSheetModal(for: window) { r in MainActor.assumeIsolated { done(r) } }
+    }
+    /// The equation that is selected in Pages, for a Cmd+E.
+    var readSelection: (NSRunningApplication) async throws -> PagesHost? = { try await PagesHost.editSelection(in: $0) }
+    /// The user's clipboard is only in this app, and what gives it back.
+    var hasTheClipboard: () -> Bool = { ClipboardAtQuit.isNeeded }
+    var giveClipboardBack: () async -> Void = { await ClipboardAtQuit.giveBack() }
+    /// The answer after `terminateLater`.
+    var answerQuit: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
+}

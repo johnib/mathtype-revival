@@ -30,8 +30,9 @@ let package = Package(
         .testTarget(name: "PropertyTests", dependencies: ["MathCore", "MathLayout", "MathExport"]),
         // The OTLP bodies' golden files are read by path (#filePath).
         .testTarget(name: "TelemetryTests", dependencies: ["Telemetry", "Diagnostics", "PagesBridge"], exclude: ["Fixtures"]),
+        // Also the app delegate: it is what joins the editor and Pages.
         .testTarget(name: "PagesBridgeTests",
-                    dependencies: ["PagesBridge", "MathCore", "MathExport", "EditorUI", "Diagnostics"]),
+                    dependencies: ["MathTypeRevival", "PagesBridge", "MathCore", "MathExport", "EditorUI", "Diagnostics"]),
         // Runs the built mtr binary; the dependency makes `swift test` build it first.
         .testTarget(name: "MtrTests", dependencies: ["mtr", "MathCore", "MathExport"]),
     ]

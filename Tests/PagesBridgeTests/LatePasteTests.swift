@@ -13,7 +13,7 @@ import Testing
 /// A Pages document that handles its keys in order, or later. A paste reads the pasteboard
 /// when it is handled, not when it is sent.
 @MainActor
-private final class SlowPages: KeySending, SelectionReading {
+final class SlowPages: KeySending, SelectionReading {
     enum Item: Equatable { case text(Character), picture(String), zeroWidthSpace, nonJoiner }
     enum State {
         case working
@@ -1319,7 +1319,7 @@ func aCaretMovedBeforeThePasteLeavesOneEquationThere(caret: Int) async throws {
 /// selected text, only Line Break for a caret, only Copy for a clicked picture, none for nothing.
 /// With Pages in the background all items are off.
 @MainActor
-private final class Menus: SelectionReading, TextCaretReading {
+final class Menus: SelectionReading, TextCaretReading {
     let pages: SlowPages
     var isFront = true
     var leavesAtTheNextRead = false
