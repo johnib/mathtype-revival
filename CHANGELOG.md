@@ -150,6 +150,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   it still opens.
 - TeX entry gives `cases` a second column only when a row has an `&`. Without one, an empty column made the equation
   too wide.
+- The status bar shows the size of what is in a selected template: 24 for a fraction with a size of 24. It showed the
+  size around it.
 - An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
   subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.

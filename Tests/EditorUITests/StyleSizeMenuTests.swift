@@ -218,6 +218,44 @@ extension StyleSizeMenuTests {
     #expect(status().hasPrefix("Style: Symbol    Size: Full = 12 "), "\(status())")
 }
 
+/// #596: a selected template shows the size of what is in it, that of the first character, as for letters.
+@MainActor
+@Test func statusBarShowsTheSizeInsideASelectedTemplate() {
+    func status(_ items: [Item], _ selection: Range<Int>) -> String {
+        var s = EditorState(equation: Equation(root: Slot(items: items)))
+        s.select(from: Cursor(index: selection.lowerBound), to: Cursor(index: selection.upperBound))
+        return StatusText.make(state: s, zoom: 2, sizes: SizeTable())
+    }
+    func fraction(_ a: Slot, _ b: Slot) -> Item { .template(Template(.fraction, [a, b])) }
+    let small = Slot(text: "ab"), big = Slot(items: small.items.map { item in
+        var c = item.char!
+        c.pointSize = 24
+        return .char(c)
+    })
+    #expect(status([fraction(big, big)], 0..<1).contains("Size: Other = 24 "))
+    #expect(status([fraction(small, small)], 0..<1).contains("Size: Full = 12 "))
+    // More than one size: that of the first character.
+    #expect(status([fraction(big, small)], 0..<1).contains("Size: Other = 24 "))
+    #expect(status(small.items + [fraction(big, big)], 0..<3).contains("Size: Full = 12 "))
+    #expect(status(small.items + [fraction(big, big)], 2..<3).contains("Size: Other = 24 "))
+    #expect(status([fraction(Slot(), Slot(items: [fraction(Slot(), big)]))], 0..<1).contains("Size: Other = 24 "), "deeper")
+    // The size of the slot in the template, and no character at all.
+    let script = Item.template(Template(.superscript, [Slot(text: "n", size: .sub)]))
+    #expect(status(small.items + [script], 2..<3).contains("Size: Subscript = 7 "))
+    #expect(status([fraction(Slot(), Slot())], 0..<1).contains("Size: Full = 12 "))
+}
+
+/// The steps of #596.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func statusBarAfterOtherSizeOnAFraction() {
+    let e = EditorDriver()
+    e.cmd("f"); e.type("a"); e.press(.tab); e.type("b"); e.cmd("a")
+    e.view.applySize(.other(24))
+    e.press(.right); e.press(.left, modifiers: .shift)
+    e.cmd("a")
+    #expect(e.controller.statusLabel.stringValue.contains("Size: Other = 24 "), "\(e.controller.statusLabel.stringValue)")
+}
+
 @MainActor
 @Test func windowStatusUsesTheDefinedFullSize() {
     let settings = freshSettings()
