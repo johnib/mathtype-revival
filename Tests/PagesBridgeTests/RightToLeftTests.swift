@@ -105,6 +105,7 @@ private func commit(into p: Paragraph, target: PagesHost.Target? = nil, selected
     host.pagesIsFront = { true }
     host.activator = {}
     host.keysTimeout = 0.2
+    host.selectionUnchanged = true // no Cmd+C here: this paragraph copies nothing
     try await host.commit(try PDFWriter.make(Equation(root: Slot(text: "y"))))
 }
 

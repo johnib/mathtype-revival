@@ -80,6 +80,9 @@ sends the kept reports.
 - When Pages is blocked during an insert, it never pastes your old clipboard text when it answers
   again. Your clipboard comes back after Pages has handled the paste. The same for Insert as
   Pages Equation: its LaTeX goes into Pages' equation dialog, never your old text.
+- The app looks at the selection in Pages again before it replaces an equation. It could delete your
+  own text when you clicked elsewhere in Pages while the editor was open on an equation
+  selected as text, or when Pages stalled or lost the front and you closed the editor again.
 - Insert as Pages Equation, right after an insert that Pages did not answer (MTR-302), keeps your
   clipboard.
 - Status bar shows one Color area; alerts carry the app icon; dialog controls fit.

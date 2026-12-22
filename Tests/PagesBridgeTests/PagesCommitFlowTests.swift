@@ -118,6 +118,9 @@ private final class Fake {
         host.keysTimeout = 0.2
         // Edit again: the picture is selected (clicked, or as text).
         selection.selected = target == .object || target == .selection
+        // Selected as text: these tests answer the Cmd+C of the look-ahead. The look at the picture
+        // before it: `UncheckedSelectionTests`.
+        host.selectionUnchanged = target == .selection
         hold.keys = keys
         host.pasteboard = pasteboard
         host.isTrusted = { true }
@@ -1420,6 +1423,40 @@ private final class PendingAwareSelection: SelectionReading {
     #expect(f.keys.sent.prefix(6).elementsEqual(lookFirstThenDeleteBoth))
 }
 
+/// The late answer to the last commit's Cmd+C shows our picture, but the user has put the caret
+/// elsewhere since. It is not the answer to this commit's Cmd+C: nothing is deleted on it.
+@MainActor
+@Test func aLateCopyAnswerIsNotTheAnswerToTheNextCommit() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    try await f.host.commit(pdf("x"))
+    let picture = try #require(f.lastPasted)
+    f.host.lateCopyTimeout = 0.1
+    f.host.selection = PendingAwareSelection(f.selection) { f.keys.sent.last == .copy }
+    f.onCopy = {}
+    await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.host.commit(pdf("y")) }
+
+    f.host.lateCopyTimeout = 30
+    var waits = true
+    let lateAnswer = {
+        waits = false
+        pagesCopy(rich: "\u{FFFC}\u{200B}", plain: "", pdf: picture, to: f.pasteboard)
+    }
+    // It comes while the commit waits for it, else with the next Cmd+C.
+    var reads = 0
+    f.host.selection = PendingAwareSelection(f.selection) {
+        guard waits else { return false }
+        reads += 1
+        if reads == 4 { lateAnswer() }
+        return reads == 2 || reads == 3
+    }
+    f.onCopy = { if waits { lateAnswer() } else { pagesCopy(rich: "no", plain: "no", pdf: nil, to: f.pasteboard) } }
+    f.keys.sent = []
+    try await f.host.commit(pdf("y"))
+    #expect(!waits)
+    #expect(f.keys.sent == reselect + [.right] + commitKeys)
+}
+
 /// #169: Edit > Copy gives no answer at all (Pages in a long stall): a new equation at once,
 /// with no Cmd+C (on a caret it is never answered; waiting for it made opens 2.7 s).
 @MainActor
@@ -1501,16 +1538,16 @@ private final class PendingAwareSelection: SelectionReading {
 }
 
 /// #179: nothing after the picture (no U+200B, end of the text): Shift+Right selects nothing;
-/// no Left (it would move the caret), Backspace deletes the picture.
+/// no Left (it would move the caret), Backspace deletes the picture. Shift+Left and Cmd+C show
+/// that it is the end of the text, not a Shift+Right that Pages has not handled yet.
 @MainActor
 @Test func editAgainWithNothingAfterThePictureSendsNoLeft() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
     f.selection.stuck = .shiftRight
     f.selection.selected = false
-    f.onCopy = {}
     try await f.host.removeEquation()
-    #expect(f.keys.sent == [.right, .shiftRight, .backspace])
+    #expect(f.keys.sent == [.right, .shiftRight, .shiftLeft, .copy, .right, .backspace])
 }
 
 /// #181 on screen: a key typed in the same instant as Cmd+W reached our own app before the
@@ -2085,8 +2122,8 @@ private func recordSelectionAtPaste(_ f: Fake) -> () -> [Bool] {
         #expect(f.host.target == .object)
         let atPaste = recordSelectionAtPaste(f)
         f.host.pagesIsFront = { true }
-        // The retry: the picture's Cmd+C check (when checked), then the look-ahead's.
-        var copies = checked ? 0 : 1
+        // The retry: the picture's Cmd+C check, then the look-ahead's.
+        var copies = 0
         f.onCopy = {
             copies += 1
             if copies == 1 { pagesObjectCopy(original, to: f.pasteboard) }

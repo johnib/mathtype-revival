@@ -60,7 +60,8 @@ ClipboardLoan puts the user's clipboard back, once Pages has handled the Cmd+V (
    types (`PagesSelection.swift` lists them).
 3. `PDFReader` reads the payload back (see [payload-format.md](payload-format.md)) and the
    editor opens with that equation.
-4. On close, the commit replaces the selected picture.
+4. On close, the commit reads the selection again with Cmd+C and replaces the picture only when it
+   is still the selection: the user can click in Pages while the editor is open.
 
 ## The fallback: a native Pages equation
 
