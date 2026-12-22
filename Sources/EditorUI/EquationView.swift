@@ -524,7 +524,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     @discardableResult
     private func finishTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
-        let items = TeXReader.items(tex)
+        let items = TeXReader.items(tex).map { Slot(items: $0).withMarksOnLetters().items }
         var s = state
         // Nil: too deep for the reader (#510).
         guard let items, items.isEmpty || s.insert(items: items, inTypingColor: true) else {
@@ -903,7 +903,21 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             s.select(from: Cursor(path: path, index: gaps.lowerBound), to: Cursor(path: path, index: gaps.upperBound))
             if text.isEmpty, !gaps.isEmpty, s.apply(.deleteBackward) { state = s }
         }
-        if s.insert(text: text) { state = s }
+        if Self.insert(text, in: &s) { state = s }
+    }
+
+    /// Text as typed. A mark that follows its letter, as in x̄, goes on the letter, in one undo step (#585).
+    private static func insert(_ text: String, in s: inout EditorState) -> Bool {
+        let chars = Slot(text: text).withMarksOnLetters().items.compactMap(\.char)
+        guard chars.contains(where: { !$0.embellishments.isEmpty }) else { return s.insert(text: text) }
+        return s.asOneStep { s in
+            var changed = false
+            for c in chars where s.apply(.insert(c.scalar)) {
+                changed = true
+                for mark in c.embellishments { s.apply(.embellish(mark)) }
+            }
+            return changed
+        }
     }
 
     public override func doCommand(by selector: Selector) {

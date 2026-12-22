@@ -68,3 +68,74 @@ public enum Embellishment: String, Codable, CaseIterable, Sendable {
         }
     }
 }
+
+// MARK: Marks in text (#585)
+
+extension Embellishment {
+    /// The mark that a combining character of Unicode is, as in x and U+0304; nil when there is none for it.
+    public init?(combining s: Unicode.Scalar) {
+        switch s {
+        case "\u{0304}", "\u{0305}": self = .overBar // macron, overline
+        case "\u{0302}": self = .hat
+        case "\u{0303}": self = .tilde
+        case "\u{0306}": self = .arcSmile
+        case "\u{0311}": self = .arcFrown
+        case "\u{0307}": self = .dot
+        case "\u{0308}": self = .dot2
+        case "\u{20DB}": self = .dot3
+        case "\u{20DC}": self = .dot4
+        case "\u{20D7}": self = .rightArrow
+        case "\u{20D6}": self = .leftArrow
+        case "\u{20E1}": self = .doubleArrow
+        case "\u{20D1}": self = .rightHarpoon
+        case "\u{20D0}": self = .leftHarpoon
+        case "\u{0331}", "\u{0332}": self = .underBar // macron below, low line
+        case "\u{0330}": self = .underTilde
+        case "\u{032E}": self = .underArcSmile
+        case "\u{032F}": self = .underArcFrown
+        case "\u{0323}": self = .underDot
+        case "\u{0324}": self = .underDot2
+        case "\u{20E8}": self = .underDot3
+        case "\u{20EF}": self = .underRightArrow
+        case "\u{20EE}": self = .underLeftArrow
+        case "\u{034D}": self = .underDoubleArrow
+        case "\u{20EC}": self = .underRightHarpoon
+        case "\u{20ED}": self = .underLeftHarpoon
+        case "\u{0338}": self = .not // long solidus: no composed sign, as in ≠, came with it
+        case "\u{0336}": self = .strikeThrough // long stroke
+        case "\u{20E5}": self = .slashDown // reverse solidus
+        default: return nil
+        }
+    }
+}
+
+extension Slot {
+    /// This slot, with each combining character that follows its letter as a mark on the letter. A combining character
+    /// that is no mark of the palette stays an item, and so does one with no letter before it.
+    public func withMarksOnLetters() -> Slot {
+        var s = self
+        s.items = []
+        var letter: Int?
+        for item in items {
+            switch item {
+            case .template(var t):
+                t.slots = t.slots.map { $0.withMarksOnLetters() }
+                s.items.append(.template(t))
+                letter = nil
+            case .char(let c):
+                if let letter, let mark = Embellishment(combining: c.scalar), case .char(var base) = s.items[letter] {
+                    base.embellishments.append(mark)
+                    s.items[letter] = .char(base)
+                    continue
+                }
+                s.items.append(item)
+                switch c.scalar.properties.generalCategory {
+                case .nonspacingMark, .enclosingMark, .spacingMark: break // the next mark is on the same letter
+                case .control, .format, .spaceSeparator, .lineSeparator, .paragraphSeparator: letter = nil
+                default: letter = s.items.count - 1
+                }
+            }
+        }
+        return s
+    }
+}

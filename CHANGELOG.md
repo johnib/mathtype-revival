@@ -185,6 +185,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - An italic f in a bra-ket does not touch the brackets and the bar. An old equation gets the new space when you open it
   and put it in again.
 - A pick from the toolbar or a menu also ends the first key of a two-key shortcut, as a click in the equation does.
+- Pasted text with a mark that has no composed letter, such as x̄, p̂ or v⃗, gives the letter with the mark of the
+  Embellishments palette. The mark came after the letter. The same in TeX, and Copy as LaTeX writes `\bar{x}`.
 
 ## [0.2.1] - 2026-12-22
 

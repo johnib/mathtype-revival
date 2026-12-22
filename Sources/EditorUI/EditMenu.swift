@@ -38,11 +38,11 @@ extension EquationView {
     }
 
     /// The characters of pasted text, in the Math style. Spaces and control characters are
-    /// dropped, like typing them.
+    /// dropped, like typing them. A mark that follows its letter, as in x̄, is a mark on it (#585).
     static func items(forText text: String) -> [Item] {
-        text.unicodeScalars
-            .filter { !$0.properties.isWhitespace && $0.properties.generalCategory != .control }
-            .map { .char(Char($0)) }
+        Slot(text: text).withMarksOnLetters().items.filter {
+            $0.char.map { !$0.scalar.properties.isWhitespace && $0.scalar.properties.generalCategory != .control } ?? true
+        }
     }
 
     /// Why there is no paste, in the status bar.
@@ -145,7 +145,7 @@ extension EquationView {
             isNewText = true
             // Pasted TeX, when TeX entry is on (#249).
             let isTeX = workspacePreferences.allowTeXEntry && TeXReader.looksLikeTeX(t)
-            items = isTeX ? TeXReader.items(t) : Self.items(forText: t)
+            items = isTeX ? TeXReader.items(t).map { Slot(items: $0).withMarksOnLetters().items } : Self.items(forText: t)
             if isTeX, case .unknownColor(let c)? = TeXReader.problem(in: t) { note = .unknownColor(c) }
         case .unreadable?: return refusePaste(.unreadable)
         case nil: items = []

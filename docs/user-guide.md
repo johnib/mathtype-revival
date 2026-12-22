@@ -359,7 +359,8 @@ selected. Edit > Cut (Cmd+X) also removes the selection. Edit > Paste (Cmd+V) pu
   it keeps its own styles, sizes and spacing; in an equation it gets those of that equation;
 - other text with TeX markup (a backslash, `^`, `_` or `{`), when Workspace Preferences > "Allow
   TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
-- any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
+- any other text, and TeX with that option off: its characters, one by one (spaces are dropped). A letter with a
+  mark, such as x̄ or v⃗, gets the mark of the Embellishments palette.
 
 A flag, or an emoji with a skin tone, comes apart into its parts, one character each.
 
