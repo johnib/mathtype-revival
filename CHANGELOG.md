@@ -158,6 +158,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   and the selection. It reads the name of each field, popup and button in the dialogs, and the keys in Customize Keyboard.
 - Customize Keyboard does not take the first key of a two-key shortcut, such as Cmd+T, alone, and says which shortcut
   needs it. It stopped all shortcuts that start with that key.
+- A preferences file that cannot be opened, for example with no read permission, has a message with the reason, and stays
+  in the Preferences menu.
 
 ## [0.2.1] - 2026-12-22
 

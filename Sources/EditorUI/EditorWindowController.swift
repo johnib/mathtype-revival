@@ -565,15 +565,19 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func loadPreferences(from url: URL, forNewEquations: Bool) {
-        let data: Data?
+        let data: Data
         do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile {
             settings.forgetRecentPreferenceFile(url)
             showError("The file “\(url.lastPathComponent)” is not there.",
                       "It was moved, renamed or deleted. It is not in the Preferences menu any more.")
             return
-        } catch { data = nil }
-        guard let data,
-              (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
+        } catch {
+            // It stays in the list: the user can give the permission back (#578).
+            showError("The file “\(url.lastPathComponent)” cannot be opened.",
+                      (error as NSError).localizedFailureReason ?? error.localizedDescription)
+            return
+        }
+        guard (try? settings.loadPreferencesFile(data, forNewEquations: forNewEquations)) != nil else {
             showError("This file is not an equation preferences file.")
             return
         }
