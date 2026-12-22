@@ -32,16 +32,8 @@ extension LaTeXWriter {
         switch s {
         case "{": return "\\{"
         case "}": return "\\}"
-        case "\u{27E8}": return "\\langle"
-        case "\u{27E9}": return "\\rangle"
-        case "\u{2016}": return "\\|"
-        case "\u{230A}": return "\\lfloor"
-        case "\u{230B}": return "\\rfloor"
-        case "\u{2308}": return "\\lceil"
-        case "\u{2309}": return "\\rceil"
-        case "\u{27E6}": return "\\llbracket"
-        case "\u{27E7}": return "\\rrbracket"
-        default: return String(Character(s))
+        case "\\": return "\\backslash"
+        default: return s.isASCII ? String(Character(s)) : token(for: s)
         }
     }
 

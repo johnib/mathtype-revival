@@ -31,9 +31,28 @@ func paletteSymbolsWriteASCII(_ s: Unicode.Scalar) {
 }
 
 /// A Unicode letter with no command still gets a space after a control word (XeLaTeX reads
-/// `\in𝔸` as one undefined command).
+/// `\in𝕒` as one undefined command).
 @Test func unicodeLetterAfterAControlWordIsSeparated() {
-    #expect(latex([.char(Char("∈")), .char(Char("\u{1D538}"))]) == "\\in \u{1D538}")
+    #expect(latex([.char(Char("∈")), .char(Char("\u{1D552}"))]) == "\\in \u{1D552}")
+}
+
+/// #546: what TeX entry reads from a command, Copy as LaTeX writes as a command: no raw Unicode, which pdfLaTeX does not
+/// take. In each style that a command can have, and TeX entry reads the same again.
+@Test func whatACommandGivesIsWrittenAsACommand() {
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".map { "\\mathbb{\($0)}" }
+    for command in TeXReader.commands.keys.sorted().map({ "\\" + $0 }) + letters {
+        // Upright, the prime character has no command.
+        for tex in [command, "\\mathbf{\(command)}", "x_{\(command) a}"] + (command == "\\prime" ? [] : ["\\mathrm{\(command)}"]) {
+            let slot = Slot(items: TeXReader.items(tex) ?? []), out = LaTeXWriter.latex(slot)
+            let isASCII = out.unicodeScalars.allSatisfy(\.isASCII)
+            #expect(isASCII, "\(tex): \(out)")
+            #expect(LaTeXWriter.latex(Slot(items: TeXReader.items(out) ?? [])) == out, "\(tex)")
+        }
+    }
+    for tex in ["\\|x\\|", "\\lfloor x\\rfloor", "\\lceil x\\rceil", "\\mathbb{E}[X]", "\\left\\uparrow x\\right\\Downarrow", "\\mathrm{\\Delta G}", "\\mathrm{^{\\circ}C}",
+                "\\left\\backslash x\\right."] {
+        #expect(LaTeXWriter.latex(Slot(items: TeXReader.items(tex) ?? [])) == tex)
+    }
 }
 
 // MARK: #121: matrix column alignment

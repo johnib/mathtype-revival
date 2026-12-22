@@ -793,12 +793,10 @@ public enum TeXReader {
             return out
         }
 
-        /// 𝔸 for A: the letters that Unicode has for `\mathbb`.
+        /// 𝔸 for A.
         private static func doubleStruck(_ p: Part) -> Part {
-            guard case .item(.char(var c)) = p, ("A"..."Z").contains(c.scalar) else { return p }
-            let old: [Unicode.Scalar: Unicode.Scalar] = ["C": "\u{2102}", "H": "\u{210D}", "N": "\u{2115}", "P": "\u{2119}",
-                                                         "Q": "\u{211A}", "R": "\u{211D}", "Z": "\u{2124}"]
-            c.scalar = old[c.scalar] ?? Unicode.Scalar(0x1D538 + c.scalar.value - 0x41)!
+            guard case .item(.char(var c)) = p, let s = LaTeXWriter.doubleStruck(c.scalar) else { return p }
+            c.scalar = s
             return .item(.char(c))
         }
 

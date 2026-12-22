@@ -122,6 +122,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   other lines, also with Format > Align At =.
 - TeX entry drops comments (`%` up to the end of the line), reads `~` as a space, and reads `$x>0$` in `\text{}` as math.
   All of them went into the equation as characters, with no message.
+- Copy as LaTeX writes the command for all double-struck capitals (`\mathbb{E}`), `\|`, `\lfloor`, `\lceil`, harpoons and
+  the like, also in an upright name such as `\mathrm{\Delta G}`. They were raw Unicode, which pdfLaTeX does not take.
 
 ## [0.2.1] - 2026-12-22
 
