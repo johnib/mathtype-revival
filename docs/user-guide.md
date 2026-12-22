@@ -132,10 +132,10 @@ File > Update put in, or the one you opened to edit, is taken out of Pages.
 
 ## Fast insert
 
-Pages needs about 2.5 s to answer after another app takes the front, and Close and Return
-waits for it. With Fast Insert on (status menu > Fast Insert (Keep Pages in Front)), the
-editor opens as a panel over Pages and Pages stays the active app, so Close and Return takes
-about 1.4 s instead of about 4.4 s. While the panel is open the menu bar shows Pages' menus;
+Close and Return brings Pages to the front and puts the equation in: about 0.7 s on the test
+Mac. With Fast Insert on (status menu > Fast Insert (Keep Pages in Front)), the editor opens
+as a panel over Pages and Pages stays the active app, so it takes about 0.5 s. A change of an
+equation takes about 0.2 s more. While the panel is open the menu bar shows Pages' menus;
 the editor's shortcuts still work. Off by default; the change applies from the next open.
 
 ## Edit an equation again

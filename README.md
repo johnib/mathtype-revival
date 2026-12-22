@@ -104,7 +104,7 @@ The equation goes in at the caret, and the caret is after it. The app then puts 
 | Get LaTeX or MathML | Choose Edit > Copy as LaTeX or Edit > Copy as MathML. The first picture above copies as `x^{2}+\frac{1}{2}+\sqrt{y}`. |
 | Make a native Pages equation | Open the editor with Cmd+E in Pages. Choose File > Insert as Pages Equation (LaTeX). After that, edit the equation with Pages. |
 
-On the test Mac, Close and Return took about 4.4 seconds. To make it faster, turn on **Fast Insert (Keep Pages in Front)** in the menu of the menu bar icon. Then it took about 1.4 seconds.
+On the test Mac, Close and Return takes about 0.7 seconds. With **Fast Insert (Keep Pages in Front)** on, in the menu of the menu bar icon, it takes about 0.5 seconds.
 
 **Cmd+E has two jobs.** In Pages, it opens the editor. In the editor, it makes a superscript. These are the most common keys in the editor:
 
