@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import Carbon.HIToolbox
+import Testing
 @testable import EditorUI
 @testable import PagesBridge
 
@@ -49,6 +50,14 @@ enum PagesKeys {
         return own == nil ? .init(code, flags.intersection(.maskShift)) : nil
     }
 
+    /// What an app gets as the characters of `event`, with Cmd too, on the layout in use.
+    static func characters(of event: CGEvent) -> String {
+        if let own = ownString(of: event) { return own }
+        guard let typed = KeyLayout.current.keys[UInt16(event.getIntegerValueField(.keyboardEventKeycode))] else { return "" }
+        if event.flags.contains(.maskCommand) { return typed.command }
+        return event.flags.contains(.maskShift) ? typed.shift : typed.plain
+    }
+
     /// The string that a program has set on `event`, nil for the one that macOS puts in each key event.
     static func ownString(of event: CGEvent) -> String? {
         var n = 0
@@ -85,4 +94,7 @@ enum MacLayouts {
         }
         return out
     }()
+
+    /// The layout data of U.S., whatever the layout in use is.
+    static func us() throws -> Data { try #require(all["US"]?.data) }
 }

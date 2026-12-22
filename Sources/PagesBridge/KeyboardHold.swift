@@ -4,6 +4,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import Diagnostics
+import EditorUI
 
 /// Holds back the user's keys while a commit types into Pages (#96).
 ///
@@ -129,14 +130,6 @@ public struct HeldKey: Equatable, Sendable {
     /// Text, not a control key (Return, Delete) or a function key (arrows: U+F700...).
     static func isPrintable(_ s: String) -> Bool {
         !s.isEmpty && s.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }
-    }
-
-    /// The current keyboard layout (main thread).
-    @MainActor
-    public static func currentLayout() -> Data? {
-        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-              let ptr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
-        return Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue() as Data
     }
 
     /// The characters `code` types on `layout` with `flags` (no dead keys).
@@ -486,7 +479,7 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         if nested { return }
         watchFront()
-        let layout = HeldKey.currentLayout()
+        let layout = KeyLayout.current.data
         // One step for the tap: a key of the user can come at any moment.
         lock.withLock {
             // Held by the tap since the start key (armed): take it over, with its keys.
@@ -522,7 +515,7 @@ public final class KeyboardHold: @unchecked Sendable {
         // Keys for another app pass from the Cmd+E press on, before the hot key handler takes
         // the hold (#216).
         watchFront()
-        let layout = HeldKey.currentLayout()
+        let layout = KeyLayout.current.data
         lock.withLock { // one step for the tap, which can be up
             armed = true
             armedForOurAppOnly = !editorIsKey

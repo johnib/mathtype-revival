@@ -718,7 +718,7 @@ private struct FailingShifter: BaselineShifting {
 /// Shift ("a" read as "A"). The key is translated with the event's own modifiers.
 @MainActor
 @Test func heldKeysIgnoreOurShift() throws {
-    guard let layout = HeldKey.currentLayout() else { return } // no keyboard layout (CI)
+    let layout = try MacLayouts.us()
     let src = CGEventSource(stateID: .privateState)
     let a = try #require(CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_A), keyDown: true))
     a.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("A".utf16))
@@ -930,8 +930,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
 /// The held keys go through the layout's dead-key state, so they come back composed.
 @MainActor
 @Test func heldDeadKeysComeBackComposed() throws {
-    guard let layout = HeldKey.currentLayout() else { return } // no keyboard layout (CI)
-    guard HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: [], layout: layout) == "e" else { return } // not US
+    let layout = try MacLayouts.us()
     let hold = KeyboardHold()
     var replayed: [HeldKey] = []
     hold.replay = { replayed = $0 }
