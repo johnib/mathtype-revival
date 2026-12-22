@@ -178,6 +178,7 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
             table.addTableColumn(col)
         }
         table.headerView = nil
+        table.setAccessibilityName("Colors")
         table.dataSource = self
         table.delegate = self
         let scroll = NSScrollView(frame: NSRect(x: 20, y: top - 220, width: 220, height: 220))
@@ -277,7 +278,10 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let c = colors[row]
         switch tableColumn?.identifier.rawValue {
-        case "check": return NSTextField(labelWithString: c.color == defaultColor ? "✓" : "")
+        case "check":
+            let check = NSTextField(labelWithString: c.color == defaultColor ? "✓" : "")
+            if c.color == defaultColor { check.setAccessibilityName("Default color") }
+            return check
         case "swatch":
             let v = NSView()
             v.wantsLayer = true
@@ -297,6 +301,8 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
         field.frame = NSRect(x: 0, y: 34, width: 200, height: 22)
         let well = NSColorWell(frame: NSRect(x: 0, y: 0, width: 60, height: 28))
         well.color = NSColor(cgColor: Renderer.cgColor(start.color)) ?? .black
+        field.setAccessibilityName("Name")
+        well.setAccessibilityName("Color")
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 56))
         box.addSubview(field)
         box.addSubview(well)
@@ -350,11 +356,13 @@ public final class OtherColorDialog: NSObject {
         super.init()
         let c = start ?? .black
         well.color = NSColor(cgColor: Renderer.cgColor(c)) ?? .black
+        well.setAccessibilityName("Color")
         well.target = self
         well.action = #selector(wellChanged(_:))
         hexField.stringValue = c.hex
         hexField.placeholderString = "#RRGGBB"
         hexField.setAccessibilityIdentifier("color.hex")
+        hexField.setAccessibilityName("Color as #RRGGBB")
         hexField.frame = NSRect(x: 70, y: 3, width: 100, height: 22)
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 180, height: 28))
         box.addSubview(well)

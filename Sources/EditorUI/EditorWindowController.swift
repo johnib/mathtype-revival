@@ -120,7 +120,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         window.center()
         super.init(window: window)
 
-        equationView.onChange = { [weak self] _ in self?.updateStatus() }
+        equationView.onChange = { [weak self] view in
+            self?.updateStatus()
+            view.postAccessibilityChanges()
+        }
         equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
         equationView.onUndo = { [weak self] in self?.usage.undo() }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }

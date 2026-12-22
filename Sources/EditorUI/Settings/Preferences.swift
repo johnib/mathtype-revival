@@ -134,6 +134,7 @@ public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSourc
         column.width = 180
         table.addTableColumn(column)
         table.headerView = nil
+        table.setAccessibilityName("Functions Recognized")
         table.dataSource = self
         table.delegate = self
         let scroll = NSScrollView(frame: NSRect(x: 20, y: top - 250, width: 200, height: 250))
@@ -144,6 +145,7 @@ public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSourc
         _ = label("New function:", frame: NSRect(x: 236, y: top - 20, width: 180, height: 18))
         newField = NSTextField(frame: NSRect(x: 236, y: top - 46, width: 180, height: 22))
         newField.setAccessibilityIdentifier("functions.new")
+        newField.setAccessibilityName("New function:")
         content.addSubview(newField)
         addButton = NSButton(title: "Add", target: self, action: #selector(addPressed(_:)))
         addButton.frame = NSRect(x: 232, y: top - 80, width: 90, height: 30)
@@ -218,6 +220,7 @@ public final class CutCopyPreferencesDialog: DefineDialog {
         applyButton.isHidden = true
         let content = panel.contentView!
         translatorPopup.addItems(withTitles: ["LaTeX", "MathML"])
+        translatorPopup.setAccessibilityName(translationRadio.title)
         let rows: [(NSView, CGFloat, CGFloat)] = [(equationRadio, 20, 400), (translationRadio, 20, 130),
                                                   (includeNameBox, 40, 380), (includeDataBox, 40, 380)]
         for (i, (v, x, w)) in rows.enumerated() {
@@ -289,6 +292,7 @@ public final class WorkspacePreferencesDialog: DefineDialog {
         for (i, (title, v)) in rows.enumerated() {
             let y = top - CGFloat(i + 1) * 30
             _ = label(title, frame: NSRect(x: 20, y: y + 3, width: 190, height: 18))
+            v.setAccessibilityName(title)
             v.frame = NSRect(x: 216, y: y, width: v is NSColorWell ? 50 : 140, height: 24)
             content.addSubview(v)
         }

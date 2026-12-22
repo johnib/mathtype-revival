@@ -51,7 +51,7 @@ import Testing
     // A small bar cell click goes the same way.
     let pi = try #require(toolbar.barCells.first)
     pi.pick()
-    #expect(c.equationView.accessibilityValue() as? String == "≤π")
+    #expect(c.equationView.state.equation.linearText == "≤π")
 }
 
 @MainActor
@@ -68,7 +68,7 @@ import Testing
     #expect(view.state == before)
     let fresh = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
     #expect(PaletteRouter.perform(.command(.greekCharacter("α")), on: fresh))
-    #expect(fresh.accessibilityValue() as? String == "α")
+    #expect(fresh.state.equation.linearText == "α")
 }
 
 @MainActor

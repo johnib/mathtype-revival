@@ -37,12 +37,36 @@ extension EditorSettings {
 /// key table writes them (#507). Delete clears it.
 @MainActor
 public final class ShortcutField: NSView {
-    public private(set) var strokes: [KeyStroke] = [] { didSet { needsDisplay = true; onChange?() } }
+    public private(set) var strokes: [KeyStroke] = [] {
+        didSet {
+            needsDisplay = true
+            onChange?()
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
     public var onChange: (() -> Void)?
     /// The editor's key table.
     var table: () -> KeyBindingTable = { .standard }
     /// The keys behind `strokes`.
     private var inputs: [KeyInput] = []
+    static let placeholder = "Press the new keys"
+
+    public override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.textField)
+        setAccessibilityPlaceholderValue(Self.placeholder)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    // MARK: Accessibility (#570)
+
+    /// The keys as words: "Command T, N".
+    public override func accessibilityValue() -> Any? { strokes.map(\.spoken).joined(separator: ", ") }
+    public override func isAccessibilityFocused() -> Bool { window?.firstResponder === self }
+    public override func setAccessibilityFocused(_ focused: Bool) { if focused { window?.makeFirstResponder(self) } }
 
     public override var acceptsFirstResponder: Bool { true }
 
@@ -73,11 +97,21 @@ public final class ShortcutField: NSView {
         bounds.fill()
         NSColor.separatorColor.setStroke()
         NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
-        let text = strokes.isEmpty ? "Press the new keys" : PaletteShortcuts.format(strokes)
+        let text = strokes.isEmpty ? Self.placeholder : PaletteShortcuts.format(strokes)
         NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 12),
             .foregroundColor: strokes.isEmpty ? NSColor.secondaryLabelColor : NSColor.labelColor,
         ]).draw(at: NSPoint(x: 6, y: 4))
+    }
+}
+
+private extension KeyStroke {
+    /// "Control Shift Left Arrow".
+    var spoken: String {
+        let names: [(Modifiers, String)] = [(.control, "Control"), (.option, "Option"), (.shift, "Shift"), (.command, "Command")]
+        let arrows = ["←": "Left Arrow", "→": "Right Arrow", "↑": "Up Arrow", "↓": "Down Arrow"]
+        let name = KeyStroke([], key).description
+        return (names.filter { modifiers.contains($0.0) }.map(\.1) + [arrows[name] ?? name]).joined(separator: " ")
     }
 }
 
@@ -107,6 +141,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         let content = panel.contentView!
         categoryPopup.addItems(withTitles: KeyboardCommands.categories.filter { c in entries.contains { $0.category == c } })
         categoryPopup.frame = NSRect(x: 20, y: top - 26, width: 240, height: 24)
+        categoryPopup.setAccessibilityName("Category")
         categoryPopup.target = self
         categoryPopup.action = #selector(categoryChanged(_:))
         content.addSubview(categoryPopup)
@@ -114,6 +149,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         column.width = 220
         table.addTableColumn(column)
         table.headerView = nil
+        table.setAccessibilityName("Commands")
         table.dataSource = self
         table.delegate = self
         let scroll = NSScrollView(frame: NSRect(x: 20, y: top - 296, width: 240, height: 262))
@@ -126,12 +162,14 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         content.addSubview(descriptionLabel)
         _ = label("Current keys:", frame: NSRect(x: x, y: top - 82, width: 264, height: 18))
         currentKeysPopup.frame = NSRect(x: x, y: top - 108, width: 170, height: 24)
+        currentKeysPopup.setAccessibilityName("Current keys:")
         content.addSubview(currentKeysPopup)
         let remove = NSButton(title: "Remove", target: self, action: #selector(removePressed(_:)))
         remove.frame = NSRect(x: x + 176, y: top - 110, width: 88, height: 30)
         content.addSubview(remove)
         _ = label("Enter new shortcut key(s):", frame: NSRect(x: x, y: top - 140, width: 264, height: 18))
         shortcutField.frame = NSRect(x: x, y: top - 166, width: 170, height: 24)
+        shortcutField.setAccessibilityName("Enter new shortcut key(s):")
         shortcutField.table = { [settings] in settings.keyTable }
         shortcutField.onChange = { [weak self] in self?.updateAssignedTo() }
         content.addSubview(shortcutField)

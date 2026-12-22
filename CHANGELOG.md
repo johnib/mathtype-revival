@@ -154,6 +154,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   Color > Other….
 - A recent preferences file that was moved or deleted leaves the Preferences menu when you choose it, and the message
   says that the file is not there.
+- VoiceOver reads the equation as words, such as "x to the power of 2" or "fraction, a over b", with the insertion point
+  and the selection. It reads the name of each field, popup and button in the dialogs, and the keys in Customize Keyboard.
 
 ## [0.2.1] - 2026-12-22
 

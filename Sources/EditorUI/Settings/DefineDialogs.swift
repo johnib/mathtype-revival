@@ -95,7 +95,7 @@ public class DefineDialog: NSObject {
             let help = NSButton(title: "", target: self, action: #selector(helpPressed(_:)))
             help.bezelStyle = .helpButton
             help.frame = NSRect(x: 150, y: 16, width: 21, height: 21)
-            help.setAccessibilityLabel("Help")
+            help.setAccessibilityName("Help")
             content.addSubview(help)
             helpButton = help
         }
@@ -124,11 +124,13 @@ public class DefineDialog: NSObject {
         return l
     }
 
-    func numberField(frame: NSRect, identifier: String) -> NSTextField {
+    /// `name`, `unit`: the texts of the labels beside it.
+    func numberField(frame: NSRect, identifier: String, name: String, unit: String) -> NSTextField {
         let f = NSTextField(frame: frame)
         f.alignment = .right
         f.font = .systemFont(ofSize: 12)
         f.setAccessibilityIdentifier(identifier)
+        f.setAccessibilityName(name, unit: unit)
         panel.contentView!.addSubview(f)
         return f
     }
@@ -249,6 +251,19 @@ public class DefineDialog: NSObject {
     }
 }
 
+extension NSView {
+    /// The name that VoiceOver reads for a control: the text of the label of its row, and the unit after it (#570). Without
+    /// it, VoiceOver has only the value, such as "12". `ControlNamesTests` finds a control with no name.
+    func setAccessibilityName(_ label: String, unit: String = "") {
+        let name = label.hasSuffix(":") ? String(label.dropLast()) : label
+        let words = ["pt": "points", "%": "percent"]
+        let full = unit.isEmpty ? name : "\(name), \(words[unit] ?? unit)"
+        setAccessibilityLabel(full)
+        // VoiceOver gets the cell of a field or a popup, and AppKit does not give it the label of the view.
+        (self as? NSControl)?.cell?.setAccessibilityLabel(full)
+    }
+}
+
 // MARK: Define Sizes
 
 /// Size > Define...: Full in points, the other sizes in percent of Full, and the
@@ -270,7 +285,8 @@ public final class DefineSizesDialog: DefineDialog {
         for (i, (role, name, unit)) in Self.rows.enumerated() {
             let y = top - CGFloat(i + 1) * Self.rowHeight
             _ = label(name, frame: NSRect(x: 20, y: y + 3, width: 200, height: 18))
-            let f = numberField(frame: NSRect(x: 230, y: y, width: 70, height: 22), identifier: "size.\(role?.rawValue ?? "increment")")
+            let f = numberField(frame: NSRect(x: 230, y: y, width: 70, height: 22), identifier: "size.\(role?.rawValue ?? "increment")",
+                                name: name, unit: unit)
             _ = label(unit, frame: NSRect(x: 306, y: y + 3, width: 30, height: 18))
             if let role { fields[role] = f } else { incrementField = f }
         }
@@ -338,6 +354,7 @@ public final class DefineSpacingDialog: DefineDialog {
             f.alignment = .right
             f.font = .systemFont(ofSize: 12)
             f.setAccessibilityIdentifier("spacing.\(dim.rawValue)")
+            f.setAccessibilityName(l.stringValue, unit: "%")
             let u = NSTextField(labelWithString: "%")
             u.font = .systemFont(ofSize: 12)
             u.frame = NSRect(x: 312, y: y + 2, width: 20, height: 18)
@@ -516,6 +533,9 @@ public final class DefineStylesDialog: DefineDialog {
             bold.frame = NSRect(x: 348, y: y + 2, width: 20, height: 18)
             let italic = NSButton(checkboxWithTitle: "", target: nil, action: nil)
             italic.frame = NSRect(x: 400, y: y + 2, width: 20, height: 18)
+            popup.setAccessibilityName("\(style.displayName), font")
+            bold.setAccessibilityName("\(style.displayName), bold")
+            italic.setAccessibilityName("\(style.displayName), italic")
             [popup, bold, italic].forEach { content.addSubview($0) }
             rows[style] = Row(font: popup, bold: bold, italic: italic)
         }
@@ -531,6 +551,7 @@ public final class DefineStylesDialog: DefineDialog {
             if let title {
                 let l = label(title, frame: NSRect(x: 20, y: y + 3, width: 150, height: 18))
                 simpleViews.append(l)
+                view.setAccessibilityName(title)
                 view.frame = NSRect(x: 176, y: y, width: 240, height: 22)
             } else {
                 view.frame = NSRect(x: 176, y: y + 2, width: 240, height: 18)
@@ -644,6 +665,7 @@ public final class OtherStyleDialog: DefineDialog {
         _ = label("Font:", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 50, height: 18))
         font.frame = NSRect(x: 70, y: top - Self.rowHeight, width: 220, height: 24)
         font.addItems(withTitles: EditorSettings.fontFamilies)
+        font.setAccessibilityName("Font:")
         bold.frame = NSRect(x: 70, y: top - 2 * Self.rowHeight, width: 80, height: 18)
         italic.frame = NSRect(x: 160, y: top - 2 * Self.rowHeight, width: 80, height: 18)
         [font, bold, italic].forEach { panel.contentView!.addSubview($0) }
@@ -672,7 +694,8 @@ public final class OtherSizeDialog: DefineDialog {
         factoryButton.isHidden = true
         applyButton.isHidden = true
         _ = label("Size:", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 50, height: 18))
-        field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherSize")
+        field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherSize",
+                            name: "Size:", unit: "pt")
         _ = label("pt", frame: NSRect(x: 146, y: top - Self.rowHeight + 3, width: 30, height: 18))
         field.stringValue = FieldValue.text(initial)
     }
@@ -698,7 +721,8 @@ public final class OtherZoomDialog: DefineDialog {
         factoryButton.isHidden = true
         applyButton.isHidden = true
         _ = label("Zoom:", frame: NSRect(x: 20, y: top - Self.rowHeight + 3, width: 50, height: 18))
-        field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherZoom")
+        field = numberField(frame: NSRect(x: 70, y: top - Self.rowHeight, width: 70, height: 22), identifier: "otherZoom",
+                            name: "Zoom:", unit: "%")
         _ = label("%", frame: NSRect(x: 146, y: top - Self.rowHeight + 3, width: 30, height: 18))
         field.stringValue = FieldValue.text((initial * 100).rounded())
     }

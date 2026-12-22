@@ -177,6 +177,10 @@ as in MathType 6, and so is the picture that goes into Pages; with a dark window
 status bar text would be light gray on white (#20). In the editor, Tab moves to the next slot, as in
 MathType, so it does not move to the palette buttons; VoiceOver can press them.
 
+VoiceOver reads the equation as words, such as "x to the power of 2" or "fraction, a over b", and what the insertion
+point goes over when you move it. A part with more than one element has an end: "fraction, a plus b over c, end fraction".
+In the dialogs VoiceOver reads the name of each field, with its unit.
+
 View > Symbol Palettes (Cmd+Option+K), Template Palettes (Cmd+Option+T), Small Bar (Cmd+Option+F),
 Large Tabbed Bar (Cmd+Option+L) and Small Tabbed Bar (Cmd+Option+S) show or hide each toolbar row.
 View > Toolbar (Cmd+Option+B) hides the whole toolbar, View > Ruler (Cmd+Option+R) the ruler. The

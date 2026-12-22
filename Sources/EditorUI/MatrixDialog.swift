@@ -100,16 +100,15 @@ public final class MatrixDialog {
         linesPreview.heightAnchor.constraint(equalToConstant: 80).isActive = true
         clearLinesButton = NSButton(title: "Clear all lines", target: linesPreview,
                                     action: #selector(MatrixLinesView.clearAllLines(_:)))
-        let grid = NSGridView(views: [
-            [NSTextField(labelWithString: "Rows:"), rowsField],
-            [NSTextField(labelWithString: "Columns:"), columnsField],
-            [NSTextField(labelWithString: "Column alignment:"), alignmentPopup],
-            [NSGridCell.emptyContentView, equalColumnsCheckbox],
-            [NSTextField(labelWithString: "Row alignment:"), rowAlignmentPopup],
-            [NSGridCell.emptyContentView, equalRowsCheckbox],
-            [NSTextField(labelWithString: "Partition lines:"), linesPreview],
-            [NSGridCell.emptyContentView, clearLinesButton],
-        ])
+        let rows: [(String?, NSView)] = [
+            ("Rows:", rowsField), ("Columns:", columnsField), ("Column alignment:", alignmentPopup), (nil, equalColumnsCheckbox),
+            ("Row alignment:", rowAlignmentPopup), (nil, equalRowsCheckbox), ("Partition lines:", linesPreview), (nil, clearLinesButton),
+        ]
+        let grid = NSGridView(views: rows.map { title, view in
+            guard let title else { return [NSGridCell.emptyContentView, view] }
+            view.setAccessibilityName(title)
+            return [NSTextField(labelWithString: title), view]
+        })
         grid.frame = NSRect(x: 0, y: 0, width: 260, height: 280)
         // Rows and Columns: the same width, at the same left edge (#167).
         for field in [rowsField, columnsField] { field.widthAnchor.constraint(equalToConstant: 60).isActive = true }
@@ -181,6 +180,7 @@ public final class MatrixDialog {
         alert.addButton(withTitle: "Cancel")
         let field = NSTextField(string: "\(length)")
         field.frame = NSRect(x: 0, y: 0, width: 60, height: 22)
+        field.setAccessibilityName(row ? "Columns" : "Rows")
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
         let check = AlertCheck(alert) { rule(row ? "Columns" : "Rows").problem(field) }
@@ -230,8 +230,18 @@ public final class MatrixLinesView: NSView {
         keptRowLines = rowLines
         super.init(frame: NSRect(x: 0, y: 0, width: 120, height: 80))
         translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Partition lines")
+    }
+
+    /// "after column 1 solid, after row 2 dashed".
+    public override func accessibilityValue() -> Any? {
+        func text(_ lines: [MatrixLine], _ name: String) -> [String] {
+            lines.enumerated().compactMap { $1 == .none ? nil : "after \(name) \($0 + 1) \($1.rawValue)" }
+        }
+        let all = text(columnLines, "column") + text(rowLines, "row")
+        return all.isEmpty ? "none" : all.joined(separator: ", ")
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
