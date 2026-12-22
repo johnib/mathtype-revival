@@ -55,6 +55,9 @@ cask "mathtype-revival" do
     Privacy... in the menu of its menu bar icon.
     Details: #{homepage}/blob/main/PRIVACY.md
 
+    The code is source-available under the MITNC-1.0 license.
+    Details: #{homepage}/blob/main/LICENSE
+
     MathType is a trademark of WIRIS. This project is not connected with, or endorsed by,
     WIRIS or Design Science. It uses no code, fonts or artwork from MathType.
   EOS

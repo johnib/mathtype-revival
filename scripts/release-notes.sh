@@ -1,6 +1,6 @@
 #!/bin/bash
 # Prints the notes of a GitHub release (the release workflow): the changelog section, the
-# trademark notice (#274) and the dSYM UUIDs.
+# license (#270), the trademark notice (#274) and the dSYM UUIDs.
 #
 # Usage: scripts/release-notes.sh <level> <changelog-section> <dsym-uuids>
 #   level              the signing level of release.yml; "ad-hoc" adds a warning.
@@ -30,6 +30,8 @@ if [ "$LEVEL" = ad-hoc ]; then
     echo
 fi
 cat "$CHANGES"
+echo
+echo "The code is source-available under the MITNC-1.0 license (\`LICENSE\` in the zip)."
 echo
 echo "$TRADEMARK"
 echo

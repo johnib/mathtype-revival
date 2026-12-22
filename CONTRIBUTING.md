@@ -3,9 +3,9 @@
 Thank you for helping. This file says how to build the app, how to test it, and how to send a
 change.
 
-Please read the [LICENSE](LICENSE) first. It is not a standard open source license: it has
-terms about who may use the code and about AI training. A contribution is made under the same
-license.
+Please read the [LICENSE](LICENSE) (MITNC-1.0) first. It is a source-available license, not an
+open source license: it has terms about who may use the code and about AI training. A contribution
+is made under the same license.
 
 ## Set up
 
