@@ -204,3 +204,24 @@ func theArrowTemplatesDoNotRunTogether(_ kind: AccentKind) {
 }
 
 private func runWidth(_ r: RowLayout) -> CGFloat { CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds).width }
+
+// MARK: Bra-ket (#587)
+
+/// ⟨f|f⟩: each f touched its bracket and the bar.
+@Test(.timeLimit(.minutes(1))) func theLettersOfABraKetStayClearOfItsSigns() {
+    for (bra, ket) in [("f", "f"), ("j", "j"), ("θ", "λ"), ("V", "Y"), ("a", "b"), ("gf", "fg")] {
+        let template = Template(.braKet, [Slot(items: letters(bra)).colored(red), Slot(items: letters(ket)).colored(red)])
+        let r = engine.layout(Slot(items: [.template(template)]))
+        let signs = r.glyphs.map(\.bounds).sorted { $0.minX < $1.minX }
+        for run in r.runs {
+            let ink = CTLineGetBoundsWithOptions(run.line, .useGlyphPathBounds).offsetBy(dx: run.x, dy: 0)
+            let left = signs.last { $0.midX < ink.midX }!, right = signs.first { $0.midX > ink.midX }!
+            let gap = engine.spacing.fenceGap * 12 / 100
+            #expect(Double(ink.minX - left.maxX) >= gap - 1e-6 && Double(right.minX - ink.maxX) >= gap - 1e-6, "⟨\(bra)|\(ket)⟩")
+        }
+    }
+    // Letters that stay in their box add only their width.
+    func width(_ a: String, _ b: String) -> Double { engine.layout(Slot(items: [t(.braKet, a, b)])).width }
+    let letter = { (s: String) in engine.layout(Slot(items: letters(s))).width }
+    #expect(abs(width("n", "m") - width("n", "n") - letter("m") + letter("n")) < 1e-9)
+}

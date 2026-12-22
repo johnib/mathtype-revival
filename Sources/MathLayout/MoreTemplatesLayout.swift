@@ -101,12 +101,17 @@ extension LinearLayout {
             return max(advance, Double(placed.maxX) - x)
         }
         let gap = spacing.fenceGap * points / 100
+        /// Puts a slot at `x`, and gives where it ends. Italic ink that leaves the slot (f) keeps the gap too, as in a fence (#587).
+        func put(_ slot: inout Piece, at x: Double) -> Double {
+            let left = slot.ink.isNull ? 0 : max(0, -Double(slot.ink.minX))
+            let right = slot.ink.isNull ? 0 : max(0, Double(slot.ink.maxX) - slot.width)
+            slot.translate(dx: x + left, dy: 0)
+            return x + left + slot.width + right
+        }
         var x = place("\u{27E8}", at: 0) + gap
-        bra.translate(dx: x, dy: 0)
-        x += bra.width + gap
+        x = put(&bra, at: x) + gap
         x += place("|", at: x) + gap
-        ket.translate(dx: x, dy: 0)
-        x += ket.width + gap
+        x = put(&ket, at: x) + gap
         x += place("\u{27E9}", at: x)
         p.width = x
         p.merge(bra)
