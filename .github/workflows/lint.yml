@@ -13,22 +13,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    runs-on: xcode-27
-    timeout-minutes: 15
+  shellcheck:
+    # Linux: shellcheck is on the image, and macOS runners are scarce.
+    # The Swift format check is local only (.swift-format): swift format lint --recursive Sources Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Select newest Xcode
-        run: |
-          xcode=$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)
-          sudo xcode-select -s "$xcode"
-          swift --version
-      # Not blocking until a later PR fixes the Swift code (see issue 287).
-      - name: swift format lint
-        continue-on-error: true
-        run: swift format lint --recursive Sources Tests Package.swift
-      # Blocking: the scripts pass shellcheck today.
       - name: shellcheck
         run: |
-          command -v shellcheck >/dev/null || brew install shellcheck
-          shellcheck scripts/*.sh
+          shellcheck --version
+          git ls-files '*.sh' | xargs shellcheck
