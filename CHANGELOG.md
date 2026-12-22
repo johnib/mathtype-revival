@@ -58,6 +58,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Reset ID in Preferences > Privacy… deletes the telemetry events that wait. They went out two times, with the
   old ID and with the new one. Waiting events are now deleted after 7 days in each case, as PRIVACY.md says,
   and Turn Off never makes a last send. Show Data Sent keeps the requests from before Reset ID.
+- A bug report that waits for a connection goes out one time, also when two sends start at the same time.
 
 ## [0.2.1] - 2026-12-22
 
