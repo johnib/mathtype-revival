@@ -51,6 +51,21 @@ import Testing
         #expect(e.text == "(x)/()\u{1D4B3}ae")
     }
 
+    /// VoiceOver has its own positions, in the words. It gets the new letter as one edit.
+    @Test func voiceOverReadsTheNewLetter() {
+        let e = EditorDriver()
+        e.type("x"); e.cmd("f"); e.type("e")
+        var posted: [NSAccessibility.Notification] = []
+        let saved = EquationView.postAccessibility, view = e.view
+        defer { EquationView.postAccessibility = saved }
+        EquationView.postAccessibility = { v, n in if v === view { posted.append(n) } }
+        e.view.insertText("\u{E9}", replacementRange: NSRange(location: 0, length: 1))
+        #expect(posted == [.valueChanged, .selectedTextChanged])
+        #expect(e.view.accessibilityValue() as? String == "x fraction, \u{E9} over empty")
+        #expect(e.view.accessibilitySelectedTextRange() == NSRange(location: 13, length: 0))
+        #expect(e.view.selectedRange() == NSRange(location: 1, length: 0))
+    }
+
     /// With the arrow keys: the range comes with marked text, and the last call has none.
     @Test func theAccentPopupWithTheArrowKeys() {
         let e = EditorDriver()

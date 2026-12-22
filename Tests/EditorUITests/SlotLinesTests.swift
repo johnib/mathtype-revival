@@ -99,4 +99,31 @@ import Testing
         d.click(CGPoint(x: d.view.viewRect(d.view.row.slots[0].rect).maxX + 50, y: d.view.viewRect(d.view.row.slots[0].rect).midY))
         #expect(d.state.cursor == EditorDriver.at(1))
     }
+
+    /// VoiceOver puts the insertion point at a place in the words: into a line too. The place that it then reads leads
+    /// back to the same insertion point.
+    @Test func voiceOverGoesIntoTheLines() {
+        let lines = Item.template(Template(.pile, [Slot(text: "ab"), Slot(text: "c")]))
+        let e = EditorDriver(Equation(root: Slot(items: Slot(text: "x").items + [.template(Template(.fraction, [Slot(items: [lines]), Slot(text: "d")]))])))
+        let words = e.view.accessibilityNumberOfCharacters(), slot = EditorDriver.at(0, (1, 0)).path
+        var reached: Set<Cursor> = []
+        for place in 0...words {
+            e.view.setAccessibilitySelectedTextRange(NSRange(location: place, length: 0))
+            let cursor = e.state.cursor
+            #expect(cursor.path != slot, "\(place): beside the lines")
+            reached.insert(cursor)
+            e.view.setAccessibilitySelectedTextRange(e.view.accessibilitySelectedTextRange())
+            #expect(e.state.cursor == cursor, "\(place)")
+        }
+        #expect(reached.isSuperset(of: (0...2).map { EditorDriver.at($0, (1, 0), (0, 0)) } + (0...1).map { EditorDriver.at($0, (1, 0), (0, 1)) }))
+        // Up from the denominator: VoiceOver gets the place in the last line.
+        e.view.setAccessibilitySelectedTextRange(NSRange(location: words, length: 0))
+        e.press(.left, .up)
+        #expect(e.state.cursor.path == EditorDriver.at(0, (1, 0), (0, 1)).path)
+        let at = e.view.accessibilitySelectedTextRange()
+        #expect(e.view.accessibilityString(for: NSRange(location: at.location, length: 1)) == (e.state.cursor.index == 0 ? "c" : ","))
+        // The lines as a whole.
+        e.press(.left, modifiers: .shift); e.press(.left, modifiers: .shift)
+        #expect(e.state.cursor.path == slot && e.view.accessibilitySelectedText() == "2 lines, line 1, a b, line 2, c, end lines")
+    }
 }
