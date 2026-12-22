@@ -78,3 +78,35 @@ private func fresh(_ name: String = #function) -> EditorSettings {
     recent.menuNeedsUpdate(menu)
     #expect(menu.items.isEmpty)
 }
+
+/// #578: a file that is there but cannot be read has its reason in the message, and stays in the list.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aPreferenceFileThatCannotBeReadSaysWhy() throws {
+    let settings = fresh()
+    let c = EditorWindowController(settings: settings)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("recent-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appendingPathComponent("locked.mtrprefs")
+    c.savePreferencesPrompt = { url }
+    c.savePreferencesToFile(nil)
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+    let item = NSMenuItem()
+    item.representedObject = url.path
+    c.openPreferencesPrompt = { url }
+    let full = settings.sizes.fullPoints
+    for load in [{ c.loadRecentPreferences(item) }, { c.loadPreferencesFromFile(nil) }] {
+        let before = NoVisibleWindows.presenter.alerts.count
+        load()
+        let alerts = NoVisibleWindows.presenter.alerts.dropFirst(before)
+        #expect(alerts.count == 1)
+        #expect(alerts.first?.messageText == "The file “locked.mtrprefs” cannot be opened.")
+        #expect(alerts.first?.informativeText.contains("permission") == true, "\(alerts.first?.informativeText ?? "")")
+    }
+    #expect(settings.recentPreferenceFiles == [url.path] && settings.sizes.fullPoints == full)
+    // With the permission back, it loads.
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    let before = NoVisibleWindows.presenter.alerts.count
+    c.loadRecentPreferences(item)
+    #expect(NoVisibleWindows.presenter.alerts.count == before)
+}

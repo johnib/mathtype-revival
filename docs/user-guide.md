@@ -194,7 +194,7 @@ Keyboard Shortcuts > Accessibility); the other keys still work. View > Show All 
 background, darker for deeper slots. Neither shows in the picture put in Pages.
 
 Style > Define, Size > Define and Format > Define Spacing open beside the editor, so Apply shows
-its effect on the equation. When the editor closes, an open dialog closes too, as with Cancel. Define Styles has a Simple form (one primary font, one Greek and math
+its effect on the equation. When the editor closes or hides, an open dialog closes too, as with Cancel. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
 Each equation keeps the styles, sizes, spacing and upright function names that it was made with, also when you
@@ -221,7 +221,7 @@ the equation back. Preferences > Workspace Preferences… sets the toolbar size 
 thickness, the selection, background, empty slot and spaces colors, and the ruler units (inches,
 centimeters, points, picas). The last 4 preference files saved or loaded are at the end of the
 Preferences menu; choose one to load it (with Shift: for this equation only). A file
-that is not there any more leaves the list when you choose it, with a message.
+that is not there any more leaves the list when you choose it, with a message. A file that cannot be opened stays in it.
 
 With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
@@ -276,7 +276,9 @@ the standard keys back. When another command has such a key now, Reset Selection
 dialog says so. Changes are kept at once, and the tooltips show them. "Assigned to" also names
 the menu commands and the first keys of two-key shortcuts, such as Cmd+T. The keys that are always menu
 commands (Cmd+W, Cmd+S…) cannot be assigned. The first key of a shortcut needs Cmd or Control, or it is
-a function key: a letter alone types, also with Option. The second key can be a letter alone. The Style and Size menus keep their own keys after a Remove.
+a function key: a letter alone types, also with Option. The second key can be a letter alone. A key that starts two-key shortcuts,
+such as Cmd+T, cannot be a shortcut alone, and a shortcut with one key cannot start others. Tab and Shift+Tab leave the key field;
+Reset Selection brings a standard shortcut with Tab back. The Style and Size menus keep their own keys after a Remove.
 A key with a letter goes with the letter when you change the keyboard layout. Version 0.2.1 kept the place of the key:
 the first editor window of a newer version takes the letter that this key has on the layout in use at that time.
 

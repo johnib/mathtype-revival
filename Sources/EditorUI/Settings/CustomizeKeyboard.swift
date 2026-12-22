@@ -34,7 +34,7 @@ extension EditorSettings {
 }
 
 /// Records the keys pressed while it has the focus: up to two strokes (a prefix, then a key), as the
-/// key table writes them (#507). Delete clears it.
+/// key table writes them (#507). Delete clears it, and Tab leaves it.
 @MainActor
 public final class ShortcutField: NSView {
     public private(set) var strokes: [KeyStroke] = [] {
@@ -76,6 +76,11 @@ public final class ShortcutField: NSView {
     }
 
     public override func keyDown(with event: NSEvent) {
+        // Tab and Shift+Tab leave the field, as in each dialog (#581). Reset Selection brings a shortcut with Tab back.
+        if event.keyCode == KeyCodes.tab, event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
+            if event.modifierFlags.contains(.shift) { window?.selectKeyView(preceding: self) } else { window?.selectKeyView(following: self) }
+            return
+        }
         if event.keyCode == 51 /* Delete */, event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             set([])
             return
@@ -91,6 +96,10 @@ public final class ShortcutField: NSView {
     }
 
     public override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+
+    // The focus ring (#580): AppKit draws it around this shape while the field has the keyboard.
+    public override var focusRingMaskBounds: NSRect { bounds }
+    public override func drawFocusRingMask() { bounds.fill() }
 
     public override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
@@ -237,6 +246,16 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     /// What the entered keys do now.
     private var use: KeyUse? { settings.keyTable.use(of: shortcutField.strokes, menu: menu) }
 
+    /// What `key` starts now, with one shortcut as an example. Nil: it is not a first key.
+    private func firstKeyUse(_ key: KeyStroke) -> String? {
+        let table = settings.keyTable
+        if let example = table.bindings.first(where: { $0.sequence.count > 1 && $0.sequence[0] == key }) {
+            return "\(describe(.prefix)), such as \(PaletteShortcuts.format(example.sequence))"
+        }
+        if key == table.greekPrefix { return describe(.greekPrefix) }
+        return table.oneShots[key].map { describe(.oneShot($0)) }
+    }
+
     private func describe(_ use: KeyUse) -> String {
         switch use {
         case .command(.greekCharacter(let c)): "Greek letter \(c)"
@@ -259,11 +278,18 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     /// Assign: the entered keys to the selected command (kept at once).
     public func assign() {
         guard let c = selectedCommand, let first = shortcutField.strokes.first else { NSSound.beep(); return }
-        // A key such as a letter types (#567). Tab can go back to Next slot, which has it in the standard table.
+        // A key such as a letter types (#567). Shift+Space can go back to Zero space, which has it in the standard table.
         guard first.canStartShortcut || KeyCustomization.owner(of: shortcutField.strokes, in: .standard) == c else {
             NSSound.beep()
             assignedToLabel.textColor = .systemRed
             assignedToLabel.stringValue = "\(first) cannot be the first key. Use a key with ⌘ or ⌃, or a function key."
+            return
+        }
+        // Alone it would stop each two-key shortcut that starts with it (#577).
+        if shortcutField.strokes.count == 1, let other = firstKeyUse(first) {
+            NSSound.beep()
+            assignedToLabel.textColor = .systemRed
+            assignedToLabel.stringValue = "\(first) is \(other). Use a different key."
             return
         }
         // The editor would never get these keys (#507).
