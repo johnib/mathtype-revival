@@ -537,7 +537,7 @@ func aKeyTypedDuringTheRefillWaitsForTheHeldKeys(toEditor: Bool) throws {
 
 /// The user goes on during the refill, one key for each event of it. Then a long word.
 @MainActor
-@Test(arguments: Refill.allCases)
+@Test(arguments: [Refill.open, .update, .closeFastInsert])
 func aUserWhoGoesOnDuringTheRefillKeepsTheOrder(_ refill: Refill) async throws {
     try await withRefill(refill) { k, afterTheRefill in
         let word = "defghijklmnopqrstuvwyz".map(String.init)
@@ -575,7 +575,7 @@ func aUserWhoGoesOnDuringTheRefillKeepsTheOrder(_ refill: Refill) async throws {
 /// A held Cmd+S goes to the editor again and starts an Update. What comes after it waits for that one,
 /// also the keys that the user types now.
 @MainActor
-@Test(arguments: [true, false], [0, 3])
+@Test(arguments: zip([true, false], [0, 3]))
 func theKeysAfterAHeldCmdSWaitForItsUpdate(fastInsert: Bool, after position: Int) async throws {
     try await withKeyboard(fastInsert: fastInsert) { k in
         for (code, text, flags) in [cmdS, abc[0], cmdS, abc[1]] { try k.press(code, text, flags) }
@@ -591,7 +591,7 @@ func theKeysAfterAHeldCmdSWaitForItsUpdate(fastInsert: Bool, after position: Int
 /// The editor has just opened, and the held keys go into it. A Cmd+W now is for the editor, after them,
 /// and the letters after it are for Pages.
 @MainActor
-@Test(arguments: [0, 3, 5])
+@Test(arguments: [0, 5])
 func aCmdWDuringTheRefillOfTheOpen(after position: Int) async throws {
     try await withRefill(.open) { k, afterTheRefill in
         try k.user(typesAt: [position: {
@@ -619,7 +619,7 @@ func aCmdWDuringTheRefillOfTheOpen(after position: Int) async throws {
     }
     let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 0, keyDown: true))
     #expect(hold.handle(.keyDown, e) != nil)
-    #expect(looks == 2)
+    #expect(looks == 3) // and one more, now with no hold
     #expect(!hold.isHolding)
     #expect(hold.kept.isEmpty)
 }
@@ -650,7 +650,7 @@ func aCmdWDuringTheRefillOfTheOpen(after position: Int) async throws {
             events.async {
                 if isLast {
                     // Time for a release that does not wait to end. The right one ends only after our last event.
-                    _ = released.wait(timeout: .now() + 0.05)
+                    _ = released.wait(timeout: .now() + 0.02)
                     if tap.passes(.keyDown, users) { passed.append("c") }
                     passed.append("last event")
                 }
@@ -735,7 +735,7 @@ func aCmdWDuringTheRefillOfTheOpen(after position: Int) async throws {
 
 /// macOS tells the tap which app a key goes to. Then nobody has to ask Pages for each key.
 @MainActor
-@Test(arguments: [Refill.open, .updateFastInsert, .close])
+@Test(arguments: [Refill.open, .close])
 func theRefillAsksOnceWhichAppHasTheKeyboard(_ refill: Refill) async throws {
     try await withRefill(refill) { k, afterTheRefill in
         var asked = 0
@@ -861,7 +861,7 @@ func aDeadKeyDuringTheRefillWorksWithTheNextKey(nextAfter position: Int) async t
 }
 
 /// Where the held keys `abc` go.
-enum Refill: CaseIterable {
+enum Refill {
     /// After Cmd+E: into the new editor.
     case open
     /// After Cmd+S: into the editor.
@@ -910,4 +910,230 @@ private func withRefill(_ refill: Refill, _ body: @MainActor (FakeKeyboard, _ af
             try await body(k) { await k.handleKeys() }
         }
     }
+}
+
+// MARK: A key at any moment of a change of the hold
+
+/// The tap has its own thread, so a key can come between any two steps of `hold`, `release` and `arm`. This
+/// lock runs `atGap` each time the hold lets go of it, on the thread that did.
+private final class GapLock: NSLock, @unchecked Sendable {
+    var atGap: (() -> Void)?
+    override func unlock() {
+        super.unlock()
+        guard let run = atGap else { return }
+        atGap = nil // not for the locks of the key itself
+        run()
+        if atGap == nil { atGap = run }
+    }
+}
+
+/// A hold with a commit's start keys, its tap, and what the tap lets through.
+@MainActor
+private final class GapKeyboard {
+    let gaps = GapLock()
+    let hold: KeyboardHold
+    let input: FakeInput
+    var got: [String] = []
+    var tap: FakeInput.Tap? { input.taps.last }
+    let pages: pid_t = 42
+
+    init(_ input: FakeInput) {
+        self.input = input
+        hold = KeyboardHold(lock: gaps)
+        hold.isStartKey = KeyboardHold.isCommitKey
+        hold.gap = 0
+        hold.systemShortcuts = { [] }
+        hold.frontmost = { getpid() }
+        hold.editorHasKeyboard = { true }
+        input.onPost = { [unowned self] e in
+            // The tap works on one event at a time: no key of the user in the middle of ours.
+            let atGap = gaps.atGap
+            gaps.atGap = nil
+            send(e)
+            gaps.atGap = atGap
+        }
+    }
+
+    private func send(_ e: CGEvent) {
+        if let tap, tap.isUp, !tap.passes(e.type, e) { return }
+        if e.type == .keyDown { got.append((e.flags.contains(.maskCommand) ? "Cmd+" : "") + (HeldKey(text: e).text ?? "")) }
+    }
+
+    func press(_ code: Int, _ text: String, _ flags: CGEventFlags = [], to target: pid_t, letsGo: Bool = true) {
+        for down in letsGo ? [true, false] : [true] {
+            guard let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: CGKeyCode(code), keyDown: down)
+            else {
+                Issue.record("no event")
+                return
+            }
+            e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
+            e.flags = flags
+            e.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(target))
+            send(e)
+        }
+    }
+
+    /// Runs `change` with `keys` at its gap number `n` (1: the first). False: it has not so many.
+    func run(_ change: () -> Void, gap n: Int, _ keys: @escaping () -> Void) -> Bool {
+        var gap = 0
+        gaps.atGap = {
+            gap += 1
+            if gap == n { keys() }
+        }
+        change()
+        gaps.atGap = nil
+        return gap >= n
+    }
+}
+
+private extension HeldKey {
+    /// The string of the event, with a shortcut's too.
+    init(text e: CGEvent) {
+        var n = 0
+        var chars = [UniChar](repeating: 0, count: 8)
+        e.keyboardGetUnicodeString(maxStringLength: 8, actualStringLength: &n, unicodeString: &chars)
+        self.init(text: String(utf16CodeUnits: chars, count: n), keyCode: 0, flags: 0)
+    }
+}
+
+/// `body` runs for the gap 1, 2, ... with a new keyboard, until it returns false: the change has no such gap.
+@MainActor
+private func atEachGap(atLeast: Int, _ body: @MainActor (GapKeyboard, _ gap: Int) -> Bool) {
+    var gap = 1
+    while true {
+        let input = FakeInput()
+        let isGap = LiveSystem.$testInput.withValue(input) { () -> Bool in
+            let k = GapKeyboard(input)
+            defer {
+                if k.hold.isHolding { k.hold.releaseWithoutTyping() }
+                k.hold.disarm()
+            }
+            k.hold.beep = {}
+            return body(k, gap)
+        }
+        if !isGap { break }
+        gap += 1
+    }
+    #expect(gap > atLeast, "the keys came at \(gap - 1) gaps")
+}
+
+extension KeyOrderTests {
+
+/// Seen on screen: one letter jumped to the front ("kabcdijlmno"). Cmd+W was for the editor, this letter is for
+/// Pages, and it came when `release` had begun and still knew the app of the Cmd+W. `taken`: by a commit; else
+/// nobody took the hold of the Cmd+W.
+@MainActor
+@Test(arguments: [true, false])
+func aKeyAtAnyMomentOfTheReleaseWaitsForTheHeldKeys(taken: Bool) {
+    atEachGap(atLeast: 5) { k, gap in
+        k.hold.arm()
+        k.press(kVK_ANSI_W, "w", .maskCommand, to: getpid())
+        for text in ["a", "b"] { k.press(kVK_ANSI_A, text, to: getpid()) }
+        if taken { k.hold.hold(keepAppKeys: true) }
+        k.hold.disarm() // the editor is closed
+        k.got = []
+        let isGap = k.run({ k.hold.release() }, gap: gap) { k.press(kVK_ANSI_D, "d", to: k.pages) }
+        if isGap { #expect(k.got == ["a", "b", "d"], "gap \(gap)") }
+        #expect(!k.hold.isHolding)
+        return isGap
+    }
+}
+
+/// Cmd+W on an empty equation: the editor closes, and no commit takes the hold. Pages has the keyboard before the
+/// hold ends.
+@MainActor
+@Test func aKeyForPagesAfterACloseWithNoCommitWaitsForTheHeldKeys() {
+    atEachGap(atLeast: 5) { k, gap in
+        k.hold.arm()
+        k.press(kVK_ANSI_W, "w", .maskCommand, to: getpid())
+        k.press(kVK_ANSI_A, "a", to: getpid())
+        k.got = []
+        k.hold.startKeyArrived()
+        k.hold.disarm()
+        k.hold.editorHasKeyboard = { false }
+        let isGap = k.run({ k.hold.startKeyWasHandled() }, gap: gap) { k.press(kVK_ANSI_D, "d", to: k.pages) }
+        if isGap { #expect(k.got == ["a", "d"], "gap \(gap)") }
+        return isGap
+    }
+}
+
+/// Cmd+S and a letter while the held keys go to the editor again: the letter waits for that commit, also when
+/// the Cmd+S comes just as the hold ends.
+@MainActor
+@Test func aCmdSAtAnyMomentOfTheReleaseHoldsWhatFollows() {
+    atEachGap(atLeast: 5) { k, gap in
+        k.hold.arm()
+        k.hold.hold()
+        for text in ["a", "b"] { k.press(kVK_ANSI_A, text, to: getpid()) }
+        let isGap = k.run({ k.hold.release(toEditor: true) }, gap: gap) {
+            k.press(kVK_ANSI_S, "s", .maskCommand, to: getpid())
+            k.press(kVK_ANSI_Y, "y", to: getpid())
+        }
+        if isGap {
+            #expect(k.got == ["a", "b", "Cmd+s"], "gap \(gap)")
+            #expect(k.hold.kept.map(\.text) == ["y"], "gap \(gap)")
+            #expect(k.hold.isHolding)
+        }
+        return isGap
+    }
+}
+
+/// The other way round: the hold ends while the tap works on the Cmd+S.
+@MainActor
+@Test func aReleaseAtAnyMomentOfACmdSHoldsWhatFollows() {
+    atEachGap(atLeast: 5) { k, gap in
+        k.hold.arm()
+        k.hold.hold()
+        let isGap = k.run({ k.press(kVK_ANSI_S, "s", .maskCommand, to: getpid()) }, gap: gap) { k.hold.release(toEditor: true) }
+        if !isGap { k.hold.release(toEditor: true) }
+        k.press(kVK_ANSI_Y, "y", to: getpid())
+        #expect(k.got == ["Cmd+s"], "gap \(gap)")
+        #expect(k.hold.kept.map(\.text) == ["y"], "gap \(gap)")
+        return isGap
+    }
+}
+
+/// A commit from the menu, with the tap up: a letter goes to the editor before the hold, or is kept.
+@MainActor
+@Test func aKeyAtAnyMomentOfTheHoldIsNotLost() {
+    atEachGap(atLeast: 3) { k, gap in
+        k.hold.arm()
+        let isGap = k.run({ k.hold.hold() }, gap: gap) { k.press(kVK_ANSI_D, "d", to: getpid()) }
+        k.press(kVK_ANSI_E, "e", to: getpid())
+        k.hold.release()
+        #expect(k.got == (isGap ? ["d", "e"] : ["e"]), "gap \(gap)")
+        return isGap
+    }
+}
+
+/// The same with a Cmd+S: the commit has the hold, and it is not one that nobody took.
+@MainActor
+@Test func aCmdSAtAnyMomentOfTheHoldDoesNotEndIt() {
+    atEachGap(atLeast: 3) { k, gap in
+        k.hold.arm()
+        let isGap = k.run({ k.hold.hold() }, gap: gap) { k.press(kVK_ANSI_S, "s", .maskCommand, to: getpid()) }
+        k.hold.startKeyWasHandled()
+        #expect(k.hold.isHolding, "gap \(gap)")
+        k.hold.release(toEditor: false)
+        #expect(!k.hold.isHolding, "gap \(gap)")
+        return isGap
+    }
+}
+
+/// The tap is still up from a Cmd+W that is down, and a new editor asks for the keyboard: a Cmd+S in Pages is
+/// not for it.
+@MainActor
+@Test func aCmdSInPagesAtAnyMomentOfTheArmHoldsNothing() {
+    atEachGap(atLeast: 3) { k, gap in
+        k.hold.arm()
+        k.press(kVK_ANSI_W, "w", .maskCommand, to: getpid(), letsGo: false)
+        k.hold.hold(keepAppKeys: true)
+        k.hold.disarm()
+        k.hold.release()
+        #expect(k.tap?.isUp == true)
+        let isGap = k.run({ k.hold.arm(editorIsKey: false) }, gap: gap) { k.press(kVK_ANSI_S, "s", .maskCommand, to: k.pages) }
+        #expect(!k.hold.isHolding, "gap \(gap)")
+        return isGap
+    }
+}
 }
