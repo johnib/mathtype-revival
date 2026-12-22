@@ -50,6 +50,7 @@ func plainObjectsInATestTouchNothingReal() throws {
         (#"\bcounterForEventType\b|\bsecondsSinceLastEventType\b"#, []),
         (#"(NSPasteboard|[=:({?])\s*\.general\b"#, ["UserClipboard.swift"]),
         (#"\buseGeneral\("#, ["UserClipboard.swift", "LiveSystem.swift"]),
+        (#"\bfollowTheMac\("#, ["KeyLayout.swift", "LiveSystem.swift"]),
         (#"LiveSystem\.turnOn\("#, ["main.swift", "LivePagesFallbackTests.swift"]),
     ]
     /// Not in a test: these take the front from the user's app.

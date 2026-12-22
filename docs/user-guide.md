@@ -296,6 +296,15 @@ Cmd+E.
 
 ## Shortcuts
 
+The shortcuts follow the keyboard layout, as the menus of macOS do:
+
+- The letter counts, not the place of the key: on Dvorak, Cmd+F is the key that types f.
+- On a layout with no Latin letters (Hebrew, Russian, Greek), use the Latin letter or sign of the key, for
+  the second key too: Cmd+T, then the N key.
+- If a character needs Option, hold Option too. On a German keyboard, `[` is Option+5, so Cmd+Option+5 gives
+  brackets. The key at the place of `[` on a U.S. keyboard (Cmd+Ü) does the same.
+- Cmd+Q, W, S, X, C, V, Z, Y, A, H and M are always the menu commands.
+
 | Keys | What it does |
 |---|---|
 | Cmd+E (in Pages) | Open the editor, or edit the selected equation |

@@ -214,9 +214,7 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
         #expect(EditorKeyHandler().handle(e) == .command(cmd), "⌘\(ch)")
     }
     #expect(run([Keys.letter("t", .command), Keys.punct("|")]).last == .command(.absoluteValue))
-    // A layout where "<" has no Shift (for example a key of its own) still matches.
-    let unshifted = Keys.event(code: 50, .command, chars: "<", ignoring: "<")
-    #expect(EditorKeyHandler().handle(unshifted) == .command(.smaller))
+    // A layout where "<" has a key of its own is in KeyLayoutTests.
 }
 
 @MainActor
@@ -262,7 +260,10 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     #expect(run([Keys.letter("m", .control), Keys.letter("f", .command), Keys.letter("f", .command)], h)
             == [.prefixPending, .cancelled, .command(.fraction)])
     #expect(run([Keys.letter("g", .command), Keys.digit("1")], h) == [.prefixPending, .cancelled])
-    #expect(run([Keys.letter("g", .command), Keys.letter("a", .command)], h) == [.prefixPending, .cancelled])
+    #expect(run([Keys.letter("g", .command), Keys.letter("e", .command)], h) == [.prefixPending, .cancelled])
+    // A command of the menu is for the menu, also after a prefix (#501).
+    #expect(run([Keys.letter("g", .command), Keys.letter("a", .command), Keys.letter("n")], h)
+            == [.prefixPending, .passThrough, .passThrough])
 }
 
 @MainActor
