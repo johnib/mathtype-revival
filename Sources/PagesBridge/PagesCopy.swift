@@ -80,11 +80,12 @@ struct PagesCopy {
         return .unclear
     }
 
-    /// True: Pages' copy came. False: no answer in time, or another program's data is there.
+    /// True: Pages' copy came. False: no answer in time, or another program's data is there. An empty
+    /// pasteboard is no answer yet: Pages clears it first and writes its types some ms later (#486).
     private func waitForPages(since start: Int) async throws -> Bool {
         var time = FreeTime()
         let end = time.now + .seconds(timeout)
-        while pasteboard.changeCount == start {
+        while pasteboard.changeCount == start || (pasteboard.types ?? []).isEmpty {
             guard try !nothingToCopy(time.now), time.now < end else { return false }
             try await time.pause(.milliseconds(5))
         }
@@ -104,9 +105,14 @@ struct PagesCopy {
     static func settle(on pasteboard: NSPasteboard, since start: Int, pid: pid_t, selection: any SelectionReading,
                        limit: TimeInterval) async throws -> Bool {
         var time = FreeTime()
-        let end = time.now + .seconds(limit)
+        var end = time.now + .seconds(limit)
+        var isCleared = false
         var quietSince: ContinuousClock.Instant?
         while true {
+            if !isCleared, pasteboard.changeCount != start, (pasteboard.types ?? []).isEmpty {
+                isCleared = true // Pages writes its types in a moment
+                end = max(end, time.now + .milliseconds(100))
+            }
             if pasteboard.changeCount != start, PagesSelection.isFromPages(pasteboard) {
                 try await Task.sleep(for: .milliseconds(50)) // Pages may write the types in steps
                 return true
