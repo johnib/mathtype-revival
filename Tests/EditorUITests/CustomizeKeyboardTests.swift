@@ -626,3 +626,39 @@ private struct KeyCustomization021: Codable {
     settings.setKeyCustomization(k)
     #expect(settings.keyCustomization.version == KeyCustomization.currentVersion)
 }
+
+// #638: Esc closes this dialog as each other one. In the key field it is a key.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func escClosesTheDialogButNotInTheKeyField() throws {
+    let esc = Keys.event(code: KeyCodes.escape, [], chars: "\u{1b}", ignoring: "\u{1b}")
+    /// The dialog of an editor with `focus` on one of its views, after a press of Esc as the window gets it. True: closed.
+    func closes(_ focus: (CustomizeKeyboardDialog) -> NSView?) throws -> (Bool, CustomizeKeyboardDialog) {
+        let c = EditorWindowController(settings: fresh())
+        c.customizeKeyboard(nil)
+        let d = try #require(c.openDialog as? CustomizeKeyboardDialog)
+        d.select(.squareRoot)
+        #expect(d.panel.makeFirstResponder(focus(d)))
+        d.panel.sendEvent(esc)
+        return (c.openDialog == nil, d)
+    }
+    #expect(try closes { $0.table }.0, "the list")
+    #expect(try closes { _ in nil }.0, "nothing")
+    #expect(try closes { $0.currentKeysPopup }.0, "another control")
+    let (closed, d) = try closes { $0.shortcutField }
+    #expect(!closed && d.shortcutField.strokes == [.code(KeyCodes.escape)])
+    // Tab leaves the field, and then Esc closes.
+    d.panel.recalculateKeyViewLoop()
+    d.panel.sendEvent(Keys.tab())
+    #expect(d.panel.firstResponder !== d.shortcutField)
+    var isClosed = false
+    d.onClose = { isClosed = true }
+    // Not another key, and not Esc with Cmd.
+    for e in [Keys.letter("a"), Keys.event(code: KeyCodes.escape, .command, chars: "\u{1b}", ignoring: "\u{1b}")] {
+        d.panel.sendEvent(e)
+        #expect(!isClosed)
+    }
+    d.panel.sendEvent(esc)
+    #expect(isClosed)
+    #expect(d.settings.keyCustomization.isEmpty)
+}

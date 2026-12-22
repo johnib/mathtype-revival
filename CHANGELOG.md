@@ -235,6 +235,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - An open dialog also closes when the editor hides: for Insert as Pages Equation, and when you go to a dialog in Pages.
 - The key field of Customize Keyboard has a focus ring when it has the keyboard.
 - Tab and Shift+Tab leave the key field of Customize Keyboard. The field took them as a shortcut.
+- Esc closes Customize Keyboard, as each other dialog. In its key field Esc is a key.
 - The arrows of two letters next to each other do not run together, as for the bars. An arrow or a harpoon from the
   Embellishments palette takes the length that is nearest to its letter, as an arrow template does.
 - An italic f in a bra-ket does not touch the brackets and the bar. An old equation gets the new space when you open it

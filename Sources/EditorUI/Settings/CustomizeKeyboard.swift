@@ -144,7 +144,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     public init(settings: EditorSettings) {
         super.init(title: "Customize Keyboard", settings: settings, contentHeight: 300, width: 560)
         okButton.title = "Close"
-        cancelButton.isHidden = true
+        hideCancel()
         applyButton.isHidden = true
         factoryButton.title = "Reset All"
         let content = panel.contentView!

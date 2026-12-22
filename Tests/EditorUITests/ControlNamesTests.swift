@@ -182,7 +182,7 @@ private func names(in view: NSView) -> (named: [String], unnamed: [String]) {
     }
 
     @Test func eachOtherDialogIsInTheList() throws {
-        let found = try sources().mapValues { $0.matches(of: /accessoryView = |(= NSPanel|= NSWindow)\(contentRect/).count }.filter { $0.value > 0 }
+        let found = try sources().mapValues { $0.matches(of: /accessoryView = |(= NSPanel|= NSWindow|= DialogPanel)\(contentRect/).count }.filter { $0.value > 0 }
         #expect(found == DialogsWithNames.inTheSources, "add the new dialog to DialogsWithNames, and its file to inTheSources")
     }
 }
