@@ -678,6 +678,30 @@ extension Fixture {
     }
 }
 
+/// The ways a commit stops before it sends a key.
+private enum StopBeforeThePaste: CaseIterable {
+    case permission, dialog, mouse, noCaret, otherApp
+    var error: PagesBridgeError {
+        switch self {
+        case .permission: .noAccessibilityPermission
+        case .dialog: .pagesShowsDialog
+        case .mouse: .mouseUsed(pasted: false)
+        case .noCaret: .noTextCaret
+        case .otherApp: .pagesLostFront(pasted: false)
+        }
+    }
+}
+
+/// What is selected when Pages' equation dialog opens: its Insert replaces that.
+@MainActor
+private final class SelectionAtTheDialog: NativeEquationDialog {
+    let pages: SlowPages
+    var selected: [Range<Int>] = []
+    init(_ pages: SlowPages) { self.pages = pages }
+    func insert(latex: String, pid: pid_t) async throws { selected.append(pages.selected) }
+    func cancel(pid: pid_t) {}
+}
+
 extension UncheckedSelectionTests {
 
 /// After an Update the user put the caret elsewhere, and the close's Shift+Left selects their text.
@@ -866,6 +890,42 @@ func aSelectionMadeAfterAStallIsKept(_ target: PagesHost.Target) async throws {
     f.pages.selected = 0..<2
     try await f.host.commit(pdf("y"))
     #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .text("c"), .text("d")])
+}
+
+/// A new equation at a caret, and a stop before the paste. Text that is selected at the next try is
+/// not what the user wanted to replace: it stays. The same for Insert as Pages Equation.
+@MainActor
+@Test(arguments: StopBeforeThePaste.allCases.map { ($0, false) } + [(.permission, true), (.dialog, true), (.mouse, true)])
+private func aSelectionAfterAStopBeforeThePasteIsKept(_ stop: StopBeforeThePaste, native: Bool) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let dialogs = FakeDialogs(), native = native ? SelectionAtTheDialog(f.pages) : nil
+    f.host.dialogs = dialogs
+    func close() async throws {
+        if let native {
+            try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: native)
+        } else {
+            try await f.host.commit(pdf("x"))
+        }
+    }
+    switch stop {
+    case .permission: f.host.isTrusted = { false }
+    case .dialog: dialogs.shows = true
+    case .mouse: f.pages.state = .tracking
+    case .noCaret: f.pages.nothingSelected = true
+    case .otherApp: f.host.pagesIsFront = { false }
+    }
+    await #expect(throws: stop.error) { try await close() }
+    #expect(f.pages.sent.isEmpty)
+    f.host.isTrusted = { true }
+    dialogs.shows = false
+    f.pages.nothingSelected = false
+    f.pages.state = .working
+    f.host.pagesIsFront = { true }
+    f.pages.drag(0..<2)
+    try await close()
+    #expect(f.pages.text == "abcd")
+    #expect(native.map { $0.selected == [2..<2] } ?? (f.pages.items == f.document("ab", "x", "cd")))
 }
 
 /// The usual document: the U+200B follows. The next close replaces the equation, no second one.

@@ -108,13 +108,14 @@ public final class PagesHost: EquationHost {
     /// Nothing reached Pages since the editor opened (the editor kept the keyboard all the
     /// time): the clicked picture is still the selection. The Cmd+C check before its Backspace
     /// is skipped (it takes about 1.1 s for a picture, #170) when the menus show that an object is
-    /// selected, not text. Only for the first try: after it, Pages had the keyboard.
+    /// selected, not text. Only for the first try: after it, the user can have clicked in Pages.
     public var selectionUnchanged = false
-    /// Pages came to the front for a commit, a removal or a native insert before.
-    private var pagesHadTheFront = false
+    /// This host began a commit, a removal or a native insert before.
+    private var triedBefore = false
     /// The open could not read Pages' selection (Pages busy, #169, or another program wrote to
-    /// the clipboard each time it asked): something may be selected,
-    /// maybe one of our pictures. The commit must not paste over it (#178).
+    /// the clipboard each time it asked), or a commit stopped before the paste and the user had time
+    /// to select something: something may be selected, maybe one of our pictures. The commit must
+    /// not paste over it (#178).
     public var selectionUnknown = false
     /// The key that leaves an unknown selection without replacing it: Right (after it) for the
     /// user's selection (#178); Left (back to the caret) when the selection may be the
@@ -276,6 +277,7 @@ public final class PagesHost: EquationHost {
             flow.step(nil)
             Diag.log(.commit, .notice, "commit times (ms): \(flow.stepTimes)")
         }
+        startOver()
         // What the commit starts from (#320): closed tokens and flags only.
         flow.set(.commitTarget, .token(CommitTarget(target)))
         flow.set(.selectionUnknown, .bool(selectionUnknown))
@@ -303,7 +305,6 @@ public final class PagesHost: EquationHost {
     }
 
     private func commitBody(_ pdf: EquationPDF, flow: Span) async throws {
-        startOver()
         let relaunched = !isRunning(app)
         try usePagesThatRuns()
         flow.set(.pagesRelaunched, .bool(relaunched))
@@ -511,8 +512,14 @@ public final class PagesHost: EquationHost {
         mustFindTheEquation = true
     }
 
-    /// A new commit, removal or native insert: nothing is known of Pages yet.
+    /// A new commit, removal or native insert: nothing is known of Pages yet. After the first try the
+    /// user can have changed the selection. Only the first paste may replace what is selected.
     func startOver() {
+        if triedBefore {
+            selectionUnchanged = false
+            if target == .caret { selectionUnknown = true }
+        }
+        triedBefore = true
         pasteSent = false
         deleteStarted = false
         mouseAtStart = nil
@@ -1123,8 +1130,6 @@ public final class PagesHost: EquationHost {
     }
 
     func bringPagesToFront() async throws {
-        if pagesHadTheFront { selectionUnchanged = false }
-        pagesHadTheFront = true
         if let activator { try await activator() } else { try await activatePages() }
         // Fast insert: our panel may still have the keyboard for a moment, with Pages the active
         // app. A third app is not waited for: `sendToPages` stops.
