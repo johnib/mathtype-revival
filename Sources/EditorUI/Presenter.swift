@@ -7,8 +7,10 @@ import AppKit
 /// `OffscreenPresenter`: then `swift test` shows nothing and takes no focus (#86).
 @MainActor
 public protocol WindowPresenter: AnyObject {
-    /// Makes `window` key and puts it in front.
+    /// Makes `window` key and puts it in front, also from the Dock (minimized) and in a hidden app.
     func show(_ window: NSWindow)
+    /// The user has put `window` away: it is minimized, or the app is hidden.
+    func isPutAway(_ window: NSWindow) -> Bool
     /// Takes the keyboard from `window` and leaves it on the screen. The window must not be able
     /// to become key at that moment.
     func releaseKeyboard(of window: NSWindow)
@@ -18,6 +20,10 @@ public protocol WindowPresenter: AnyObject {
     func showChild(_ child: NSWindow, of parent: NSWindow)
     /// Runs `alert` modally and returns the button pressed.
     func runModal(_ alert: NSAlert) -> NSApplication.ModalResponse
+}
+
+public extension WindowPresenter {
+    func isPutAway(_ window: NSWindow) -> Bool { false }
 }
 
 @MainActor
@@ -30,7 +36,12 @@ public enum Presentation {
 @MainActor
 public final class ScreenPresenter: WindowPresenter {
     public init() {}
-    public func show(_ window: NSWindow) { window.makeKeyAndOrderFront(nil) }
+    public func show(_ window: NSWindow) {
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+    public func isPutAway(_ window: NSWindow) -> Bool { window.isMiniaturized || NSApp.isHidden }
     public func releaseKeyboard(of window: NSWindow) {
         guard window.isVisible else { return }
         window.orderOut(nil)
@@ -55,9 +66,13 @@ public final class OffscreenPresenter: WindowPresenter {
     public private(set) var children: [NSWindow] = []
     public private(set) var alerts: [NSAlert] = []
     public var alertResponse: NSApplication.ModalResponse = .alertSecondButtonReturn
+    /// The window that the user has minimized, until it is shown again.
+    public weak var putAway: NSWindow?
 
     public init() {}
+    public func isPutAway(_ window: NSWindow) -> Bool { window === putAway }
     public func show(_ window: NSWindow) {
+        if window === putAway { putAway = nil }
         shown.append(window)
         keyChanges.append((window, true))
     }

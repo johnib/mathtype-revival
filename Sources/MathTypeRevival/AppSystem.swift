@@ -11,8 +11,6 @@ struct AppSystem {
 
     var front: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
     var hasAccessibility: () -> Bool = { AccessibilityPermission.isGranted }
-    /// The editor's window is on the screen: not parked, and not away for a native insert.
-    var isShown: (EditorWindowController) -> Bool = { $0.window?.isVisible == true }
     var setPolicy: (NSApplication.ActivationPolicy) -> Void = { NSApp.setActivationPolicy($0) }
     var activate: () -> Void = { NSApp.activate() }
     /// `Activation.activateSelf`: with its second step, while the closure says yes.
@@ -32,7 +30,7 @@ struct AppSystem {
                                              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { return }
         NSApp.postEvent(event, atStart: false)
     }
-    /// What the first run has shown.
+    /// What the first run has shown, and Fast Insert.
     var defaults: UserDefaults = .standard
     var loginItem: any LoginItemService = AppLoginItem()
     var runModal: (NSAlert) -> Response = { $0.runModal() }

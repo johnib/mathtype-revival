@@ -28,7 +28,7 @@ public enum NativeInsertFlow {
         guard editor.equationView.completeTeXEntry() else { return } // the status bar says why (#499)
         let equation = editor.equationView.state.equation
         guard !equation.root.items.isEmpty else { NSSound.beep(); return }
-        editor.window?.orderOut(nil)
+        editor.hideForNativeInsert()
         do {
             // As a running commit: a Cmd+E now waits, its Cmd+C would go into Pages'
             // equation dialog (#243).

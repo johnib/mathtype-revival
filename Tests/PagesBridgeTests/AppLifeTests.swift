@@ -47,12 +47,13 @@ final class AppForTest {
     var selection: PagesHost?
     private(set) var selectionReads = 0
     private(set) var delegate: AppDelegate!
+    /// For the first run, and Fast Insert.
+    private(set) var defaults: UserDefaults!
 
     init() {
         var system = AppSystem()
         system.front = { [weak self] in self?.front }
         system.hasAccessibility = { [weak self] in self?.hasAccessibility == true }
-        system.isShown = { $0.isOpen && !$0.isParked }
         system.setPolicy = { _ in }
         system.activate = { [weak self] in self?.comesToFront(.current) }
         system.takeFront = { [weak self] _ in self?.comesToFront(.current) }
@@ -62,6 +63,7 @@ final class AppForTest {
         let defaults = testDefaults("first run")
         FirstRun.suppressPagesMissing(defaults: defaults) // a Mac with no Pages
         system.defaults = defaults
+        self.defaults = defaults
         system.loginItem = NoLoginItem()
         system.userIsHere = { _ in true }
         system.runModal = { [weak self] in self?.answer($0) ?? .cancel }
@@ -572,6 +574,114 @@ func theWelcomeClosesForTheEditor(_ way: String) async throws {
     #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
     #expect(editor.isOpen)
     #expect(app.fronts.last == "app")
+}
+
+}
+
+// MARK: A minimized editor, or a hidden app (#628)
+
+extension EditorWindowController {
+    /// As Cmd+M: the window goes into the Dock.
+    func minimize() {
+        window?.delegate?.windowWillMiniaturize?(Notification(name: NSWindow.willMiniaturizeNotification))
+        NoVisibleWindows.presenter.putAway = window
+    }
+}
+
+extension AppLifeTests {
+
+@MainActor
+@Test(arguments: ["Cmd+E", "New Equation"])
+func aMinimizedEditorComesBack(_ way: String) async throws {
+    let app = AppForTest()
+    await app.commandE()
+    let editor = try #require(app.editor), host = editor.host
+    editor.type("x")
+    editor.minimize()
+    #expect(!editor.isShown)
+    if way == "Cmd+E" { await app.commandE() } else { app.delegate.openNew(source: .statusMenu) }
+    #expect(app.editor === editor && editor.host === host)
+    #expect(editor.isShown && editor.text == "x")
+    #expect(app.selectionReads == 1, "the second one reads nothing in Pages")
+}
+
+/// The rules of #613: with an equation it gets its place in Pages, with nothing in it the Cmd+E is like each other one.
+@MainActor
+@Test(arguments: ["x", ""])
+func aMinimizedEditorOfNewEquationGetsItsPlaceInPages(_ text: String) async throws {
+    let app = AppForTest(), editor = try app.newEquation(text)
+    editor.minimize()
+    await app.commandE()
+    #expect(app.editor?.host is PagesHost)
+    #expect(app.editor?.isShown == true && app.editor?.text == text)
+    #expect((app.editor === editor) == !text.isEmpty)
+    #expect(editor.isOpen == !text.isEmpty)
+}
+
+@MainActor
+@Test func quitAsksForAMinimizedEditor() async throws {
+    let app = AppForTest(), editor = try app.newEquation("x")
+    editor.minimize()
+    #expect(await app.quit() == false)
+    #expect(app.alerts.count == 1)
+    #expect(editor.isShown)
+}
+
+/// As for a parked editor (#579): a Define dialog would stay over Pages.
+@MainActor
+@Test func aDialogClosesWithAMinimizedEditor() throws {
+    let app = AppForTest(), editor = try app.newEquation("x")
+    editor.defineSizes(nil)
+    #expect(editor.openDialog != nil)
+    editor.minimize()
+    #expect(editor.openDialog == nil)
+}
+
+/// The user minimizes the editor while File > Update works. It stays away, also when the host gives the keyboard back.
+/// When the Update fails, it comes back with the message.
+@MainActor
+@Test(arguments: [false, true])
+func anUpdateOfAMinimizedEditor(fails: Bool) async throws {
+    let app = AppForTest(), document = SlowPages("ab", pasteboard: app.pasteboard)
+    await app.commandE()
+    let editor = try #require(app.editor)
+    try app.connect(document)
+    if fails { (editor.host as? PagesHost)?.isTrusted = { false } }
+    editor.mayTakeKeyboard = { true }
+    editor.type("x")
+    editor.updateHost(nil)
+    editor.minimize()
+    await editor.commitTask?.value
+    #expect(document.pictures == (fails ? [] : ["x"]))
+    #expect(editor.isOpen && editor.isShown == fails)
+    #expect(app.alerts.count == (fails ? 1 : 0))
+    NoVisibleWindows.presenter.putAway = nil
+}
+
+/// Fast Insert: Cmd+H hides the editor, and the user can click another equation in Pages. The close must look at it
+/// before it deletes anything.
+@MainActor
+@Test(arguments: [false, true])
+func aHiddenFastInsertEditorDoesNotTrustTheSelection(hidden: Bool) async throws {
+    let app = AppForTest(), document = SlowPages("ab", pasteboard: app.pasteboard)
+    app.defaults.set(true, forKey: AppDelegate.fastInsertKey)
+    app.selection = PagesHost(app: app.pages, editing: Equation(root: Slot(text: "y")), target: .object)
+    await app.commandE()
+    let editor = try #require(app.editor), host = try #require(editor.host as? PagesHost)
+    #expect(editor.keepsHostInFront)
+    try app.connect(document)
+    if hidden {
+        editor.minimize()
+        app.delegate.windowDidResignKey(editor.window)
+        await app.commandE()
+    }
+    #expect(app.editor === editor && editor.isShown)
+    app.front = app.pages
+    var trusted: Bool?
+    let onClose = editor.onClose
+    editor.onClose = { onClose?($0); trusted = host.selectionUnchanged }
+    await app.close(editor)
+    #expect(trusted == !hidden)
 }
 
 }

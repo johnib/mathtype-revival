@@ -177,6 +177,12 @@ its close puts the equation in at the insertion point and keeps your clipboard. 
 equation goes in after selected text, and with an equation clicked, nothing goes in (MTR-206). With nothing in the
 editor, Cmd+E works as always: it opens the equation that is selected in Pages, or a new one.
 
+## Minimize or hide the editor
+
+You can minimize the editor (Cmd+M) or hide the app (Cmd+H) and go on in Pages. Cmd+E in Pages, New Equation, or a click
+on the Dock icon brings the editor back with its equation. An open dialog of the editor closes when you minimize it, as
+with Cancel. When an Update fails in that time, the editor comes back with the message.
+
 ## Quit with an equation in the editor
 
 When the editor has an equation that is not in a document, Quit asks first. Cancel (Esc) keeps the editor open, and Quit

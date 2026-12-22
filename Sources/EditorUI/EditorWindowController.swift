@@ -235,6 +235,28 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// Out of the way, with its equation, not closed (#192): the next open shows it again.
     public private(set) var isParked = false
 
+    /// Not on the screen while a native insert runs: Pages has the front, and the editor closes or comes back after it.
+    private var isInNativeInsert = false
+
+    /// There is an editor with its equation, and the next open shows it again: also a parked or minimized one, or one of
+    /// a hidden app. Do not ask `window.isVisible` for that: it is false for each of them (#628).
+    public var isThere: Bool { isOpen && !isInNativeInsert }
+
+    /// The user can see it, or find it behind other windows.
+    public var isShown: Bool {
+        guard isThere, !isParked, let window else { return false }
+        return !Presentation.presenter.isPutAway(window)
+    }
+
+    /// For a native insert. `showWindow` or a close ends it.
+    public func hideForNativeInsert() {
+        isInNativeInsert = true
+        window?.orderOut(nil)
+    }
+
+    /// As for a parked editor: no dialog of the editor stays over Pages.
+    public func windowWillMiniaturize(_ notification: Notification) { openDialog?.pressCancel() }
+
     /// Hides the window without a close or commit, so a Pages dialog behind it can be seen. An open dialog of the editor
     /// goes away as with Cancel: a Define panel would stay over Pages (#579).
     public func park() {
@@ -255,6 +277,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         if !isOpen { usage = EditorUsage() } // a new open, not a parked editor coming back
         isOpen = true
         isParked = false
+        isInNativeInsert = false
         commitsOnClose = true
         if let window { show(window) }
         window?.makeFirstResponder(equationView)
@@ -843,8 +866,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         guard hostHasKeyboard, let window else { return false }
         updateIsOver()
         guard isOpen, !isParked else { return false }
-        // The live answer last, directly before the take.
-        guard mayTakeKeyboard?() != false, hostHasFront() else { return true }
+        // The live answer last, directly before the take. An editor that the user has put away stays away.
+        guard mayTakeKeyboard?() != false, isShown, hostHasFront() else { return true }
         willTakeKeyboardBack?()
         show(window)
         return true
@@ -1016,6 +1039,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         savePosition()
         isOpen = false
         isParked = false
+        isInNativeInsert = false
         unbindMenuTargets()
         openDialog?.pressCancel() // a Define panel would change the next equation (#565)
         paletteToolbar?.closePopup() // Cmd+W with a palette open: its event monitors stayed (#458)

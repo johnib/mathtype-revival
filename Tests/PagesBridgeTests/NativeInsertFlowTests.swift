@@ -14,6 +14,7 @@ private final class FakeInserter: NativeEquationInserter {
     var editorEquationDuringInsert: Equation?
     var commitRunningDuringInsert: Bool?
     var dialogOpenDuringInsert: Bool?
+    var isThereDuringInsert: Bool?
     weak var editor: EditorWindowController?
 
     init(failingWith error: Error? = nil) { self.error = error }
@@ -22,6 +23,7 @@ private final class FakeInserter: NativeEquationInserter {
         editorEquationDuringInsert = editor?.equationView.state.equation
         commitRunningDuringInsert = editor?.commitTask != nil
         dialogOpenDuringInsert = editor?.openDialog != nil
+        isThereDuringInsert = editor?.isThere
         if let error { throw error }
         inserted.append(equation)
     }
@@ -56,7 +58,8 @@ extension NativeInsertFlowTests {
     await #expect(throws: PagesBridgeError.self) { try await NativeInsertFlow.run(c, inserter: fake) }
     #expect(c.equationView.state.equation == before)
     #expect(closes() == 0)
-    #expect(c.isOpen)
+    #expect(c.isOpen && c.isThere)
+    #expect(fake.isThereDuringInsert == false, "a Cmd+E waits, and does not bring it back")
     // The editor came back on the screen.
     #expect(NoVisibleWindows.presenter.shown.filter { $0 === c.window }.count == shown + 1)
     #expect(fake.editorEquationDuringInsert == before)
