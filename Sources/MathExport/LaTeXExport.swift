@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
+import Foundation
 import MathCore
 
 /// LaTeX (math mode, no `$`) for an equation: Edit > Copy as LaTeX, `mtr latex` and the
@@ -112,17 +113,21 @@ public enum LaTeXWriter {
                     // Explicit Text or Vector-Matrix: one group for the run. A character with marks has a
                     // group of its own, inside its marks (#502).
                     let s = c.style!
-                    let command = s == .text ? "\\text" : pages || isMathbf(c.scalar) ? "\\mathbf" : "\\boldsymbol"
+                    // ȳ in Vector-Matrix is \bar{\mathbf{y}}, as a y with a mark (#589). \text{} takes the letter itself.
+                    let accent = s == .text ? nil : accented(c.scalar)
+                    let command = s == .text ? "\\text" : pages || isMathbf(accent?.base ?? c.scalar) ? "\\mathbf" : "\\boldsymbol"
                     // TokenString: a space after a control word before a letter (\alpha x, #105).
                     var run = TokenString()
                     let first = i
                     while i < slot.items.count, let d = slot.items[i].char, d.style == s, spaces[d.scalar] == nil,
                           d.color == c.color, i == first || (c.embellishments.isEmpty && d.embellishments.isEmpty),
+                          i == first || s == .text || accent == nil && accented(d.scalar) == nil,
                           s == .text || pages || isMathbf(d.scalar) == isMathbf(c.scalar) {
-                        run.append(s == .text ? escapeText(String(Character(d.scalar))) : token(for: d.scalar))
+                        run.append(s == .text ? escapeText(String(Character(d.scalar))) : token(for: accent?.base ?? d.scalar))
                         i += 1
                     }
-                    let group = embellished("\(command){\(run.value)}", c.embellishments)
+                    let letters = "\(command){\(run.value)}"
+                    let group = embellished(accent.map { "\\\($0.command){\(letters)}" } ?? letters, c.embellishments)
                     out.append(pages ? group : colored(group, own(c.color)))
                 } else {
                     let tok = embellished(token(for: c.scalar), c.embellishments)
@@ -156,6 +161,9 @@ public enum LaTeXWriter {
         if run.count == 1, !run[0].embellishments.isEmpty { // as for \mathbf: \vec{\mathrm{v}}
             after = run[0].embellishments + after
             run[0].embellishments = []
+        }
+        if run.count == 1, let a = accented(run[0].scalar) { // the same: \bar{\mathrm{y}} (#589)
+            return embellished("\\\(a.command){\\mathrm{\(token(for: a.base))}}", after)
         }
         let name = String(String.UnicodeScalarView(run.map(\.scalar)))
         let marked = run.contains { !$0.embellishments.isEmpty }
@@ -293,7 +301,25 @@ public enum LaTeXWriter {
     /// LaTeX for one math-mode character.
     public static func token(for s: Unicode.Scalar) -> String {
         if let t = symbols[s] ?? greek[s] { return t }
+        if let a = accented(s) { return "\\\(a.command){\(token(for: a.base))}" }
         return String(Character(s))
+    }
+
+    /// The math accents of LaTeX, by their combining character.
+    static let accents: [Unicode.Scalar: String] = [
+        "\u{0304}": "bar", "\u{0302}": "hat", "\u{0303}": "tilde", "\u{0307}": "dot", "\u{0308}": "ddot", "\u{0306}": "breve",
+        "\u{0301}": "acute", "\u{0300}": "grave", "\u{030C}": "check", "\u{030A}": "mathring",
+    ]
+
+    /// A letter that has its accent in it, as its command and the letter: ȳ is \bar and y (#589). In math, LaTeX does not
+    /// take the letter itself. Nil: a letter with no accent, with more than one (ǖ), or with one that has no command.
+    static func accented(_ s: Unicode.Scalar) -> (command: String, base: Unicode.Scalar)? {
+        guard !s.isASCII, symbols[s] == nil, greek[s] == nil else { return nil }
+        let parts = Array(String(Character(s)).decomposedStringWithCanonicalMapping.unicodeScalars)
+        guard parts.count == 2, let command = accents[parts[1]],
+              TokenString.isLetter(parts[0]) || greek[parts[0]]?.hasPrefix("\\") == true else { return nil }
+        // The accent is in the place of the dot.
+        return (command, parts[0] == "i" ? "\u{0131}" : parts[0] == "j" ? "\u{0237}" : parts[0])
     }
 
     /// Text-mode escapes for `\text{}`.
@@ -349,6 +375,7 @@ public enum LaTeXWriter {
         "\u{2026}": "\\ldots", "\u{22EF}": "\\cdots", "\u{2032}": "'", "\u{00B0}": "^{\\circ}",
         "{": "\\{", "}": "\\}", "#": "\\#", "$": "\\$", "%": "\\%", "&": "\\&", "_": "\\_",
         "\\": "\\backslash", "~": "\\sim", "^": "\\hat{}", " ": "\\ ",
+        "\u{0131}": "\\imath", "\u{0237}": "\\jmath",
         // The symbol palettes (#118): ASCII LaTeX (amssymb) in place of raw Unicode.
         "\u{2118}": "\\wp", "\u{2111}": "\\Im", "\u{211C}": "\\Re", "\u{2135}": "\\aleph",
         "\u{2020}": "\\dagger", "\u{2206}": "\\Delta", "\u{2127}": "\\mho", "\u{25CA}": "\\lozenge",
@@ -411,6 +438,7 @@ public enum LaTeXWriter {
                               "color", "mathbin", "mathrel", "mathop", "operatorname"]
         s.formUnion(m4Commands)
         s.formUnion(AutoStyle.functionNames)
+        s.formUnion(accents.values)
         for t in Array(symbols.values) + Array(greek.values) + Array(spaces.values) {
             for w in controlWords(in: t) { s.insert(w) }
         }

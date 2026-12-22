@@ -373,11 +373,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// the slot (M5 "Selecting Entire Slots"). An open TeX entry goes in first; if it cannot, the click does nothing (#556).
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        // It ends an open first key of a two-key shortcut: the next key is a letter (#575).
-        if keys.pendingPrefixDescription != nil {
-            keys.reset()
-            onChange?(self)
-        }
+        endOpenShortcut()
         let point = convert(event.locationInWindow, from: nil)
         // In the equation as the user sees it: before the TeX goes in.
         var position = position(at: point), caret = clicked(point)
@@ -486,10 +482,19 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// There is something for the document, also when it is only a TeX entry.
     public var hasContent: Bool { !state.equation.root.items.isEmpty || texEntry != nil }
 
+    /// A click and a pick from the toolbar or a menu end an open first key of a two-key shortcut: the next key is a
+    /// letter (#575, #588). A command from the keys has ended it before.
+    func endOpenShortcut() {
+        guard keys.pendingPrefixDescription != nil else { return }
+        keys.reset()
+        onChange?(self)
+    }
+
     /// Before a command that reads or changes the equation (a close, an Update, a copy, a pick from the toolbar or a menu,
     /// #547): puts an open TeX entry in, as Return does and as an undo step of its own. False: that would not give all
     /// that was typed. The entry stays as it is, the command must not go on, and `texNote` says why (#499).
     public func completeTeXEntry() -> Bool {
+        endOpenShortcut()
         guard let tex = texEntry else { return true }
         switch TeXReader.problem(in: tex) {
         case .notComplete?: texNote = "The TeX is not complete. Correct it, or press Esc to drop it."
@@ -519,7 +524,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     @discardableResult
     private func finishTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
-        let items = TeXReader.items(tex)
+        let items = TeXReader.items(tex).map { Slot(items: $0).withMarksOnLetters().items }
         var s = state
         // Nil: too deep for the reader (#510).
         guard let items, items.isEmpty || s.insert(items: items, inTypingColor: true) else {
@@ -803,6 +808,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// An open TeX entry is what the user typed last: Undo takes that away, not a part of the equation.
     @objc public func undo(_ sender: Any?) {
+        endOpenShortcut()
         if let tex = texEntry {
             texEntry = nil
             undoneTeXEntry = tex
@@ -814,6 +820,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     @objc public func redo(_ sender: Any?) {
+        endOpenShortcut()
         if let tex = undoneTeXEntry { texEntry = tex; return }
         guard texEntry == nil, step({ $0.redo(look: &$1) }) else { NSSound.beep(); return }
     }
@@ -898,7 +905,21 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             s.select(from: Cursor(path: path, index: gaps.lowerBound), to: Cursor(path: path, index: gaps.upperBound))
             if text.isEmpty, !gaps.isEmpty, s.apply(.deleteBackward) { state = s }
         }
-        if s.insert(text: text) { state = s }
+        if Self.insert(text, in: &s) { state = s }
+    }
+
+    /// Text as typed. A mark that follows its letter, as in x̄, goes on the letter, in one undo step (#585).
+    private static func insert(_ text: String, in s: inout EditorState) -> Bool {
+        let chars = Slot(text: text).withMarksOnLetters().items.compactMap(\.char)
+        guard chars.contains(where: { !$0.embellishments.isEmpty }) else { return s.insert(text: text) }
+        return s.asOneStep { s in
+            var changed = false
+            for c in chars where s.apply(.insert(c.scalar)) {
+                changed = true
+                for mark in c.embellishments { s.apply(.embellish(mark)) }
+            }
+            return changed
+        }
     }
 
     public override func doCommand(by selector: Selector) {

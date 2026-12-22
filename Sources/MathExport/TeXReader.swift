@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
+import Foundation
 import MathCore
 
 /// Reads TeX into equation items (#249): TeX entry from the keyboard and pasted TeX. It reads all that
@@ -255,6 +256,14 @@ public enum TeXReader {
         "overbracket": (nil, .accent(.overBracket)), "underbracket": (nil, .accent(.underBracket)),
         "boxed": (nil, .box(.all)),
     ]
+
+    /// The accents that are no mark of the palette, with their combining character.
+    static let accents: [String: Unicode.Scalar] = Dictionary(uniqueKeysWithValues: LaTeXWriter.accents.map { ($1, $0) })
+        .filter { around[$0.key] == nil }
+    /// The combining character of a mark, for the letters that have it in them.
+    static let combining: [Embellishment: Unicode.Scalar] = Dictionary(uniqueKeysWithValues: LaTeXWriter.accents.compactMap { s, name in
+        around[name]?.mark.map { ($0, s) }
+    })
 
     /// `\overset{first}{...}` and `\underset{first}{...}` that are a mark or an accent.
     static let set: [String: [[Token]: (mark: Embellishment, template: TemplateKind?)]] = [
@@ -719,8 +728,24 @@ public enum TeXReader {
 
         private func mark(_ l: List, _ m: Embellishment) -> Part {
             guard var c = l.char else { return l.parts[0] }
+            // The writer's ī (#589). In \text{} it writes the letter itself.
+            if c.style != .text, c.scalar == "\u{0131}" || c.scalar == "\u{0237}", let s = TeXReader.combining[m], let whole = Self.composed(c, s) {
+                return .item(.char(whole))
+            }
             c.embellishments.append(m)
             return .item(.char(c))
+        }
+
+        /// `c` as one letter with the accent `s`, or nil when Unicode has none.
+        private static func composed(_ c: Char, _ s: Unicode.Scalar) -> Char? {
+            guard c.embellishments.isEmpty else { return nil }
+            var text = String(Character(c.scalar == "\u{0131}" ? "i" : c.scalar == "\u{0237}" ? "j" : c.scalar))
+            text.unicodeScalars.append(s)
+            let whole = Array(text.precomposedStringWithCanonicalMapping.unicodeScalars)
+            guard whole.count == 1 else { return nil }
+            var c = c
+            c.scalar = whole[0]
+            return c
         }
 
         private mutating func command(_ name: String) -> [Part] {
@@ -764,6 +789,12 @@ public enum TeXReader {
             default: break
             }
             if let a = TeXReader.around[name] { return [around(a, name)] }
+            if let accent = TeXReader.accents[name] {
+                // The palette has no such mark: only a letter that has the accent in it.
+                let before = self
+                if let c = argument().char, let whole = Self.composed(c, accent) { return [.item(.char(whole))] }
+                self = before
+            }
             if let a = TeXReader.arrows[name] {
                 let lower = optional(), upper = argument()
                 guard let lower else { return [template(.labeledArrow(a, .upper), [slot(upper)])] }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import MathCore
+import MathExport
 import Testing
 @testable import EditorUI
 
@@ -32,6 +33,77 @@ import Testing
     /// Signs whose canonical form is another sign, or two, and marks with no composed letter, stay as they are.
     @Test(arguments: ["\u{2126}\u{212B}\u{2329}\u{2ADC}", "x\u{304}y", "\u{5E9}\u{5C1}\u{5B8}", "=\u{200B}a"]) func otherTextDoesNotChange(_ text: String) {
         #expect(Array(text.withComposedAccents.unicodeScalars) == Array(text.unicodeScalars))
+    }
+
+    // MARK: A letter with a mark that has no composed form (#585)
+
+    /// x and U+0304, as statistics texts and web pages have it, is the x with an over-bar of the palette.
+    @Test func aPastedMarkGoesOnItsLetter() {
+        let e = EditorDriver()
+        e.paste("x\u{304} = 3p\u{302}")
+        #expect(e.state.equation.root.items == [.char(Char("x", embellishments: [.overBar])), .char(Char("=")), .char(Char("3")),
+                                                .char(Char("p", embellishments: [.hat]))])
+        #expect(LaTeXWriter.latex(e.state.equation) == "\\bar{x}=3\\hat{p}")
+        #expect(MathMLWriter.row(e.state.equation.root) == "<mrow><mover accent=\"true\"><mi>x</mi><mo>\u{AF}</mo></mover><mo>=</mo>"
+            + "<mn>3</mn><mover accent=\"true\"><mi>p</mi><mo>\u{2C6}</mo></mover></mrow>")
+    }
+
+    /// Each mark that Unicode and the palette have is the same as a pick from the palette, also in LaTeX and MathML.
+    @Test func eachMarkIsThatOfThePalette() throws {
+        let marks: [(String, Embellishment)] = [
+            ("\u{305}", .overBar), ("\u{302}", .hat), ("\u{303}", .tilde), ("\u{306}", .arcSmile), ("\u{311}", .arcFrown),
+            ("\u{307}", .dot), ("\u{308}", .dot2), ("\u{20DB}", .dot3), ("\u{20DC}", .dot4), ("\u{20D7}", .rightArrow),
+            ("\u{20D6}", .leftArrow), ("\u{20E1}", .doubleArrow), ("\u{20D1}", .rightHarpoon), ("\u{20D0}", .leftHarpoon),
+            ("\u{331}", .underBar), ("\u{332}", .underBar), ("\u{330}", .underTilde), ("\u{32E}", .underArcSmile),
+            ("\u{32F}", .underArcFrown), ("\u{323}", .underDot), ("\u{324}", .underDot2), ("\u{20E8}", .underDot3),
+            ("\u{20EF}", .underRightArrow), ("\u{20EE}", .underLeftArrow), ("\u{34D}", .underDoubleArrow),
+            ("\u{20EC}", .underRightHarpoon), ("\u{20ED}", .underLeftHarpoon), ("\u{338}", .not), ("\u{336}", .strikeThrough),
+            ("\u{20E5}", .slashDown),
+        ]
+        for (text, mark) in marks {
+            let picked = EditorDriver(), pasted = EditorDriver(), typed = EditorDriver()
+            picked.type("q")
+            #expect(picked.view.perform(EditCommand.embellish(mark)))
+            pasted.paste("q" + text)
+            typed.view.insertText("q" + text, replacementRange: nowhere)
+            #expect(pasted.state.equation == picked.state.equation && typed.state.equation == picked.state.equation, "\(mark)")
+            let all = [picked, pasted, typed].map(\.state.equation)
+            #expect(Set(all.map { LaTeXWriter.latex($0) }).count == 1 && Set(all.map { MathMLWriter.mathML($0) }).count == 1, "\(mark)")
+            // One undo step.
+            typed.view.undo(nil)
+            #expect(typed.state.equation.root.isEmpty, "\(mark)")
+        }
+    }
+
+    /// Two marks, a mark in TeX, and typed text that keeps the typing style.
+    @Test func marksInTeXAndWithAStyle() {
+        let e = EditorDriver()
+        e.view.workspacePreferences.allowTeXEntry = true
+        e.paste("\\frac{x\u{304}}{n}+v\u{20D7}^2")
+        #expect(LaTeXWriter.latex(e.state.equation) == "\\frac{\\bar{x}}{n}+\\vec{v}^{2}")
+        let d = EditorDriver()
+        d.view.applyStyle(.style(.vectorMatrix))
+        d.view.insertText("v\u{20D7}", replacementRange: nowhere)
+        d.type("w")
+        #expect(d.state.equation.root.items == [.char(Char("v", style: .vectorMatrix, embellishments: [.rightArrow])),
+                                                .char(Char("w", style: .vectorMatrix))])
+        let t = EditorDriver()
+        t.paste("q\u{304}\u{302}")
+        #expect(t.state.equation.root.items == [.char(Char("q", embellishments: [.overBar, .hat]))])
+    }
+
+    /// A mark that the palette does not have, and one with no letter, stay characters. A composed letter stays one.
+    @Test func otherMarksStayAsTheyWere() {
+        for (text, items) in [
+            ("x\u{30A}", [Char("x"), Char("\u{30A}")]), // ring
+            ("x\u{30A}\u{304}", [Char("x", embellishments: [.overBar]), Char("\u{30A}")]),
+            ("\u{304}x", [Char("\u{304}"), Char("x")]), ("x \u{304}", [Char("x"), Char("\u{304}")]),
+            ("e\u{301}=\u{338}", [Char("\u{E9}"), Char("\u{2260}")]),
+        ] {
+            let e = EditorDriver()
+            e.paste(text)
+            #expect(e.state.equation.root.items == items.map(Item.char), "\(e.text)")
+        }
     }
 
     // MARK: Text in place of a range (#569): the calls of the accent popup, when the user holds a key

@@ -233,11 +233,11 @@ public struct LinearLayout: Sendable {
         // The item before, with no nudge, and its place. Nil: right-to-left text.
         var previous: (piece: Piece, x: Double)?
         let inkGap = spacing.inkGap * points / 100
-        /// More space before item `i`, with the ink `next`, when its bar would run into the bar of the item before (#571).
-        func spaceBetweenBars(before i: Int, _ next: Piece, at x: Double) -> Double {
+        /// More space before `next`, when its bar or arrow would run into that of the item before (#571, #586).
+        func spaceBetweenLines(_ next: Piece, at x: Double) -> Double {
             guard let left = previous else { return 0 }
-            return zip(Self.bars(of: slot.items[i - 1], left.piece), Self.bars(of: slot.items[i], next)).reduce(0) { out, bars in
-                guard let a = bars.0, let b = bars.1 else { return out }
+            return [(left.piece.overLine, next.overLine), (left.piece.underLine, next.underLine)].reduce(0) { out, lines in
+                guard let a = lines.0, let b = lines.1 else { return out }
                 return max(out, left.x + a.upperBound + inkGap - x - b.lowerBound)
             }
         }
@@ -309,7 +309,7 @@ public struct LinearLayout: Sendable {
                 if let left = previous, slot.items[i - 1].template != nil, !cp.ink.isNull, cp.ink.minX < 0 {
                     x += left.piece.distance(to: cp, at: x - left.x, gap: min(inkGap, -Double(cp.ink.minX)))
                 }
-                let space = spaceBetweenBars(before: i, cp, at: x)
+                let space = spaceBetweenLines(cp, at: x)
                 x += space
                 caretX[i] += space
                 previous = (cp, x)
@@ -357,7 +357,7 @@ public struct LinearLayout: Sendable {
                     x += space
                     caretX[i] += space
                 }
-                let space = spaceBetweenBars(before: i, tp, at: x)
+                let space = spaceBetweenLines(tp, at: x)
                 x += space
                 caretX[i] += space
                 previous = (tp, x)
@@ -395,23 +395,6 @@ public struct LinearLayout: Sendable {
                                  isPile: slot.items.count == 1 && slot.items[0].template?.kind == .pile, lines: spans)]
         piece.merge(children)
         return piece
-    }
-
-    /// From where to where the bar over `item` goes, and the one under it: the mark on a character, and the bar template.
-    private static func bars(of item: Item, _ piece: Piece) -> [ClosedRange<Double>?] {
-        switch item {
-        case .char(let c):
-            guard c.embellishments.contains(where: { $0 == .overBar || $0 == .underBar }) else { return [nil, nil] }
-            func ends(_ rule: Rule?) -> ClosedRange<Double>? { rule.map { Double($0.rect.minX)...Double($0.rect.maxX) } }
-            return [ends(piece.rules.first { $0.rect.minY > 0 }), ends(piece.rules.first { $0.rect.minY <= 0 })]
-        case .template(let t):
-            let whole = 0...piece.width
-            return switch t.kind {
-            case .bar(.over), .bar(.overDouble): [whole, nil]
-            case .bar(.under), .bar(.underDouble): [nil, whole]
-            default: [nil, nil]
-            }
-        }
     }
 
     private func layoutSlots(of t: Template, path: SlotPath, item: Int) -> [Piece] {
@@ -791,6 +774,15 @@ struct Piece {
     var ascent = 0.0
     var descent = 0.0
     var ink = CGRect.null
+    /// From x to x: the bar, arrow or brace over and under this character or template itself, not one in a slot of it.
+    private(set) var overLine: ClosedRange<Double>?
+    private(set) var underLine: ClosedRange<Double>?
+
+    mutating func addLine(over: Bool, from a: Double, to b: Double) {
+        let old = over ? overLine : underLine
+        let new = min(a, b, old?.lowerBound ?? a)...max(a, b, old?.upperBound ?? b)
+        if over { overLine = new } else { underLine = new }
+    }
 
     /// Gives `color` to the parts that have none: the runs too when `runs` is true. A colored
     /// character colors its glyph and its marks; a colored template its own lines and glyphs (#164).
@@ -820,6 +812,8 @@ struct Piece {
             slots[i].lines = slots[i].lines.mapValues { $0.map { $0.lowerBound + dx...$0.upperBound + dx } }
         }
         if !ink.isNull { ink = ink.offsetBy(dx: dx, dy: dy) }
+        overLine = overLine.map { $0.lowerBound + dx...$0.upperBound + dx }
+        underLine = underLine.map { $0.lowerBound + dx...$0.upperBound + dx }
         ascent += dy
         descent -= dy
     }

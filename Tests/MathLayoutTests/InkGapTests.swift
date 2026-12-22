@@ -172,3 +172,56 @@ func theBarsOfTwoLettersDoNotRunTogether(_ mark: Embellishment, _ kind: BarKind)
     #expect(bar.runs.map(\.x) == plain.runs.map(\.x) && bar.width == plain.width)
     #expect(engine.layout(Slot(items: letters("MN", .overBar))).width == plain.width)
 }
+
+/// The space is 0.48 pt at 12 pt. A pixel of the picture is 0.1 pt, and one on each side can be lost.
+private let leastOfArrows = 0.25
+
+/// #586: the arrows and harpoons over or under two letters do not look like one long arrow.
+@Test(.timeLimit(.minutes(1)), arguments: Embellishment.allCases.filter { $0.stretches && $0 != .overBar && $0 != .underBar })
+func theArrowsOfTwoLettersDoNotRunTogether(_ mark: Embellishment) {
+    let all = "XYMNvxifθλ".map(String.init)
+    for a in all {
+        for b in all {
+            let gap = spaceBetweenBars(letters(a, mark), letters(b, mark))
+            #expect(gap > leastOfArrows, "\(mark) \(a)\(b): \(gap)") // infinity: at different heights
+        }
+    }
+    // An arrow next to a bar.
+    #expect(spaceBetweenBars(letters("f", mark), letters("f", mark.placement == .over ? .overBar : .underBar)) > leastOfArrows)
+    // About as long as a letter that is not narrow.
+    for s in all.dropLast(4) {
+        let r = engine.layout(Slot(items: letters(s, mark)))
+        #expect(Double(r.glyphs[0].bounds.width) < 1.35 * Double(runWidth(r)), "\(mark) on \(s)")
+    }
+}
+
+/// The same for the arrow templates.
+@Test(.timeLimit(.minutes(1)), arguments: [AccentKind.overRightArrow, .overDoubleArrow, .underLeftArrow, .overRightHarpoon])
+func theArrowTemplatesDoNotRunTogether(_ kind: AccentKind) {
+    for (a, b) in [("X", "Y"), ("i", "j"), ("AB", "CD"), ("f", "f")] {
+        #expect(spaceBetweenBars([t(.accent(kind), a)], [t(.accent(kind), b)]) > leastOfArrows, "\(kind) \(a) \(b)")
+    }
+}
+
+private func runWidth(_ r: RowLayout) -> CGFloat { CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds).width }
+
+// MARK: Bra-ket (#587)
+
+/// ⟨f|f⟩: each f touched its bracket and the bar.
+@Test(.timeLimit(.minutes(1))) func theLettersOfABraKetStayClearOfItsSigns() {
+    for (bra, ket) in [("f", "f"), ("j", "j"), ("θ", "λ"), ("V", "Y"), ("a", "b"), ("gf", "fg")] {
+        let template = Template(.braKet, [Slot(items: letters(bra)).colored(red), Slot(items: letters(ket)).colored(red)])
+        let r = engine.layout(Slot(items: [.template(template)]))
+        let signs = r.glyphs.map(\.bounds).sorted { $0.minX < $1.minX }
+        for run in r.runs {
+            let ink = CTLineGetBoundsWithOptions(run.line, .useGlyphPathBounds).offsetBy(dx: run.x, dy: 0)
+            let left = signs.last { $0.midX < ink.midX }!, right = signs.first { $0.midX > ink.midX }!
+            let gap = engine.spacing.fenceGap * 12 / 100
+            #expect(Double(ink.minX - left.maxX) >= gap - 1e-6 && Double(right.minX - ink.maxX) >= gap - 1e-6, "⟨\(bra)|\(ket)⟩")
+        }
+    }
+    // Letters that stay in their box add only their width.
+    func width(_ a: String, _ b: String) -> Double { engine.layout(Slot(items: [t(.braKet, a, b)])).width }
+    let letter = { (s: String) in engine.layout(Slot(items: letters(s))).width }
+    #expect(abs(width("n", "m") - width("n", "n") - letter("m") + letter("n")) < 1e-9)
+}

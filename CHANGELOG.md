@@ -180,6 +180,16 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - An open dialog also closes when the editor hides: for Insert as Pages Equation, and when you go to a dialog in Pages.
 - The key field of Customize Keyboard has a focus ring when it has the keyboard.
 - Tab and Shift+Tab leave the key field of Customize Keyboard. The field took them as a shortcut.
+- The arrows of two letters next to each other do not run together, as for the bars. An arrow or a harpoon from the
+  Embellishments palette takes the length that is nearest to its letter, as an arrow template does.
+- An italic f in a bra-ket does not touch the brackets and the bar. An old equation gets the new space when you open it
+  and put it in again.
+- A pick from the toolbar or a menu also ends the first key of a two-key shortcut, as a click in the equation does.
+- Pasted text with a mark that has no composed letter, such as x̄, p̂ or v⃗, gives the letter with the mark of the
+  Embellishments palette. The mark came after the letter. The same in TeX, and Copy as LaTeX writes `\bar{x}`.
+- Copy as LaTeX writes a command for a letter that has its accent in it: `\bar{y}` for ȳ, `\hat{y}` for ŷ, `\acute{e}`
+  for é. LaTeX does not take the letter itself in math. In Text style it stays the letter. TeX entry reads all of them.
+- Undo, Redo, Cut and Paste from the Edit menu with the mouse also end the first key of a two-key shortcut.
 
 ## [0.2.1] - 2026-12-22
 

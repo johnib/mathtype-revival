@@ -147,6 +147,11 @@ extension LinearLayout {
         let c = constants(slotSize)
         var p = Piece()
         p.width = content.width
+        switch kind {
+        case .over, .overDouble: p.addLine(over: true, from: 0, to: content.width)
+        case .under, .underDouble: p.addLine(over: false, from: 0, to: content.width)
+        default: break
+        }
         let ink = content.ink.isNull ? CGRect(x: 0, y: 0, width: content.width, height: 0) : content.ink
         let w = content.width
         switch kind {
@@ -199,6 +204,9 @@ extension LinearLayout {
         var p = Piece()
         p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin,
                                   bounds: b.offsetBy(dx: origin.x, dy: origin.y)))
+        if ![.tilde, .hat, .arc].contains(kind) {
+            p.addLine(over: !kind.isBelow, from: Double(b.minX + origin.x), to: Double(b.maxX + origin.x))
+        }
         p.width = w
         p.merge(content)
         return p
@@ -489,20 +497,19 @@ extension LinearLayout {
         var top = Double(base.maxY), bottom = min(Double(base.minY), 0)
         for e in marks where e.placement == .over || e.placement == .under {
             guard let g = mf.glyph(for: Character(e.scalar!)) else { continue }
-            // Stretchy marks take the smallest variant near the ink width (the next size up is
-            // often twice as wide).
-            let cons = mf.horizontalVariant(for: g, minWidth: e.stretches ? Double(base.width) * spacing.embellishmentStretch / 100 : 0)
-            let b = mf.bounds(of: cons)
             let over = e.placement == .over
+            // A bar or an arrow is as long as the letter is wide, so those of two letters do not run together (#571, #586).
+            let slant = style == .variable || style == .lcGreek ? FontTable.slant : 0
+            let ends = !e.stretches ? nil : letter?.extent(atTop: over, slant: slant) ?? Double(base.minX)...Double(base.maxX)
+            // The font has few lengths of an arrow: the nearest one, as for the arrow templates (#422).
+            let cons = ends.map { mf.horizontalAccentVariant(for: g, baseWidth: $0.upperBound - $0.lowerBound) } ?? mf.horizontalVariant(for: g, minWidth: 0)
+            let b = mf.bounds(of: cons)
             let cx = over ? (attach ?? Double(base.midX) + lean) : Double(base.midX) - lean
             let origin = CGPoint(x: cx - Double(b.midX),
                                  y: over ? top + gap - Double(b.minY) : bottom - gap - Double(b.maxY))
             var placed = b.offsetBy(dx: origin.x, dy: origin.y)
-            if e == .overBar || e == .underBar {
-                // A bar is as long as the letter is wide, so the bars of two letters do not run together (#571). Over a
-                // very narrow one (i, l) it is a little longer.
-                let slant = style == .variable || style == .lcGreek ? FontTable.slant : 0
-                let ends = letter?.extent(atTop: over, slant: slant) ?? Double(base.minX)...Double(base.maxX)
+            if e == .overBar || e == .underBar, let ends {
+                // Over a very narrow letter (i, l) the bar is a little longer.
                 let middle = (ends.lowerBound + ends.upperBound) / 2
                 let width = max(ends.upperBound - ends.lowerBound, min(Double(base.width), spacing.shortestBar * points / 100))
                 placed = CGRect(x: middle - width / 2, y: Double(b.minY + origin.y), width: width, height: Double(b.height))
@@ -510,6 +517,7 @@ extension LinearLayout {
             } else {
                 p.addGlyph(StretchedGlyph(font: mf, construction: cons, origin: origin, bounds: placed))
             }
+            if e.stretches { p.addLine(over: over, from: Double(placed.minX), to: Double(placed.maxX)) }
             if over { top = Double(placed.maxY) } else { bottom = Double(placed.minY) }
         }
         let t = spacing.strikeThickness * points / 100
