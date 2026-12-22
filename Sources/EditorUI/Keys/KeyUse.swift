@@ -86,6 +86,27 @@ extension KeyStroke {
     var letter: Character? {
         if case .code(let c) = key { KeyCodes.letter(for: c) } else { nil }
     }
+
+    /// Cmd or Control, or a function key: the first key of a shortcut that a user can assign (#567).
+    var canStartShortcut: Bool {
+        guard modifiers.isDisjoint(with: [.command, .control]) else { return true }
+        return switch key {
+        case .code(let c): KeyCodes.functionKeys.contains(c)
+        // How older versions kept F1 to F4 and F11 to F20.
+        case .character(let s): s.unicodeScalars.allSatisfy { (0xF704...0xF717).contains($0.value) }
+        }
+    }
+
+    /// The key types this character, so as the first key of a shortcut it could not be typed any more. Shift+Space is a key
+    /// of the standard table.
+    var typesCharacter: Bool {
+        guard !canStartShortcut else { return false }
+        return switch key {
+        case .code(KeyCodes.space): !modifiers.contains(.shift)
+        case .code(let c): KeyCodes.letters.values.contains(c) || KeyCodes.digits.values.contains(c)
+        case .character(let s): s.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }
+        }
+    }
 }
 
 private extension NSMenu {

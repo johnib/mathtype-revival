@@ -316,6 +316,86 @@ private func keys(of command: EditorCommand, in settings: EditorSettings) -> [St
     #expect(settings.keyCustomization.isEmpty)
 }
 
+// #567: the first key of a shortcut does not type a character.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aFirstKeyThatTypesIsNotAssigned() throws {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.fraction)
+    let refused: [([NSEvent], String)] = [
+        ([Keys.letter("a")], "A"), ([Keys.letter("a", .shift)], "⇧A"), ([Keys.letter("a", .option)], "⌥A"),
+        ([Keys.digit("1")], "1"), ([Keys.punct("+")], "+"), ([Keys.space()], "Space"),
+        ([Keys.letter("a"), Keys.letter("b")], "A"), ([Keys.letter("a"), Keys.letter("b", .command)], "A"),
+        ([Keys.tab()], "Tab"), ([Keys.arrow(KeyCodes.leftArrow)], "←"), ([Keys.arrow(KeyCodes.leftArrow, .option)], "⌥←"),
+    ]
+    for (events, key) in refused {
+        _ = press(events, in: d)
+        d.assign()
+        #expect(d.assignedToLabel.stringValue == "\(key) cannot be the first key. Use a key with ⌘ or ⌃, or a function key.")
+        #expect(settings.keyCustomization.isEmpty && !d.shortcutField.strokes.isEmpty)
+    }
+    // Cmd, Control, a function key, and a plain letter as the second key work, in the dialog and in the editor.
+    let c = EditorWindowController(settings: settings), v = c.equationView
+    c.window?.makeFirstResponder(v)
+    let f1 = Keys.event(code: 122, [], chars: "\u{F704}", ignoring: "\u{F704}", extraFlags: .function)
+    let f5 = Keys.function(KeyCodes.f5, .shift)
+    for (events, key) in [([Keys.letter("p", .command)], "⌘P"), ([Keys.letter("p", .control)], "⌃P"), ([f1], "F1"), ([f5], "⇧F5"),
+                          ([Keys.letter("t", .command), Keys.letter("a")], "⌘T, A"), ([Keys.letter("y", .control), Keys.letter("a")], "⌃Y, A")] {
+        _ = press(events, in: d)
+        d.assign()
+        #expect(d.currentKeys.last == key)
+        v.state = EditorState()
+        for e in events where !v.performKeyEquivalent(with: e) { v.keyDown(with: e) }
+        #expect(v.state.equation.root.items.first?.template?.kind == .fraction, "\(key)")
+    }
+}
+
+/// Tab and Shift+Space are standard keys with no Cmd: their own command can get them back, no other one.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aStandardKeyWithNoCmdGoesBackToItsCommandOnly() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    for (command, event, key) in [(EditorCommand.nextSlot, Keys.tab(), "Tab"), (.zeroSpace, Keys.space(.shift), "⇧Space")] {
+        d.select(command)
+        let standard = d.currentKeys
+        d.selectCurrentKey(key)
+        d.removeKey()
+        #expect(!d.currentKeys.contains(key))
+        d.select(.fraction)
+        _ = press([event], in: d)
+        d.assign()
+        #expect(d.currentKeys == ["⌘F"])
+        d.select(command)
+        _ = press([event], in: d)
+        d.assign()
+        #expect(Set(d.currentKeys) == Set(standard))
+    }
+}
+
+/// What an older version saved: a letter types again, other keys go on as they are.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aLetterThatAnOlderVersionAssignedTypesAgain() {
+    let settings = fresh()
+    var k = KeyCustomization()
+    k.assign([.letter("a")], to: .fraction)
+    k.assign([.letter("b", .option)], to: .fraction)
+    k.assign([.char("+")], to: .fraction)
+    k.assign([.letter("c"), .letter("d")], to: .fraction)
+    k.assign([.code(KeyCodes.rightArrow, .option)], to: .superscript)
+    k.assign([.char("\u{F704}")], to: .subscript) // F1 of an older version
+    k.assign([.letter("p", .command)], to: .squareRoot)
+    settings.setKeyCustomization(k)
+    #expect(keys(of: .fraction, in: settings) == ["⌘F"])
+    #expect(keys(of: .superscript, in: settings) == ["⌘E", "⌥→"] && keys(of: .squareRoot, in: settings) == ["⌘R", "⌘P"])
+    let c = EditorWindowController(settings: settings), v = c.equationView
+    c.window?.makeFirstResponder(v)
+    for e in [Keys.letter("a"), Keys.punct("+"), Keys.letter("c")] { v.keyDown(with: e) }
+    #expect(v.state.equation.linearText == "a+c")
+    v.keyDown(with: Keys.event(code: 122, [], chars: "\u{F704}", ignoring: "\u{F704}", extraFlags: .function))
+    #expect(v.state.equation.linearText == "a+c_()")
+}
+
 // #548: 0.2.1 kept the place of a key, with no version.
 
 /// The data of 0.2.1 for keys (code, modifiers) that run `command`.

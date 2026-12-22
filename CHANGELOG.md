@@ -147,6 +147,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   equation.
 - Reset Selection in Customize Keyboard brings a standard key back also when another command has it now, and says which
   one.
+- Customize Keyboard does not take a letter alone as a shortcut: the letter could then not be typed. The first key needs
+  Cmd or Control, or it is a function key. A letter that you assigned before types again.
 
 ## [0.2.1] - 2026-12-22
 

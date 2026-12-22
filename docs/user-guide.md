@@ -270,7 +270,8 @@ click Assign; Remove takes away the key chosen in Current keys; Reset Selection 
 the standard keys back. When another command has such a key now, Reset Selection takes it from that command, and the
 dialog says so. Changes are kept at once, and the tooltips show them. "Assigned to" also names
 the menu commands and the first keys of two-key shortcuts, such as Cmd+T. The keys that are always menu
-commands (Cmd+W, Cmd+S…) cannot be assigned. The Style and Size menus keep their own keys after a Remove.
+commands (Cmd+W, Cmd+S…) cannot be assigned. The first key of a shortcut needs Cmd or Control, or it is
+a function key: a letter alone types, also with Option. The second key can be a letter alone. The Style and Size menus keep their own keys after a Remove.
 A key with a letter goes with the letter when you change the keyboard layout. Version 0.2.1 kept the place of the key:
 the first editor window of a newer version takes the letter that this key has on the layout in use at that time.
 

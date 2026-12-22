@@ -220,7 +220,14 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
 
     /// Assign: the entered keys to the selected command (kept at once).
     public func assign() {
-        guard let c = selectedCommand, !shortcutField.strokes.isEmpty else { NSSound.beep(); return }
+        guard let c = selectedCommand, let first = shortcutField.strokes.first else { NSSound.beep(); return }
+        // A key such as a letter types (#567). Tab can go back to Next slot, which has it in the standard table.
+        guard first.canStartShortcut || KeyCustomization.owner(of: shortcutField.strokes, in: .standard) == c else {
+            NSSound.beep()
+            assignedToLabel.textColor = .systemRed
+            assignedToLabel.stringValue = "\(first) cannot be the first key. Use a key with ⌘ or ⌃, or a function key."
+            return
+        }
         // The editor would never get these keys (#507).
         if let use, use.blocksAssign {
             NSSound.beep()
