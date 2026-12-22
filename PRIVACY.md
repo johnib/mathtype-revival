@@ -81,7 +81,7 @@ it to your other devices.
 | Crash and hang reports that macOS (MetricKit) gives the app, the last 20 | `~/Library/Application Support/dev.barazany.mathtyperevival/Diagnostics/metrickit/` |
 | The date of the first launch (for the install age range below) | The preferences file |
 | Your choice in the telemetry notice: on or off, its date, and the version of the notice | The preferences file |
-| Telemetry waiting to be sent, while telemetry is on (1 MB at most; deleted after 7 days, or at once when you turn it off) | `~/Library/Application Support/dev.barazany.mathtyperevival/telemetry/` |
+| Telemetry waiting to be sent, while telemetry is on (1 MB at most; each event is deleted after 7 days, or at once when you turn telemetry off or reset the ID) | `~/Library/Application Support/dev.barazany.mathtyperevival/telemetry/` |
 | The last version launched, the last day the app was used (UTC), and which error codes were reported on which day (at most 100) | The preferences file |
 
 These files stay on your Mac. Telemetry, while it is on, sends the values in the list below, some of
@@ -155,8 +155,8 @@ traces: their step names, times, outcomes and error codes.
 
 Each event and trace also carries: the app version, build number, git commit and channel, the
 macOS version, the
-processor type, the language and region codes of your locale, a random ID new at each launch,
-a random install ID, and how long ago the app was first launched as a range (for example
+processor type, the language and region codes of your locale, a random ID new at each launch
+(and with each new install ID), a random install ID, and how long ago the app was first launched as a range (for example
 "1-7 days"), never the date.
 
 ### What it never collects
@@ -168,7 +168,10 @@ names, and hardware IDs. Error messages are never sent: an error is sent as its 
 ### The install ID
 
 A random ID, made on this Mac, not derived from the hardware. Preferences > Privacy… has a
-"Reset ID" button; turning telemetry off and on also makes a new one. (Bug reports use a separate random ID, described above.)
+"Reset ID" button; turning telemetry off and on also makes a new one. Both also delete the events that
+wait to be sent, and change the random ID of this launch. So nothing that is sent has an ID
+that joins the old install ID and the new one. The other values, such as the app version and the region, stay the
+same. (Bug reports use a separate random ID, described above.)
 
 ### Where it goes
 

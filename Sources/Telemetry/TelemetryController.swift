@@ -61,21 +61,30 @@ public final class TelemetryController {
         TelemetryConsent(allowed: true).save(defaults)
     }
 
-    /// Privacy > Reset ID: a new random install ID from now on.
+    /// Privacy > Reset ID: new random IDs from now on. What waits has the old ID: it is deleted, so
+    /// nothing that goes out joins the two (#508).
     public func resetInstallID() async {
         TelemetryIDs.resetInstallID(defaults)
-        // The resource carries the ID: a new exporter on the same queue.
-        if let old = sink as? ExporterSink {
-            old.retire()
-            sink = makeExporter()
-            onSinkChange?(sink)
-        }
+        // The resource carries the ID, and the queue belongs to it: a new exporter with its own queue.
+        guard let old = sink as? ExporterSink else { return }
+        sink = makeExporter()
+        onSinkChange?(sink)
+        await close(old)
+    }
+
+    /// The last request bodies of the exporters that are closed, for Show Data Sent. Memory only.
+    private var sentBefore: [Data] = []
+
+    private func close(_ old: ExporterSink) async {
+        await old.close()
+        sentBefore = (sentBefore + (await old.exporter.recentBodies)).suffix(OTLPExporter.recentLimit)
     }
 
     /// Privacy > Show Data Sent: the last request bodies, byte for byte, then what waits.
     public func dataSent() async -> (sent: [Data], queued: [Data]) {
-        guard let e = sink as? ExporterSink else { return ([], []) }
-        return (await e.exporter.recentBodies, await e.exporter.queuedBodies())
+        guard let e = (sink as? ExporterSink)?.exporter else { return (sentBefore, []) }
+        let sent = await e.recentBodies
+        return ((sentBefore + sent).suffix(OTLPExporter.recentLimit), await e.queuedBodies())
     }
 
     private func decide() {
@@ -87,6 +96,8 @@ public final class TelemetryController {
             Diag.log(.telemetry, .notice, "telemetry on")
         } else {
             sink = NoopSink()
+            // Off since a launch before (or that launch ended too early to delete it).
+            if !underTest { OTLPExporter.deleteQueues(in: folder) }
             Diag.log(.telemetry, .notice, "telemetry off",
                      fields: ["reasons": .int(offReasons.count), "first": .token(offReasons.first ?? .noConsent)])
         }
@@ -96,7 +107,7 @@ public final class TelemetryController {
         let old = sink as? ExporterSink
         decide()
         // Consent taken back: the queue goes now, from memory and disk.
-        if let old, !(sink is ExporterSink) { await old.close() }
+        if let old, !(sink is ExporterSink) { await close(old) }
         onSinkChange?(sink)
     }
 
