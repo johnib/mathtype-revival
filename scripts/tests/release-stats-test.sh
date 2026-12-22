@@ -39,6 +39,16 @@ check ".sha256 kind" "checksums" "$(attr 4 mtr.release.asset_kind)"
 check "other kind" "other" "$(attr 5 mtr.release.asset_kind)"
 check "older release tag" "v0.1.0" "$(attr 3 mtr.release.tag)"
 
+# The names and the kinds are the ones of the semantic layer.
+LAYER="$ROOT/docs/telemetry/semantic-layer/release-stats.json"
+check "the layer has the event" "$(attr 0 event.name)" "$(jq -r '.events[].name' "$LAYER")"
+check "the layer has the attributes" \
+    "$(jq -c "[${RECORDS}[].attributes[].key | select(. != \"event.name\")] | unique" <<< "$OUT")" \
+    "$(jq -c '[.attributes[].name] | unique' "$LAYER")"
+check "the layer has the asset kinds" \
+    "$(jq -c "[${RECORDS}[].attributes[] | select(.key == \"mtr.release.asset_kind\") | .value.stringValue] | unique" <<< "$OUT")" \
+    "$(jq -c '[.attributes[] | select(.name == "mtr.release.asset_kind") | .values[]] | unique' "$LAYER")"
+
 # --send stops without the key or the dataset, before any network call.
 if env -u HONEYCOMB_INGEST_KEY MTR_TELEMETRY_DATASET=x "$STATS" --input "$WORK/releases.json" --send 2>/dev/null; then
     check "--send without a key stops" "exit 1" "exit 0"

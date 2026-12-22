@@ -87,6 +87,9 @@ The commands and exit codes: [docs/mtr.md](docs/mtr.md) (also `man mtr` after th
 Open an issue with the bug or feature form. For a bug, give the macOS version, the Pages version
 and the app version, and the steps. Do not paste the text of private documents.
 
+Issues are the only public channel: this project does not use GitHub Discussions. For a question,
+use the feature form.
+
 Security problems: do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Send a change

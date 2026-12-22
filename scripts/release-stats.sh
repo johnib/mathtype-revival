@@ -8,11 +8,12 @@
 #   --send   POST the records to $OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs (default
 #            https://api.honeycomb.io) with the header x-honeycomb-team from
 #            HONEYCOMB_INGEST_KEY. Needs MTR_TELEMETRY_DATASET (the service.name, so the
-#            Honeycomb dataset; it waits for the product name, #274, and the environment, #307).
+#            Honeycomb dataset: mathtype-revival, #307).
 # Without --send it prints the OTLP JSON and sends nothing.
 #
 # Attributes: event.name, mtr.release.tag, mtr.release.asset_name, mtr.release.asset_kind
-# (app_zip, dsym, checksums, other) and mtr.release.download_count.
+# (app_zip, dsym, checksums, other) and mtr.release.download_count
+# (docs/telemetry/semantic-layer/release-stats.json).
 set -euo pipefail
 
 INPUT=""
@@ -21,7 +22,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --input) INPUT=${2:?--input needs a file}; shift 2 ;;
         --send) SEND=1; shift ;;
-        *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
+        *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
     esac
 done
 stop() { echo "release-stats.sh: $1" >&2; exit 1; }
