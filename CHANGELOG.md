@@ -18,14 +18,15 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 - The equation goes into Pages faster: the app waits for what Pages shows, with no fixed pause after
   each key.
-- A close on a clicked equation is faster, most of all with Fast Insert on: the app does not wait for the
-  menus of Pages after it deletes the old equation.
+- A close on a clicked equation is faster, most of all with Fast Insert on: after it deletes the old equation, the
+  app waits only a moment for the menus of Pages.
 
 ### Fixed
 
 - An equation in an empty line keeps the paragraph style, font, size and color of the line, also for the text after
   it. Pages changed the line to "Default", Helvetica 12. The same for an equation that you edit alone in its line.
 - An insert in a list item sets the equation on the baseline. It stopped with MTR-401.
+- An edit of an equation that is alone in the document takes less than a second. It took more than 3 seconds.
 - A change in Functions Recognized does not change the look of old equations: each equation keeps the names that it
   was made with.
 - With a Hebrew, Arabic, Russian or Greek keyboard layout on, an equation goes into Pages as fast as with a Latin one

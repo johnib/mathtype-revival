@@ -16,6 +16,10 @@ final class LastPaste {
     private var mark: String?
     /// The caret is between the equation and its U+200B: Shift+Left selects the equation alone.
     private var alone = false
+    /// The character after the caret where the mark goes in.
+    var follows = ""
+    /// Right after the mark, then Shift+Left three times: that character is selected with it.
+    private var looksAhead = false
 
     func keySent(_ key: KeySender.Key, _ pasteboard: NSPasteboard) {
         switch key {
@@ -26,15 +30,16 @@ final class LastPaste {
                 equations += 1
             } else {
                 mark = pasteboard.string(forType: .string)
+                looksAhead = false
             }
-        case .left: alone = true
-        case .right: alone = false
+        case .left: (alone, looksAhead) = (true, false)
+        case .right: (alone, looksAhead) = (false, mark != nil)
         default: break
         }
     }
 
     /// The rich text of the selection that the app makes after a paste.
-    var selected: String { mark ?? (alone ? "\u{FFFC}" : "\u{FFFC}\u{200B}") }
+    var selected: String { mark.map { $0 + (looksAhead ? follows : "") } ?? (alone ? "\u{FFFC}" : "\u{FFFC}\u{200B}") }
 
     func forget() { (mark, equations) = (nil, 0) }
 

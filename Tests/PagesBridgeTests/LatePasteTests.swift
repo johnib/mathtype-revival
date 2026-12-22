@@ -907,7 +907,7 @@ func aClickedEquationNeedsNoCopyWithFastInsert(offForReads: Int) async throws {
     let before = f.pages.sent.count
     try await f.host.commit(pdf("y"))
     #expect(f.pages.sent[before...].first == .backspace)
-    #expect(f.pages.copies == 3) // the look at the old U+200B, the mark, and the new equation after the paste
+    #expect(f.pages.copies == 2) // the look at the old U+200B, and the new equation after the paste
     #expect(f.pages.items == f.document("ab", "y", "cd"))
 }
 
@@ -2014,8 +2014,8 @@ func afterTheDeleteOfAFloatingEquationNothingIsPasted(keys: Int, fastInsert: Boo
     #expect(f.pages.pictures == ["x"])
 }
 
-/// Pages throws the Backspace away: the old equation is still the selection. The answer to the Cmd+C
-/// shows it. Nothing is pasted, and the next close replaces the equation.
+/// Pages throws the Backspace away: the old equation is still the selection. The menus show it, or the answer
+/// to the Cmd+C. Nothing is pasted, and the next close replaces the equation.
 @MainActor
 @Test(arguments: [false, true])
 func aLostBackspaceStopsTheCommit(remove: Bool) async throws {
@@ -2031,7 +2031,7 @@ func aLostBackspaceStopsTheCommit(remove: Bool) async throws {
     func close() async throws { if remove { try await f.host.removeEquation() } else { try await f.host.commit(pdf("y")) } }
     await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .keysNotHandled)) { try await close() }
     #expect(f.pages.items == before)
-    #expect(f.pages.sent[first...] == [.backspace, .shiftRight, .copy])
+    #expect(f.pages.sent[first...] == (remove ? [.backspace, .shiftRight, .copy] : [.backspace]))
     try await close()
     #expect(f.pages.items == f.document("ab", remove ? nil : "y", "cd"))
 }
@@ -2074,8 +2074,8 @@ func anOldCaretInTheMenusDeletesNoLetter(reads: Int) async throws {
     #expect(f.pages.text == "ab")
 }
 
-/// No clear answer to the Cmd+C after the delete, and the menus show selected text: the caret goes back
-/// before it, and the equation goes in. At worst the old U+200B stays, which nobody sees.
+/// No clear answer to the Cmd+C after the delete: the commit stops and says so, and the text stays. The next
+/// close puts the equation in.
 @MainActor
 @Test(arguments: [false, true])
 func noClearAnswerAfterTheDeleteKeepsTheText(lost: Bool) async throws {
@@ -2084,9 +2084,15 @@ func noClearAnswerAfterTheDeleteKeepsTheText(lost: Bool) async throws {
     f.host.selectionUnchanged = true
     f.host.lateCopyTimeout = 30
     let first = f.pages.sent.count
-    if lost { f.pages.thrownAway = first + 2..<first + 3 } else { f.anotherProgramWrites(PagesCopy.attempts) }
+    if lost { f.pages.thrownAway = first + 6..<first + 7 } else { f.anotherProgramWrites(PagesCopy.attempts) }
+    await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: lost ? .noCopyAnswer : .clipboardChanged)) {
+        try await f.host.commit(pdf("y"))
+    }
+    #expect(f.pages.text == "abcd")
+    f.pages.onHandled = nil
     try await f.host.commit(pdf("y"))
-    #expect(f.pages.items == f.document("ab", "y", "") + [.zeroWidthSpace, .text("c"), .text("d")])
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures == ["y"])
 }
 }
 
@@ -3118,6 +3124,21 @@ func theParagraphKeepsItsStyle(_ line: (before: String, after: String), _ target
     }
 }
 
+/// #555: an equation alone in the document, with no U+200B. After the delete there was nothing to copy, and
+/// the commit waited 3 s for an answer that cannot come. With the mark there is always something.
+@MainActor
+@Test func anEditOfAnEquationAloneWaitsForNoAnswer() async throws {
+    let f = try await Fixture.editing(.object, before: "", after: "")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnchanged = true
+    f.host.keysTimeout = 60
+    f.host.objectCopyTimeout = 60
+    let clock = LateClock(late: .zero) // no real time
+    try await FreeTime.$clock.withValue(clock) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == f.document("", "y", ""))
+    #expect(clock.passed < .milliseconds(300), "\(clock.passed)")
+}
+
 /// The text before the caret has a shift (#149): Use Default goes on the mark, so the equation and its U+200B
 /// get none. One look at the mark tells it; with no shift there is no such step.
 @MainActor
@@ -3186,8 +3207,8 @@ private func theNextCloseLeavesNoMark(_ s: Situation, keysAreLost: Bool) async t
         f.pagesIsBack()
         await f.pagesAsked(1)
         try await f.host.commit(pdf("z"))
-        if s.target == .object || (s.target == .selection && !s.zeroWidthSpace) {
-            // The look at what follows a picture can move the caret away from it: that stays then.
+        if s.target == .selection, !s.zeroWidthSpace {
+            // The look at what follows a picture with no U+200B can move the caret away from it: it stays then.
             #expect(f.pages.text == "abcd" && f.pages.pictures.contains("z"), "key \(n)")
             #expect(!f.pages.items.contains(.nonJoiner), "key \(n)")
         } else {

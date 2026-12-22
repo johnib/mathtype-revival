@@ -253,6 +253,11 @@ final class FakeHold: KeyboardHolding {
 /// selection, for its shift), then Right twice (after the U+200B).
 private let commitKeys: [KeySender.Key] = [.paste, .shiftLeft, .shiftLeft, .copy] + overTheMark
 private let overTheMark: [KeySender.Key] = [.paste, .left, .shiftLeft, .copy, .right, .right]
+/// After a clicked picture is deleted: the mark, then Right, Shift+Left three times and Cmd+C on the mark and
+/// what follows it (#141).
+private let markWithWhatFollows: [KeySender.Key] = [.paste, .right, .shiftLeft, .shiftLeft, .shiftLeft, .copy]
+/// The user's character follows: the mark is selected alone.
+private let theMarkAlone: [KeySender.Key] = [.right, .left, .shiftLeft, .shiftLeft, .copy]
 /// Over an old picture with its U+200B: the paste, Shift+Left twice (both, for Use Default, #231), Cmd+C (they
 /// are the selection), Right, Left, Shift+Left (the picture, for its shift), then Right twice.
 private let overTheOldOne: [KeySender.Key] = [.paste, .shiftLeft, .shiftLeft, .copy, .right, .left, .shiftLeft, .right, .right]
@@ -494,9 +499,10 @@ func editAgainRefusesObjectsThatAreNotOneEquationInTheText(_ equations: [String]
 @Test func closeOnTheClickedPictureDeletesItFirst() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("p", "n", old: try pdf("a").data)
+    f.copies("p", old: try pdf("a").data)
+    f.last.follows = "n"
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + theMarkAlone + overTheMark)
 }
 
 /// #97: the user selected some text in Pages while the editor was open. Backspace would
@@ -834,7 +840,7 @@ private struct FailingShifter: BaselineShifting {
     f.host.copyTimeout = 0.2
     f.host.objectCopyTimeout = 30 // the 0.6 s answer passes the short wait only (#298)
     let original = try pdf("a").data
-    f.copies("p", "n", old: original)
+    f.copies("p", old: original)
     let copy = f.onCopy
     f.onCopy = {
         guard f.keys.sent == [.copy] else { copy?(); return }
@@ -844,7 +850,7 @@ private struct FailingShifter: BaselineShifting {
         }
     }
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + overTheMark)
 }
 
 /// #132: the picture is selected but Pages never answers Cmd+C. Nothing is pasted (a paste
@@ -872,7 +878,6 @@ private struct FailingShifter: BaselineShifting {
         if f.keys.sent.contains(.paste) {
             return f.last.copy(to: f.pasteboard)
         }
-        if f.keys.sent.contains(.backspace) { return pagesCopy(rich: "n", plain: "n", pdf: nil, to: f.pasteboard) }
         pagesObjectCopy(original, to: f.pasteboard)
         guard writes > 0 else { return }
         writes -= 1
@@ -885,7 +890,7 @@ private struct FailingShifter: BaselineShifting {
     f.keys.sent = []
     writes = 1
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .copy, .backspace] + markWithWhatFollows + overTheMark)
 }
 
 /// #123: Cmd+E with a plain caret right after our equation. Like MathType, that is a new
@@ -968,9 +973,10 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
 @Test func reEditKeepsOneZeroWidthSpace() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("p", "\u{200B}", old: try pdf("a").data) // the clicked picture, the character after it
+    f.copies("p", old: try pdf("a").data) // the clicked picture
+    f.last.follows = "\u{200B}"
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace, .shiftRight, .copy, .right, .backspace] + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + overTheMark) // the paste goes over it too
 }
 
 /// #141: the character after the old picture is the user's (an older picture without a
@@ -979,9 +985,10 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
 @Test func reEditKeepsTheUsersCharacterAfterThePicture() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("p", "x", old: try pdf("a").data)
+    f.copies("p", old: try pdf("a").data)
+    f.last.follows = "x"
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace, .shiftRight, .copy, .left] + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + theMarkAlone + overTheMark)
 }
 
 /// #141: edit again of a picture selected as text (one character) also drops its U+200B; an
@@ -1475,10 +1482,10 @@ private func objectFocus(_ f: Fake) -> any TextCaretReading {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
     f.host.selectionUnchanged = true
-    f.copies("n", old: try pdf("a").data)
+    f.copies(old: try pdf("a").data)
     f.host.textCaret = objectFocus(f)
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == [.backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.backspace] + markWithWhatFollows + overTheMark)
 }
 
 /// The same, but the menus do not show an object: text can be selected. Cmd+C decides.
@@ -1487,9 +1494,9 @@ private func objectFocus(_ f: Fake) -> any TextCaretReading {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
     f.host.selectionUnchanged = true
-    f.copies("p", "n", old: try pdf("a").data)
+    f.copies("p", old: try pdf("a").data)
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + overTheMark)
 }
 
 /// Pages is busy while a Cmd+C of ours waits for its answer: Edit > Copy gives no answer.

@@ -81,6 +81,8 @@ tells an empty paragraph. So each paste at a caret goes over a mark, `PagesHost.
 U+200C, pasted as plain text. Nobody sees them, and no text of the user has the two in this order.
 
 - Cmd+C must show the mark and nothing else. Only then the equation goes over it.
+- After the delete of a clicked equation, the same Cmd+C shows if its U+200B follows. There is always
+  something to copy, also in an empty document (#555).
 - When a step fails while the mark is in, the app takes it out. After a click of the user or a switch
   to another app no key may go out: then the next commit looks for the mark and takes it out.
 - A paste over a selection has no mark: the selection is in the paragraph.
@@ -91,11 +93,11 @@ U+200C, pasted as plain text. Nobody sees them, and no text of the user has the 
 replaces or pastes, and each Baseline Shift step, needs a proof from the same commit:
 
 - What is selected: a Cmd+C that Pages answered. The answer also shows that Pages has handled all
-  keys before it. After the delete of a clicked picture the commit does not wait for the menus, which
-  can show the old picture for about a second more. It sends Shift+Right and Cmd+C at once. Text in the
-  answer shows that the picture is gone. When the answer is the picture, or when the menus show no
-  caret (it was a floating picture), the commit stops. After a paste over a selection the menus are 1.1 s
-  behind, or 0.2 s when Control+F18 follows, a key that does nothing.
+  keys before it. After the delete of a clicked picture the menus can show the old picture for about a
+  second more, or for 0.3 s when Control+F18 follows, a key that does nothing. The commit goes on when they
+  show a caret. When they show no caret (it was a floating picture), it stops. The same key follows a paste
+  over a selection. An empty close sends Shift+Right and Cmd+C at once: text in the answer shows that the
+  picture is gone.
 - What kind of selection there is: two items in Pages' menus, read through Accessibility, with Pages
   in front before and after the look. In the background all menu items are off, so there the
   answer says nothing.
