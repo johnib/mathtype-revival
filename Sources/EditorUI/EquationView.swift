@@ -269,11 +269,44 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         needsDisplay = true; return true
     }
 
+    // MARK: Mouse (#500)
+
+    /// Where the selection of a drag starts: nil when the press was not one that a drag extends.
+    private var dragStart: Cursor?
+
+    /// A click puts the insertion point there, with Shift it extends the selection to there. A double-click selects
+    /// the slot (M5 "Selecting Entire Slots").
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        let position = position(at: convert(event.locationInWindow, from: nil))
+        dragStart = nil
         var s = state
-        s.setCursor(position(at: convert(event.locationInWindow, from: nil)))
+        if event.clickCount > 1 {
+            s.setCursor(position)
+            s.apply(.selectSlot) // false: an empty slot
+        } else {
+            dragStart = event.modifierFlags.contains(.shift) ? state.selectionStart : position
+            s.select(from: dragStart!, to: position)
+        }
         state = s
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard let dragStart else { return }
+        var s = state
+        s.select(from: dragStart, to: dragPosition(convert(event.locationInWindow, from: nil), from: dragStart))
+        if s.cursor != state.cursor || s.anchor != state.anchor { state = s }
+    }
+
+    public override func mouseUp(with event: NSEvent) { dragStart = nil }
+
+    /// A drag along a small slot is not exact: above or below it, but not past its ends and not in another slot, it
+    /// stays in the slot where it began. Else a drag in a superscript selects the superscript itself.
+    private func dragPosition(_ point: CGPoint, from start: Cursor) -> Cursor {
+        let hit = position(at: point), x = Double(layoutPoint(point).x)
+        guard start.path != hit.path, start.path.hasPrefix(hit.path), let f = row.frame(for: start.path),
+              (Double(f.rect.minX)...Double(f.rect.maxX)).contains(x) else { return hit }
+        return Cursor(path: start.path, index: RowLayout.nearest(f.caretX, x))
     }
 
     /// MathType shortcuts and key sequences (Cmd+T…, Cmd+G…).
@@ -475,6 +508,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .emSpace: return perform(.insertChar(Char(MathSpace.em, style: .text)))
         case .nextSlot: return perform(EditCommand.nextSlot)
         case .previousSlot: return perform(EditCommand.previousSlot)
+        case .selectSlot: return perform(EditCommand.selectSlot)
+        case .skipLeft: return perform(EditCommand.skipLeft)
+        case .skipRight: return perform(EditCommand.skipRight)
         case .embellish(let e): return perform(EditCommand.embellish(e))
         case .removeEmbellishments: return perform(EditCommand.removeEmbellishments)
         case .matrixEdit(let e): return perform(EditCommand.matrix(e))
@@ -576,13 +612,13 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         s.fenceDefaults = fenceDefaults
         let ok: Bool
         switch command {
-        case .moveUp, .moveDown:
+        case .moveUp, .moveDown, .selectUp, .selectDown:
             // Keep the caret x: the nearest gap in the target slot.
             let x = currentFrame.caretX[state.cursor.index]
             let row = self.row
-            ok = s.moveVertically(up: command == .moveUp) { path in
-                row.frame(for: path).map { RowLayout.nearest($0.caretX, x) } ?? 0
-            }
+            let index = { (path: SlotPath) in row.frame(for: path).map { RowLayout.nearest($0.caretX, x) } ?? 0 }
+            ok = command == .moveUp || command == .moveDown ? s.moveVertically(up: command == .moveUp, index: index)
+                : s.selectVertically(up: command == .selectUp, index: index)
         default:
             ok = s.apply(command)
         }
@@ -616,9 +652,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     // MARK: Edit menu
 
+    /// The selection, else the whole equation (#500).
     @objc public func copy(_ sender: Any?) {
         guard completeTeXEntry() else { return }
-        let equation = withDefinitions(state.equation)
+        let equation = withDefinitions(state.selectedEquation ?? state.equation)
         guard !equation.root.items.isEmpty,
               let pdf = try? PDFWriter.make(equation, layout: layoutEngine) else {
             NSSound.beep()
@@ -681,6 +718,21 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             #selector(moveDown(_:)): .moveDown,
             #selector(moveLeftAndModifySelection(_:)): .selectLeft,
             #selector(moveRightAndModifySelection(_:)): .selectRight,
+            #selector(moveUpAndModifySelection(_:)): .selectUp,
+            #selector(moveDownAndModifySelection(_:)): .selectDown,
+            #selector(moveWordLeft(_:)): .moveWordLeft,
+            #selector(moveWordRight(_:)): .moveWordRight,
+            #selector(moveWordLeftAndModifySelection(_:)): .selectWordLeft,
+            #selector(moveWordRightAndModifySelection(_:)): .selectWordRight,
+            #selector(moveToBeginningOfLineAndModifySelection(_:)): .selectHome,
+            #selector(moveToLeftEndOfLineAndModifySelection(_:)): .selectHome,
+            #selector(moveToBeginningOfDocumentAndModifySelection(_:)): .selectHome, // Shift+Home
+            #selector(moveToEndOfLineAndModifySelection(_:)): .selectEnd,
+            #selector(moveToRightEndOfLineAndModifySelection(_:)): .selectEnd,
+            #selector(moveToEndOfDocumentAndModifySelection(_:)): .selectEnd, // Shift+End
+            #selector(deleteWordBackward(_:)): .deleteWordBackward,
+            #selector(deleteWordForward(_:)): .deleteWordForward,
+            #selector(deleteToBeginningOfLine(_:)): .deleteToSlotStart,
             #selector(insertTab(_:)): .nextSlot,
             #selector(insertBacktab(_:)): .previousSlot,
             #selector(insertNewline(_:)): .newLine,

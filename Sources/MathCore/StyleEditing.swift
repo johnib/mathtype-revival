@@ -399,7 +399,8 @@ extension EditCommand {
     var movesInsertionPoint: Bool {
         switch self {
         case .moveLeft, .moveRight, .moveHome, .moveEnd, .moveUp, .moveDown,
-             .nextSlot, .previousSlot, .selectLeft, .selectRight: true
+             .nextSlot, .previousSlot, .selectLeft, .selectRight, .selectUp, .selectDown, .selectHome, .selectEnd,
+             .selectSlot, .skipLeft, .skipRight, .moveWordLeft, .moveWordRight, .selectWordLeft, .selectWordRight: true
         default: false
         }
     }
