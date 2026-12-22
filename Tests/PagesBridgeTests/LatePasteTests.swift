@@ -27,7 +27,11 @@ private final class SlowPages: KeySending, SelectionReading {
     var state = State.working { didSet { handleKeys() } }
     /// The state changes right after this key was sent.
     var stateAfter: (key: KeySender.Key, state: State)?
+    /// Right after `stateAfter`.
+    var onBlocked: (() -> Void)?
     var waiting: [KeySender.Key] = []
+    /// How many Cmd+C with a selection it handled.
+    var copies = 0
     var isRunning = true
     let pasteboard: NSPasteboard
 
@@ -42,7 +46,7 @@ private final class SlowPages: KeySending, SelectionReading {
 
     func send(_ key: KeySender.Key) throws {
         waiting.append(key.asArrow)
-        if let s = stateAfter, s.key == key.asArrow { stateAfter = nil; state = s.state }
+        if let s = stateAfter, s.key == key.asArrow { stateAfter = nil; state = s.state; onBlocked?() }
         handleKeys()
     }
 
@@ -74,7 +78,9 @@ private final class SlowPages: KeySending, SelectionReading {
             caret(selected.lowerBound + new.count)
         case .copy:
             guard !selected.isEmpty else { return }
+            copies += 1
             pasteboard.clearContents()
+            pasteboard.setData(Data(), forType: pagesType)
             for case .picture(let s) in items[selected] {
                 pasteboard.setData(pdfs[s]!, forType: NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12"))
             }
@@ -331,5 +337,191 @@ private func anEmptyCloseWhileThePasteWaitsIsNotDone(_ state: SlowPages.State) a
     try await next.commit(pdf("z"))
     #expect(f.pages.pictures == ["z", "x"])
     #expect(f.clipboard == "OLD")
+}
+}
+
+/// Another program writes to the clipboard when the app reads the selection with Cmd+C. That is
+/// not "the selection is not our picture": the commit then put a second equation in.
+@Suite(.noVisibleWindows) struct ClipboardRaceTests {}
+
+extension Fixture {
+    /// The document has the equation `x` from an Update.
+    fileprivate static func afterAnUpdate() async throws -> Fixture {
+        let f = Fixture()
+        f.host.lateCopyTimeout = 30 // the wait ends when Pages is seen to be idle, not on time
+        try await f.host.commit(pdf("x"))
+        #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+        f.pages.copies = 0
+        return f
+    }
+
+    /// Another program writes `ms` after each of Pages' next `times` copies.
+    fileprivate func anotherProgramWrites(_ times: Int, after ms: Int = 0) {
+        var left = times
+        pages.onHandled = { [pasteboard] key in
+            guard key == .copy, left > 0 else { return }
+            left -= 1
+            if ms == 0 { return write("another program", to: pasteboard) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(ms))
+                write("another program", to: pasteboard)
+            }
+        }
+    }
+}
+
+@MainActor
+private func write(_ s: String, to pasteboard: NSPasteboard) {
+    pasteboard.clearContents()
+    pasteboard.setString(s, forType: .string)
+}
+
+extension ClipboardRaceTests {
+
+/// The write comes before the app sees Pages' copy, or while it waits for all of it, or as it
+/// reads it. The result is the same for each order.
+@MainActor
+@Test(arguments: [0, 20, 40, 60])
+func aWriteAfterPagesAnswerDoesNotMakeASecondEquation(ms: Int) async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.anotherProgramWrites(1, after: ms)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// Pages is busy with the Cmd+C, and another program writes first: Pages' own answer decides.
+@MainActor
+@Test func aWriteBeforePagesAnswerDoesNotMakeASecondEquation() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.stateAfter = (.copy, .blocked)
+    f.pages.onBlocked = { [pages = f.pages, pasteboard = f.pasteboard] in
+        write("another program", to: pasteboard)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            pages.state = .working
+        }
+    }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+    #expect(f.pages.copies == 1)
+}
+
+/// A program that writes after each copy: the app asks three times, then stops with a message.
+/// The document is as it was, and the next close replaces the equation.
+@MainActor
+@Test func aProgramThatAlwaysWritesStopsTheCommit() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.anotherProgramWrites(.max)
+    await #expect(throws: PagesBridgeError.clipboardChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+    #expect(f.pages.selected.isEmpty)
+    #expect(f.pages.copies == PagesCopy.attempts)
+    #expect(f.clipboard == "OLD")
+    f.pages.onHandled = nil
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// The same for a close with an empty equation: nothing is removed on an unclear answer.
+@MainActor
+@Test func aProgramThatAlwaysWritesStopsTheRemoval() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.anotherProgramWrites(.max)
+    await #expect(throws: PagesBridgeError.clipboardChanged) { try await f.host.removeEquation() }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+}
+
+/// A clipboard manager that writes Pages' copy again, with a type of its own: still Pages' answer.
+@MainActor
+@Test func pagesCopyWrittenAgainIsStillPagesAnswer() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [pasteboard = f.pasteboard] key in
+        guard key == .copy else { return }
+        PasteboardSnapshot(pasteboard).restore(to: pasteboard)
+        pasteboard.addTypes([.init("com.example.manager")], owner: nil)
+    }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// The caret did move: Pages' clear answer still puts the equation in at the caret.
+@MainActor
+@Test func aMovedCaretStillGetsANewEquation() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<2
+    f.anotherProgramWrites(1)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .picture("x"), .zeroWidthSpace])
+}
+
+/// The caret moved, and Pages is too busy to answer the Cmd+C: the selection was never looked at.
+/// The next close looks again, it does not delete what the app selected.
+@MainActor
+@Test func aSelectionWithNoAnswerIsNotDeletedByTheNextClose() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<2
+    f.pages.stateAfter = (.copy, .blocked)
+    f.host.lateCopyTimeout = 0.1
+    await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.host.commit(pdf("y")) }
+    f.pages.state = .working
+    f.host.lateCopyTimeout = 30
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.text == "ab")
+    #expect(f.pages.pictures == ["y", "x"])
+}
+
+/// Edit again with only the picture selected: the look at the character after it. On an unclear
+/// answer nothing is deleted, and the next close replaces the picture.
+@MainActor
+@Test func anUnclearLookAfterThePictureDeletesNothing() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    let host = PagesHost(app: .current, editing: Equation(root: Slot(text: "x")), target: .selection)
+    f.setUp(host)
+    host.lateCopyTimeout = 30
+    f.pages.selected = 2..<3
+    f.anotherProgramWrites(.max)
+    await #expect(throws: PagesBridgeError.clipboardChanged) { try await host.commit(pdf("y")) }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace])
+    f.pages.onHandled = nil
+    try await host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace])
+}
+
+/// Cmd+E on a selected equation, with one write by another program: the equation opens.
+@MainActor
+@Test func editAgainFindsTheEquationAfterAWrite() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<4
+    f.anotherProgramWrites(1)
+    let host = try await PagesHost.editSelection(in: .current, keys: f.pages, pasteboard: f.pasteboard,
+                                                 selection: f.pages, isTrusted: true, copyTimeout: 30)
+    #expect(host?.original == Equation(root: Slot(text: "x")))
+}
+
+/// With a write after each copy, the editor opens with a new equation that never replaces what is
+/// selected.
+@MainActor
+@Test func editAgainWithNoClearAnswerReplacesNothing() async throws {
+    let f = try await Fixture.afterAnUpdate()
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.selected = 2..<4
+    f.anotherProgramWrites(.max)
+    let host = try #require(try await PagesHost.editSelection(in: .current, keys: f.pages, pasteboard: f.pasteboard,
+                                                              selection: f.pages, isTrusted: true, copyTimeout: 30))
+    #expect(host.original == nil)
+    #expect(host.selectionUnknown)
+    f.pages.onHandled = nil
+    f.setUp(host)
+    try await host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace, .picture("y"), .zeroWidthSpace])
 }
 }

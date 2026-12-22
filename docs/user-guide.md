@@ -75,6 +75,10 @@ typing. An empty equation puts nothing in. Your clipboard is kept.
 If Pages does not answer (MTR-401), it can still paste later. The equation then stays on the
 clipboard until Pages has handled the paste, or until you copy something or quit Pages.
 
+To replace or remove an equation, the app copies the selection in Pages and looks at it. If a
+clipboard manager changes the clipboard each time, the app stops with MTR-307 and changes nothing
+in the document. Turn that program off for Pages, then close the editor again.
+
 To delete an equation from the editor, empty it (Cmd+A, Delete) and close: the equation that
 File > Update put in, or the one you opened to edit, is taken out of Pages.
 

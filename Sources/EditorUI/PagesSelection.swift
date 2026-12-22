@@ -25,6 +25,15 @@ public enum PagesSelection {
         types.filter { t in typePrefixes.contains { t.rawValue.hasPrefix($0) } }
     }
 
+    /// Pages wrote what is on `pasteboard`: each copy in Pages, text or picture, has its own types
+    /// (`com.apple.iWork.TSPNativeData`, `com.apple.iWork.pasteboardState...`).
+    @MainActor
+    public static func isFromPages(_ pasteboard: NSPasteboard) -> Bool {
+        (pasteboard.types ?? []).contains {
+            $0.rawValue.hasPrefix("com.apple.iWork.") || $0.rawValue.hasPrefix(objectTypePrefix)
+        }
+    }
+
     /// The first PDF on `pasteboard` that carries an MTRV1 payload.
     @MainActor
     public static func equationPDF(on pasteboard: NSPasteboard) -> Found? {

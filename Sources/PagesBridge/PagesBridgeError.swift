@@ -34,6 +34,9 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     case pagesShowedDialogDuringInsert
     case selectionChanged
     case noCopyAnswer
+    /// Other programs wrote to the clipboard each time Pages answered our Cmd+C: the selection in
+    /// Pages is not known. Nothing was changed.
+    case clipboardChanged
     /// The picture is in the document, but a later step failed (the baseline). `cause` is
     /// the error that stopped it, when it is one of ours.
     case insertedButNotFinished(stage: FinishStage, cause: PagesBridgeError?)
@@ -76,6 +79,8 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
             "Pages equations do not support " + c.map { "\\" + $0 }.joined(separator: ", ")
                 + ". Close the editor to put the equation in as a picture instead"
         case .noCopyAnswer: "Pages did not answer in time; nothing was changed. Close again to try again"
+        case .clipboardChanged:
+            "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document. Close again to try again"
         case .selectionChanged:
             "the equation is no longer selected in Pages; nothing was deleted. Close again to put it in at the caret"
         }
@@ -139,6 +144,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .pagesShowedDialogDuringInsert: .pagesShowedDialogDuringInsert
         case .selectionChanged: .selectionChanged
         case .noCopyAnswer: .noCopyAnswer
+        case .clipboardChanged: .clipboardChanged
         case .insertedButNotFinished: .insertedButNotFinished
         case .unsupportedInPagesEquation: .unsupportedInPagesEquation
         }
@@ -151,7 +157,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
              .noPagesWindow, .pagesShowsDialog, .noTextCaret, .selectionNotOnlyEquation, .unsupportedInPagesEquation:
             .refused
         case .pasteboardWrite, .eventCreation, .axElementNotFound, .axTimeout, .axCall, .valueMismatch,
-             .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer:
+             .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer, .clipboardChanged:
             .nothingInserted
         case .pagesLostFront(let pasted): pasted ? .resultUnknown : .nothingInserted
         case .insertNotConfirmed, .pagesShowedDialogDuringInsert: .resultUnknown

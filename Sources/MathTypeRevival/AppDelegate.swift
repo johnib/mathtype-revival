@@ -302,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 if let found {
                     host = found
                     Diag.log(.open, .notice, found.original == nil
-                         ? "the selection could not be read (Pages busy): new equation, inserted after any selection"
+                         ? "the selection could not be read: new equation, inserted after any selection"
                          : "edit again: equation found in the selection")
                 } else {
                     Diag.log(.open, .notice, "no equation selected: new equation")

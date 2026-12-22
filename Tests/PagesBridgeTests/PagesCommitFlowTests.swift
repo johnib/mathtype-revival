@@ -63,12 +63,16 @@ private func pagesObjectCopy(_ pdf: Data, to pb: NSPasteboard) {
 
 private let tspType = NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12")
 
+/// On each copy in Pages, also of text only.
+let pagesType = NSPasteboard.PasteboardType("com.apple.iWork.TSPNativeData")
+
 /// What Pages writes for Cmd+C on a text selection: our original PDF (if a picture of ours
 /// is in it) as TSPData, the rich text (U+FFFC for each picture) as flat RTFD, and plain
 /// text where a picture is a space.
 @MainActor
 private func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard) {
     let item = NSPasteboardItem()
+    item.setData(Data(), forType: pagesType)
     if let pdf { item.setData(pdf, forType: tspType) }
     // Each U+FFFC as a real attachment, as in Pages' rich text (a bare U+FFFC does not
     // survive the RTFD round trip).
@@ -775,6 +779,30 @@ private struct FailingShifter: BaselineShifting {
     await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.host.commit(pdf("b")) }
     #expect(f.keys.sent == [.copy])
     #expect(f.host.target == .object)
+}
+
+/// Another program writes to the clipboard after Pages copied the clicked picture. One time: the
+/// picture is replaced. Each time: nothing is deleted or pasted, and the next close tries again.
+@MainActor
+@Test func aWriteByAnotherProgramOnTheClickedPicture() async throws {
+    let f = Fake(target: .object)
+    defer { f.pasteboard.releaseGlobally() }
+    let original = try pdf("a").data
+    var writes = Int.max
+    f.onCopy = {
+        pagesObjectCopy(original, to: f.pasteboard)
+        guard writes > 0 else { return }
+        writes -= 1
+        f.pasteboard.clearContents()
+        f.pasteboard.setString("another program", forType: .string)
+    }
+    await #expect(throws: PagesBridgeError.clipboardChanged) { try await f.host.commit(pdf("b")) }
+    #expect(f.keys.sent == [.copy, .copy, .copy])
+    #expect(f.host.target == .object)
+    f.keys.sent = []
+    writes = 1
+    try await f.host.commit(pdf("b"))
+    #expect(f.keys.sent == [.copy, .copy, .backspace] + lookAfter + commitKeys)
 }
 
 /// #123: Cmd+E with a plain caret right after our equation. Like MathType, that is a new

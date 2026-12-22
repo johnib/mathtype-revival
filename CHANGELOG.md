@@ -74,6 +74,9 @@ sends the kept reports.
   Before, the editor could take them back at the end of the Update.
 - When you leave Pages at the start of an insert, the app does not say that Pages has no insertion
   point (MTR-206), and its message waits until you come back to Pages.
+- When another program, such as a clipboard manager, writes to the clipboard during an insert, the
+  app asks Pages again and does not add a second equation. If that program writes each time, the
+  app stops with a message (MTR-307) and changes nothing.
 - When Pages is blocked during an insert, it never pastes your old clipboard text when it answers
   again. Your clipboard comes back after Pages has handled the paste. The same for Insert as
   Pages Equation: its LaTeX goes into Pages' equation dialog, never your old text.

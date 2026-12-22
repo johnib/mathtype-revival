@@ -103,7 +103,8 @@ public final class PagesHost: EquationHost {
     /// time): the clicked picture is still the selection, so the Cmd+C check before Backspace
     /// is skipped (it takes about 1.1 s for a picture, #170).
     public var selectionUnchanged = false
-    /// The open could not read Pages' selection (Pages busy, #169): something may be selected,
+    /// The open could not read Pages' selection (Pages busy, #169, or another program wrote to
+    /// the clipboard each time it asked): something may be selected,
     /// maybe one of our pictures. The commit must not paste over it (#178).
     public var selectionUnknown = false
     /// The key that leaves an unknown selection without replacing it: Right (after it) for the
@@ -605,10 +606,23 @@ public final class PagesHost: EquationHost {
     private func checkAhead(pictureBefore: Bool, start: ContinuousClock.Instant) async throws -> Bool {
         if try await waitForSelection(true) == false { return false }
         // The first Cmd+C after Pages comes to the front can take over a second (#132).
-        var copied = try await copy(timeout: objectCopyTimeout)
-        // No answer yet: wait for it, so it decides here and cannot land on our paste (#175).
-        if !copied { copied = try await settleCopies() }
-        let text = copied ? Array(Self.copiedText(pasteboard).unicodeScalars) : []
+        let answer = try await copy(timeout: objectCopyTimeout) { Array(Self.copiedText($0).unicodeScalars) }
+        var copied = false
+        var text: [Unicode.Scalar] = []
+        switch answer {
+        case .read(let t): (copied, text) = (true, t)
+        case .none: break
+        case .unclear:
+            // The old picture is gone already: the new one goes in here all the same. At worst its
+            // old U+200B stays, which nobody sees.
+            guard pictureBefore else { break }
+            // Nothing is deleted yet: stop. What is selected is most likely the picture's U+200B;
+            // Right puts the caret after it, and the next commit looks from there for the picture.
+            try sendToPages(.right)
+            target = .lastInsert
+            lastInsertSelect = Self.selectFromAfter
+            throw PagesBridgeError.clipboardChanged
+        }
         let zw = EquationClipboard.zeroWidthSpace.unicodeScalars.first!
         let isZW = text == [zw] || (text.count == 2 && text[1] == zw && text[0] != zw)
         Diag.log(.commit, .info, "U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), \(text.count) characters, U+200B: \(isZW ? "yes" : "no")")
@@ -751,20 +765,22 @@ public final class PagesHost: EquationHost {
                 return false
             }
             // Pages can take over a second to answer right after it comes to the front (#132).
-            var copied = try await copy(timeout: objectCopyTimeout)
-            if !copied { copied = try await settleCopies() } // a late answer decides too (#175)
-            guard copied else {
-                Diag.log(.commit, .error, "Pages did not answer Cmd+C: nothing changed")
+            let found: (equation: Equation?, hasMore: Bool)
+            do {
+                found = try await copy(timeout: objectCopyTimeout) {
+                    (PagesSelection.equationPDF(on: $0)?.contents.equation, Self.hasMoreThanThePicture($0))
+                }.value()
+            } catch let error as PagesBridgeError where !error.isLostFront {
+                Diag.log(.commit, .error, "no clear answer to Cmd+C: nothing changed")
                 try sendToPages(.right)
                 target = .lastInsert
                 // Right leaves the caret at the selection's end: after the U+200B, or right
                 // after the picture (#218).
                 if select.suffix(2) != Self.selectFromAfter[...] { lastInsertSelect = [.shiftLeft] }
-                throw PagesBridgeError.noCopyAnswer
+                throw error
             }
-            guard let last = lastInsertPDF.flatMap(PDFReader.read)?.equation,
-                  PagesSelection.equationPDF(on: pasteboard)?.contents.equation == last,
-                  !Self.hasMoreThanThePicture(pasteboard) else {
+            guard let last = lastInsertPDF.flatMap(PDFReader.read)?.equation ?? original,
+                  found.equation == last, !found.hasMore else {
                 Diag.log(.commit, .info, "the caret moved since the last commit: insert at the caret")
                 try sendToPages(.right)
                 target = .caret
@@ -786,16 +802,11 @@ public final class PagesHost: EquationHost {
             // over a second to answer right after it comes to the front (#132). Without an
             // answer nothing is pasted: a paste over the selected picture makes a floating copy.
             let copyStart = ContinuousClock.now
-            var copied = try await copy(timeout: objectCopyTimeout)
-            if !copied { copied = try await settleCopies() } // a late answer decides too (#175)
+            let answer = try await copy(timeout: objectCopyTimeout) { PagesSelection.equationPDF(on: $0) }
             Diag.log(.commit, .info, "clicked picture check: Cmd+C answered in \(Self.ms(since: copyStart)) ms")
-            guard copied else {
-                Diag.log(.commit, .error, "Pages did not answer Cmd+C: nothing changed")
-                throw PagesBridgeError.noCopyAnswer
-            }
+            let copied = try answer.value() // no clear answer: nothing changed
             target = .caret
-            guard let found = PagesSelection.equationPDF(on: pasteboard), found.isObjectSelection,
-                  found.contents.equation == original else {
+            guard let found = copied, found.isObjectSelection, found.contents.equation == original else {
                 Diag.log(.commit, .error, "the selection in Pages changed: nothing deleted")
                 throw PagesBridgeError.selectionChanged
             }
@@ -820,16 +831,16 @@ public final class PagesHost: EquationHost {
 
     static func ms(since t: ContinuousClock.Instant) -> Int { Int((ContinuousClock.now - t) / .milliseconds(1)) }
 
-    /// Cmd+C on `pasteboard`. A copy with no answer in `timeout` is remembered: see
-    /// `settleCopies`.
-    func copy(timeout: TimeInterval) async throws -> Bool {
-        let start = pasteboard.changeCount
-        if try await Self.copySelection(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout) {
-            clipboard.pagesCopied()
-            return true
-        }
-        unansweredCopy = start
-        return false
+    /// Cmd+C on `pasteboard`; `read` gets Pages' answer from it. With no answer in `timeout` it
+    /// waits for a late one, so that decides too and cannot land on our paste (#175).
+    func copy<Value>(timeout: TimeInterval,
+                     read: @MainActor (NSPasteboard) -> Value) async throws -> PagesCopy.Answer<Value> {
+        try await PagesCopy(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout,
+                            settle: { [self] start in
+                                unansweredCopy = start
+                                return try await settleCopies()
+                            },
+                            answered: { [clipboard] in clipboard.pagesCopied() }).ask(read)
     }
 
     /// Waits until a Cmd+C with no answer is answered late, or Pages shows it will not answer
@@ -839,46 +850,20 @@ public final class PagesHost: EquationHost {
     @discardableResult
     func settleCopies() async throws -> Bool {
         guard let start = unansweredCopy else { return false }
-        let pid = app.processIdentifier
-        let end = ContinuousClock.now + .seconds(lateCopyTimeout)
-        var quietSince: ContinuousClock.Instant?
-        while ContinuousClock.now < end {
-            if pasteboard.changeCount != start {
-                unansweredCopy = nil
-                try await Task.sleep(for: .milliseconds(50)) // Pages may write the types in steps
-                clipboard.pagesCopied()
-                Diag.log(.commit, .info, "a late Cmd+C answer came in")
-                return true
-            }
-            if selection.hasSelection(pid: pid) != nil || !selection.canRead {
-                // Pages answers again: give a write in progress a moment, then it is none.
-                if let q = quietSince, ContinuousClock.now - q > .milliseconds(200) {
-                    unansweredCopy = nil
-                    return false
-                }
-                quietSince = quietSince ?? .now
-            } else {
-                quietSince = nil
-            }
-            try await Task.sleep(for: .milliseconds(20))
+        let answered: Bool
+        do {
+            answered = try await PagesCopy.settle(on: pasteboard, since: start, pid: app.processIdentifier,
+                                                  selection: selection, limit: lateCopyTimeout)
+        } catch let e as PagesBridgeError {
+            Diag.log(.commit, .error, "Pages did not answer a Cmd+C: nothing pasted")
+            throw e
         }
-        Diag.log(.commit, .error, "Pages did not answer a Cmd+C: nothing pasted")
-        throw PagesBridgeError.noCopyAnswer
-    }
-
-    /// Cmd+C; true when Pages wrote the pasteboard within `timeout`.
-    static func copySelection(keys: any KeySending, pasteboard pb: NSPasteboard,
-                              timeout: TimeInterval) async throws -> Bool {
-        let start = pb.changeCount
-        try keys.send(.copy)
-        let end = ContinuousClock.now + .seconds(timeout)
-        while pb.changeCount == start {
-            guard ContinuousClock.now < end else { return false }
-            try await Task.sleep(for: .milliseconds(20))
+        unansweredCopy = nil
+        if answered {
+            clipboard.pagesCopied()
+            Diag.log(.commit, .info, "a late Cmd+C answer came in")
         }
-        // Pages may write the types in steps; give it a moment.
-        try await Task.sleep(for: .milliseconds(50))
-        return true
+        return answered
     }
 
     func bringPagesToFront() async throws {
@@ -952,35 +937,48 @@ public final class PagesHost: EquationHost {
             selected = selection.hasSelection(pid: app.processIdentifier)
         }
         if selected == false { return nil }
-        // Still no answer (Pages busy): a new equation at once, with no Cmd+C. A Cmd+C on a
-        // caret is never answered, and waiting for it made these opens 1.6-2.7 s (#169).
-        if selected == nil, selection.canRead {
+        func unknownSelection() -> PagesHost {
             let host = PagesHost(app: app)
             host.selection = selection
             host.selectionUnknown = true
             return host
         }
+        // Still no answer (Pages busy): a new equation at once, with no Cmd+C. A Cmd+C on a
+        // caret is never answered, and waiting for it made these opens 1.6-2.7 s (#169).
+        if selected == nil, selection.canRead { return unknownSelection() }
         let clipboard = ClipboardLoan.on(pb)
         clipboard.borrow()
         defer { clipboard.giveBack() }
 
         // Our Cmd+C goes to this Pages only (#191).
         let keys = (keys as? KeySender)?.posting(to: app.processIdentifier) ?? keys
-        func copy() async throws -> Bool {
-            try await copySelection(keys: keys, pasteboard: pb, timeout: copyTimeout)
+        let copy = PagesCopy(keys: keys, pasteboard: pb, timeout: copyTimeout, settle: { start in
+            // Nothing on the pasteboard: no answer. Another program's data: Pages may still answer.
+            guard pb.changeCount != start else { return false }
+            return try await PagesCopy.settle(on: pb, since: start, pid: app.processIdentifier, selection: selection,
+                                              limit: copyTimeout)
+        }, answered: { clipboard.pagesCopied() })
+        var answer: PagesCopy.Answer<(picture: PagesSelection.Found?, hasMore: Bool, characters: Int)>
+        do {
+            answer = try await copy.ask { (PagesSelection.equationPDF(on: $0), hasMoreThanThePicture($0), selectedCharacters($0)) }
+        } catch PagesBridgeError.noCopyAnswer {
+            answer = .unclear
         }
-
-        if try await copy() {
-            clipboard.pagesCopied()
-            guard let found = PagesSelection.equationPDF(on: pb) else { return nil }
-            if !found.isObjectSelection, hasMoreThanThePicture(pb) { throw PagesBridgeError.selectionNotOnlyEquation }
+        switch answer {
+        case .read(let copied):
+            guard let found = copied.picture else { return nil }
+            if !found.isObjectSelection, copied.hasMore { throw PagesBridgeError.selectionNotOnlyEquation }
             return PagesHost(app: app, editing: found.contents.equation,
                              target: found.isObjectSelection ? .object : .selection,
-                             selectedLength: found.isObjectSelection ? 1 : selectedCharacters(pb))
+                             selectedLength: found.isObjectSelection ? 1 : copied.characters)
+        case .none:
+            // No selection, only a caret: a new equation at the caret, even right after one of
+            // ours. Like MathType, only a selected picture is edited again (#123).
+            return nil
+        case .unclear:
+            // Something is selected, not known what: the commit must not replace it (#178).
+            return unknownSelection()
         }
-        // No selection, only a caret: a new equation at the caret, even right after one of
-        // ours. Like MathType, only a selected picture is edited again (#123).
-        return nil
     }
 
     /// The text Pages copied has more than our one picture: other text or a second picture.

@@ -66,6 +66,7 @@ private final class FastInsertFake {
             if key == .paste { picture = pasteboard.data(forType: .pdf) }
             if key == .copy {
                 pasteboard.clearContents()
+                pasteboard.setData(Data(), forType: pagesType)
                 // Shift+Left selects what is before the caret: the typed text, if any.
                 guard typedIntoPages.isEmpty else {
                     pasteboard.setString(typedIntoPages, forType: .string)

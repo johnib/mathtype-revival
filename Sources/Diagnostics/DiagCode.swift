@@ -22,6 +22,7 @@ public enum DiagCode: String, CaseIterable, Sendable, DiagToken {
     case selectionNotOnlyEquation = "selection_not_only_equation"
     case pagesLostFront = "pages_lost_front"
     case pagesLostFrontPasted = "pages_lost_front_pasted"
+    case clipboardChanged = "clipboard_changed"
     // 4xx insert
     case insertNotConfirmed = "insert_not_confirmed"
     case pagesShowedDialogDuringInsert = "pages_showed_dialog_during_insert"
@@ -60,6 +61,7 @@ public enum DiagCode: String, CaseIterable, Sendable, DiagToken {
         case .selectionNotOnlyEquation: 304
         case .pagesLostFront: 305
         case .pagesLostFrontPasted: 306
+        case .clipboardChanged: 307
         case .insertNotConfirmed: 401
         case .pagesShowedDialogDuringInsert: 402
         case .insertedButNotFinished: 403
