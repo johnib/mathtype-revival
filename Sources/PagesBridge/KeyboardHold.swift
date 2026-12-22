@@ -175,11 +175,16 @@ public final class KeyboardHold: @unchecked Sendable {
     /// Types the held keys again (tests replace it; nil: `type`, one key at a time, each only
     /// while an allowed app is in front).
     public var replay: (@MainActor ([HeldKey]) -> Void)?
-    /// Which app is in front now (tests replace it).
+    /// The front app, as of the last switch the main run loop got (tests replace it). For the tap,
+    /// which then follows the switches.
     public var frontmost: @MainActor () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    /// The app that has the keyboard now, asked live (tests replace it). For the keys typed again:
+    /// `frontmost` can still say Pages after a switch, and they went to the other app.
+    public var keyboardApp: @MainActor () -> pid_t? = { KeyboardFocus.pid() }
     /// The apps the held keys may go to (PagesHost: its Pages, and our app). The keys are posted
     /// to the front app, so with another app in front they would go there: they are kept out,
-    /// with a beep (#186). nil: any app.
+    /// with a beep (#186). They do not wait for Pages to come back: the caret or the selection can
+    /// be another one then, and the keys would go into, or over, the wrong text. nil: any app.
     public var allowedFront: (@MainActor (pid_t) -> Bool)?
 
     /// The hold for the keys typed between Cmd+E and the editor window (#168): shortcuts kept
@@ -200,7 +205,7 @@ public final class KeyboardHold: @unchecked Sendable {
     @MainActor
     func frontIsAllowed() -> Bool {
         guard let allowedFront else { return true }
-        return frontmost().map(allowedFront) ?? false
+        return keyboardApp().map(allowedFront) ?? false
     }
 
     /// Our app has the keyboard now, asked live (tests replace it): with Fast Insert the front

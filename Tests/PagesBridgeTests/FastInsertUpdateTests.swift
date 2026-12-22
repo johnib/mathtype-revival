@@ -265,7 +265,7 @@ func keysTypedDuringAnUpdateDoNotMakeASecondEquation(fastInsert: Bool) async thr
     var typed = 0
     var beeps = 0
     hold.beep = { beeps += 1 }
-    hold.frontmost = { 999 }
+    hold.keyboardApp = { 999 }
     hold.allowedFront = { $0 != 999 }
     hold.editorHasKeyboard = { [unowned f] in f.panelHasKeyboard }
     hold.replay = { typed += $0.count }
@@ -310,6 +310,7 @@ func keysTypedDuringAnUpdateDoNotMakeASecondEquation(fastInsert: Bool) async thr
 private func holdForThisProcess() -> KeyboardHold {
     let hold = KeyboardHold()
     hold.frontmost = { getpid() }
+    hold.keyboardApp = { getpid() }
     hold.allowedFront = { $0 == getpid() }
     return hold
 }

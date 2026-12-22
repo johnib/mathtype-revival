@@ -83,6 +83,7 @@ sends the kept reports.
 - The app looks at the selection in Pages again before it replaces an equation. It could delete your
   own text when you clicked elsewhere in Pages while the editor was open on an equation
   selected as text, or when Pages stalled or lost the front and you closed the editor again.
+- Keys that you type during an insert do not go to another app when you switch to it just then.
 - Insert as Pages Equation, right after an insert that Pages did not answer (MTR-302), keeps your
   clipboard.
 - Status bar shows one Color area; alerts carry the app icon; dialog controls fit.

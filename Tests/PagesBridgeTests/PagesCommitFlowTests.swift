@@ -1216,6 +1216,7 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     var replayed: [HeldKey] = []
     hold.replay = { replayed += $0 }
     hold.frontmost = { getpid() }
+    hold.keyboardApp = { getpid() }
     hold.beginArmed() // as arm() does, without the tap
     defer { hold.disarm() }
     let a = try keyDown(kVK_ANSI_A, "a")
@@ -1258,6 +1259,7 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     var replayed: [HeldKey] = []
     hold.replay = { replayed += $0 }
     hold.frontmost = { getpid() }
+    hold.keyboardApp = { getpid() }
     hold.beginArmed()
     defer { hold.disarm() }
     let x = try keyDown(kVK_ANSI_X, "x")
@@ -1333,6 +1335,7 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     var replayed: [HeldKey] = []
     hold.replay = { replayed += $0 }
     hold.frontmost = { getpid() }
+    hold.keyboardApp = { getpid() }
     hold.beginArmed()
     defer { hold.disarm() }
     _ = hold.handle(.keyDown, try keyDown(kVK_ANSI_E, "e", .maskCommand)) // the tap starts the hold
@@ -1721,7 +1724,7 @@ final class FakeCaret: TextCaretReading {
     var front: pid_t = 999 // another app
     var typed: [HeldKey] = []
     var beeps = 0
-    hold.frontmost = { front }
+    hold.keyboardApp = { front }
     hold.allowedFront = { $0 == pagesPid }
     hold.replay = { typed += $0 }
     hold.beep = { beeps += 1 }
@@ -1743,6 +1746,28 @@ final class FakeCaret: TextCaretReading {
     _ = hold.keepLocal(t, ourWindowIsKey: false)
     hold.release()
     #expect(typed.map(\.text) == ["t"])
+}
+
+/// The user switched apps a moment ago: the last switch the app heard of still says Pages. The live
+/// answer counts, for each key: the keys after the switch go to no app.
+@MainActor
+@Test func heldKeysFollowTheLiveAnswerNotTheLastSwitch() throws {
+    let input = FakeInput()
+    try LiveSystem.$testInput.withValue(input) {
+        let hold = KeyboardHold()
+        var beeps = 0
+        hold.beep = { beeps += 1 }
+        hold.frontmost = { 42 }
+        hold.allowedFront = { $0 == 42 }
+        hold.keyboardApp = { input.posted.count < 2 ? 42 : 999 } // a switch after the first key (down, up)
+        hold.hold()
+        for (code, text) in [(kVK_ANSI_A, "a"), (kVK_ANSI_B, "b"), (kVK_ANSI_X, "x")] {
+            hold.take(try keyDown(code, text))
+        }
+        hold.release()
+        #expect(input.posted.map { HeldKey($0.event).text } == ["a", "a"])
+        #expect(beeps == 1)
+    }
 }
 
 /// PagesHost lets the held keys go to its Pages and to our own app only.
