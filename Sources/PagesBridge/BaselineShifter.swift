@@ -68,6 +68,12 @@ public struct BaselineShifter: Sendable {
     /// whole points or the items are not there (then the popover is used).
     /// `useDefault` false: the selection is at the default shift already (#231).
     func applyByMenu(points: Double, pid: pid_t, useDefault: Bool = true) throws -> (before: String, after: String)? {
+        let mouse = LiveSystem.input.mouse()
+        /// After a click the selection is another one: the rest of the steps would go there.
+        func press(_ item: AXElement, _ step: AXStep) throws {
+            guard LiveSystem.input.mouse() == mouse else { throw PagesBridgeError.mouseUsed(pasted: true) }
+            try item.perform(.press, step)
+        }
         let n = Int(points.rounded())
         guard Double(n) == points, abs(n) <= 200 else { return nil }
         var t = StepTimes()
@@ -91,8 +97,8 @@ public struct BaselineShifter: Sendable {
         t.mark("find")
         AXUIElementSetMessagingTimeout(app.ref, Float(timeout))
         guard items.0.value(kAXEnabledAttribute) as? Bool != false else { return nil }
-        if useDefault { try items.0.perform(.press, .baselineUseDefault) }
-        for _ in 0..<abs(n) { try items.1.perform(.press, n < 0 ? .baselineLower : .baselineRaise) }
+        if useDefault { try press(items.0, .baselineUseDefault) }
+        for _ in 0..<abs(n) { try press(items.1, n < 0 ? .baselineLower : .baselineRaise) }
         t.mark("press")
         return ("?", Self.fieldText(points: points) + " (menu)")
     }

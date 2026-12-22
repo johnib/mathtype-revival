@@ -40,6 +40,7 @@ private final class FastInsertFake {
 
     init(fastInsert: Bool = true) {
         host.keys = keys
+        ClipboardLoan.on(pasteboard).quiet = .zero
         host.shifter = RecordingShifter(selection)
         host.selection = selection
         host.keyboardHold = FakeHold()
@@ -65,14 +66,11 @@ private final class FastInsertFake {
         keys.onSend = { [unowned self] key in
             if key == .paste { picture = pasteboard.data(forType: .pdf) }
             if key == .copy {
-                pasteboard.clearContents()
-                pasteboard.setData(Data(), forType: pagesType)
                 // Shift+Left selects what is before the caret: the typed text, if any.
                 guard typedIntoPages.isEmpty else {
-                    pasteboard.setString(typedIntoPages, forType: .string)
-                    return
+                    return pagesCopy(rich: typedIntoPages, plain: typedIntoPages, pdf: nil, to: pasteboard)
                 }
-                pasteboard.setData(picture ?? Data(), forType: NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12"))
+                pagesCopy(rich: "\u{FFFC}\u{200B}", plain: "", pdf: picture, to: pasteboard)
             }
         }
         editor.showWindow(nil)

@@ -38,6 +38,7 @@ private final class FakeKeyboard {
         hold.allowedFront = nil // any: a real app switch on this Mac must not change the test
         hold.beep = {}
         host.keys = pages
+        ClipboardLoan.on(pasteboard).quiet = .zero
         host.shifter = RecordingShifter(selection)
         host.selection = selection
         host.dialogs = FakeDialogs()
@@ -57,9 +58,7 @@ private final class FakeKeyboard {
         pages.onSend = { [unowned self] key in
             if key == .paste { picture = pasteboard.data(forType: .pdf) }
             if key == .copy {
-                pasteboard.clearContents()
-                pasteboard.setData(Data(), forType: pagesType)
-                pasteboard.setData(picture ?? Data(), forType: NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12"))
+                pagesCopy(rich: "\u{FFFC}\u{200B}", plain: "", pdf: picture, to: pasteboard)
             }
         }
         input.onPost = { [unowned self] in press($0) } // the held keys, typed again

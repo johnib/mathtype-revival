@@ -26,9 +26,11 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
     case .pagesLostFront: ("pages_lost_front", 305)
     case .pagesLostFrontPasted: ("pages_lost_front_pasted", 306)
     case .clipboardChanged: ("clipboard_changed", 307)
+    case .mouseUsed: ("mouse_used", 308)
     case .insertNotConfirmed: ("insert_not_confirmed", 401)
     case .pagesShowedDialogDuringInsert: ("pages_showed_dialog_during_insert", 402)
     case .insertedButNotFinished: ("inserted_but_not_finished", 403)
+    case .equationNotFound: ("equation_not_found", 404)
     case .axCall: ("ax_call", 501)
     case .axTimeout: ("ax_timeout", 502)
     case .axElementNotFound: ("ax_element_not_found", 503)
@@ -57,7 +59,7 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
 /// A code is its name and nothing else: each one comes back from its raw value alone, so no
 /// case carries a value (that could hold user content).
 @Test func noErrorCodeCarriesAValue() {
-    #expect(DiagCode.allCases.count == 30)
+    #expect(DiagCode.allCases.count == 32)
     for c in DiagCode.allCases { #expect(DiagCode(rawValue: c.rawValue) == c) }
     for o in FlowOutcome.allCases { #expect(FlowOutcome(rawValue: o.rawValue) == o) }
     #expect(FlowOutcome.allCases.map(\.rawValue)
@@ -108,6 +110,21 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
      "Pages did not answer in time; nothing was changed. Close again to try again"),
     (.clipboardChanged, .clipboardChanged, .nothingInserted, false,
      "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document. Close again to try again"),
+    (.mouseUsed(pasted: false), .mouseUsed, .nothingInserted, true,
+     "the mouse was used before the equation was in; nothing was pasted. Close the editor again"),
+    (.mouseUsed(pasted: true), .mouseUsed, .resultUnknown, true,
+     "the mouse was used during the insert; the equation may be in the document, and it may sit too high. Check the text, then close the editor again"),
+    (.equationNotFound, .equationNotFound, .resultUnknown, true,
+     "the app does not find the equation at the insertion point in Pages. It can be at another place in the document, or not in it. If it is there, click it, then close the editor again to replace it. If it is not there, click in the text where it goes, then close the editor again to put it in"),
+    // The old equation: never "nothing was changed" once the app has started to delete it.
+    (.stoppedAfterTheDelete(cause: .noCopyAnswer), .noCopyAnswer, .nothingInserted, false,
+     "the old equation may already be deleted, and the new one is not in (Pages did not answer in time). Look at the text in Pages; Edit > Undo there brings the old equation back"),
+    (.insertedButNotFinished(stage: .baseline, cause: .mouseUsed(pasted: true)), .insertedButNotFinished,
+     .insertedNotFinished, false,
+     "the equation is in the document, but the mouse was used before its baseline was set: it may sit too high"),
+    (.insertedButNotFinished(stage: .lastStep, cause: .mouseUsed(pasted: true)), .insertedButNotFinished,
+     .insertedNotFinished, false,
+     "the equation is in the document, but the mouse was used before the last step: the insertion point may not be after it"),
     // The four texts PagesHost had for a picture in, not finished.
     (.insertedButNotFinished(stage: .baseline, cause: .pagesLostFront(pasted: true)), .insertedButNotFinished,
      .insertedNotFinished, false,
@@ -164,6 +181,7 @@ func eachErrorHasItsCodeOutcomeAndTheSameText(_ i: Int) {
     for (e, _, _, _, _) in table {
         let before: Bool = switch e {
         case .insertNotConfirmed, .pagesShowedDialogDuringInsert, .pagesLostFront(pasted: true): true
+        case .mouseUsed(pasted: true), .equationNotFound: true // added later
         default: false
         }
         #expect(CommitAlert.resultUnknown(e) == before, "\(e.code)")

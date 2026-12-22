@@ -47,6 +47,8 @@ private final class FakeScreen {
 
     init(fastInsert: Bool) {
         editor = EditorWindowController(host: host, keepsHostInFront: fastInsert)
+        var pasted: Data?
+        ClipboardLoan.on(pasteboard).quiet = .zero
         host.keys = keys
         host.shifter = RecordingShifter(selection)
         host.selection = selection
@@ -63,6 +65,10 @@ private final class FakeScreen {
         host.pagesIsFront = { [unowned self] in keyboard == Self.pages }
         host.ourAppHasKeyboard = { [unowned self] in keyboard == Self.ourApp }
         keys.observer = { [selection] in selection.keySent($0) }
+        keys.onSend = { [pasteboard] key in
+            if key == .paste { pasted = pasteboard.data(forType: .pdf) }
+            if key == .copy { pagesCopy(rich: "\u{FFFC}\u{200B}", plain: "", pdf: pasted, to: pasteboard) }
+        }
         editor.onCommitError = { [unowned self] _, e in
             errors.append(e)
             userWasHere.append(EditorFocus.userIsHere(pages: Self.pages, system: system))
@@ -129,7 +135,8 @@ private final class FakeScreen {
     func update(switchAfter key: Int? = nil) async {
         if let key {
             let count = keys.sent.count + key
-            keys.onSend = { [unowned self] _ in if keys.sent.count == count { bringToFront(Self.thirdApp) } }
+            let pages = keys.onSend
+            keys.onSend = { [unowned self] in pages?($0); if keys.sent.count == count { bringToFront(Self.thirdApp) } }
         }
         editor.updateHost(nil)
         await editor.commitTask?.value
@@ -161,7 +168,7 @@ private final class MenuOfPages: TextCaretReading {
 }
 
 /// The keys of an Update that puts the first equation in.
-private let updateKeys = 8
+private let updateKeys = 9
 
 extension EditorFocusTests {
 
@@ -262,7 +269,9 @@ func keysHeldInAnUpdateNeverGoToTheAppThatCameToTheFront(fastInsert: Bool) async
     hold.editorHasKeyboard = { [unowned s] in s.keyboard == FakeScreen.ourApp }
     hold.replay = { typed += $0.count }
     s.host.keyboardHold = hold
-    s.keys.onSend = { [unowned s] _ in
+    let pages = s.keys.onSend
+    s.keys.onSend = { [unowned s] in
+        pages?($0)
         if s.keys.sent.count == updateKeys { s.bringToFront(FakeScreen.thirdApp) }
     }
     s.editor.updateHost(nil)

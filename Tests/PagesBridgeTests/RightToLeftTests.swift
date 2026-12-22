@@ -22,6 +22,9 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
     var focus: Int
     /// The clipboard's characters, put in by Cmd+V.
     var clipboard: [Character] = ["\u{FFFC}", "\u{200B}"]
+    /// Where Cmd+C goes, and the picture that Cmd+V put in.
+    var pasteboard: NSPasteboard?
+    var picture: Data?
     /// What each Baseline Shift step had selected.
     var shifted: [(step: String, selected: String)] = []
 
@@ -44,7 +47,10 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
         case (kVK_ANSI_B, true): move(-1, extend: shift)
         case (kVK_ANSI_F, true): move(1, extend: shift)
         case (kVK_ANSI_V, false) where key.flags.contains(.maskCommand):
+            picture = pasteboard?.data(forType: .pdf)
             replaceSelection(with: clipboard)
+        case (kVK_ANSI_C, false) where key.flags.contains(.maskCommand):
+            if let pasteboard, !selection.isEmpty { pagesCopy(rich: selectedText, plain: "", pdf: picture, to: pasteboard) }
         case (kVK_Delete, false):
             if selection.isEmpty, focus > 0 { anchor = focus - 1 }
             replaceSelection(with: [])
@@ -105,7 +111,8 @@ private func commit(into p: Paragraph, target: PagesHost.Target? = nil, selected
     host.pagesIsFront = { true }
     host.activator = {}
     host.keysTimeout = 0.2
-    host.selectionUnchanged = true // no Cmd+C here: this paragraph copies nothing
+    p.pasteboard = host.pasteboard
+    if target != nil { p.picture = try PDFWriter.make(Equation(root: Slot(text: "x"))).data } // the old one
     try await host.commit(try PDFWriter.make(Equation(root: Slot(text: "y"))))
 }
 

@@ -103,6 +103,7 @@ private final class Fixture {
         pasteboard.setString("OLD", forType: .string)
         dialog = SlowDialog(pasteboard)
         host.keys = FakeKeys()
+        ClipboardLoan.on(pasteboard).quiet = .zero
         host.selection = FakeSelection()
         host.keyboardHold = FakeHold()
         host.dialogs = FakeDialogs()
@@ -111,6 +112,7 @@ private final class Fixture {
         host.isTrusted = { true }
         host.isRunning = { _ in true }
         host.pagesIsFront = { true }
+        host.pagesAnswers = { _ in true }
         host.activator = {}
     }
 
@@ -193,6 +195,18 @@ private let cmdA = KeySender.Key(kVK_ANSI_A, .maskCommand)
     #expect(f.clipboard == "OLD")
 }
 
+/// The user closes the dialog just as the app selects its text. The Cmd+A can be for the document
+/// then: no paste over it.
+@MainActor
+@Test func noPasteAfterTheEquationDialogIsClosed() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    f.dialog.onKey = { [dialog = f.dialog] in dialog.isOpen = false }
+    await #expect(throws: PagesBridgeError.axElementNotFound(.equationText)) { try await f.insert() }
+    #expect(f.dialog.keys == [cmdA])
+    #expect(f.clipboard == "OLD")
+}
+
 /// The Accessibility value goes in late: no paste after it. A Cmd+V would still wait then, with
 /// the right text already in the box and no sign of when Pages handled it.
 @MainActor
@@ -239,11 +253,8 @@ func theClipboardIsBackWhenTheEquationDialogIsGone(pagesQuits: Bool) async throw
 @MainActor
 private final class ScriptedSelection: SelectionReading {
     var next: [Bool?] = []
-    /// Called with the last answer of `next`.
-    var onLast: (() -> Void)?
     func hasSelection(pid: pid_t) -> Bool? {
         guard !next.isEmpty else { return false }
-        defer { if next.isEmpty { onLast?() } }
         return next.removeFirst()
     }
 }
@@ -260,22 +271,20 @@ private final class ScriptedSelection: SelectionReading {
     f.host.selectionUnchanged = true
     f.host.objectCopyTimeout = 0.05
     f.host.lateCopyTimeout = 0.05
-    selection.next = [true] + Array(repeating: nil, count: 1000)
+    selection.next = [true, true] + Array(repeating: nil, count: 1000)
+    let late = LateAnswer()
+    f.host.pagesAnswers = { _ in await late.pagesAnswers() }
     await #expect(throws: PagesBridgeError.noCopyAnswer) { try await f.insert() }
 
-    var answers = 0
-    let lateAnswer: @MainActor () -> Void = { [pasteboard = f.pasteboard] in
-        guard answers == 0 else { return }
-        answers += 1
-        pagesCopy(rich: "n", plain: "n", pdf: nil, to: pasteboard)
-    }
-    // It comes while the insert waits for it, else with the first key into the dialog.
+    // It comes while the insert waits for it.
     f.host.lateCopyTimeout = 30
-    selection.next = [nil, nil, false, nil, nil, false]
-    selection.onLast = lateAnswer
-    f.dialog.onKey = lateAnswer
+    f.host.keysTimeout = 30
+    selection.next = []
+    late.answer = { pagesCopy(rich: "n", plain: "n", pdf: nil, to: f.pasteboard) }
+    late.looks = 3
+    f.dialog.onKey = { #expect(late.came) }
     try await f.insert()
-    #expect(answers == 1)
+    #expect(late.came)
     #expect(f.dialog.text == "x")
     #expect(f.clipboard == "OLD")
 }

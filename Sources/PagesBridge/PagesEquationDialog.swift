@@ -172,10 +172,11 @@ public struct PagesEquationDialog: NativeEquationDialog {
         pasteboard.setString(latex, forType: .string)
         clipboard.wroteEquation()
         try send(KeySender.Key(kVK_ANSI_A, .maskCommand), to: pid)
+        // With the dialog closed by the user, the Cmd+A was for the document: no paste over it.
+        guard case .text = box.read() else { throw PagesBridgeError.axElementNotFound(.equationText) }
         try send(.paste, to: pid)
         clipboard.sent(.paste, to: .init(isRunning: { [isRunning] in isRunning(pid) },
                                          answers: { [answers] in await answers(pid) },
-                                         hasSelection: { nil },
                                          pasted: {
             switch box.read() {
             case .text(let now): now != before
@@ -259,28 +260,39 @@ extension PagesHost {
         Flow.current?.set(.nativeUnsupportedCount, .int(Telemetry.count(pages.unsupported.count)))
         guard pages.unsupported.isEmpty else { throw PagesBridgeError.unsupportedInPagesEquation(pages.unsupported) }
         // The same guards as `commit`: the Pages that runs (#182), no keys into a sheet (#180, #212).
+        startOver()
         try usePagesThatRuns()
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // The user's keys would go into the dialog's LaTeX (#96).
         keyboardHold.hold()
-        defer { keyboardHold.release() }
+        do {
+            try await insertNative(latex: pages.latex, dialog: dialog)
+        } catch {
+            releaseKeys(failed: true)
+            throw afterTheDelete(error)
+        }
+        releaseKeys(failed: false)
+    }
+
+    private func insertNative(latex: String, dialog: any NativeEquationDialog) async throws {
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
+        try await waitUntilPagesIsReady()
         let clipboard = ClipboardLoan.on(pasteboard)
         clipboard.borrow()
         defer { clipboard.giveBack() }
         try await selectTarget()
         try await deleteSelection()
         // A selection the open could not read is kept, as in `commit` (#178, #205): the
-        // dialog's Insert would replace it. Its Right not handled yet: stop, nothing sent.
-        if try await keepAnUnknownSelection(), try await waitForSelection(false) == false {
-            throw PagesBridgeError.keysNotHandled
-        }
+        // dialog's Insert would replace it.
+        try await keepAnUnknownSelection()
         // As in `commit` (#175): the late answer to a Cmd+C of ours would replace the LaTeX on the
         // clipboard, and look like a new copy of the user's, so their old clipboard was lost.
         try await settleCopies()
+        clipboard.keysHandled()
+        clipboard.keepNewCopy() // the dialog writes the LaTeX to the pasteboard
         do {
-            try await dialog.insert(latex: pages.latex, pid: app.processIdentifier)
+            try await dialog.insert(latex: latex, pid: app.processIdentifier)
         } catch {
             // Do not leave the dialog open in Pages (#98): the next paste would go into it. But
             // while our Cmd+A and Cmd+V still wait in Pages, they must find the dialog: without it

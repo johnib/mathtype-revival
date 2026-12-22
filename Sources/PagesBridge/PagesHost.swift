@@ -37,9 +37,10 @@ public enum Pages {
 
 /// The editor's host for Pages. Needs Accessibility permission (key events and AX).
 ///
-/// Commit: RTFD + PDF on the pasteboard, Cmd+V (the picture and a U+200B after it), Left,
-/// Shift+Left (selects the picture as text), Baseline Shift = -descent through AX (#1), Right,
-/// Right (caret after the U+200B). The user's clipboard is put back afterwards, once Pages has
+/// Commit: RTFD + PDF on the pasteboard, Cmd+V (the picture and a U+200B after it), Shift+Left
+/// twice and Cmd+C (they are the selection), Use Default, Right, Left, Shift+Left (selects the
+/// picture as text), Baseline Shift = -descent through AX (#1), Right, Right (caret after the
+/// U+200B). The user's clipboard is put back afterwards, once Pages has
 /// handled the Cmd+V (`ClipboardLoan`).
 ///
 /// The U+200B stays after the picture with Baseline Shift 0: Pages gives text typed at a caret
@@ -59,14 +60,18 @@ public enum Pages {
 ///   an object selection does nothing in Pages, so Delete removes it first and leaves the
 ///   caret in its place.
 /// - `.lastInsert`: after a commit (File > Update) the caret is right after our picture and
-///   its U+200B; Shift+Left twice selects them again, so the next commit replaces them. The caret is checked first
-///   with Cmd+C: if the selection is not that picture (the user moved the caret), Right
-///   puts the caret back and the commit goes in at the caret instead.
+///   its U+200B; Shift+Left twice selects them again, so the next commit replaces them. The same
+///   after a commit that stopped somewhere in between: what Cmd+C copies tells where the caret is.
 ///
-/// A selection is replaced or deleted only after Cmd+C showed our picture in it, in the same
-/// commit. A commit that stops before or after that look leaves a `target` that the next commit
-/// looks at again: Pages can handle a late Shift+arrow, or the user can click, in between. Once the
-/// old picture is deleted, `target` is `.caret`, so a failed step does not delete again (#76).
+/// One rule for each key that deletes, replaces or pastes, and for each Baseline Shift step: this
+/// commit has seen, with Pages in front, what is selected or that there is only a caret, and since
+/// then nobody but the app did anything (`stopIfTheUserActed`, asked before each key).
+/// - What is selected: Cmd+C. The answer also says that Pages has handled all keys before it. One
+///   exception: a clicked picture with Fast Insert, see `selectionUnchanged`.
+/// - Only a caret: Edit > Copy is off and Insert > Line Break is on. Copy alone says nothing:
+///   in the background all of Pages' menu items are off.
+/// - A commit starts only when Pages has handled the keys of the commit before it.
+/// Without the proof the commit stops. `target` makes the next commit look again.
 @MainActor
 public final class PagesHost: EquationHost {
     public enum Target: Equatable, Sendable { case caret, selection, object, lastInsert }
@@ -93,18 +98,17 @@ public final class PagesHost: EquationHost {
     public var activator: (@MainActor () async throws -> Void)?
     /// The PDF the last commit put in (for `.lastInsert`).
     private var lastInsertPDF: Data?
-    /// The keys that select that picture from where the last commit stopped: two Shift+Left
-    /// from the caret after its U+200B. A stop on the commit's last keys (another app came to
-    /// the front, #218) leaves the picture selected, or the caret right after it, or its
-    /// U+200B selected.
-    static let selectFromAfter: [KeySender.Key] = [.shiftLeft, .shiftLeft]
-    /// From a selection that ends after the U+200B (the picture and it, #231).
-    static let selectWithItsZeroWidthSpace: [KeySender.Key] = [.right, .shiftLeft, .shiftLeft]
-    var lastInsertSelect: [KeySender.Key] = selectFromAfter
+    /// The last commit stopped, and our equation is or can be in the document. If the next commit
+    /// does not find it, it says so and stops: no second equation without a word.
+    private var mustFindTheEquation = false
+    /// This commit sent a Backspace for the old picture.
+    private var deleteStarted = false
+    /// The equation that `.selection` shows.
+    private var selectedEquation: Equation?
     /// Nothing reached Pages since the editor opened (the editor kept the keyboard all the
-    /// time): the clicked picture is still the selection, so the Cmd+C check before Backspace
-    /// is skipped (it takes about 1.1 s for a picture, #170). Only for the first try: after it,
-    /// Pages had the keyboard.
+    /// time): the clicked picture is still the selection. The Cmd+C check before its Backspace
+    /// is skipped (it takes about 1.1 s for a picture, #170) when the menus show that an object is
+    /// selected, not text. Only for the first try: after it, Pages had the keyboard.
     public var selectionUnchanged = false
     /// Pages came to the front for a commit, a removal or a native insert before.
     private var pagesHadTheFront = false
@@ -123,6 +127,12 @@ public final class PagesHost: EquationHost {
     public var pagesIsFront: @MainActor () -> Bool = { true }
     /// Our own app has the keyboard now (tests replace it).
     public var ourAppHasKeyboard: @MainActor () -> Bool = { KeyboardFocus.pid() == getpid() }
+    /// What the mouse has done (tests replace it).
+    public var mouse: @MainActor () -> MouseState = { LiveSystem.input.mouse() }
+    /// The same when this commit began to look at Pages.
+    private var mouseAtStart: MouseState?
+    /// Pages shows a caret for this long after a Shift+arrow: there is nothing to select there.
+    static let nothingToSelect: TimeInterval = 1.0
     /// How long to wait for the keyboard to go from the Fast Insert panel to Pages.
     public var keyboardTimeout: TimeInterval = 1.0
     public var editorTakesKeyboardBack: (@MainActor (_ hostHasFront: @MainActor () -> Bool) -> Bool)?
@@ -209,7 +219,7 @@ public final class PagesHost: EquationHost {
         var failure: Error?
         do { try await commitWithKeysHeld(pdf, flow: flow) } catch { failure = error }
         let toEditor = await giveKeyboardBack()
-        keyboardHold.release(toEditor: toEditor)
+        releaseKeys(toEditor: toEditor, failed: failure != nil)
         let counts = keyboardHold.lastCounts
         if let c = counts {
             flow.set(.keyholdKept, .int(Telemetry.count(c.kept)))
@@ -220,6 +230,23 @@ public final class PagesHost: EquationHost {
             if toEditor, let counts, counts.kept > 0 { try? await Task.sleep(for: .milliseconds(100)) }
             throw failure
         }
+    }
+
+    /// Ends the hold. The held keys go into Pages only at a caret: over a selection (the user's
+    /// text, or the new equation) they would replace it. After a failure the caret must be seen, all our
+    /// keys handled, and the equation not in: after a letter the next close would not find it. Else
+    /// the keys are dropped with a beep. They were typed for the text, so they never go into the
+    /// editor that comes back after a failed close.
+    func releaseKeys(toEditor: Bool = false, failed: Bool) {
+        let mayType = if toEditor {
+            true
+        } else if failed {
+            target == .caret && !clipboard.keysMayWait && (try? look()) == .caret
+        } else {
+            selection.hasSelection(pid: app.processIdentifier) != true
+        }
+        mouseAtStart = nil
+        if mayType { keyboardHold.release(toEditor: toEditor) } else { keyboardHold.releaseWithoutTyping() }
     }
 
     /// After a File > Update the editor takes the keyboard back; true: the held keys are for it.
@@ -253,11 +280,11 @@ public final class PagesHost: EquationHost {
         flow.set(.commitTarget, .token(CommitTarget(target)))
         flow.set(.selectionUnknown, .bool(selectionUnknown))
         flow.set(.baselinePath, .token(BaselinePath.none))
-        pasteSent = false
         do {
             try await commitBody(pdf, flow: flow)
             flow.set(.commitPasted, .bool(pasteSent))
         } catch {
+            let error = afterTheDelete(error)
             // The step that failed carries the error, and the root its AX step (#320).
             flow.set(.commitPasted, .bool(pasteSent))
             flow.failStep(error)
@@ -269,7 +296,14 @@ public final class PagesHost: EquationHost {
         }
     }
 
+    /// The error of a commit, with the truth about the old equation.
+    func afterTheDelete(_ error: Error) -> Error {
+        guard deleteStarted, !pasteSent, let e = error as? PagesBridgeError else { return error }
+        return PagesBridgeError.stoppedAfterTheDelete(cause: e)
+    }
+
     private func commitBody(_ pdf: EquationPDF, flow: Span) async throws {
+        startOver()
         let relaunched = !isRunning(app)
         try usePagesThatRuns()
         flow.set(.pagesRelaunched, .bool(relaunched))
@@ -283,6 +317,7 @@ public final class PagesHost: EquationHost {
         defer { clipboard.giveBack() }
         try await bringPagesToFront()
         try refuseIfPagesShowsADialog()
+        try await waitUntilPagesIsReady()
         try await refuseIfPagesHasNoTextCaret()
         flow.step(.select)
         // Keys that change the selection before the paste: the old picture's select or
@@ -299,10 +334,9 @@ public final class PagesHost: EquationHost {
         // selection, and the edit was lost without a word (#188).
         // A new equation over the user's own selection (text) keeps it: the paste replaces
         // it, there is no caret to wait for.
-        if movedSelection, try await waitForSelection(false) == false {
-            try stopIfThePasteMayComeLate()
-            target = .caret
-            selectionUnknown = true
+        if try await steadyLook(expecting: .caret) == .selection, movedSelection,
+           try await waitForSelection(false) == false {
+            insertAtTheCaret()
             throw PagesBridgeError.keysNotHandled
         }
         // No reset at the caret: the paste takes the attributes of the character before the
@@ -313,10 +347,10 @@ public final class PagesHost: EquationHost {
         // picture on the pasteboard just before the paste (#175).
         try await settleCopies()
         try refuseIfPagesShowsADialog()
+        clipboard.keepNewCopy()
         EquationClipboard.write(pdf, to: pasteboard)
         clipboard.wroteEquation()
         pastedPDF = pdf.data
-        lastInsertSelect = Self.selectFromAfter
         try sendToPages(.paste)
         try await Task.sleep(for: .seconds(pasteSettle))
         // The caret is after the U+200B: Left, then Shift+Left selects the picture. The paste
@@ -330,88 +364,128 @@ public final class PagesHost: EquationHost {
         // the next keys would go into the sheet too (#180).
         if dialogs.showsDialog(pid: app.processIdentifier) == true {
             Diag.log(.commit, .error, "Pages showed a dialog during the paste")
-            target = .caret
+            pasteNotConfirmed(pdf)
             throw PagesBridgeError.pagesShowedDialogDuringInsert
         }
         // The paste takes the shift of the text before (#149), the picture and its U+200B
         // both. Use Default on the two together, then Lower on the picture alone: the U+200B
         // is reset with no extra Cmd+Z step. The menu cannot tell the shift before, so a
         // reset only when it was not 0 never ran (#231).
-        try sendAfterThePicture(.shiftLeft, leaves: Self.selectWithItsZeroWidthSpace)
-        try sendAfterThePicture(.shiftLeft, leaves: Self.selectWithItsZeroWidthSpace)
+        try sendToPages(.shiftLeft)
+        try sendToPages(.shiftLeft)
         var inherited = false
         // The selection after the paste seen: Pages handled the paste (it handles keys in
         // order), the picture is in (#242).
         var pictureIn = false
+        // From the selection, how many Right to the caret after the U+200B.
+        var rights = 1
         do {
             try await waitForTheSelectionAfterThePaste(pdf)
+            // The shift changes the format of what is selected. A Cmd+V that Pages threw away, or a
+            // caret that moved, left the user's text there.
+            try await checkThatThePictureIsSelected(pdf)
             pictureIn = true
-            let reset = try shifter.reset(pid: app.processIdentifier)
+            let reset = try shift { try shifter.reset(pid: app.processIdentifier) }
             Diag.log(.baseline, .info, "baseline of the picture and its U+200B: \(reset)")
             flow.step(.selectPicture)
-            try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
-            try sendAfterThePicture(.left, leaves: [.shiftLeft])
-            try sendAfterThePicture(.shiftLeft, leaves: [])
+            // Each step is seen before the next: with the selection of before, the shift went on the
+            // U+200B too.
+            try sendToPages(.right)
+            rights = 0
+            try await waitForTheCaret()
+            try sendToPages(.left)
+            try sendToPages(.shiftLeft)
+            rights = 2
             try await waitForTheSelectionAfterThePaste(pdf)
             flow.step(.baseline)
-            let r = try shifter.applyFromDefault(points: -pdf.descent, pid: app.processIdentifier)
+            let r = try shift { try shifter.applyFromDefault(points: -pdf.descent, pid: app.processIdentifier) }
             flow.set(.baselinePath, .token(r.after.hasSuffix("(menu)") ? BaselinePath.menu : .popover))
             flow.step(nil)
             Diag.log(.baseline, .info, "baseline shift on the picture: \(r.before) -> \(r.after)")
             inherited = (BaselineShifter.parse(r.before) ?? 0) != 0
-        } catch let e as PagesBridgeError where e == .insertNotConfirmed || e.isLostFront {
-            // No more keys: Pages is busy, or another app is in front. The next close checks
-            // with Cmd+C from where the keys stopped (`lastInsertSelect`).
+        } catch let e as PagesBridgeError where e == .equationNotFound {
+            throw e
+        } catch let e as PagesBridgeError where e == .insertNotConfirmed || e.stopsTheKeys {
+            // No more keys: Pages is busy, another app is in front, or the user used the mouse. The
+            // next close looks for the picture.
             pasteNotConfirmed(pdf)
             guard pictureIn else { throw e }
             throw PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: e)
         } catch {
-            // The picture is in; do not leave it selected (the next key would replace it). Right
-            // until the caret is after its U+200B.
-            if lastInsertSelect == [] { try? sendAfterThePicture(.right, leaves: [.shiftLeft]) }
-            if lastInsertSelect != Self.selectFromAfter { try? sendAfterThePicture(.right, leaves: Self.selectFromAfter) }
-            target = .lastInsert
-            lastInsertPDF = pdf.data
+            // The picture is in; do not leave it selected (the next key would replace it).
+            for _ in 0..<rights { try? sendToPages(.right) }
+            isIn(pdf)
             throw PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: error as? PagesBridgeError)
         }
         // The picture is in, on the baseline. Another app in front now: stop (#191), but it is
-        // in, and the next close replaces it from where the keys stopped (#218).
-        target = .lastInsert
-        lastInsertPDF = pdf.data
-        lastInsertSelect = []
+        // in, and the next close replaces it (#218).
+        isIn(pdf)
         do {
             try await finishAfterTheShift(inherited: inherited)
-        } catch let e as PagesBridgeError where e.isLostFront {
-            target = .lastInsert
-            lastInsertPDF = pdf.data
+        } catch let e as PagesBridgeError where e.stopsTheKeys || e == .insertNotConfirmed {
+            mustFindTheEquation = true
             throw PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: e)
         }
+        clipboard.keysHandled() // the commit saw each step; only the last Right is not seen
+    }
+
+    /// One Baseline Shift step, on what the commit has seen selected.
+    private func shift<T>(_ step: () throws -> T) throws -> T {
+        try stopIfTheUserActed()
+        return try step()
+    }
+
+    /// The picture is in: the next commit replaces it.
+    private func isIn(_ pdf: EquationPDF) {
+        target = .lastInsert
+        lastInsertPDF = pdf.data
+        mustFindTheEquation = false
     }
 
     /// The keys after the picture's shift: the caret after the picture and its U+200B.
     private func finishAfterTheShift(inherited: Bool) async throws {
         // Right: the caret after the picture; Right: after the U+200B (its shift is 0).
-        try sendAfterThePicture(.right, leaves: [.shiftLeft])
+        try sendToPages(.right)
+        try await waitForTheCaret()
         if inherited {
             // The paste took a shift from the text before (the picture's "before" was not 0): the
             // U+200B has it too, and the text typed after it would take it, then the next
             // equation (#149). Select the U+200B and set 0.
-            try sendAfterThePicture(.shiftRight, leaves: [.left, .shiftLeft])
+            try sendToPages(.shiftRight)
             do {
                 guard try await waitForSelection(true) != false else {
                     throw PagesBridgeError.axTimeout(.zeroWidthSpaceSelect)
                 }
-                let r = try shifter.apply(points: 0, pid: app.processIdentifier)
+                let r = try shift { try shifter.apply(points: 0, pid: app.processIdentifier) }
                 Diag.log(.baseline, .info, "baseline shift on the U+200B: \(r.before) -> \(r.after)")
-            } catch let e as PagesBridgeError where e.isLostFront {
+            } catch let e as PagesBridgeError where e.stopsTheKeys {
                 throw e
             } catch {
-                try? sendAfterThePicture(.right, leaves: Self.selectFromAfter)
+                try? sendToPages(.right)
                 throw PagesBridgeError.insertedButNotFinished(stage: .zeroWidthSpaceShift,
                                                               cause: error as? PagesBridgeError)
             }
         }
-        try sendAfterThePicture(.right, leaves: Self.selectFromAfter)
+        try sendToPages(.right)
+    }
+
+    /// A Right after a selection: the caret shows that Pages handled it.
+    private func waitForTheCaret() async throws {
+        guard try await waitForSelection(false) != false else { throw PagesBridgeError.insertNotConfirmed }
+    }
+
+    /// Cmd+C must give the picture just pasted, and its U+200B.
+    private func checkThatThePictureIsSelected(_ pdf: EquationPDF) async throws {
+        guard selection.canRead else { return }
+        let answer: PagesCopy.Answer<Copied>
+        do { answer = try await copySelection() } catch PagesBridgeError.noCopyAnswer { answer = .none }
+        guard case .read(let copied) = answer else { throw PagesBridgeError.insertNotConfirmed }
+        if copied.isOnly(PDFReader.read(pdf.data)?.equation) { return }
+        Diag.log(.commit, .error, "the equation is not selected after the paste: stop")
+        try sendToPages(.right) // no key of the user's goes over this selection
+        // Some of our keys were thrown away, or it is really not here.
+        guard !copied.hasOurCharacters else { throw PagesBridgeError.insertNotConfirmed }
+        throw equationNotFound(pdf.data)
     }
 
     /// The shift must go on the selection, not on the caret before Shift+Left is handled.
@@ -423,46 +497,72 @@ public final class PagesHost: EquationHost {
             throw PagesBridgeError.insertNotConfirmed
         case nil:
             try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
-            clipboard.assumeHandled()
+            clipboard.keysHandled()
         case true: break
         }
     }
 
-    /// A key after the picture is in; `select` selects the picture from where it leaves the
-    /// caret (#218).
-    private func sendAfterThePicture(_ key: KeySender.Key, leaves select: [KeySender.Key]) throws {
-        try sendToPages(key)
-        lastInsertSelect = select
-    }
-
-    /// The paste was sent, its result is not known: the next commit checks with Cmd+C whether
+    /// The paste was sent, its result is not known: the next commit looks with Cmd+C whether
     /// our picture is before the caret (`.lastInsert`) and replaces it only then, so it never
     /// goes in twice and never replaces anything else.
     func pasteNotConfirmed(_ pdf: EquationPDF) {
         target = .lastInsert
         lastInsertPDF = pdf.data
+        mustFindTheEquation = true
     }
 
-    /// The last commit's paste still waits in Pages, and the keys just sent (Shift+Left twice)
-    /// after it: they will select that picture. Not "the caret moved": the next close checks for
-    /// it from there, else it added a second equation.
-    private func stopIfThePasteMayComeLate() throws {
-        guard clipboard.pasteMayComeLate else { return }
-        Diag.log(.commit, .error, "the last paste may still come: stop")
-        target = .lastInsert
-        lastInsertSelect = Self.selectWithItsZeroWidthSpace
-        throw PagesBridgeError.insertNotConfirmed
+    /// A new commit, removal or native insert: nothing is known of Pages yet.
+    func startOver() {
+        pasteSent = false
+        deleteStarted = false
+        mouseAtStart = nil
     }
 
-    /// Sends `key` to Pages, only while Pages is the front app. With another app in front the
-    /// key would go there (the user switched apps right after Cmd+W, #191): stop instead.
+    /// The first step in Pages. A mouse button that is down: the caret still moves. Keys of the last
+    /// commit that Pages has not handled: they come before ours, and change what ours find. A second
+    /// Cmd+V over the selection of two late Shift+Left replaced the user's text (seen on screen).
+    /// Nothing is sent before both are over.
+    func waitUntilPagesIsReady() async throws {
+        let end = ContinuousClock.now + .seconds(keysTimeout)
+        while mouse().isDown {
+            guard ContinuousClock.now < end else {
+                Diag.log(.commit, .error, "a mouse button is down: nothing sent")
+                throw clipboard.pasteMayComeLate ? PagesBridgeError.insertNotConfirmed : .mouseUsed(pasted: false)
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard try await clipboard.waitForTheKeys(keysTimeout) else {
+            Diag.log(.commit, .error, "Pages has not handled the last keys: nothing sent")
+            throw clipboard.pasteMayComeLate ? PagesBridgeError.insertNotConfirmed : .keysNotHandled
+        }
+        unansweredCopy = nil
+        mouseAtStart = mouse()
+    }
+
+    /// Sends `key` to Pages. The one place where the commit's keys go out: only while Pages is the
+    /// front app and the user did nothing since the commit began to look. With another app in front
+    /// the key would go there (the user switched apps right after Cmd+W, #191); after a click, what
+    /// the commit has seen of the caret and the selection is not true any more.
     func sendToPages(_ key: KeySender.Key) throws {
-        try stopIfPagesLostTheFront()
+        try stopIfTheUserActed()
+        if key == .copy { clipboard.keepNewCopy() }
         let posted = movesInTextOrder ? key.inTextOrder : key
         // To Pages' process only, never to the front app (#191).
         if let k = keys as? KeySender { try k.posting(to: app.processIdentifier).send(posted) } else { try keys.send(posted) }
-        if key == .paste { pasteSent = true }
+        if key == .paste {
+            pasteSent = true
+            mustFindTheEquation = true
+        }
+        if key == .backspace { deleteStarted = true }
         clipboard.sent(key, to: pagesToAsk)
+    }
+
+    private func stopIfTheUserActed() throws {
+        try stopIfPagesLostTheFront()
+        guard let mouseAtStart, mouse() != mouseAtStart else { return }
+        Diag.log(.commit, .error, "the mouse was used during the commit: stop")
+        if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // looked for next time
+        throw PagesBridgeError.mouseUsed(pasted: pasteSent)
     }
 
     private func stopIfPagesLostTheFront() throws {
@@ -473,9 +573,8 @@ public final class PagesHost: EquationHost {
     }
 
     private var pagesToAsk: ClipboardLoan.Pages {
-        let app = app, isRunning = isRunning, answers = pagesAnswers, selection = selection
-        return .init(isRunning: { isRunning(app) }, answers: { await answers(app.processIdentifier) },
-                     hasSelection: { selection.hasSelection(pid: app.processIdentifier) })
+        let app = app, isRunning = isRunning, answers = pagesAnswers, mouse = mouse
+        return .init(isRunning: { isRunning(app) }, answers: { await answers(app.processIdentifier) }, mouse: mouse)
     }
 
     /// Pages quit since the editor opened: use the Pages that runs now, if any. Its document
@@ -486,9 +585,17 @@ public final class PagesHost: EquationHost {
         guard let now = findPages(), isRunning(now) else { throw PagesBridgeError.pagesNotRunning }
         Diag.log(.commit, .notice, "Pages was relaunched (pid \(app.processIdentifier) -> \(now.processIdentifier)): insert at its caret")
         app = now
-        target = .caret
+        insertAtTheCaret()
         lastInsertPDF = nil
+    }
+
+    /// The equation goes in at the caret. What is selected there now is not the user's wish to
+    /// replace it: it stays, and the equation goes in after it.
+    private func insertAtTheCaret() {
+        target = .caret
         selectionUnknown = true
+        unknownSelectionExit = .right
+        mustFindTheEquation = false
     }
 
     /// With no text insertion point in Pages (nothing selected, after Esc), a paste goes in as
@@ -500,6 +607,9 @@ public final class PagesHost: EquationHost {
     /// and after each read.
     func refuseIfPagesHasNoTextCaret() async throws {
         guard target != .object, textCaret.hasTextFocus(pid: app.processIdentifier) == false else { return }
+        // Something is selected that is not text: the last equation, if the user clicked it. The
+        // commit looks at it.
+        if target != .caret, selection.hasSelection(pid: app.processIdentifier) == true { return }
         for _ in 1...3 {
             try await Task.sleep(for: .milliseconds(50))
             try stopIfPagesLostTheFront()
@@ -518,49 +628,26 @@ public final class PagesHost: EquationHost {
         throw PagesBridgeError.pagesShowsDialog
     }
 
-    /// The open could not read the selection (#178): read it now. A selection stays: Right
-    /// puts the caret after it and the equation goes in there. No answer at all: nothing is
-    /// pasted (`noCopyAnswer`), the equation stays in the editor.
+    /// The open could not read the selection (#178), or the commit before this one stopped: read it
+    /// now. A selection stays: Right puts the caret after it and the equation goes in there. No
+    /// answer at all: nothing is pasted (`noCopyAnswer`), the equation stays in the editor.
     /// True when it sent Right.
     @discardableResult
     func keepAnUnknownSelection() async throws -> Bool {
         guard selectionUnknown, target == .caret else { return false }
-        let pid = app.processIdentifier
-        let end = ContinuousClock.now + .seconds(lateCopyTimeout)
-        var selected = selection.hasSelection(pid: pid)
-        while selected == nil, selection.canRead, ContinuousClock.now < end {
-            try await Task.sleep(for: .milliseconds(20))
-            selected = selection.hasSelection(pid: pid)
+        let selected: Look
+        do { selected = try await steadyLook(expecting: .caret, limit: lateCopyTimeout) } catch PagesBridgeError.keysNotHandled {
+            Diag.log(.commit, .error, "Pages did not answer: nothing pasted")
+            throw PagesBridgeError.noCopyAnswer
         }
-        switch selected {
-        case true?:
+        if selected == .selection {
             Diag.log(.commit, .info, "a selection not known: leave it, nothing replaced")
             try sendToPages(unknownSelectionExit)
-            selectionUnknown = false
-            unknownSelectionExit = .right
-            return true
-        case false?:
-            break
-        case nil:
-            guard !selection.canRead else {
-                Diag.log(.commit, .error, "Pages did not answer: nothing pasted")
-                throw PagesBridgeError.noCopyAnswer
-            }
+            guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
         }
         selectionUnknown = false
         unknownSelectionExit = .right
-        return false
-    }
-
-    /// Pages lost the front in the middle of the old picture's delete or look-ahead (#202), or did
-    /// not handle the look-ahead's Shift+Right:
-    /// Pages may have a caret or the character after it selected. The next commit reads the
-    /// selection and takes the caret back (Left) before it pastes, so it never replaces or
-    /// deletes the user's text.
-    func lostFrontWithALookAheadSelection() {
-        target = .caret
-        selectionUnknown = true
-        unknownSelectionExit = .left
+        return selected == .selection
     }
 
     /// `.selection`: Right, then Backspace for each selected character, from the caret.
@@ -568,179 +655,251 @@ public final class PagesHost: EquationHost {
     /// (#109), and a paste over it took the old picture's shift.
     func deleteSelection() async throws {
         guard target == .selection else { return }
-        do {
-            try sendToPages(.right)
-        } catch {
-            // Still selected; the next commit looks at it again, as after an Update.
-            if lastInsertPDF != nil { target = .lastInsert }
-            throw error
-        }
-        // Pages lost the front from here on: the caret is no longer on the old selection, a
-        // retry's Right and Backspace would delete the user's next character (#202).
-        do {
-            try await deleteAfterRight()
-        } catch let e as PagesBridgeError where e.isLostFront {
-            lostFrontWithALookAheadSelection()
-            throw e
-        }
-        target = .caret
-    }
-
-    private func deleteAfterRight() async throws {
-        // Only the picture was selected: its U+200B may follow. Look now, with the caret right
-        // after the picture (a stable anchor): after the Backspace, at the end of the document
-        // the caret went back before the letter in front of the picture, and the look's Left
-        // put the paste there (#179).
-        if selectedLength < 2 { try await dropZeroWidthSpaceAhead(pictureBefore: true) }
+        // From here on the caret is on its way to the end of the old picture. A stop leaves it there
+        // or near it: the next commit looks for the picture again, as after an Update.
+        target = .lastInsert
+        if selectedLength < 2 { try await selectWithWhatFollows() }
+        try sendToPages(.right)
+        // Pages has handled the Right, and the Cmd+C before it: no Backspace while a key waits.
+        guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+        mustFindTheEquation = true
         for _ in 0..<max(selectedLength, 1) { try sendToPages(.backspace) }
+        insertAtTheCaret()
     }
 
-    /// Shift+Right and Cmd+C on the character after the caret; its U+200B is deleted.
+    /// Only the picture was selected: its U+200B may follow. Right twice, Shift+Left twice, and
+    /// Cmd+C: the picture and the character after it, or at the end of the text the character before
+    /// it and the picture. Looked at before the Backspace: after it, at the end of the document, the
+    /// caret went back before the letter in front of the picture (#179). It leaves a selection
+    /// that ends with what is to be deleted, and sets `selectedLength`.
+    private func selectWithWhatFollows() async throws {
+        let start = ContinuousClock.now
+        for key in [KeySender.Key.right, .right, .shiftLeft, .shiftLeft] {
+            try sendToPages(key)
+            guard key == .right else { continue }
+            guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+        }
+        guard try await selectionComes() else { throw PagesBridgeError.keysNotHandled }
+        // The first Cmd+C after Pages comes to the front can take over a second (#132).
+        let copied = try await copySelectionOrLeaveIt()
+        let characters = Array(copied.text), picture = Character("\u{FFFC}")
+        let follows = copied.scalars.suffix(2) == ["\u{FFFC}", "\u{200B}"]
+        Diag.log(.commit, .info, "U+200B check: \(Self.ms(since: start)) ms, \(characters.count) characters, U+200B: \(follows ? "yes" : "no")")
+        if copied.equation != selectedEquation {
+            Diag.log(.commit, .error, "the selection in Pages is not what was expected: nothing deleted")
+            try sendToPages(.right)
+            insertAtTheCaret()
+            throw PagesBridgeError.selectionChanged
+        } else if follows {
+            selectedLength = 2
+        } else if characters.count == 2, characters[0] == picture, characters[1] != picture {
+            // The user's character follows. Left, Right: the caret is between the two.
+            try sendToPages(.left)
+            guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+            selectedLength = 1
+        } else if characters.last == picture, characters.count == 1 || characters[0] != picture {
+            selectedLength = 1 // the end of the text
+        } else {
+            Diag.log(.commit, .error, "the selection in Pages has more than was expected: nothing deleted")
+            try sendToPages(.right)
+            insertAtTheCaret()
+            throw PagesBridgeError.selectionChanged
+        }
+    }
+
+    /// The old picture, selected as an object, is gone and the caret is where it was: if its U+200B
+    /// follows, delete it too, so the new picture's U+200B is the only one (#141).
+    /// Shift+Right, Cmd+C:
     /// - one U+200B: Right, Backspace.
     /// - one character + U+200B: at the end of the document, Shift+Right over a last U+200B
     ///   takes the character before it too (#187). It is still that U+200B: Right, Backspace,
     ///   and the caret is where it was.
-    /// - anything else: Left takes the caret back (the left edge of the selection); with our
-    ///   picture in it (`pictureBefore`), nothing is deleted: `selectionChanged`.
-    /// - nothing selected (end of the text): the caret stays there.
-    /// Returns true when the U+200B was deleted. The log has counts only (#189).
-    @discardableResult
-    func dropZeroWidthSpaceAhead(pictureBefore: Bool) async throws -> Bool {
+    /// - anything else: Left takes the caret back (the left edge of the selection).
+    /// - nothing selected: the end of the text. If Pages handles the Shift+Right late all the same,
+    ///   the Shift+Left and the Right after it leave a caret, so no paste goes over the user's text.
+    /// The log has counts only (#189).
+    private func dropZeroWidthSpaceAhead() async throws {
         let start = ContinuousClock.now
+        unknownSelectionExit = .left // the character after the caret may still be selected (#202)
         try sendToPages(.shiftRight)
-        do {
-            return try await checkAhead(pictureBefore: pictureBefore, start: start)
-        } catch let e as PagesBridgeError where e.isLostFront {
-            // The character after the caret may still be selected (#202).
-            lostFrontWithALookAheadSelection()
-            throw e
-        }
-    }
-
-    private func checkAhead(pictureBefore: Bool, start: ContinuousClock.Instant) async throws -> Bool {
-        if try await waitForSelection(true) == false {
-            if try await isAtTheEndOfTheText() { return false }
-            // Handled late, the Shift+Right selects the character after the caret, which can be the
-            // user's: no Backspace and no paste now, and the next commit looks first.
-            if pictureBefore {
-                target = .lastInsert
-                lastInsertSelect = Self.selectWithItsZeroWidthSpace
-            } else {
-                lostFrontWithALookAheadSelection()
-            }
-            throw PagesBridgeError.keysNotHandled
+        guard try await selectionComes() else {
+            try sendToPages(.shiftLeft)
+            _ = try await selectionComes() // the character before the caret, if there is one
+            try sendToPages(.right)
+            guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+            unknownSelectionExit = .right
+            return
         }
         // The first Cmd+C after Pages comes to the front can take over a second (#132).
-        let answer: PagesCopy.Answer<[Unicode.Scalar]>
+        let answer: PagesCopy.Answer<Copied>
         do {
-            answer = try await copy(timeout: objectCopyTimeout) { Array(Self.copiedText($0).unicodeScalars) }
-        } catch let e as PagesBridgeError where !e.isLostFront {
-            try leaveTheLookAhead(pictureBefore: pictureBefore)
+            answer = try await copySelection()
+        } catch let e as PagesBridgeError where !e.stopsTheKeys {
+            try sendToPages(.left)
+            unknownSelectionExit = .right
             throw e
         }
-        var copied = false
-        var text: [Unicode.Scalar] = []
-        switch answer {
-        case .read(let t): (copied, text) = (true, t)
-        case .none: break
-        case .unclear:
-            // The old picture is gone already: the new one goes in here all the same. At worst its
-            // old U+200B stays, which nobody sees.
-            guard pictureBefore else { break }
-            try leaveTheLookAhead(pictureBefore: true)
-            throw PagesBridgeError.clipboardChanged
-        }
-        let zw = EquationClipboard.zeroWidthSpace.unicodeScalars.first!
-        let isZW = text == [zw] || (text.count == 2 && text[1] == zw && text[0] != zw)
-        Diag.log(.commit, .info, "U+200B check: \(Self.ms(since: start)) ms, copied: \(copied), \(text.count) characters, U+200B: \(isZW ? "yes" : "no")")
+        // No clear answer: at worst the old U+200B stays, which nobody sees.
+        let text: [Unicode.Scalar] = if case .read(let copied) = answer { copied.scalars } else { [] }
+        let isZW = text == ["\u{200B}"] || (text.count == 2 && text[1] == "\u{200B}" && text[0] != "\u{200B}")
+        Diag.log(.commit, .info, "U+200B check: \(Self.ms(since: start)) ms, \(text.count) characters, U+200B: \(isZW ? "yes" : "no")")
+        try sendToPages(isZW ? .right : .left)
+        guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
         if isZW {
-            try sendToPages(.right)
             try sendToPages(.backspace)
             Diag.log(.commit, .info, "the old picture's U+200B removed")
-            return true
         }
-        if pictureBefore, text.contains("\u{FFFC}") {
-            Diag.log(.commit, .error, "the selection in Pages is not what was expected: nothing deleted")
-            lostFrontWithALookAheadSelection()
-            throw PagesBridgeError.selectionChanged
-        }
-        try sendToPages(.left)
-        return false
+        unknownSelectionExit = .right
     }
 
-    /// The look-ahead's Shift+Right gave no selection: there is no text after the caret, or Pages
-    /// has not handled the key yet. Shift+Left tells: at the end of the text it selects the
-    /// character before the caret, and the Cmd+C after it is answered. Else it takes the late
-    /// selection back. True: at the end, and the caret is there again.
-    private func isAtTheEndOfTheText() async throws -> Bool {
-        guard selection.hasSelection(pid: app.processIdentifier) == false else { return false }
-        try sendToPages(.shiftLeft)
-        guard try await waitForSelection(true) == true else { return false }
-        do {
-            guard case .read = try await copy(timeout: objectCopyTimeout, read: { _ in }) else { return false }
-        } catch let e as PagesBridgeError where !e.isLostFront {
-            return false
-        }
-        try sendToPages(.right)
-        return true
+    // MARK: Looks at Pages
+
+    /// What Pages' menus say of the selection (all four checked on screen, with Pages in front).
+    enum Look {
+        /// Edit > Copy is off and Insert > Line Break is on: a caret in the text.
+        case caret
+        /// Copy is on. Line Break: on for text, off for a clicked picture.
+        case selection
+        /// Both are off: nothing is selected (after Esc), or Pages is not the active app yet, and all
+        /// its menu items are off. No sign of a caret.
+        case noText
+        case noAnswer
     }
 
-    /// No clear answer to the look-ahead's Cmd+C, and nothing more is deleted. With the picture
-    /// before it, what is selected is most likely its U+200B: Right puts the caret after it, and
-    /// the next commit looks from there for the picture. Else Left: the caret is where it was.
-    private func leaveTheLookAhead(pictureBefore: Bool) throws {
-        try sendToPages(pictureBefore ? .right : .left)
-        if pictureBefore {
-            target = .lastInsert
-            lastInsertSelect = Self.selectFromAfter
-        } else {
-            target = .caret
-            selectionUnknown = true
+    /// One look, with Pages in front before and after it.
+    func look() throws -> Look {
+        try stopIfTheUserActed()
+        let pid = app.processIdentifier
+        let selected = selection.hasSelection(pid: pid)
+        let inText = selected == false ? textCaret.hasTextFocus(pid: pid) : nil
+        try stopIfTheUserActed()
+        return switch selected {
+        case true?: .selection
+        case false?: inText == false ? .noText : .caret
+        case nil: .noAnswer
         }
     }
 
-    /// The old picture is gone and the caret is where it was: if its U+200B follows, delete it
-    /// too, so the new picture's U+200B is the only one (#141). Shift+Right, Cmd+C: a U+200B
-    /// alone is deleted (Right, Backspace); any other character stays (Left puts the caret
-    /// back). Nothing selected (end of the text) or no answer: nothing to do.
-    func dropZeroWidthSpaceAfterCaret() async throws {
-        try await dropZeroWidthSpaceAhead(pictureBefore: false)
-    }
-
-    /// The copied text (rich text when there, else plain), for the log.
-    static func copiedText(_ pb: NSPasteboard) -> String {
-        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
-            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
-        return rich?.string ?? pb.string(forType: .string) ?? ""
-    }
-
-    /// The copied text is one U+200B.
-    static func isOnlyZeroWidthSpace(_ pb: NSPasteboard) -> Bool {
-        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
-            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
-        return (rich?.string ?? pb.string(forType: .string)) == EquationClipboard.zeroWidthSpace
+    /// A caret or a selection. What the commit does not expect counts only when Pages repeats it.
+    private func steadyLook(expecting: Look, limit: TimeInterval? = nil) async throws -> Look {
+        guard selection.canRead else { return expecting }
+        let end = ContinuousClock.now + .seconds(limit ?? keysTimeout)
+        var last: Look?
+        var times = 0
+        while true {
+            let now = try look()
+            times = now == last ? times + 1 : 1
+            last = now
+            if now == .selection || (now == .caret && (expecting == .caret || times > 3)) { return now }
+            guard ContinuousClock.now < end else {
+                if now == .caret { return now }
+                Diag.log(.commit, .error, "Pages shows no caret and no selection in time")
+                throw now == .noText ? PagesBridgeError.noTextCaret : .keysNotHandled
+            }
+            try await Task.sleep(for: .milliseconds(now == .noAnswer ? 20 : 50))
+        }
     }
 
     /// Waits until Pages has a selection (`want` true) or a caret (false): the keys sent
     /// before are handled. nil when the state cannot be read (the step goes on as before),
     /// false on timeout.
     func waitForSelection(_ want: Bool) async throws -> Bool? {
-        let pid = app.processIdentifier
+        guard selection.canRead else { return nil }
+        let wanted = want ? Look.selection : .caret
         let end = ContinuousClock.now + .seconds(keysTimeout)
         while true {
-            let now = selection.hasSelection(pid: pid)
-            clipboard.saw(selection: now)
-            // No answer at all (no Accessibility): go on as before. No answer now (Pages busy,
-            // #188): keep asking; Pages has not handled the keys yet.
-            if now == nil, !selection.canRead { return nil }
-            if now == want { return true }
+            // No answer now (Pages busy, #188): keep asking; Pages has not handled the keys yet.
+            let now = try look()
+            if now == wanted { return true }
             guard ContinuousClock.now < end else {
-                Diag.log(.commit, .error, "Pages did not handle the keys in time (selection: \(now.map { "\($0)" } ?? "no answer"), expected \(want))")
+                Diag.log(.commit, .error, "Pages did not handle the keys in time (\(now), expected \(wanted))")
                 return false
             }
             try await Task.sleep(for: .milliseconds(10))
         }
     }
+
+    /// After a Shift+arrow. False: Pages shows a caret all the time, so there is nothing to select
+    /// (the start or the end of the text). Throws while Pages is busy: that says nothing.
+    private func selectionComes() async throws -> Bool {
+        guard selection.canRead else { return true }
+        let end = ContinuousClock.now + .seconds(keysTimeout)
+        let quiet = Duration.seconds(min(Self.nothingToSelect, keysTimeout))
+        var caretSince: ContinuousClock.Instant?
+        while true {
+            let now = try look()
+            if now == .selection { return true }
+            if now == .caret {
+                let since = caretSince ?? .now
+                caretSince = since
+                if ContinuousClock.now - since >= quiet { return false }
+            } else {
+                caretSince = nil
+                guard ContinuousClock.now < end else {
+                    Diag.log(.commit, .error, "Pages did not handle the keys in time (\(now))")
+                    throw PagesBridgeError.keysNotHandled
+                }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// What Cmd+C copied.
+    struct Copied {
+        var equation: Equation?
+        var isObject: Bool
+        var text: String
+        var hasMore: Bool
+        var characters: Int
+        var scalars: [Unicode.Scalar] { Array(text.unicodeScalars) }
+
+        @MainActor
+        init(_ pb: NSPasteboard) {
+            let found = PagesSelection.equationPDF(on: pb)
+            equation = found?.contents.equation
+            isObject = found?.isObjectSelection ?? false
+            text = PagesHost.copiedText(pb)
+            hasMore = !isObject && PagesHost.hasMoreThanThePicture(pb)
+            characters = PagesHost.selectedCharacters(pb)
+        }
+
+        /// `wanted` and nothing else, clicked or selected as text.
+        func isEquation(_ wanted: Equation?) -> Bool {
+            wanted != nil && equation == wanted && !hasMore && (isObject || scalars.contains("\u{FFFC}"))
+        }
+        /// The picture of `wanted` and its U+200B.
+        func isOnly(_ wanted: Equation?) -> Bool {
+            isEquation(wanted) && !isObject && scalars == ["\u{FFFC}", "\u{200B}"]
+        }
+        /// A picture or a U+200B: maybe ours.
+        var hasOurCharacters: Bool { scalars.contains("\u{FFFC}") || scalars.contains("\u{200B}") }
+    }
+
+    /// Cmd+C on what is selected. Pages can take over a second to answer right after it comes to the
+    /// front (#132).
+    private func copySelection() async throws -> PagesCopy.Answer<Copied> {
+        try await copy(timeout: objectCopyTimeout) { Copied($0) }
+    }
+
+    /// The same for a selection that our Shift+Left made: with no clear answer, Right leaves it.
+    private func copySelectionOrLeaveIt() async throws -> Copied {
+        do {
+            return try await copySelection().value()
+        } catch let error as PagesBridgeError where !error.stopsTheKeys {
+            Diag.log(.commit, .error, "no clear answer to Cmd+C: nothing changed")
+            try sendToPages(.right)
+            throw error
+        }
+    }
+
+    /// The copied text (rich text when there, else plain).
+    static func copiedText(_ pb: NSPasteboard) -> String {
+        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
+            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
+        return rich?.string ?? pb.string(forType: .string) ?? ""
+    }
+
+    // MARK: The empty close
 
     /// The editor closed with an empty equation: delete our picture, as MathType deletes an
     /// equation whose window closes empty (#85). `selectTarget` finds it: after File > Update
@@ -771,7 +930,17 @@ public final class PagesHost: EquationHost {
 
     public func removeEquation() async throws {
         holdKeys()
-        defer { keyboardHold.release() }
+        startOver()
+        do {
+            try await removeWithKeysHeld()
+        } catch {
+            releaseKeys(failed: true)
+            throw afterTheDelete(error)
+        }
+        releaseKeys(failed: false)
+    }
+
+    private func removeWithKeysHeld() async throws {
         Flow.current?.set(.commitTarget, .token(CommitTarget(target)))
         Flow.current?.set(.axGranted, .bool(isTrusted()))
         guard target != .caret else {
@@ -784,14 +953,17 @@ public final class PagesHost: EquationHost {
         clipboard.borrow()
         defer { clipboard.giveBack() }
         try await bringPagesToFront()
+        try refuseIfPagesShowsADialog()
+        try await waitUntilPagesIsReady()
         let deleted = try await selectTarget() // .object: deleted here
         if target == .selection {
             try await deleteSelection()
         } else if !deleted {
-            try stopIfThePasteMayComeLate()
+            clipboard.keysHandled()
             Diag.log(.commit, .notice, "empty equation: our picture is not at the caret, nothing removed")
             return
         }
+        clipboard.keysHandled()
         lastInsertPDF = nil
         Diag.log(.commit, .notice, "empty equation: picture removed")
     }
@@ -802,140 +974,112 @@ public final class PagesHost: EquationHost {
     /// into the user's text (#76). When this throws, `target` makes the next commit look again.
     /// Uses `pasteboard`; the caller restores it.
     ///
-    /// `.lastInsert`: Shift+Left, then Cmd+C must give the picture the last commit put in.
-    /// If not (the user clicked elsewhere in Pages, #79), Right puts the caret back and the
-    /// commit goes in at the caret.
-    ///
     /// `.object`, `.selection` (edit again): Cmd+C must give the picture that was selected at the
-    /// open, the same way (#97). With no selection the commit goes in at the caret; with another
-    /// selection nothing is sent and `selectionChanged` is thrown (the next commit goes in after
-    /// that selection).
-    /// Returns true when the old picture was deleted here (`.object`).
+    /// open (#97), clicked or selected as text. With no selection the commit goes in at the caret;
+    /// with another selection nothing is sent and `selectionChanged` is thrown (the next commit goes
+    /// in after that selection).
+    /// Returns true when the old picture was deleted here (it was clicked).
     @discardableResult
-    func selectTarget(lookAgain: Bool = true) async throws -> Bool {
+    func selectTarget() async throws -> Bool {
         switch target {
-        case .lastInsert:
-            // The picture and its U+200B; or only the picture, from where the last commit
-            // stopped (#218): its U+200B is then deleted after it (`deleteSelection`).
-            var select = lastInsertSelect
-            // The last commit's keys leave a selection, and there is none: the user clicked, or
-            // Pages has not handled the keys yet, or it threw them away (a mouse button down on one
-            // of its controls). A key that takes the selection back would move the caret, past the
-            // end of the line.
-            if selection.canRead, selection.hasSelection(pid: app.processIdentifier) != true {
-                select = select.isEmpty ? Self.selectFromAfter : select.filter { $0 == .shiftLeft }
-            }
-            let moves = select.filter { $0 == .shiftLeft }
-            for key in select {
-                try sendToPages(key)
-                // From here until the Cmd+C shows our picture, the selection can be the user's text.
-                lastInsertSelect = moves.isEmpty ? [] : [.right] + moves
-            }
-            // Nothing selected (the caret is at the start of the text): not our picture.
-            if try await waitForSelection(true) == false {
-                try stopIfThePasteMayComeLate()
-                try stopIfPagesIsBusy()
-                Diag.log(.commit, .info, "the caret moved since the last commit: insert at the caret")
-                // Does nothing at the start of the text. But Pages can answer and still not have
-                // handled the Shift+Left: the paste must not go over what that selects.
-                if !moves.isEmpty { try sendToPages(.left) }
-                target = .caret
-                return false
-            }
-            // Pages can take over a second to answer right after it comes to the front (#132).
-            let found: (equation: Equation?, hasMore: Bool, end: [Unicode.Scalar])
-            do {
-                found = try await copy(timeout: objectCopyTimeout) {
-                    (PagesSelection.equationPDF(on: $0)?.contents.equation, Self.hasMoreThanThePicture($0),
-                     Array(Self.copiedText($0).unicodeScalars.suffix(2)))
-                }.value()
-            } catch let error as PagesBridgeError where !error.isLostFront {
-                Diag.log(.commit, .error, "no clear answer to Cmd+C: nothing changed")
-                try sendToPages(.right)
-                // Right leaves the caret at the selection's end: after the U+200B, or right
-                // after the picture (#218).
-                lastInsertSelect = moves == Self.selectFromAfter ? Self.selectFromAfter : [.shiftLeft]
-                throw error
-            }
-            let last = lastInsertPDF.flatMap(PDFReader.read)?.equation ?? original
-            // Our picture at the end of a selection that is too long: Pages handled more or fewer
-            // keys of the last commit than it seemed. Look once more, from that end: "the caret
-            // moved" would put a second equation in.
-            if lookAgain, last != nil, found.equation == last, found.hasMore,
-               found.end.last == "\u{FFFC}" || found.end == ["\u{FFFC}", "\u{200B}"] {
-                try sendToPages(.right)
-                lastInsertSelect = found.end.last == "\u{FFFC}" ? [.shiftLeft] : Self.selectFromAfter
-                return try await selectTarget(lookAgain: false)
-            }
-            guard last != nil, found.equation == last, !found.hasMore else {
-                Diag.log(.commit, .info, "the caret moved since the last commit: insert at the caret")
-                try sendToPages(.right)
-                target = .caret
-                return false
-            }
-            selectedLength = moves == Self.selectFromAfter ? 2 : 1
-            target = .selection
-        case .selection where selectionUnchanged: break
-        case .object where selectionUnchanged:
-            target = .caret
-            try sendBackspaceOnTheClickedPicture()
-            try await dropZeroWidthSpaceAfterCaret()
+        case .caret: return false
+        case .lastInsert: return try await selectTheLastInsert()
+        case .object where selectionUnchanged && onlyAnObjectIsSelected():
+            try await deleteTheClickedPicture()
             return true
         case .object, .selection:
-            // A caret (Edit > Copy off): the user clicked into the text; insert there.
-            if try await waitForSelection(true) == false {
-                try stopIfPagesIsBusy()
+            guard try await steadyLook(expecting: .selection) == .selection else {
                 Diag.log(.commit, .info, "the picture is no longer selected (a caret): insert at the caret")
-                target = .caret
+                insertAtTheCaret()
                 return false
             }
-            // Cmd+C first: Backspace must only delete our picture (#97). Pages can take
-            // over a second to answer right after it comes to the front (#132). Without an
-            // answer nothing is pasted: a paste over the selected picture makes a floating copy.
-            let copyStart = ContinuousClock.now
-            let answer = try await copy(timeout: objectCopyTimeout) {
-                (picture: PagesSelection.equationPDF(on: $0), hasMore: Self.hasMoreThanThePicture($0),
-                 characters: Self.selectedCharacters($0))
-            }
-            Diag.log(.commit, .info, "selected picture check: Cmd+C answered in \(Self.ms(since: copyStart)) ms")
-            let copied = try answer.value() // no clear answer: nothing changed
-            let asObject = target == .object
-            guard let found = copied.picture, found.isObjectSelection == asObject, found.contents.equation == original,
-                  asObject || !copied.hasMore else {
+            // Cmd+C first: Backspace must only delete our picture (#97). Without an answer nothing
+            // is pasted: a paste over the selected picture makes a floating copy.
+            let start = ContinuousClock.now
+            let copied = try await copySelection().value()
+            Diag.log(.commit, .info, "selected picture check: Cmd+C answered in \(Self.ms(since: start)) ms")
+            guard copied.isEquation(original) else {
                 Diag.log(.commit, .error, "the selection in Pages changed: nothing deleted")
-                target = .caret
-                selectionUnknown = true // the next commit must not paste over it
+                insertAtTheCaret() // the next commit must not paste over it
                 throw PagesBridgeError.selectionChanged
             }
-            guard asObject else {
-                selectedLength = copied.characters
-                return false
-            }
-            target = .caret
-            try sendBackspaceOnTheClickedPicture()
-            try await dropZeroWidthSpaceAfterCaret()
-            return true
-        case .caret: break
+            return try await take(copied)
         }
+    }
+
+    /// Our equation is selected and nothing else.
+    private func take(_ copied: Copied) async throws -> Bool {
+        guard copied.isObject else {
+            selectedLength = copied.characters
+            selectedEquation = copied.equation
+            target = .selection
+            return false
+        }
+        try await deleteTheClickedPicture()
+        return true
+    }
+
+    /// `.lastInsert`: our picture and its U+200B are before the caret, or a stop left them selected,
+    /// or some keys of the last commit were late or thrown away and the caret is one place off. What
+    /// Cmd+C copies tells. If it is not our picture (the user clicked elsewhere, #79), Right puts
+    /// the caret back and the commit goes in at the caret.
+    private func selectTheLastInsert() async throws -> Bool {
+        let last = lastInsertPDF.flatMap(PDFReader.read)?.equation ?? original
+        var selected = try await steadyLook(expecting: .caret) == .selection
+        var back = 2 // the picture and its U+200B
+        for _ in 1...3 {
+            if !selected {
+                for _ in 0..<back { try sendToPages(.shiftLeft) }
+                // The caret is at the start of the text: not our picture.
+                guard try await selectionComes() else { break }
+            }
+            let copied = try await copySelectionOrLeaveIt()
+            if copied.isEquation(last) { return try await take(copied) }
+            try sendToPages(.right)
+            guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+            selected = false
+            // Look again from the end of that selection when our picture can be there: it was too long,
+            // or too short.
+            let text = copied.scalars
+            if text.count > 1, text.last == "\u{FFFC}" {
+                back = 1
+            } else if text == ["\u{200B}"] || (text.count > 2 && text.suffix(2) == ["\u{FFFC}", "\u{200B}"]) {
+                back = 2
+            } else {
+                break
+            }
+        }
+        if mustFindTheEquation {
+            Diag.log(.commit, .error, "the last paste is not at the caret: stop")
+            throw equationNotFound(lastInsertPDF)
+        }
+        Diag.log(.commit, .info, "the caret moved since the last commit: insert at the caret")
+        insertAtTheCaret()
         return false
     }
 
-    /// Backspace on the clicked picture. Pages lost the front: nothing was sent, the picture
-    /// is still selected; the retry must delete it, not paste over it (#202).
-    private func sendBackspaceOnTheClickedPicture() throws {
-        do {
-            try sendToPages(.backspace)
-        } catch let e as PagesBridgeError where e.isLostFront {
-            target = .object
-            throw e
-        }
+    /// Thrown away by Pages, or in at a place that the caret has left: the app cannot tell, and says so
+    /// once. After that the user has looked: the next close replaces the equation if they clicked it,
+    /// else it puts it in at the caret.
+    private func equationNotFound(_ pdf: Data?) -> PagesBridgeError {
+        target = .lastInsert
+        lastInsertPDF = pdf
+        mustFindTheEquation = false
+        return .equationNotFound
     }
 
-    /// After a wait for a selection that did not come. Pages did not answer, or it handles the keys
-    /// only now: that is not "nothing is selected". Nothing is pasted, and `target` stays.
-    private func stopIfPagesIsBusy() throws {
-        guard selection.hasSelection(pid: app.processIdentifier) != false else { return }
-        throw PagesBridgeError.keysNotHandled
+    /// Something is selected and it is not text: Insert > Line Break is off.
+    private func onlyAnObjectIsSelected() -> Bool {
+        (try? look()) == .selection && textCaret.hasTextFocus(pid: app.processIdentifier) == false
+    }
+
+    /// Backspace on the clicked picture, then its U+200B. Pages lost the front: nothing was sent, the
+    /// picture is still selected; `target` stays, and the retry deletes it (#202).
+    private func deleteTheClickedPicture() async throws {
+        try sendToPages(.backspace)
+        guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+        insertAtTheCaret()
+        try await dropZeroWidthSpaceAhead()
     }
 
     static func ms(since t: ContinuousClock.Instant) -> Int { Int((ContinuousClock.now - t) / .milliseconds(1)) }
@@ -949,6 +1093,7 @@ public final class PagesHost: EquationHost {
         return try await PagesCopy(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout,
                                    settle: { [self] start in
                                        unansweredCopy = start
+                                       clipboard.keepNewCopy() // the user's, while Pages is busy
                                        return try await settleCopies()
                                    },
                                    answered: { [clipboard] in clipboard.pagesCopied() }).ask(read)
@@ -1013,14 +1158,16 @@ public final class PagesHost: EquationHost {
                                      selection: any SelectionReading = MenuSelectionReader(),
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
                                      copyTimeout: TimeInterval = 3.0,
-                                     selectionTimeout: TimeInterval = 0.6) async throws -> PagesHost? {
+                                     selectionTimeout: TimeInterval = 0.6,
+                                     pagesAnswers: (@Sendable (pid_t) async -> Bool)? = nil) async throws -> PagesHost? {
         // What the read found goes on its span, `mtr.edit_again.read` (#319): a token, never
         // the selection itself.
         let span = Flow.current
         do {
             let host = try await readSelection(in: app, keys: keys, pasteboard: pb, selection: selection,
                                                isTrusted: isTrusted, copyTimeout: copyTimeout,
-                                               selectionTimeout: selectionTimeout)
+                                               selectionTimeout: selectionTimeout,
+                                               pagesAnswers: pagesAnswers ?? { await AXElement.appAnswers($0) })
             span?.set(.selectionState, .token(host.map { h in
                 h.selectionUnknown ? SelectionState.unknownBusy : h.target == .object ? .object : .text
             } ?? SelectionState.none))
@@ -1036,7 +1183,8 @@ public final class PagesHost: EquationHost {
 
     private static func readSelection(in app: NSRunningApplication, keys: any KeySending, pasteboard pb: NSPasteboard,
                                       selection: any SelectionReading, isTrusted: Bool, copyTimeout: TimeInterval,
-                                      selectionTimeout: TimeInterval) async throws -> PagesHost? {
+                                      selectionTimeout: TimeInterval,
+                                      pagesAnswers: @escaping @Sendable (pid_t) async -> Bool) async throws -> PagesHost? {
         guard isTrusted else { throw PagesBridgeError.noAccessibilityPermission }
         // Edit > Copy off: a plain caret, a new equation at once (no Cmd+C, no wait). With a
         // selection, Cmd+C may take a while if Pages is still busy with the keys that made it
@@ -1064,7 +1212,9 @@ public final class PagesHost: EquationHost {
         defer { clipboard.giveBack() }
 
         // Our Cmd+C goes to this Pages only (#191).
-        let keys = (keys as? KeySender)?.posting(to: app.processIdentifier) ?? keys
+        let keys = OpenKeys(keys: (keys as? KeySender)?.posting(to: app.processIdentifier) ?? keys) {
+            clipboard.sent($0, to: .init(isRunning: { !app.isTerminated }, answers: { await pagesAnswers(app.processIdentifier) }))
+        }
         let copy = PagesCopy(keys: keys, pasteboard: pb, timeout: copyTimeout, settle: { start in
             // Nothing on the pasteboard: no answer. Another program's data: Pages may still answer.
             guard pb.changeCount != start else { return false }
@@ -1084,6 +1234,9 @@ public final class PagesHost: EquationHost {
             return PagesHost(app: app, editing: found.contents.equation,
                              target: found.isObjectSelection ? .object : .selection,
                              selectedLength: found.isObjectSelection ? 1 : copied.characters)
+        case .none where selected == true:
+            // Something is selected, and Pages is late with its answer: not "only a caret".
+            return unknownSelection()
         case .none:
             // No selection, only a caret: a new equation at the caret, even right after one of
             // ours. Like MathType, only a selected picture is edited again (#123).
@@ -1132,6 +1285,17 @@ struct StepTimes: CustomStringConvertible {
     var description: String {
         let total = Int((ContinuousClock.now - start) / .milliseconds(1))
         return (steps.map { "\($0.0) \($0.1)" } + ["total \(total)"]).joined(separator: ", ")
+    }
+}
+
+/// The keys of the open, with a word for each one sent.
+@MainActor
+private struct OpenKeys: KeySending {
+    let keys: any KeySending
+    let sent: @MainActor (KeySender.Key) -> Void
+    func send(_ key: KeySender.Key) throws {
+        try keys.send(key)
+        sent(key)
     }
 }
 

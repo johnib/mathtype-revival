@@ -14,6 +14,25 @@ public protocol SystemInput: Sendable {
     /// Returns what takes the hot key off again. Throws the Carbon status on failure.
     @MainActor
     func registerHotKey(_ keyCode: UInt32, modifiers: UInt32, id: UInt32) throws -> @MainActor () -> Void
+    /// Only read: what the mouse has done up to now.
+    func mouse() -> MouseState
+}
+
+public extension SystemInput {
+    func mouse() -> MouseState { MouseState() }
+}
+
+/// What the mouse has done. When it changes during a commit, the user can have moved the caret or
+/// the selection in Pages, or Pages keeps our keys for later or throws them away.
+public struct MouseState: Equatable, Sendable {
+    /// All presses, releases and drags since the login.
+    public var events: UInt32
+    public var isDown: Bool
+
+    public init(events: UInt32 = 0, isDown: Bool = false) {
+        self.events = events
+        self.isDown = isDown
+    }
 }
 
 public protocol EventTap: AnyObject, Sendable {
@@ -68,6 +87,19 @@ private struct LiveInput: SystemInput {
         let status = RegisterEventHotKey(keyCode, modifiers, hkID, GetApplicationEventTarget(), 0, &ref)
         guard status == noErr, let ref else { throw PagesBridgeError.hotKeyRegistration(status) }
         return { UnregisterEventHotKey(ref) }
+    }
+
+    /// macOS counts the events of the session. It needs no permission and takes less than 0.1 ms.
+    func mouse() -> MouseState {
+        let types: [CGEventType] = [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
+                                    .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged]
+        let events = types.reduce(UInt32(0)) {
+            $0 &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: $1)
+        }
+        let isDown = [CGMouseButton.left, .right, .center].contains {
+            CGEventSource.buttonState(.combinedSessionState, button: $0)
+        }
+        return MouseState(events: events, isDown: isDown)
     }
 }
 
