@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
-import PagesBridge
+@testable import PagesBridge
 
 /// Pages' copy as the real Pages writes it (seen on screen, #486): it clears the pasteboard, and some
 /// ms later it writes its types, under the same change count. The app can look at any moment of it.
@@ -43,8 +43,7 @@ class SteppedPasteboard: NSPasteboard {
         let copy = Copy(count: pb.changeCount, steps: steps, looks: looks)
         pb.copy = copy
         if looks == 0 { return finish(pb) }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(10))
+        FreeTime.clock.after(.milliseconds(10)) {
             if pb.copy === copy { finish(pb) }
         }
     }

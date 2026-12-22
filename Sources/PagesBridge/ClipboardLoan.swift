@@ -419,8 +419,9 @@ public enum ClipboardAtQuit {
     public static func giveBack() async { await giveBack(ClipboardLoan.all, within: .seconds(5)) }
 
     static func giveBack(_ loans: [ClipboardLoan], within limit: Duration) async {
-        let end = ContinuousClock.now + limit
-        while loans.contains(where: \.isOut), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(50)) }
+        let clock = FreeTime.clock
+        let end = clock.now + limit
+        while loans.contains(where: \.isOut), clock.now < end { try? await clock.sleep(for: .milliseconds(50)) }
         for loan in loans { loan.giveBackNow() }
     }
 }

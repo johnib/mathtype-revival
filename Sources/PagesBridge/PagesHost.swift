@@ -247,7 +247,7 @@ public final class PagesHost: EquationHost {
         }
         if let failure {
             // The editor gets its keys before the alert's sheet can take them.
-            if toEditor, let counts, counts.kept > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            if toEditor, let counts, counts.kept > 0 { try? await FreeTime.sleep(for: .milliseconds(100)) }
             throw failure
         }
     }
@@ -436,7 +436,7 @@ public final class PagesHost: EquationHost {
         }
         // After a paste over a selection, Pages' menus show the caret 1.1 s later, or 0.2 s with this key.
         try sendToPages(.forTheMenus)
-        try await Task.sleep(for: .seconds(pasteSettle))
+        try await FreeTime.sleep(for: .seconds(pasteSettle))
         // The paste not handled in time: its result is not known, say so (#188).
         do {
             guard try await waitForSelection(false, stopsAtADialog: true) != false else {
@@ -762,7 +762,7 @@ public final class PagesHost: EquationHost {
             // Pages did not handle Shift+Left: maybe not the paste either. Not known (#191).
             throw PagesBridgeError.insertNotConfirmed
         case nil:
-            try await Task.sleep(for: .milliseconds(100)) // cannot tell: give it time
+            try await FreeTime.sleep(for: .milliseconds(100)) // cannot tell: give it time
             clipboard.keysHandled()
         case true: break
         }
@@ -899,7 +899,7 @@ public final class PagesHost: EquationHost {
         // commit looks at it.
         if target != .caret || theOldOneStays, selection.hasSelection(pid: app.processIdentifier) == true { return }
         for _ in 1...3 {
-            try await Task.sleep(for: .milliseconds(50))
+            try await FreeTime.sleep(for: .milliseconds(50))
             try stopIfPagesLostTheFront()
             guard textCaret.hasTextFocus(pid: app.processIdentifier) == false else { return }
             try stopIfPagesLostTheFront()

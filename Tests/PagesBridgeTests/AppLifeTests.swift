@@ -9,7 +9,7 @@ import Testing
 @testable import PagesBridge
 
 /// The app around the editor: the real `AppDelegate`, with no screen, no other app and no alert that waits.
-@Suite(.serialized, .noWindowOrdering, .noVisibleWindows, .ownDefaults) struct AppLifeTests {}
+@Suite(.serialized, .noWindowOrdering, .noVisibleWindows, .ownDefaults, .noRealTime) struct AppLifeTests {}
 
 /// Pages, as the front app. It does not run: nothing is sent to it.
 final class FakePagesApp: NSRunningApplication, @unchecked Sendable {
@@ -37,6 +37,8 @@ final class AppForTest {
     /// "front: Pages", "front: app", in order.
     private(set) var fronts: [String] = []
     private(set) var quitAnswers: [Bool] = []
+    /// The answer to a quit was "later".
+    private(set) var isAskedToWait = false
     /// An alert or form of the app that is open.
     var otherModal: NSWindow?
     /// Nobody clicks in the alerts.
@@ -83,7 +85,7 @@ final class AppForTest {
         // Not the real ones: they are for all the tests that run now.
         system.hasTheClipboard = { [weak self] in self?.hasTheClipboard == true }
         system.giveClipboardBack = { [weak self] in
-            try? await Task.sleep(for: .milliseconds(20))
+            try? await FreeTime.sleep(for: .milliseconds(20))
             self?.hasTheClipboard = false
         }
         system.answerQuit = { [weak self] in self?.quitAnswers.append($0) }
@@ -95,10 +97,20 @@ final class AppForTest {
     /// As `NSAlert.runModal`: runs the run loop in the mode of a modal panel until the app ends it.
     private func modalLoop(_ alert: NSAlert) -> NSApplication.ModalResponse {
         otherModal = alert.window
-        let end = Date(timeIntervalSinceNow: 5)
-        while otherModal != nil, Date() < end { RunLoop.main.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.01)) }
+        runModally(within: 5) { otherModal == nil }
         otherModal = nil
         return .cancel
+    }
+
+    /// Runs the run loop in the mode of a modal panel until `done`, or for `limit` seconds. Another test can hold the
+    /// main thread in a turn, so each turn counts as 10 ms at the most.
+    private func runModally(within limit: TimeInterval, until done: () -> Bool) {
+        var left = limit
+        while left > 0, !done() {
+            let start = ContinuousClock.now
+            RunLoop.main.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.01))
+            left -= min((ContinuousClock.now - start) / .seconds(1), 0.01)
+        }
     }
 
     private func comesToFront(_ app: NSRunningApplication) {
@@ -138,11 +150,10 @@ final class AppForTest {
         switch delegate.applicationShouldTerminate(NSApp) {
         case .terminateNow: return true
         case .terminateCancel: return false
-        case .terminateLater: break
+        case .terminateLater: isAskedToWait = true
         @unknown default: return nil
         }
-        let end = Date(timeIntervalSinceNow: limit)
-        while quitAnswers.isEmpty, Date() < end { RunLoop.main.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.01)) }
+        runModally(within: limit) { !quitAnswers.isEmpty }
         return quitAnswers.first
     }
 
@@ -172,13 +183,25 @@ private final class SlowDocument: EquationHost {
     var equation: Equation?
     var fails = false
     private(set) var isOver = false
+    /// The insert goes on until then.
+    var mayEnd: () -> Bool = { true }
     init(_ equation: Equation? = nil) { self.equation = equation }
     func load() -> Equation? { equation }
     func commit(_ pdf: EquationPDF) async throws {
-        try await Task.sleep(for: .milliseconds(100))
+        repeat { try await FreeTime.sleep(for: .milliseconds(100)) } while !mayEnd()
         isOver = true
         if fails { throw PagesBridgeError.noTextCaret }
         equation = PDFReader.read(pdf.data)?.equation
+    }
+}
+
+/// Waits until `done`, for at most `most` turns. Each has 10 ms of the clock of the test, for a timer of the app, and
+/// 10 ms for what macOS does. A count, not a time: when others hold the main thread, a turn is long.
+@MainActor
+private func turns(_ most: Int = 500, until done: () -> Bool) async throws {
+    for _ in 0..<most where !done() {
+        try await FreeTime.sleep(for: .milliseconds(10))
+        try await Task.sleep(for: .milliseconds(10))
     }
 }
 
@@ -274,6 +297,7 @@ func quitGivesTheClipboardBackFirst(unsaved: Bool) async throws {
 func quitWaitsForTheCommitThatRuns(fails: Bool) async throws {
     let app = AppForTest(), document = SlowDocument()
     document.fails = fails
+    document.mayEnd = { app.isAskedToWait }
     let editor = try app.open(document, "x")
     editor.window?.performClose(nil)
     #expect(editor.commitTask != nil)
@@ -289,6 +313,7 @@ func quitWaitsForTheCommitThatRuns(fails: Bool) async throws {
 @Test func quitWaitsForTheCommitOfTheEditorBefore() async throws {
     let app = AppForTest(), document = SlowDocument()
     document.fails = true
+    document.mayEnd = { app.isAskedToWait }
     try app.open(document, "x").window?.performClose(nil)
     _ = try app.newEquation("")
     #expect(await app.quit() == false)
@@ -312,6 +337,7 @@ func quitWaitsForTheCommitThatRuns(fails: Bool) async throws {
 @MainActor
 @Test func aLaterAnswerDoesNotComeInsideTheMainQueue() async throws {
     let app = AppForTest(), document = SlowDocument()
+    document.mayEnd = { app.isAskedToWait }
     let editor = try app.open(document, "x")
     editor.window?.performClose(nil)
     let answer = await withCheckedContinuation { done in
@@ -319,7 +345,7 @@ func quitWaitsForTheCommitThatRuns(fails: Bool) async throws {
     }
     #expect(answer == nil)
     await editor.commitTask?.value
-    for _ in 0..<500 where app.quitAnswers.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try await turns { !app.quitAnswers.isEmpty }
     #expect(app.quitAnswers == [true])
 }
 
@@ -482,7 +508,7 @@ extension AppForTest {
         #expect(hold.handle(.keyDown, e) != nil, "it goes on to its hot key")
         #expect(hold.isHolding)
         if comes { delegate.hotKeyPressed() }
-        for _ in 0..<500 where hold.isHolding { try await Task.sleep(for: .milliseconds(10)) }
+        try await turns { !hold.isHolding }
         #expect(!hold.isHolding)
         await delegate.openTask?.value
     }
@@ -496,7 +522,7 @@ extension AppLifeTests {
     try await app.pressCommandE(comes: false)
     #expect(app.alerts.isEmpty)
     for _ in 0..<3 { try await app.pressCommandE(comes: false) }
-    for _ in 0..<500 where app.alerts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try await turns { !app.alerts.isEmpty }
     #expect(app.alerts.map(\.messageText) == ["Cmd+E is not available"])
     #expect(app.alerts.first?.informativeText.contains("MTR-102") == true)
     #expect(app.fronts == ["app", "Pages"])
@@ -511,7 +537,7 @@ extension AppLifeTests {
     try await app.pressCommandE(comes: false)
     try await app.pressCommandE(comes: true)
     try await app.pressCommandE(comes: false)
-    try await Task.sleep(for: .milliseconds(100))
+    try await turns(10) { false }
     #expect(!app.alerts.map(\.messageText).contains("Cmd+E is not available"))
     app.delegate.openHold.disarm()
 }
@@ -527,7 +553,7 @@ extension AppLifeTests {
     let app = AppForTest()
     app.hasAccessibility = false
     await app.commandE()
-    for _ in 0..<500 where app.alerts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try await turns { !app.alerts.isEmpty }
     #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
     #expect(app.fronts.last == "Pages")
     #expect(app.editor == nil)
@@ -540,12 +566,12 @@ func theWelcomeClosesForTheEditor(_ way: String) async throws {
     let app = AppForTest()
     app.alertsStayOpen = true
     app.delegate.showFirstRunMessages()
-    for _ in 0..<500 where app.otherModal == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await turns { app.otherModal != nil }
     #expect(app.alerts.map(\.messageText) == ["Welcome to \(AppInfo.name)"])
     app.front = app.pages
     if way == "Cmd+E" { app.delegate.hotKeyPressed() } else { app.delegate.openNew(source: .statusMenu) }
     #expect(app.editor == nil, "not before the welcome is closed")
-    for _ in 0..<200 where app.editor == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await turns { app.editor != nil }
     #expect(app.otherModal == nil, "it takes the keys of the editor")
     #expect(app.editor?.isOpen == true)
     #expect(way == "New Equation" ? app.editor?.host is StandaloneHost : app.editor?.host is PagesHost)

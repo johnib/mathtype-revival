@@ -65,7 +65,7 @@ private func results(_ events: [CGEvent], on layout: KeyLayout) throws -> [KeySe
 }
 
 @MainActor
-@Suite(.noVisibleWindows) struct HeldShortcutTests {
+@Suite(.noVisibleWindows, .noRealTime) struct HeldShortcutTests {
 
 @Test(arguments: ["US", "Hebrew-PC", "Russian", "Dvorak", "French"], [HeldFor.editorAfterTheOpen, .editorAfterAnUpdate])
 func theSecondKeyOfAShortcutIsStillThatKey(_ name: String, _ target: HeldFor) throws {

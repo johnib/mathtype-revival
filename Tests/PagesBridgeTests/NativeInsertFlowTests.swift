@@ -42,7 +42,7 @@ private func editorWithEquation() -> (EditorWindowController, NSPasteboard, () -
 }
 
 /// Makes editor windows: offscreen, and none may stay visible (#86).
-@Suite(.noVisibleWindows) struct NativeInsertFlowTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct NativeInsertFlowTests {}
 
 extension NativeInsertFlowTests {
 

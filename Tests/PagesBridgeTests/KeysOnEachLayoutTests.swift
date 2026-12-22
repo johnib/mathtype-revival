@@ -183,10 +183,13 @@ func theKeyCodesStayWithoutAMovedLetter(_ name: String) throws {
     }
 }
 
-/// Lets the other tasks run until `done`, for a limited number of turns.
+/// Lets the other tasks run until `done`, for a limited number of turns. The last ones take some time: a task can
+/// wait for a thread of its own.
 @MainActor
 private func turns(until done: @MainActor () -> Bool) async {
-    for _ in 0..<1_000 where !done() { await Task.yield() }
+    for n in 0..<1_000 where !done() {
+        if n < 900 { await Task.yield() } else { try? await Task.sleep(for: .milliseconds(10)) }
+    }
 }
 
 @MainActor

@@ -10,7 +10,7 @@ import Testing
 /// Letters typed directly after Cmd+S or Cmd+W, with no gap. macOS sends a key to an app some
 /// time before the app's main thread handles it, so the letters are under way when the commit
 /// starts. Each letter must come out once, in the typed order.
-@Suite(.noVisibleWindows) struct KeyOrderTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct KeyOrderTests {}
 
 /// A keyboard with the two stages of macOS: a pressed key goes through the event taps at once, and
 /// what they let through waits in our app's queue until the main thread handles it.
@@ -869,6 +869,7 @@ private final class OpenKeys {
     private let input: FakeInput
 
     init(_ input: FakeInput, layout: Data) {
+        NoRealTime.check()
         self.input = input
         open = OpenKeyHold(hold)
         hold.frontmost = { getpid() }
@@ -932,6 +933,8 @@ private func withTheEndOfTheOpen(_ keys: (OpenKeys) -> Void, waits: Bool = true,
         #expect(input.taps.allSatisfy { !$0.isUp })
     }
 }
+
+extension KeyOrderTests {
 
 /// #477: Cmd+E, Option+E, and E 100 to 160 ms later gave "e" with Fast Insert off (seen on screen). The hold ended
 /// between the two while our app was still on its way to the front, and the editor did not put them together.
@@ -1020,6 +1023,8 @@ func theLetterAfterADeadKeyAtTheEndOfTheOpen(_ next: (code: Int, text: String, r
         #expect(k.texts == [])
         #expect(clock.pauses <= 3)
     }
+}
+
 }
 
 /// Where the held keys `abc` go.

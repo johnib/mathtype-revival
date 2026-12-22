@@ -8,7 +8,7 @@ import Testing
 
 /// The user switches to another app near the end of a File > Update: that app keeps the front and
 /// the keyboard, whatever the order of the two.
-@Suite(.noVisibleWindows) struct EditorFocusTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct EditorFocusTests {}
 
 /// The window server, Pages and a third app, faked, with the real editor, host and `EditorFocus`.
 ///

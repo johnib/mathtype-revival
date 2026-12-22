@@ -19,6 +19,7 @@ final class FakeKeys: KeySending {
     var onSend: ((KeySender.Key) -> Void)?
     /// Sees every key, also when a test replaces `onSend`.
     var observer: ((KeySender.Key) -> Void)?
+    init() { NoRealTime.check() }
     func send(_ posted: KeySender.Key) throws {
         self.posted.append(posted)
         guard let key = try PagesKeys.read(posted)?.asArrow else { return } // Pages does nothing with it
@@ -279,7 +280,7 @@ private let deleteBoth: [KeySender.Key] = [.right, .backspace, .backspace]
 private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equation(root: Slot(text: text))) }
 
 /// Makes editor windows: offscreen, and none may stay visible (#86).
-@Suite(.noVisibleWindows) struct PagesCommitFlowTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct PagesCommitFlowTests {}
 
 extension PagesCommitFlowTests {
 
@@ -408,8 +409,7 @@ extension PagesCommitFlowTests {
     f.keys.sent = []
     f.onCopy = {
         let pasted = f.lastPasted
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(600))
+        FreeTime.clock.after(.milliseconds(600)) {
             pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: pasted, to: f.pasteboard)
         }
     }
@@ -645,7 +645,6 @@ func editAgainRefusesObjectsThatAreNotOneEquationInTheText(_ equations: [String]
     #expect(!BaselineShifter.isVisible(CGRect(x: 1170, y: 100, width: 80, height: 26), in: inspector))
     #expect(!BaselineShifter.isVisible(.zero, in: inspector))
 }
-}
 
 /// #97 with an empty equation: the clicked picture is no longer selected (a caret). Nothing
 /// is deleted.
@@ -846,8 +845,7 @@ private struct FailingShifter: BaselineShifting {
     let copy = f.onCopy
     f.onCopy = {
         guard f.keys.sent == [.copy] else { copy?(); return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(600))
+        FreeTime.clock.after(.milliseconds(600)) {
             copy?()
         }
     }
@@ -1016,8 +1014,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     f.copies("\u{FFFC}", "\u{FFFC}\u{200B}", old: try pdf("a").data)
     let copy = f.onCopy
     f.onCopy = {
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(600))
+        FreeTime.clock.after(.milliseconds(600)) {
             copy?()
         }
     }
@@ -1043,8 +1040,7 @@ private struct FixedSelection: SelectionReading {
     let data = try pdf("a").data
     keys.onSend = { key in
         guard key == .copy else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(500))
+        FreeTime.clock.after(.milliseconds(500)) {
             pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: data, to: pb)
         }
     }
@@ -1229,12 +1225,12 @@ private final class BusySelection: SelectionReading {
     #expect(beeps == 0)
 }
 
-/// Waits until `done`, for at most `seconds`: a timer's end on a loaded machine, without a
-/// fixed sleep that it may outlast (#254).
+/// Waits until `done`, for at most `seconds` of the clock of the test: a timer's end, without a fixed sleep
+/// that it may outlast (#254).
 @MainActor
 private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
-    let end = ContinuousClock.now + .seconds(seconds)
-    while !done(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+    let end = FreeTime.clock.now + .seconds(seconds)
+    while !done(), FreeTime.clock.now < end { try await FreeTime.sleep(for: .milliseconds(10)) }
 }
 
 /// #204: the open hold was released 3 s after Cmd+E, whatever the open did. The edit-again
@@ -1248,7 +1244,7 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     open.afterOpen = 0.05
     open.limit = 600 // never reached here
     open.begin()
-    try await Task.sleep(for: .milliseconds(300)) // the read, or the commit, still runs
+    try await FreeTime.sleep(for: .milliseconds(300)) // the read, or the commit, still runs
     #expect(hold.events == ["hold@-1"])
     open.opened() // the editor is shown; its window never became key
     try await waitUntil { !open.isHolding }
@@ -1427,7 +1423,7 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     var jump: Duration = .zero
     hold.now = {
         if blocked { jump += .milliseconds(400) }
-        return .now + jump
+        return FreeTime.clock.now + jump
     }
     var replayed: [HeldKey] = []
     hold.replay = { replayed += $0 }
@@ -1438,7 +1434,7 @@ private func waitUntil(seconds: Double = 30, _ done: () -> Bool) async throws {
     _ = hold.handle(.keyDown, try keyDown(kVK_ANSI_E, "e", .maskCommand)) // the tap starts the hold
     #expect(hold.handle(.keyDown, try keyDown(kVK_ANSI_Y, "y")) == nil)  // kept for the editor
     blocked = true // the commit's AX waits, on the main thread
-    try await Task.sleep(for: .milliseconds(450)) // past `unclaimedAfter`; the handler waits
+    try await FreeTime.sleep(for: .milliseconds(450)) // past `unclaimedAfter`; the handler waits
     blocked = false
     // Still held for the hot key handler (it takes the hold over, as in
     // theArmedOpenHoldStartsAtTheCmdEPressItself; no real tap here).
@@ -1531,7 +1527,7 @@ private final class PendingAwareSelection: SelectionReading {
         case .copy:
             let text = f.keys.sent == [.copy] ? "\u{FFFC}" : "\u{FFFC}\u{200B}"
             pending = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            FreeTime.clock.after(.milliseconds(400)) {
                 pagesCopy(rich: text, plain: "", pdf: old, to: pb)
                 pending = false
                 if deferredPaste { pasted = .some(pb.data(forType: .pdf)); deferredPaste = false }
@@ -1549,6 +1545,8 @@ private final class PendingAwareSelection: SelectionReading {
     #expect(f.keys.sent == lookFirst + overTheOldOne)
 }
 
+}
+
 /// Pages is busy for some looks, then its late answer comes.
 @MainActor
 final class LateAnswer {
@@ -1562,6 +1560,8 @@ final class LateAnswer {
         return true
     }
 }
+
+extension PagesCommitFlowTests {
 
 /// The late answer to the last commit's Cmd+C shows our picture, but the user has put the caret
 /// elsewhere since. It is not the answer to this commit's Cmd+C: nothing is deleted on it.
@@ -1704,6 +1704,8 @@ final class LateAnswer {
     #expect(hold.keepLocal(t, ourWindowIsKey: false) === t)
 }
 
+}
+
 /// Pages' sheets and dialogs, faked.
 @MainActor
 final class FakeDialogs: DialogReading {
@@ -1719,6 +1721,8 @@ final class FakeCaret: TextCaretReading {
     init(_ focus: Bool? = true) { self.focus = focus }
     func hasTextFocus(pid: pid_t) -> Bool? { focus }
 }
+
+extension PagesCommitFlowTests {
 
 /// #449: Pages has no text insertion point (Esc: "Nothing selected"). The paste made a
 /// floating object in the middle of the page, then the baseline step timed out (MTR-403).
@@ -2460,7 +2464,11 @@ private final class MenuShifter: BaselineShifting {
     #expect(alert.message == "The equation is in the document, but not finished.")
 }
 
+}
+
 private let commitSteps = ["front", "select", "caret", "default", "paste", "select_picture", "baseline"]
+
+extension PagesCommitFlowTests {
 
 /// #311: a commit's steps are spans in its trace, children of its root.
 @MainActor
@@ -2737,4 +2745,5 @@ func theAlertEndsWithTheErrorAndReference(error: PagesBridgeError) throws {
     #expect(Pages.uiLanguage(at: dir, preferred: ["en-US"]) == .english)
     #expect(Pages.uiLanguage(at: dir, preferred: ["de-DE"]) == .other)
     #expect(Pages.uiLanguage(at: nil) == nil)
+}
 }
