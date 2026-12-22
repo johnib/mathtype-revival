@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import CoreFoundation
 import Foundation
 import Testing
