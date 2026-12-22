@@ -465,6 +465,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// back a character. Nil: not in TeX entry. The status bar shows it.
     public internal(set) var texEntry: String? { didSet { texNote = nil; undoneTeXEntry = nil; onChange?(self) } }
 
+    /// The TeX entry for the status bar, which has one line: ↵ for each new line of a paste (#545).
+    var texEntryInOneLine: String? { texEntry.map { String($0.map { $0.isNewline ? "\u{21B5}" : $0 }) } }
+
     /// The TeX entry that Undo took away: Redo brings it back, until the next change (#499).
     private var undoneTeXEntry: String?
 

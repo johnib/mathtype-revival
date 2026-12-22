@@ -69,6 +69,23 @@ public enum TeXReader {
         return newline > first ? newline < last : a[first...last].contains(where: isNewline)
     }
 
+    /// `entry` with `pasted` after it: one line, or with the new lines when one of the two has more lines. The other one
+    /// can have a percent sign, which must not start a comment then: it becomes `\%`.
+    public static func joined(_ entry: String, _ pasted: String) -> String {
+        func percentSigns(_ s: String) -> String {
+            var out = "", isEscaped = false
+            for c in s {
+                out += c == "%" && !isEscaped ? "\\%" : String(c)
+                isEscaped = c == "\\" && !isEscaped
+            }
+            return out
+        }
+        let entryHasLines = hasLines(entry), pastedHasLines = hasLines(pasted), hasLines = entryHasLines || pastedHasLines
+        let text = String(pasted.map { hasLines && $0.isNewline ? "\n" : $0.isWhitespace ? " " : $0 })
+        guard hasLines else { return entry + text }
+        return (entryHasLines ? entry : percentSigns(entry)) + (pastedHasLines ? text : percentSigns(text))
+    }
+
     /// Spaces are dropped, but not in the group of a text command. There $...$ and \(...\) are math again. A comment
     /// (from a % to the end of the line, and the spaces that start the next one) is no token (`hasLines`), and ~ is a
     /// space (#545).

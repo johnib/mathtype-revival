@@ -123,6 +123,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - TeX entry reads `~` as a space and `$x>0$` in `\text{}` as math, and drops the comments (`%` up to the end of the line)
   of pasted TeX with more than one line. In one line `%` is a percent sign. All of them went into the equation as
   characters, with no message.
+- TeX with more than one line keeps its lines when you paste it into an open TeX entry. The status bar shows ↵ for each
+  new line.
 - Copy as LaTeX writes the command for all double-struck capitals (`\mathbb{E}`), `\|`, `\lfloor`, `\lceil`, harpoons and
   the like, also in an upright name such as `\mathrm{\Delta G}`. They were raw Unicode, which pdfLaTeX does not take.
 - TeX entry and pasted TeX keep the colors of the TeX: they came out in the color for new text. `\color{red}` and the
