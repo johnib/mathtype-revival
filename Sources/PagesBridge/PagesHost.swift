@@ -416,6 +416,7 @@ public final class PagesHost: EquationHost {
             // The picture is in; do not leave it selected (the next key would replace it).
             for _ in 0..<rights { try? sendToPages(.right) }
             isIn(pdf)
+            mustFindTheEquation = true // the user can click somewhere before the next close
             throw PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: error as? PagesBridgeError)
         }
         // The picture is in, on the baseline. Another app in front now: stop (#191), but it is
@@ -423,8 +424,9 @@ public final class PagesHost: EquationHost {
         isIn(pdf)
         do {
             try await finishAfterTheShift(inherited: inherited)
-        } catch let e as PagesBridgeError where e.stopsTheKeys || e == .insertNotConfirmed {
+        } catch {
             mustFindTheEquation = true
+            guard let e = error as? PagesBridgeError, e.stopsTheKeys || e == .insertNotConfirmed else { throw error }
             throw PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: e)
         }
         clipboard.keysHandled() // the commit saw each step; only the last Right is not seen

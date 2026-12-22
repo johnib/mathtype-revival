@@ -1272,6 +1272,21 @@ private struct Situation: CustomTestStringConvertible {
         + [PagesHost.Target.object, .selection].flatMap { t in [false, true].map { .init(target: t, zeroWidthSpace: $0) } }
 }
 
+/// A Baseline Shift that Pages does not do at `step`. The text before the equation has a shift.
+private struct FailingShift: BaselineShifting {
+    enum Step: CaseIterable { case useDefault, picture, zeroWidthSpace }
+    static let error = PagesBridgeError.axTimeout(.moreTextOptionsPopover)
+    let step: Step
+    init(_ step: Step) { self.step = step }
+    private func at(_ s: Step) throws -> (before: String, after: String) {
+        if s == step { throw Self.error }
+        return ("5 pt", "0 pt")
+    }
+    func reset(pid: pid_t) throws -> String { try at(.useDefault).after }
+    func applyFromDefault(points: Double, pid: pid_t) throws -> (before: String, after: String) { try at(.picture) }
+    func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) { try at(.zeroWidthSpace) }
+}
+
 extension MouseDuringACommitTests {
 
 /// After each key of the commit, one after the other, the user clicks or drags in the text. The
@@ -1391,6 +1406,40 @@ func aDragWhileTheKeysWaitIsNotOurSelection(showsMouse: Bool) async throws {
     f.pages.clickPicture(4)
     try await f.host.commit(pdf("y"))
     #expect(f.pages.items == f.document("word", "y", ""))
+}
+
+/// The Baseline Shift fails: the equation is in, not finished. The user clicks at another place and
+/// closes again: the app says that it does not find the equation, and adds no second one.
+@MainActor
+@Test(arguments: FailingShift.Step.allCases)
+private func aFailedShiftAndAClickMakeNoSecondEquation(_ step: FailingShift.Step) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.shifter = FailingShift(step)
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(
+        stage: step == .zeroWidthSpace ? .zeroWidthSpaceShift : .baseline, cause: FailingShift.error)) {
+        try await f.host.commit(pdf("x"))
+    }
+    f.host.shifter = NoShift()
+    f.pages.click(1)
+    await f.closeFindsNoEquation(try pdf("y"))
+    // As the message says: the user clicks the equation and closes again.
+    f.pages.clickPicture(2)
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The same with no click: the next close replaces the equation.
+@MainActor
+@Test(arguments: FailingShift.Step.allCases)
+private func theNextCloseAfterAFailedShiftReplacesTheEquation(_ step: FailingShift.Step) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.shifter = FailingShift(step)
+    try await f.commitThatFails("x")
+    f.host.shifter = NoShift()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
 }
 
 /// A press in the text just before Pages gets the key `n`: Pages keeps the key, and no other key
