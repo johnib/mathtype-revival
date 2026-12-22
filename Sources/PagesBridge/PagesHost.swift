@@ -425,7 +425,7 @@ public final class PagesHost: EquationHost {
         do {
             try refuseIfPagesShowsADialog()
             try clipboard.keepNewCopy()
-            EquationClipboard.write(pdf, to: pasteboard, temporary: true)
+            EquationClipboard.write(pdf, to: pasteboard, temporary: true, afterThinSpace: !overASelection && needsThinSpace)
             clipboard.wroteEquation()
             pastedPDF = pdf.data
             copiesAtThePaste = clipboard.newCopies
@@ -551,6 +551,8 @@ public final class PagesHost: EquationHost {
     private var markMayBeThere = false
     /// What Cmd+C has shown of the mark that is selected now: it is not over it yet.
     private var selectedMark: Copied?
+    /// The equation goes directly after a Hebrew or Arabic word in a left-to-right line (#630).
+    private var needsThinSpace = false
 
     /// Pastes the mark at the caret and selects it, with the U+200B of the picture that the app deleted.
     /// Cmd+C shows that it is selected and nothing else: the equation goes over it. There is always
@@ -566,6 +568,7 @@ public final class PagesHost: EquationHost {
         markMayBeThere = true
         try sendToPages(.paste, isTheMark: true)
         var copied: Copied?
+        needsThinSpace = false
         if oldZeroWidthSpaceMayFollow {
             // The character after the mark too, or, at the end of the text, the one before it. One case is wrong and
             // does no harm to the text: the old equation had no U+200B, stood at the end of the text and directly
@@ -581,6 +584,16 @@ public final class PagesHost: EquationHost {
             copied = try await select((.shiftLeft, 4))
             if copied?.scalars != Self.mark + Self.mark {
                 copied = nil
+                try sendToPages(.right)
+            }
+        }
+        if copied == nil, KeyLayout.hasRightToLeftKeyboard {
+            // The character before the mark too. At the start of the text it is the mark alone.
+            let look = try await select((.shiftLeft, 3))
+            if look.scalars == Self.mark {
+                copied = look
+            } else {
+                needsThinSpace = look.scalars.suffix(2) == Self.mark[...] && look.isRightToLeftWordInALeftToRightLine
                 try sendToPages(.right)
             }
         }
@@ -1230,6 +1243,15 @@ public final class PagesHost: EquationHost {
         var characters: Int
         /// A character of it has a Baseline Shift, or is raised or lowered; true also when it is not known.
         var isShifted: Bool
+        private var lineIsRightToLeft = false
+        /// The character before the invisible ones at the end is of a right-to-left script, and the line goes from left to right.
+        var isRightToLeftWordInALeftToRightLine: Bool {
+            guard !lineIsRightToLeft, let last = scalars.last(where: { $0 != "\u{200B}" }) else { return false }
+            return switch last.value {
+            case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFE, 0x10800...0x10FFF, 0x1E800...0x1EFFF: true
+            default: false
+            }
+        }
         /// The rich text and, for a picture in it, our equation: all that Pages says of selected text.
         private var isWholeText: Bool
         var scalars: [Unicode.Scalar] { Array(text.unicodeScalars) }
@@ -1254,6 +1276,9 @@ public final class PagesHost: EquationHost {
                 where (attributes[key] as? NSNumber)?.doubleValue ?? 0 != 0 { shifted = true }
             }
             isShifted = shifted
+            if let rich, rich.length > 0, let style = rich.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle {
+                lineIsRightToLeft = style.baseWritingDirection == .rightToLeft
+            }
             let types = pb.types ?? []
             isWholeText = !isObject && (types.contains(PagesHost.flatRTFD) || types.contains(.rtfd)) && !text.isEmpty
                 && (equation != nil || !text.unicodeScalars.contains("\u{FFFC}"))

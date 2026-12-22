@@ -89,6 +89,10 @@ as plain text. Nobody sees them. They have the direction of the text around them
 exactly them also next to a word of another direction (#625).
 
 - Cmd+C must show the mark and nothing else. Only then the equation goes over it.
+- Pages draws a picture over a Hebrew or Arabic word that is directly before it in a left-to-right line (#630). A thin
+  space (U+200A) between them prevents that; a U+200B does not (measured). With a right-to-left keyboard turned on, the
+  app selects one character more with the mark, looks at it, and then selects the mark alone as always. An edit adds no
+  space: the one of the insert is still there.
 - After the delete of a clicked equation, the same Cmd+C shows if its U+200B follows. There is always
   something to copy, also in an empty document (#555).
 - When a step fails while the mark is in, the app takes it out. After a click of the user or a switch

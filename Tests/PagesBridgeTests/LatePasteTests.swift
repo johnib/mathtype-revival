@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
-import EditorUI
 import MathCore
 import MathExport
 import Testing
+@testable import EditorUI
 @testable import PagesBridge
 
 /// A Cmd+V that Pages has not handled yet cannot be taken back: it pastes what is on the
@@ -120,6 +120,8 @@ final class SlowPages: KeySending, SelectionReading {
 
     /// The text at the caret has a Baseline Shift, so what is pasted there as plain text has it too.
     var hasAShift = false
+    /// The line goes from right to left.
+    var isRightToLeft = false
     /// The text is an item of this list: each copy has the label before the text, also of a part of the item.
     var list: NSTextList?
     /// How many equations went into a paragraph with no character: it takes the style of the paste (#554).
@@ -224,6 +226,8 @@ final class SlowPages: KeySending, SelectionReading {
             var new: [Item] = []
             if let d = pasteboard.data(forType: .pdf), let e = PDFReader.read(d)?.equation {
                 new = [.picture(LaTeXWriter.latex(e)), .zeroWidthSpace]
+                let rich = pasteboard.data(forType: .rtfd).flatMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }
+                if rich?.string.hasPrefix(EquationClipboard.thinSpace) == true { new.insert(.text("\u{200A}"), at: 0) }
                 if paragraphIsEmpty { stylesLost += 1 }
                 pdfs[LaTeXWriter.latex(e)] = d
             } else if let s = pasteboard.string(forType: .string) {
@@ -246,6 +250,11 @@ final class SlowPages: KeySending, SelectionReading {
             })
             let plain = String(items[selected].compactMap { if case .text(let c) = $0 { c } else { nil } })
             var attributes: [NSAttributedString.Key: Any] = hasAShift ? [.baselineOffset: 5] : [:]
+            if isRightToLeft {
+                let style = NSMutableParagraphStyle()
+                style.baseWritingDirection = .rightToLeft
+                attributes[.paragraphStyle] = style
+            }
             if let list {
                 let style = NSMutableParagraphStyle()
                 style.textLists = [list]
@@ -3729,9 +3738,11 @@ fileprivate enum Then: CaseIterable { case nothing, types, clicksAtTheStart, cli
 /// No letter of the user goes, and the equation is where the user put the caret. A second one is there only after a
 /// message.
 @MainActor
-@Test(.manyCommits, arguments: Situation.all)
-private func noStopAndNothingTheUserDoesLosesALetter(_ s: Situation) async throws {
-    try await SteppedPasteboard.$looks.withValue(0) { try await sweep(s) } // the steps of a copy have their own tests
+@Test(.manyCommits, arguments: Situation.all, [false, true])
+private func noStopAndNothingTheUserDoesLosesALetter(_ s: Situation, hasRightToLeftKeyboard: Bool) async throws {
+    try await KeyLayout.$testHasRightToLeftKeyboard.withValue(hasRightToLeftKeyboard) { // one more look (#630)
+        try await SteppedPasteboard.$looks.withValue(0) { try await sweep(s) } // the steps of a copy have their own tests
+    }
 }
 
 @MainActor
@@ -3869,8 +3880,10 @@ extension AfterAStopTests {
 @MainActor
 @Test(.manyCommits, arguments: 0..<4)
 func randomDocumentsWithStops(_ part: Int) async throws {
-    try await SteppedPasteboard.$looks.withValue(0) {
-        for seed in 0..<150 { try await randomDocument(UInt64(part * 1000 + seed)) }
+    try await KeyLayout.$testHasRightToLeftKeyboard.withValue(part % 2 == 1) {
+        try await SteppedPasteboard.$looks.withValue(0) {
+            for seed in 0..<150 { try await randomDocument(UInt64(part * 1000 + seed)) }
+        }
     }
 }
 }
@@ -4093,6 +4106,41 @@ func anInsertNextToHebrew(_ before: String, _ after: String) async throws {
     defer { edit.pasteboard.releaseGlobally() }
     #expect(try await edit.close("y") == nil)
     #expect(edit.line == before + "[y].|" + after)
+}
+
+/// #630: Pages draws an equation over a Hebrew word that is directly before it in a left-to-right line. A thin space
+/// between the two prevents that. It goes in only there, and only for a user with a right-to-left keyboard.
+@MainActor
+@Test(arguments: [("The word שלום", ""), ("של", "ום"), ("שָׁ", " is"), ("مرحبا", ".")])
+func aThinSpaceKeepsTheEquationOffAHebrewWord(_ before: String, _ after: String) async throws {
+    for (keyboard, lineIsRightToLeft, space) in [(true, false, "\u{200A}"), (false, false, ""), (true, true, "")] {
+        let f = Fixture(before: before, after: after)
+        defer { f.pasteboard.releaseGlobally() }
+        f.pages.isRightToLeft = lineIsRightToLeft
+        try await KeyLayout.$testHasRightToLeftKeyboard.withValue(keyboard) {
+            let e = try await f.close("x")
+            #expect(e == nil)
+        }
+        #expect(f.line == before + space + "[x].|" + after)
+        // An Update goes over the equation: no second space.
+        try await KeyLayout.$testHasRightToLeftKeyboard.withValue(keyboard) {
+            let e = try await f.close("y")
+            #expect(e == nil)
+        }
+        #expect(f.line == before + space + "[y].|" + after)
+    }
+}
+
+@MainActor
+@Test(arguments: ["|", "ab|", "ab |cd", "שלום |", "12|", "ab[p].|", "ab[p].|cd", "a..|b", "ab\n|"])
+func otherPlacesGetNoThinSpace(_ line: String) async throws {
+    let f = try Fixture.showing(line.replacingOccurrences(of: "|", with: "<>"))
+    defer { f.pasteboard.releaseGlobally() }
+    try await KeyLayout.$testHasRightToLeftKeyboard.withValue(true) {
+            let e = try await f.close("x")
+            #expect(e == nil)
+        }
+    #expect(f.line == line.replacingOccurrences(of: "|", with: "[x].|"))
 }
 
 /// The mark is two U+200B: directly after the U+200B of another equation, exactly the two new ones are the mark. A
