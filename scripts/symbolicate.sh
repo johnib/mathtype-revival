@@ -3,7 +3,7 @@
 # Symbolicates stack frames of a release build with its dSYM (atos): function, file and line.
 #
 # Usage: scripts/symbolicate.sh <frames> <dsym>
-#   frames  a MetricKit diagnostic payload (JSON with callStackTree, anywhere in it), a
+#   frames  a MetricKit diagnostic payload or report (JSON with callStackTree, anywhere in it), a
 #           Honeycomb event or saved payload (JSON with an mtr.stack.top_frames attribute: an
 #           array, or a string with one frame per line), or a text file with one frame per line.
 #           A frame is "<image>+0x<offset>" (offset into the image's __TEXT segment); the
@@ -53,9 +53,12 @@ frame_lines() {
 }
 if jq -e . "$FRAMES" >/dev/null 2>&1; then
     if jq -e '[.. | objects | select(has("callStackTree"))] | length > 0' "$FRAMES" >/dev/null; then
-        jq -r '.. | objects | select(has("callStackTree")) | .callStackTree.callStacks[]
-               | .callStackRootFrames[] | recurse(.subFrames[]?)
-               | [.binaryName, (.binaryUUID // "-"), (.offsetIntoBinaryTextSegment | tostring)] | @tsv' "$FRAMES"
+        # macOS 27 (DiagnosticReport): callStackThreads and rootFrames, and the names are in binaryInfo.
+        jq -r '.. | objects | select(has("callStackTree")) | .callStackTree
+               | (reduce .binaryInfo[]? as $b ({}; .[$b.uuid] = $b.name)) as $names
+               | (.callStacks // .callStackThreads)[] | (.callStackRootFrames // .rootFrames)[] | recurse(.subFrames[]?)
+               | [(.binaryName // $names[.binaryUUID // ""] // "?"), (.binaryUUID // "-"),
+                  (.offsetIntoBinaryTextSegment | tostring)] | @tsv' "$FRAMES"
     else
         jq -r '.. | objects | select(has("mtr.stack.top_frames")) | .["mtr.stack.top_frames"]
                | if type == "array" then .[] else split("\n")[] end' "$FRAMES" | frame_lines

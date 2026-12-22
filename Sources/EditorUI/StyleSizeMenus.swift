@@ -110,9 +110,9 @@ extension EquationView {
 
     /// Inserts an expression (a tabbed-bar cell) at the insertion point.
     @discardableResult
-    public func insert(items: [Item]) -> Bool {
+    public func insert(items: [Item], inTypingColor: Bool = false) -> Bool {
         var s = state
-        guard s.insert(items: items) else { return false }
+        guard s.insert(items: items, inTypingColor: inTypingColor) else { return false }
         state = s
         return true
     }

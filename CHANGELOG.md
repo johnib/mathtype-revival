@@ -23,6 +23,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- The color for new text stays until you choose another one: it was lost after a click, after an Undo and in the
+  second slot of a template. Greek letters, symbols, one-shot letters, toolbar expressions and TeX get it too, and
+  single characters also get the size.
 - Select with the mouse: a drag, Shift+click, and a double-click for the slot. Shift+Cmd+S selects the slot,
   Shift+Cmd+Left and Right go over a template, and the keys of macOS with Shift, Option+arrow, Option+Delete and
   Cmd+Delete work. Copy, Copy as LaTeX and Copy as MathML take the selection when there is one.
@@ -42,6 +45,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - The dialogs take a decimal comma where the region of the Mac uses one (10,5). With a value that a dialog
   cannot take, it stays open, marks the field and says what the field takes; before, it closed and dropped
   the value. Functions Recognized also adds a name that is still in the field at OK.
+- Customize Keyboard names the command of each key that is in use, such as Cmd+/, the first keys of two-key
+  shortcuts and the menu keys. It does not assign a key that the menu always gets, such as Cmd+W. The
+  tooltips and the status bar show your keys.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
@@ -74,6 +80,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   a bold v with an arrow is `\vec{\mathbf{v}}`. Bold digits and small Greek letters are bold.
 - Copy as LaTeX gives no LaTeX error for a row that starts with `[` or `*`, for a degree sign or a prime after a
   superscript, and for a `]` in the index of a root or in the label under an arrow.
+- Copy Diagnostics and Report a Bug show the crashes and hangs of the app on macOS 27, with their time and version.
+  They do not take a short user name out of the middle of other words.
 
 ## [0.2.1] - 2026-12-22
 

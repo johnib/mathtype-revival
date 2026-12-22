@@ -361,7 +361,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     private func finishTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
         let items = TeXReader.items(tex)
-        guard items.isEmpty || insert(items: items) else {
+        guard items.isEmpty || insert(items: items, inTypingColor: true) else {
             texNote = "The equation has no room for this TeX. Press Esc to drop it."
             NSSound.beep()
             return false

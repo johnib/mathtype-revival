@@ -121,15 +121,20 @@ final class PaletteCellView: NSView {
     var isKeyFocused = false { didSet { needsDisplay = true } }
     private var hoverArea: NSTrackingArea?
 
-    init(item: PaletteItem, look: Look, frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize) {
+    init(item: PaletteItem, look: Look, frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize,
+         shortcuts: KeyBindingTable = .standard) {
         self.item = item
         self.look = look
         self.pointSize = pointSize
         super.init(frame: frame)
-        toolTip = PaletteShortcuts.label(for: item)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(item.name)
+        showShortcut(shortcuts)
+    }
+
+    func showShortcut(_ table: KeyBindingTable) {
+        toolTip = PaletteShortcuts.label(for: item, table: table)
         setAccessibilityHelp(toolTip)
     }
 
@@ -248,7 +253,7 @@ final class PalettePopup: NSPanel {
     /// The cell the keyboard is on (#354); nil when the popup was opened with the mouse.
     private(set) var focusedIndex: Int?
 
-    init(palette: Palette, onPick: @escaping (PaletteItem) -> Void, onHover: @escaping (PaletteItem?) -> Void) {
+    init(palette: Palette, shortcuts: KeyBindingTable = .standard, onPick: @escaping (PaletteItem) -> Void, onHover: @escaping (PaletteItem?) -> Void) {
         self.palette = palette
         let cell = palette.kind == .symbol ? PaletteMetrics.symbolCell : PaletteMetrics.templateCell
         let cols = max(1, palette.columns)
@@ -272,7 +277,7 @@ final class PalettePopup: NSPanel {
                                y: size.height - pad - CGFloat(r + 1) * cell.height,
                                width: cell.width, height: cell.height)
             let v = PaletteCellView(item: item, look: .grid, frame: frame,
-                                    pointSize: palette.kind == .symbol ? 14 : 20)
+                                    pointSize: palette.kind == .symbol ? 14 : 20, shortcuts: shortcuts)
             v.onPick = { [weak self] item in self?.dismiss(); onPick(item) }
             v.onHover = onHover
             content.addSubview(v)
@@ -537,6 +542,11 @@ public final class PaletteToolbarView: NSView {
     /// The item under the mouse (nil when the mouse leaves), for the status bar.
     public var onHover: ((PaletteItem?) -> Void)?
 
+    /// The editor's keys, for the tooltips (#507: Customize Keyboard changes them).
+    public var shortcuts: KeyBindingTable = .standard {
+        didSet { for c in barCells + tabCells { c.showShortcut(shortcuts) } }
+    }
+
     public let tabs: [BarTab]
     private(set) var buttons: [PaletteButton] = []
     private(set) var barCells: [PaletteCellView] = []
@@ -684,7 +694,7 @@ public final class PaletteToolbarView: NSView {
 
     private func cell(_ item: PaletteItem, _ frame: NSRect, pointSize: CGFloat = PaletteMetrics.iconSize,
                       source: String = "tabbed_bar") -> PaletteCellView {
-        let c = PaletteCellView(item: item, look: .bar, frame: frame, pointSize: pointSize)
+        let c = PaletteCellView(item: item, look: .bar, frame: frame, pointSize: pointSize, shortcuts: shortcuts)
         c.onPick = { [weak self] in
             self?.onPickSource?(source)
             self?.onPick?($0)
@@ -741,7 +751,7 @@ public final class PaletteToolbarView: NSView {
         openPopup?.dismiss()
         guard !wasOpen, let window else { return }
         let id = button.palette.id
-        let popup = PalettePopup(palette: button.palette,
+        let popup = PalettePopup(palette: button.palette, shortcuts: shortcuts,
                                  onPick: { [weak self] in
                                      self?.onPickSource?(id)
                                      self?.onPick?($0)

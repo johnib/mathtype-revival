@@ -22,24 +22,31 @@ extension EditorSettings {
     public var keyTable: KeyBindingTable { KeyBindingTable.standard.customized(with: keyCustomization) }
 }
 
-/// Records the keys pressed while it has the focus: up to two strokes (a prefix, then a key).
-/// Delete clears it.
+/// Records the keys pressed while it has the focus: up to two strokes (a prefix, then a key), as the
+/// key table writes them (#507). Delete clears it.
 @MainActor
 public final class ShortcutField: NSView {
     public private(set) var strokes: [KeyStroke] = [] { didSet { needsDisplay = true; onChange?() } }
     public var onChange: (() -> Void)?
+    /// The editor's key table.
+    var table: () -> KeyBindingTable = { .standard }
+    /// The keys behind `strokes`.
+    private var inputs: [KeyInput] = []
 
     public override var acceptsFirstResponder: Bool { true }
 
-    public func set(_ s: [KeyStroke]) { strokes = Array(s.prefix(2)) }
+    public func set(_ s: [KeyStroke]) {
+        inputs = []
+        strokes = Array(s.prefix(2))
+    }
 
     public override func keyDown(with event: NSEvent) {
         if event.keyCode == 51 /* Delete */, event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-            strokes = []
+            set([])
             return
         }
-        let stroke = KeyStroke(KeyStroke.Modifiers(event.modifierFlags), .code(event.keyCode))
-        strokes = strokes.count >= 2 ? [stroke] : strokes + [stroke]
+        inputs = inputs.count == 1 ? inputs + [KeyInput(event)] : [KeyInput(event)]
+        strokes = table().strokes(for: inputs)
     }
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -76,6 +83,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     public let assignedToLabel = NSTextField(labelWithString: "")
     public let currentKeysPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     let entries = KeyboardCommands.all
+    private let menu = MainMenu.make()
     private var shown: [KeyboardCommands.Entry] = []
     public private(set) var selectedCommand: EditorCommand?
 
@@ -113,12 +121,15 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         content.addSubview(remove)
         _ = label("Enter new shortcut key(s):", frame: NSRect(x: x, y: top - 140, width: 264, height: 18))
         shortcutField.frame = NSRect(x: x, y: top - 166, width: 170, height: 24)
+        shortcutField.table = { [settings] in settings.keyTable }
         shortcutField.onChange = { [weak self] in self?.updateAssignedTo() }
         content.addSubview(shortcutField)
         let assign = NSButton(title: "Assign", target: self, action: #selector(assignPressed(_:)))
         assign.frame = NSRect(x: x + 176, y: top - 168, width: 88, height: 30)
         content.addSubview(assign)
-        assignedToLabel.frame = NSRect(x: x, y: top - 194, width: 264, height: 18)
+        assignedToLabel.maximumNumberOfLines = 2
+        assignedToLabel.lineBreakMode = .byWordWrapping
+        assignedToLabel.frame = NSRect(x: x, y: top - 202, width: 264, height: 32)
         content.addSubview(assignedToLabel)
         let reset = NSButton(title: "Reset Selection", target: self, action: #selector(resetPressed(_:)))
         reset.frame = NSRect(x: x - 4, y: top - 232, width: 150, height: 30)
@@ -170,13 +181,23 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     }
 
     private func updateAssignedTo() {
-        let s = shortcutField.strokes
-        guard !s.isEmpty, let owner = KeyCustomization.owner(of: s, in: settings.keyTable) else {
-            assignedToLabel.stringValue = s.isEmpty ? "" : "Assigned to: (none)"
-            return
+        assignedToLabel.textColor = .labelColor
+        assignedToLabel.stringValue = shortcutField.strokes.isEmpty ? "" : "Assigned to: \(use.map(describe) ?? "(none)")"
+    }
+
+    /// What the entered keys do now.
+    private var use: KeyUse? { settings.keyTable.use(of: shortcutField.strokes, menu: menu) }
+
+    private func describe(_ use: KeyUse) -> String {
+        switch use {
+        case .command(.greekCharacter(let c)): "Greek letter \(c)"
+        case .command(let c): entries.first { $0.command == c }?.name ?? KeyboardCommands.fallbackName(c)
+        case .prefix: "the first key of other shortcuts"
+        case .greekPrefix: "Greek letter (then a letter)"
+        case .oneShot(let style): "\(style.displayName) (then one key)"
+        case .menu(let title, _): title.map { "\($0) (menu)" } ?? "a command of the menu"
+        case .firstKey(let key, let use): "\(describe(use)), by \(key) alone"
         }
-        let name = entries.first { $0.command == owner }?.name ?? KeyboardCommands.fallbackName(owner)
-        assignedToLabel.stringValue = "Assigned to: \(name)"
     }
 
     // MARK: Actions
@@ -189,6 +210,17 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     /// Assign: the entered keys to the selected command (kept at once).
     public func assign() {
         guard let c = selectedCommand, !shortcutField.strokes.isEmpty else { NSSound.beep(); return }
+        // The editor would never get these keys (#507).
+        if let use, use.blocksAssign {
+            NSSound.beep()
+            assignedToLabel.textColor = .systemRed
+            assignedToLabel.stringValue = if case .firstKey(let key, let first) = use {
+                "\(key) alone is \(describe(first)). Use a different first key."
+            } else {
+                "\(shortcutField.strokes[0]) is always \(describe(use)). Use a different key."
+            }
+            return
+        }
         var k = settings.keyCustomization
         k.assign(shortcutField.strokes, to: c)
         settings.setKeyCustomization(k)

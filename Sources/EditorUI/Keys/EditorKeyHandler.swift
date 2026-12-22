@@ -57,13 +57,7 @@ public final class EditorKeyHandler {
 
     public func handle(_ event: NSEvent) -> Handling {
         guard event.type == .keyDown else { return .passThrough }
-        let input = KeyInput(
-            keyCode: event.keyCode,
-            modifiers: KeyStroke.Modifiers(event.modifierFlags),
-            characters: event.characters ?? "",
-            charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "",
-            layout: .current)
-        switch matcher.feed(input) {
+        switch matcher.feed(KeyInput(event)) {
         case .command(let c): return .command(c)
         case .pending: return .prefixPending
         case .cancelled: return .cancelled

@@ -128,18 +128,20 @@ extension EquationView {
             guard completeTeXEntry() else { return }
         }
         let items: [Item]
+        var isNewText = false
         switch pasted {
         case .equation(let eq)?:
             // Nothing here yet: the same equation as the copied one, with its look (#515).
             if state.equation.root.items.isEmpty, !eq.root.items.isEmpty { return replace(with: eq) }
             items = eq.root.items
         case .text(let t)?:
+            isNewText = true
             // Pasted TeX, when TeX entry is on (#249).
             items = workspacePreferences.allowTeXEntry && TeXReader.looksLikeTeX(t) ? TeXReader.items(t) : Self.items(forText: t)
         case .unreadable?: return refusePaste(.unreadable)
         case nil: items = []
         }
-        guard insert(items: items) else { NSSound.beep(); return }
+        guard insert(items: items, inTypingColor: isNewText) else { NSSound.beep(); return }
     }
 
     /// The whole equation becomes `equation`, as one undo step; its styles, sizes and spacing go to the settings.
