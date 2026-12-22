@@ -36,6 +36,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   equations, or on one that floats on the page, says that the app cannot replace them (MTR-304) and how to
   go on; before, the close said that the equation was no longer selected (MTR-303).
 - A key that you press in the moment when an insert ends cannot get lost in the app any more.
+- An accent key such as Option+E directly after Cmd+E, and then the letter, gives the letter with its accent
+  (é). With Fast Insert off, the accent could get lost.
 
 ## [0.2.1] - 2026-12-22
 
