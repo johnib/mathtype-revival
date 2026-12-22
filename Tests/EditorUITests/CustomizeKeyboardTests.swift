@@ -737,3 +737,58 @@ private struct KeyCustomization021: Codable {
     #expect(isClosed)
     #expect(d.settings.keyCustomization.isEmpty)
 }
+
+// #640: Esc after a first key cancels it, with any modifier.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func escIsNotTheSecondKeyOfAShortcut() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.squareRoot)
+    func esc(_ m: KeyStroke.Modifiers) -> NSEvent { Keys.event(code: KeyCodes.escape, m, chars: "\u{1b}", ignoring: "\u{1b}") }
+    for first in [Keys.letter("t", .command), Keys.letter("g", .command), Keys.letter("b", .command), Keys.letter("y", .control)] {
+        for (modifiers, name) in [([], "Esc"), (.command, "⌘Esc"), (.option, "⌥Esc")] as [(KeyStroke.Modifiers, String)] {
+            #expect(press([first, esc(modifiers)], in: d) == "Assigned to: Cancel the shortcut")
+            d.assign()
+            #expect(d.assignedToLabel.stringValue == "\(name) cancels a shortcut after its first key. Use a different second key.")
+            #expect(settings.keyCustomization.isEmpty && d.shortcutField.strokes.count == 2)
+        }
+    }
+    // What an older version saved is not in the list, and its first key is free again.
+    var k = KeyCustomization()
+    k.assign([KeyBindingTable.templatePrefix, .code(KeyCodes.escape)], to: .squareRoot)
+    k.assign([.letter("y", .control), .char("\u{1b}", .command)], to: .squareRoot)
+    settings.setKeyCustomization(k)
+    d.select(.squareRoot)
+    #expect(d.currentKeys == ["⌘R"])
+    _ = press([Keys.letter("y", .control)], in: d)
+    d.assign()
+    #expect(d.currentKeys == ["⌘R", "⌃Y"])
+}
+
+/// The dialog refuses a second key exactly when the editor cannot take it: each key with each modifier, on four layouts.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theDialogTakesEachSecondKeyThatWorksAndNoOther() throws {
+    let menu = MainMenu.make(), first = KeyStroke.letter("y", .control)
+    for name in ["U.S.", "German", "French", "Hebrew"] {
+        let layout = name == "U.S." ? KeyLayout.us : try Layouts.named(name)
+        let start = try #require(Layouts.input(for: first, on: layout))
+        var refused = 0
+        for code in UInt16(0)..<128 {
+            for m in UInt8(0)..<16 {
+                let modifiers = KeyStroke.Modifiers(rawValue: m), typed = code == KeyCodes.escape ? "\u{1b}" : ""
+                let second = layout.keys[code] != nil ? Layouts.press(code, modifiers, on: layout)
+                    : KeyInput(keyCode: code, modifiers: modifiers, characters: typed, charactersIgnoringModifiers: typed, layout: layout)
+                let strokes = KeyBindingTable.standard.strokes(for: [start, second])
+                var table = KeyBindingTable.standard // as if it was assigned
+                table.bindings.append(KeyBinding(strokes, .squareRoot))
+                var matcher = KeySequenceMatcher(table: table)
+                let works = [start, second].map { matcher.feed($0) } == [.pending, .command(.squareRoot)]
+                let isRefused = KeyBindingTable.standard.use(of: strokes, menu: menu)?.blocksAssign == true
+                #expect(works != isRefused, "\(name) \(code) \(m) \(PaletteShortcuts.format(strokes))")
+                if isRefused { refused += 1 }
+            }
+        }
+        #expect(refused >= 16 + 12, "\(name): Esc, and the menu keys")
+    }
+}

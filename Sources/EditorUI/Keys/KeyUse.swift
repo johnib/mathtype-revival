@@ -16,12 +16,14 @@ enum KeyUse: Equatable {
     case menu(String?, isFixed: Bool)
     /// Two keys, and the first one alone has this use already: the second is never read.
     indirect case firstKey(KeyStroke, KeyUse)
+    /// Esc as the second key: it cancels the first one (#640).
+    case cancel
 
     /// An assigned key would never reach the editor.
     var blocksAssign: Bool {
         switch self {
         case .menu(_, let isFixed): isFixed
-        case .firstKey: true
+        case .firstKey, .cancel: true
         default: false
         }
     }
@@ -64,6 +66,7 @@ extension KeyBindingTable {
         let alone: KeyUse? = KeyCustomization.owner(of: [first], in: self).map { .command($0) }
         if sequence.count > 1 {
             if let alone { return .firstKey(first, alone) }
+            if sequence[1].cancelsShortcut { return .cancel }
             if sequence[1].isMenuCommand { return .menu(menu.title(of: sequence[1]), isFixed: true) } // #635
             if first == greekPrefix, let l = sequence[1].letter, sequence[1].modifiers.isSubset(of: .shift) {
                 let latin = sequence[1].modifiers.contains(.shift) ? Character(l.uppercased()) : l
@@ -83,6 +86,14 @@ extension KeyBindingTable {
 extension KeyStroke {
     var letter: Character? {
         if case .code(let c) = key { KeyCodes.letter(for: c) } else { nil }
+    }
+
+    /// After a first key, with any modifier (`KeySequenceMatcher.feed`).
+    var cancelsShortcut: Bool { key == .code(KeyCodes.escape) || key == .character("\u{1b}") }
+
+    /// These two keys can be a shortcut: the second one comes to the editor as a key of it (#635, #640).
+    static func canWork(_ sequence: [KeyStroke]) -> Bool {
+        !sequence.contains(where: \.isMenuCommand) && !sequence.dropFirst().contains(where: \.cancelsShortcut)
     }
 
     /// The menu always gets it, also after a first key: as `KeyInput.isMenuCommand`, for a kept key.

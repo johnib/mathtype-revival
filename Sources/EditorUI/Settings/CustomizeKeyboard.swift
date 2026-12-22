@@ -264,6 +264,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         case .greekPrefix: "Greek letter (then a letter)"
         case .oneShot(let style): "\(style.displayName) (then one key)"
         case .menu(let title, _): title.map { "\($0) (menu)" } ?? "a command of the menu"
+        case .cancel: "Cancel the shortcut"
         case .firstKey(let key, let use): "\(describe(use)), by \(key) alone"
         }
     }
@@ -296,10 +297,10 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         if let use, use.blocksAssign {
             NSSound.beep()
             assignedToLabel.textColor = .systemRed
-            assignedToLabel.stringValue = if case .firstKey(let key, let first) = use {
-                "\(key) alone is \(describe(first)). Use a different first key."
-            } else {
-                "\(shortcutField.strokes.first(where: \.isMenuCommand) ?? first) is always \(describe(use)). Use a different key."
+            assignedToLabel.stringValue = switch use {
+            case .firstKey(let key, let first): "\(key) alone is \(describe(first)). Use a different first key."
+            case .cancel: "\(shortcutField.strokes[1]) cancels a shortcut after its first key. Use a different second key."
+            default: "\(shortcutField.strokes.first(where: \.isMenuCommand) ?? first) is always \(describe(use)). Use a different key."
             }
             return
         }
