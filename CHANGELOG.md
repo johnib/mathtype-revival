@@ -57,6 +57,10 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   superscript, and for a `]` in the index of a root or in the label under an arrow.
 - Copy Diagnostics and Report a Bug show the crashes and hangs of the app on macOS 27, with their time and version.
   They do not take a short user name out of the middle of other words.
+- TeX entry and pasted TeX read all that Copy as LaTeX writes: function names, `\{ \}`, `\%`, `\mathbb`, `\mathbf`,
+  `\text`, marks, matrices, colors and more. Scripts work in the index of a root, and `$` signs are dropped. The user
+  guide lists the commands.
+- Copy as LaTeX keeps an empty last line of a pile. The color of a mark over a space is kept.
 
 ## [0.2.1] - 2026-12-22
 

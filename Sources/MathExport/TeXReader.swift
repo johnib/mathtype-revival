@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import MathCore
 
-/// Reads a common subset of TeX into equation items (#249): TeX entry from the keyboard and
-/// pasted TeX. Letters, digits and operators; Greek letters and the symbols the LaTeX writer
-/// knows; \frac; ^ and _ (braced or one token); \sqrt and \sqrt[n]; \sum, \prod, \int (and their
-/// relatives) with limits; \left … \right fences; the spaces \, \; \quad. An unknown command
-/// stays as its text. It never fails: a missing argument is an empty slot.
+/// Reads TeX into equation items (#249): TeX entry from the keyboard and pasted TeX. It reads all that
+/// `LaTeXWriter` writes for Copy as LaTeX (#514; a property test compares the LaTeX of random equations
+/// with the LaTeX of what was read), and the usual other names for the same things. The user guide lists
+/// the commands. An unknown command stays as its text. It never fails: a missing argument is an empty
+/// slot.
+///
+/// LaTeX has less than the equation: sizes, fonts, nudges and row alignments are not in it, and some
+/// different things have the same LaTeX (`\overleftarrow{x}` is a mark on x or a template with x in it).
+/// The reader then takes the simple one: a mark on one character, a template around more.
 public enum TeXReader {
     public static func items(_ tex: String) -> [Item] {
         var p = Parser(tokens: tokenize(tex))
-        return p.sequence(stopAtBrace: false)
+        return p.items(p.list(until: []))
     }
 
     /// True when `text` has TeX markup (a command, a script or a brace group), so Paste reads it
@@ -20,219 +24,783 @@ public enum TeXReader {
 
     // MARK: Tokens
 
-    enum Token: Equatable {
+    enum Token: Hashable {
         case command(String)  // without the backslash
-        case char(Character)
+        case char(Unicode.Scalar)
     }
 
+    /// Spaces are dropped, but not in the group of a text command.
     static func tokenize(_ s: String) -> [Token] {
         var out: [Token] = []
-        var i = s.startIndex
-        while i < s.endIndex {
-            let c = s[i]
+        // Scalars: a letter and a combining mark after it are one Character.
+        let a = Array(s.unicodeScalars)
+        var i = 0
+        var textDepth = 0 // open braces of a \text group; 0: math
+        while i < a.count {
+            let c = a[i]
+            i += 1
             if c == "\\" {
-                var j = s.index(after: i)
-                if j < s.endIndex, s[j].isASCII, s[j].isLetter {
-                    while j < s.endIndex, s[j].isASCII, s[j].isLetter { j = s.index(after: j) }
-                    out.append(.command(String(s[s.index(after: i)..<j])))
-                    i = j
-                } else if j < s.endIndex {
-                    out.append(.command(String(s[j])))
-                    i = s.index(after: j)
+                let start = i
+                while i < a.count, TokenString.isLetter(a[i]) { i += 1 }
+                if i > start {
+                    out.append(.command(String(String.UnicodeScalarView(a[start..<i]))))
+                } else if i < a.count {
+                    out.append(.command(String(a[i])))
+                    i += 1
                 } else {
                     out.append(.char("\\"))
-                    i = j
                 }
                 continue
             }
-            if !c.isWhitespace { out.append(.char(c)) }
-            i = s.index(after: i)
+            if c == "{" {
+                if textDepth > 0 { textDepth += 1 }
+                else if case .command(let name)? = out.last, textCommands.contains(name) { textDepth = 1 }
+            } else if c == "}", textDepth > 0 {
+                textDepth -= 1
+            }
+            if textDepth > 0 || !c.properties.isWhitespace { out.append(.char(c)) }
         }
         return out
     }
 
     // MARK: Tables
 
-    /// Control word -> character, from the LaTeX writer's tables, plus the usual aliases.
+    static let textCommands: Set<String> = ["text", "textrm", "textnormal", "mbox"]
+
+    /// Command of one token -> character: control words and symbols (`\{`), from the LaTeX writer's
+    /// tables, plus the usual other names.
     static let commands: [String: Unicode.Scalar] = {
         var m: [String: Unicode.Scalar] = [:]
         // Greek first: \Delta is the letter, not the increment sign the symbol table also writes so.
         for table in [LaTeXWriter.greek, LaTeXWriter.symbols] {
-            for (s, t) in table.sorted(by: { $0.key.value < $1.key.value })
-            where t.hasPrefix("\\") && t.dropFirst().allSatisfy({ $0.isASCII && $0.isLetter }) {
-                if m[String(t.dropFirst())] == nil { m[String(t.dropFirst())] = s }
+            for (s, t) in table.sorted(by: { $0.key.value < $1.key.value }) {
+                if case .command(let name)? = tokenize(t).first, tokenize(t).count == 1, m[name] == nil { m[name] = s }
             }
         }
         m["cdot"] = "\u{22C5}"
+        m["sim"] = "\u{223C}"
         for (a, s) in [("leq", "\u{2264}"), ("geq", "\u{2265}"), ("neq", "\u{2260}"), ("rightarrow", "\u{2192}"),
-                       ("lbrace", "{"), ("rbrace", "}"), ("lvert", "|"), ("rvert", "|"),
-                       ("epsilon", "\u{03F5}"), ("dots", "\u{2026}")] as [(String, Unicode.Scalar)] {
+                       ("gets", "\u{2190}"), ("iff", "\u{21D4}"), ("implies", "\u{21D2}"), ("land", "\u{2227}"),
+                       ("lor", "\u{2228}"), ("lnot", "\u{00AC}"), ("setminus", "\\"), ("varnothing", "\u{2205}"),
+                       ("prime", "\u{2032}"), ("backprime", "\u{2035}"), ("degree", "\u{00B0}"),
+                       ("lbrace", "{"), ("rbrace", "}"), ("lvert", "|"), ("rvert", "|"), ("mid", "|"), ("vert", "|"),
+                       ("lbrack", "["), ("rbrack", "]"), ("|", "\u{2016}"), ("Vert", "\u{2016}"),
+                       ("lfloor", "\u{230A}"), ("rfloor", "\u{230B}"), ("lceil", "\u{2308}"), ("rceil", "\u{2309}"),
+                       ("epsilon", "\u{03F5}"), ("dots", "\u{2026}"), ("rightharpoonup", "\u{21C0}"),
+                       ("leftharpoonup", "\u{21BC}"), ("rightharpoondown", "\u{21C1}"), ("leftharpoondown", "\u{21BD}"),
+                       ("frown", "\u{2322}"), ("smile", "\u{2323}")] as [(String, Unicode.Scalar)] {
             m[a] = s
         }
         return m
     }()
 
-    static let bigOperators: [String: BigOperator] = [
-        "sum": .sum, "prod": .product, "coprod": .coproduct, "bigcup": .union, "bigcap": .intersection,
-        "int": .integral, "iint": .doubleIntegral, "iiint": .tripleIntegral, "oint": .contourIntegral,
+    /// Characters that the writer makes from more tokens (`\mathbb{R}`, `\not\subset`), by the first one,
+    /// longest first.
+    static let literals: [Token: [(tokens: [Token], scalar: Unicode.Scalar)]] = {
+        var m: [Token: [(tokens: [Token], scalar: Unicode.Scalar)]] = [:]
+        let more: [Unicode.Scalar: String] = ["\u{2260}": "\\not=", "\u{2209}": "\\not\\in"]
+        for table in [LaTeXWriter.symbols, more] {
+            for (s, t) in table where s != "\u{00B0}" && s != "^" { // a script; a mark
+                let tokens = tokenize(t)
+                if tokens.count > 1 { m[tokens[0], default: []].append((tokens, s)) }
+            }
+        }
+        return m.mapValues { $0.sorted { $0.tokens.count > $1.tokens.count } }
+    }()
+
+    static let bigOperators: [String: BigOperator] = Dictionary(uniqueKeysWithValues: BigOperator.allCases.map {
+        (String(LaTeXWriter.operatorCommand($0).dropFirst()), $0)
+    })
+
+    static let spaces: [String: [Unicode.Scalar]] = [
+        ",": [MathSpace.thin], "thinspace": [MathSpace.thin], ":": [MathSpace.thick], ";": [MathSpace.thick],
+        "quad": [MathSpace.em], "qquad": [MathSpace.em, MathSpace.em], "!": [], " ": [" "],
     ]
 
-    static let spaces: [String: Unicode.Scalar] = [",": MathSpace.thin, ";": MathSpace.thick, "quad": MathSpace.em]
+    /// Commands with no part in the equation: they are dropped.
+    static let ignored: Set<String> = ["limits", "nolimits", "displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
+                                       "(", ")", "[", "]"]
+
+    /// Text symbols, with the `{}` after them.
+    static let textSymbols: [String: Unicode.Scalar] = [
+        "textbackslash": "\\", "textasciicircum": "^", "textasciitilde": "~", "textdagger": "\u{2020}",
+    ]
+
+    /// Function names that the Math style does not make itself.
+    static let moreFunctions: Set<String> = ["limsup", "liminf", "hom", "Pr", "arccot", "arcsec", "arccsc", "sech", "csch"]
+
+    /// Commands with one argument: a mark for one character, a template for more.
+    static let around: [String: (mark: Embellishment?, template: TemplateKind?)] = [
+        "dot": (.dot, nil), "ddot": (.dot2, nil), "dddot": (.dot3, nil), "ddddot": (.dot4, nil),
+        "bar": (.overBar, .bar(.over)), "tilde": (.tilde, .accent(.tilde)), "hat": (.hat, .accent(.hat)),
+        "breve": (.arcSmile, nil), "vec": (.rightArrow, .accent(.overRightArrow)),
+        "overleftarrow": (.leftArrow, .accent(.overLeftArrow)), "overrightarrow": (nil, .accent(.overRightArrow)),
+        "overleftrightarrow": (.doubleArrow, .accent(.overDoubleArrow)),
+        "underleftarrow": (.underLeftArrow, .accent(.underLeftArrow)),
+        "underrightarrow": (.underRightArrow, .accent(.underRightArrow)),
+        "underleftrightarrow": (.underDoubleArrow, .accent(.underDoubleArrow)),
+        "overline": (nil, .bar(.over)), "underline": (.underBar, .bar(.under)),
+        "not": (.not, .bar(.strikeUp)), "cancel": (.slashUp, .bar(.strikeUp)), "bcancel": (.slashDown, .bar(.strikeDown)),
+        "hcancel": (.strikeThrough, .bar(.strikeHorizontal)), "xcancel": (.crossOut, .bar(.strikeX)),
+        "widetilde": (nil, .accent(.tilde)), "widehat": (nil, .accent(.hat)),
+        "overbrace": (nil, .accent(.overBrace)), "underbrace": (nil, .accent(.underBrace)),
+        "overbracket": (nil, .accent(.overBracket)), "underbracket": (nil, .accent(.underBracket)),
+        "boxed": (nil, .box(.all)),
+    ]
+
+    /// `\overset{first}{...}` and `\underset{first}{...}` that are a mark or an accent.
+    static let set: [String: [[Token]: (mark: Embellishment, template: TemplateKind?)]] = [
+        "overset": [tokenize("\\frown"): (.arcFrown, .accent(.arc)),
+                    tokenize("\\rightharpoonup"): (.rightHarpoon, .accent(.overRightHarpoon)),
+                    tokenize("\\leftharpoonup"): (.leftHarpoon, nil)],
+        "underset": [tokenize("\\sim"): (.underTilde, nil), tokenize("\\frown"): (.underArcFrown, nil),
+                     tokenize("\\smile"): (.underArcSmile, nil),
+                     tokenize("\\rightharpoonup"): (.underRightHarpoon, .accent(.underRightHarpoon)),
+                     tokenize("\\leftharpoonup"): (.underLeftHarpoon, nil), tokenize("."): (.underDot, nil),
+                     tokenize(".."): (.underDot2, nil), tokenize("..."): (.underDot3, nil),
+                     tokenize("...."): (.underDot4, nil)],
+    ]
+
+    /// Labeled arrows: `\xrightarrow[lower]{upper}`, and the arrows that are the base of \overset and \underset.
+    static let arrows: [String: ArrowKind] = ["xrightarrow": .right, "xleftarrow": .left, "xleftrightarrow": .both,
+                                              "xrightleftharpoons": .harpoons]
+    static let arrowBases: [[Token]: ArrowKind] = Dictionary(uniqueKeysWithValues:
+        [ArrowKind.double, .largeOverSmall, .smallOverLarge, .largeOverSmallHarpoon, .smallOverLargeHarpoon].map {
+            (tokenize(LaTeXWriter.arrowPair($0)), $0)
+        })
+
+    /// Environments with cells: the fence around them.
+    static let environments: [String: TemplateKind?] = [
+        "array": nil, "matrix": nil, "smallmatrix": nil, "aligned": nil, "align": nil, "align*": nil, "split": nil,
+        "gathered": nil, "gather": nil, "gather*": nil, "cases": .fence(open: "{", close: nil), "pmatrix": .parentheses,
+        "bmatrix": .brackets, "Bmatrix": .braces, "vmatrix": .absoluteValue, "Vmatrix": .fence(open: "\u{2016}", close: "\u{2016}"),
+    ]
 
     // MARK: Parser
+
+    /// What was read, before the function names are known: `\sin` is the letters s, i, n of the Math
+    /// style, which makes them a function name.
+    enum Part {
+        case item(Item)
+        case name([Char])
+
+        /// The one character, or the last letter of a function name: a prime goes on it.
+        var last: Char? {
+            switch self {
+            case .item(let i): i.char
+            case .name(let n): n.last
+            }
+        }
+    }
+
+    /// A list of parts. `single`: the last thing read gave one part, so a prime after it is its mark.
+    struct List {
+        var parts: [Part] = []
+        var single = false
+
+        var template: Template? {
+            guard parts.count == 1, case .item(.template(let t)) = parts[0] else { return nil }
+            return t
+        }
+        /// The only part, when it is a character (a `\sum` with nothing after it too).
+        var char: Char? {
+            if let t = template, case .bigOperator(let op, .none) = t.kind, t.slots[0].isEmpty,
+               LaTeXWriter.symbols[op.scalar] != nil {
+                return Char(op.scalar, color: t.color)
+            }
+            guard parts.count == 1, case .item(.char(let c)) = parts[0] else { return nil }
+            return c
+        }
+        mutating func add(_ new: [Part]) {
+            guard !new.isEmpty else { return }
+            parts += new
+            single = new.count == 1
+        }
+    }
 
     struct Parser {
         let tokens: [Token]
         var i = 0
+        /// The tokens that end the list being read.
+        private var stops: Set<Token> = []
+        /// What a style or color command before it, in the same or an outer group, sets.
+        private var style: Style?
+        private var color: EquationColor?
+        private var depth = 0
+        /// Where the last `\color[...]{...}` ends. The writer puts one thing into each color group, so what
+        /// starts here is that thing, up to the end of the group.
+        private var colorEnd = -1
+        /// Things in things past this are not read: more than an equation can have (`Limits.maxDepth`
+        /// templates of a few groups and commands each), and few enough for the stack.
+        static let maxDepth = 300
 
-        var next: Token? { i < tokens.count ? tokens[i] : nil }
+        init(tokens: [Token]) { self.tokens = tokens }
 
-        /// Items up to the end, or to the closing brace of the group (consumed).
-        mutating func sequence(stopAtBrace: Bool, stopAtRight: Bool = false) -> [Item] {
-            var out: [Item] = []
-            while let t = next {
-                if t == .char("}") {
-                    if stopAtBrace { i += 1; return out }
-                    i += 1
-                    continue
-                }
-                if stopAtRight, t == .command("right") { return out }
-                if t == .char("^") || t == .char("_") {
-                    out.append(scripts())
-                    continue
-                }
-                out += atom()
+        private var next: Token? { i < tokens.count ? tokens[i] : nil }
+        /// The next token ends this list.
+        private var atEnd: Bool { next.map(stops.contains) ?? true }
+
+        private func has(_ t: [Token], at k: Int? = nil) -> Bool {
+            let k = k ?? i
+            return k + t.count <= tokens.count && tokens[k..<(k + t.count)].elementsEqual(t)
+        }
+        private func has(_ tex: String, at k: Int? = nil) -> Bool { has(TeXReader.tokenize(tex), at: k) }
+
+        /// The index after the group that starts at `k` (`k` + 1 when there is none).
+        private func end(ofGroupAt k: Int) -> Int {
+            guard k < tokens.count, tokens[k] == .char("{") else { return min(k + 1, tokens.count) }
+            var open = 0
+            for j in k..<tokens.count {
+                if tokens[j] == .char("{") { open += 1 }
+                if tokens[j] == .char("}") { open -= 1 }
+                if open == 0 { return j + 1 }
+            }
+            return tokens.count
+        }
+
+        // MARK: Lists
+
+        /// Everything up to one of `stops` (not consumed) or the end. A color set in it ends with it.
+        mutating func list(until stops: Set<Token>) -> List {
+            let outer = (self.stops, color)
+            self.stops = stops
+            defer { (self.stops, color) = outer }
+            var out = List()
+            while !atEnd {
+                if next == .char("}") { i += 1; continue } // a } without {
+                unit(&out)
             }
             return out
         }
 
-        /// One argument: a brace group, or one token (a command with its own arguments).
-        mutating func argument() -> [Item] {
-            guard let t = next else { return [] }
-            if t == .char("{") {
-                i += 1
-                return sequence(stopAtBrace: true)
-            }
-            if t == .char("}") { return [] }
-            return atom()
+        /// `{...}`: its content.
+        private mutating func group() -> List {
+            i += 1
+            let out = list(until: [.char("}")])
+            if next == .char("}") { i += 1 }
+            return out
         }
 
-        /// ^ and _ after a base: a superscript, a subscript or both (sub first, MTEF order).
-        mutating func scripts() -> Item {
-            var sub: [Item]?, sup: [Item]?
-            while let t = next, t == .char("^") || t == .char("_") {
-                i += 1
+        /// One argument: a brace group, or one token (a command with its own arguments).
+        private mutating func argument() -> List {
+            if next == .char("{") { return group() }
+            var out = List()
+            if !atEnd, next != .char("}") { out.add(atom()) }
+            return out
+        }
+
+        private mutating func argument(style s: Style?) -> List {
+            let old = style
+            style = s
+            defer { style = old }
+            return argument()
+        }
+
+        /// `[...]`, or nil when there is none.
+        private mutating func optional() -> List? {
+            guard next == .char("[") else { return nil }
+            i += 1
+            let out = list(until: [.char("]"), .char("}")])
+            if next == .char("]") { i += 1 }
+            return out
+        }
+
+        /// The items of a list: each function name in the Math style, if the letters around it leave it that
+        /// name (`\sin h` is not sinh), else in the Function style.
+        func items(_ list: List) -> [Item] {
+            var out: [Item] = []
+            var names: [Range<Int>] = []
+            for p in list.parts {
+                switch p {
+                case .item(let i): out.append(i)
+                case .name(let n):
+                    names.append(out.count..<(out.count + n.count))
+                    out += n.map(Item.char)
+                }
+            }
+            guard !names.isEmpty else { return out }
+            let r = Slot(items: out).resolved()
+            for n in names where !n.allSatisfy({ r[$0].style == .function && r[$0].endsFunction == ($0 == n.upperBound - 1) })
+                || (n.lowerBound > 0 && r[n.lowerBound - 1].style == .function && !r[n.lowerBound - 1].endsFunction) {
+                for k in n { if case .char(var c) = out[k] { c.style = .function; out[k] = .char(c) } }
+            }
+            return out
+        }
+
+        private func slot(_ l: List) -> Slot { Slot(items: items(l)) }
+
+        private func template(_ kind: TemplateKind, _ slots: [Slot]) -> Part {
+            var t = Template(kind, slots)
+            t.color = color
+            return .item(.template(t))
+        }
+
+        private func character(_ s: Unicode.Scalar, _ own: Style? = nil) -> Part {
+            .item(.char(Char(s, style: style ?? own, color: color)))
+        }
+
+        // MARK: Units
+
+        /// One thing with what belongs to it, at the end of `out`: an atom, a script on what is before it, a
+        /// prime, or a group with a meaning (an empty base, `{a}/{b}`, a mark on the left).
+        private mutating func unit(_ out: inout List) {
+            depth += 1
+            defer { depth -= 1 }
+            guard depth <= Self.maxDepth else { i = tokens.count; return }
+            switch next {
+            case .char("^"), .char("_"): scripts(&out)
+            case .char("'"): prime(&out)
+            case .char("{"): braces(&out)
+            default: out.add(atom())
+            }
+        }
+
+        private mutating func braces(_ out: inout List) {
+            if let s = literal() { return out.add([character(s)]) }
+            if has("{\\backprime}") {
+                i += 3
+                var marked = List()
+                if next == .char("'") {
+                    i += 1
+                    marked.add([character("\u{2032}")])
+                } else if case .command(let n)? = next, let op = TeXReader.bigOperators[n] {
+                    i += 1
+                    marked.add([character(op.scalar)])
+                } else if !atEnd, next != .char("^"), next != .char("_") {
+                    unit(&marked)
+                }
+                if marked.char != nil { return out.add([mark(marked, .backPrime)]) }
+                out.add([.item(.char(Char(MathSpace.zero, style: .text, embellishments: [.backPrime], color: color)))])
+                return out.add(marked.parts)
+            }
+            let after = end(ofGroupAt: i)
+            if has([.char("/"), .char("{")], at: after), !has("{\\color"), !has("{\\color", at: after + 1) {
                 let a = argument()
-                if t == .char("^") { sup = a } else { sub = a }
+                i += 1
+                let b = argument()
+                return out.add([template(.slashFraction, [slot(a), slot(b)])])
+            }
+            guard after == i + 2, has("{}") else { return out.add(group().parts) }
+            // An empty base.
+            let colored = i == colorEnd
+            i += 2
+            let numeratorEnd = end(ofGroupAt: i + 1)
+            if next == .char("^"), has([.char("/"), .char("_")], at: numeratorEnd) {
+                i += 1
+                let reduced = has("{\\scriptscriptstyle") && has("{\\scriptscriptstyle", at: numeratorEnd + 2)
+                let a = argument()
+                i += 2
+                let b = argument()
+                return out.add([template(reduced ? .reducedDiagonalFraction : .diagonalFraction, [slot(a), slot(b)])])
+            }
+            if next == .char("'") { out.single = false; return } // the prime is a character of its own
+            guard next == .char("^") || next == .char("_") else { return }
+            // After a script, a prime or a degree sign, which cannot have one more: x^{2}{}_{i}, f'{}_{i}^{2}.
+            if case .item(.template(let t))? = out.parts.last, t.kind.isScript { return scripts(&out) }
+            let last = out.parts.last?.last, first = next
+            guard case .template(var t) = script() else { return }
+            if let last, last.color == color {
+                // In a group (\boldsymbol{'}) it is not a script of the base.
+                let plain = last.embellishments.isEmpty && ![.text, .vectorMatrix, .function].contains(last.style)
+                let primed = last.embellishments.last?.placement == .after || plain && last.scalar == "\u{2032}"
+                if plain && last.scalar == "\u{00B0}" && t.kind != .subscript
+                    || primed && t.kind == .subSuperscript && first == .char("_") {
+                    return out.add([.item(.template(t))])
+                }
+            }
+            // Else {}^{14}C: before the next thing. At the start with no next thing: a script with no base.
+            // The writer gives a left script its color, so one in a colored template with no color is not one.
+            if colored || color == nil && (!out.parts.isEmpty || startsOperand) {
+                t.kind = t.kind == .superscript ? .leftSuperscript : t.kind == .subscript ? .leftSubscript : .leftSubSuperscript
+                t.color = color
+            }
+            out.add([.item(.template(t))])
+        }
+
+        /// The next thing can have scripts on its left: not the end, a script, an operator or a relation.
+        private var startsOperand: Bool {
+            guard !atEnd, let t = next else { return false }
+            let s: Unicode.Scalar?
+            switch t {
+            case .char("^"), .char("_"), .char("'"): return false
+            case .char(let c): s = c
+            case .command(let n): s = TeXReader.commands[n]
+            }
+            guard let s else { return true }
+            switch AutoStyle.mathClass(for: s) {
+            case .ordinary, .open: return true
+            default: return false
+            }
+        }
+
+        /// ^ and _ (one of each): sub first, MTEF order.
+        private mutating func script() -> Item {
+            var sub: List?, sup: List?
+            while let t = next, t == .char("^") && sup == nil || t == .char("_") && sub == nil {
+                i += 1
+                if t == .char("^") { sup = argument() } else { sub = argument() }
             }
             switch (sub, sup) {
-            case let (b?, p?): return .template(Template(.subSuperscript, [Slot(items: b), Slot(items: p)]))
-            case let (b?, nil): return .template(Template(.subscript, [Slot(items: b)]))
-            default: return .template(Template(.superscript, [Slot(items: sup ?? [])]))
+            case let (b?, p?): return .template(Template(.subSuperscript, [slot(b), slot(p)]))
+            case let (b?, nil): return .template(Template(.subscript, [slot(b)]))
+            default: return .template(Template(.superscript, [sup.map(slot) ?? Slot()]))
             }
         }
 
-        /// The items of one token and its arguments.
-        mutating func atom() -> [Item] {
+        /// The scripts after what is in `out`. `^\circ` is a degree sign and `^\prime` a prime.
+        private mutating func scripts(_ out: inout List) {
+            func symbol(_ name: String, at k: Int) -> Int? {
+                has([.char("^"), .command(name)], at: k) ? 2
+                    : has([.char("^"), .char("{"), .command(name), .char("}")], at: k) ? 4 : nil
+            }
+            if let n = symbol("circ", at: i) {
+                i += n
+                return out.add([character("\u{00B0}")])
+            }
+            if let n = symbol("prime", at: i) {
+                i += n
+                return addPrime(&out)
+            }
+            if next == .char("_"), symbol("circ", at: end(ofGroupAt: i + 1)) != nil {
+                i += 1
+                return out.add([.item(.template(Template(.subscript, [slot(argument())])))])
+            }
+            out.add([.item(script())])
+        }
+
+        private mutating func prime(_ out: inout List) {
+            i += 1
+            addPrime(&out)
+        }
+
+        /// A prime: a mark on the character before it, if that was read alone; else the character ′.
+        private func addPrime(_ out: inout List) {
+            guard style != .vectorMatrix, out.single, let c = out.parts.last?.last, c.color == color else {
+                return out.add([character("\u{2032}")])
+            }
+            var marks = c.embellishments
+            switch marks.last {
+            case .prime: marks[marks.count - 1] = .doublePrime
+            case .doublePrime: marks[marks.count - 1] = .triplePrime
+            default: marks.append(.prime)
+            }
+            let k = out.parts.count - 1
+            switch out.parts[k] {
+            case .item(.char(var c)):
+                c.embellishments = marks
+                out.parts[k] = .item(.char(c))
+            case .name(var n):
+                n[n.count - 1].embellishments = marks
+                out.parts[k] = .name(n)
+            default: break
+            }
+        }
+
+        // MARK: Atoms
+
+        /// One token and its arguments.
+        private mutating func atom() -> [Part] {
+            depth += 1
+            defer { depth -= 1 }
+            guard depth <= Self.maxDepth else { i = tokens.count; return [] }
+            if let s = literal() { return [character(s)] }
             guard let t = next else { return [] }
             i += 1
             switch t {
-            case .char("{"): return sequence(stopAtBrace: true)
-            case .char(let c):
-                return c.unicodeScalars.map { s in .char(Char(s == "-" ? AutoStyle.minus : s)) }
-            case .command(let name):
-                return command(name)
+            case .char("{"): i -= 1; return group().parts
+            case .char("$"): return [] // the math of $x^2$
+            // The minus sign; a function name can have a hyphen.
+            case .char("-") where style != .function: return [character(AutoStyle.minus)]
+            case .char(let c): return [character(c)]
+            case .command(let name): return command(name)
             }
         }
 
-        mutating func command(_ name: String) -> [Item] {
+        /// A character of more than one token (`\mathbb{R}`).
+        private mutating func literal() -> Unicode.Scalar? {
+            guard let t = next, let l = TeXReader.literals[t]?.first(where: { has($0.tokens) }) else { return nil }
+            i += l.tokens.count
+            return l.scalar
+        }
+
+        /// The writer puts a degree sign with a mark into a group of its own, and a color outside the marks.
+        private var argumentIsInTemplate: Bool {
+            has("{^") || ["", "\\mathop{", "\\mathbin{", "\\mathrel{"].contains { has("{" + $0 + "{\\color") }
+        }
+
+        /// A mark is on a character of the same color; a template can have another color than its content.
+        private func canMark(_ l: List) -> Bool { l.char.map { $0.color == color } ?? false }
+
+        private func mark(_ l: List, _ m: Embellishment) -> Part {
+            guard var c = l.char else { return l.parts[0] }
+            c.embellishments.append(m)
+            return .item(.char(c))
+        }
+
+        private mutating func command(_ name: String) -> [Part] {
             switch name {
             case "frac", "dfrac", "tfrac":
                 let a = argument(), b = argument()
-                return [.template(Template(name == "tfrac" ? .reducedFraction : .fraction, [Slot(items: a), Slot(items: b)]))]
+                return [template(name == "tfrac" ? .reducedFraction : .fraction, [slot(a), slot(b)])]
             case "sqrt":
-                var index: [Item]?
-                if next == .char("[") {
-                    i += 1
-                    var idx: [Item] = []
-                    while let t = next, t != .char("]") { idx += atom() }
-                    if next == .char("]") { i += 1 }
-                    index = idx
-                }
-                let radicand = argument()
-                if let index { return [.template(Template(.nthRoot, [Slot(items: radicand), Slot(items: index)]))] }
-                return [.template(Template(.squareRoot, [Slot(items: radicand)]))]
-            case "left":
-                let open = delimiter()
-                let content = sequence(stopAtBrace: false, stopAtRight: true)
-                var close: Unicode.Scalar?? = .none
-                if next == .command("right") {
-                    i += 1
-                    close = .some(delimiter())
-                }
-                return [.template(Template(fenceKind(open, close ?? nil), [Slot(items: content)]))]
-            case "right":
-                _ = delimiter() // a \right without \left: dropped
+                let index = optional(), radicand = argument()
+                if let index { return [template(.nthRoot, [slot(radicand), slot(index)])] }
+                return [template(.squareRoot, [slot(radicand)])]
+            case "left": return [fence()]
+            case "right", "middle":
+                _ = delimiter() // without \left: dropped
                 return []
-            default:
-                if let op = TeXReader.bigOperators[name] { return [bigOperator(op)] }
-                if let s = TeXReader.spaces[name] { return [.char(Char(s, style: .text))] }
-                if let s = TeXReader.commands[name] {
-                    let greek = (0x370...0x3FF).contains(s.value)
-                    return [.char(Char(s, style: greek ? GreekLetters.style(for: s) : nil))]
-                }
-                // Unknown: its text, in the Text style.
-                return ("\\" + name).unicodeScalars.map { .char(Char($0, style: .text)) }
+            case "mathbf", "boldsymbol", "bm": return argument(style: .vectorMatrix).parts
+            case "mathrm", "operatorname": return argument(style: .function).parts
+            case "mathit", "mathbin", "mathrel", "mathord", "mathopen", "mathclose", "mathpunct": return argument().parts
+            case "mathbb": return argument().parts.map(Self.doubleStruck)
+            case "mathop": return largeOperator()
+            case "overset", "underset", "stackrel": return [set(name)]
+            case "color":
+                setColor()
+                return []
+            case "hspace":
+                let point = has("{1pt}")
+                i = end(ofGroupAt: i)
+                return [character(point ? MathSpace.onePoint : MathSpace.em, .text)]
+            case "begin": return environment()
+            case "end":
+                i = end(ofGroupAt: i) // without \begin: dropped
+                return []
+            case _ where TeXReader.textCommands.contains(name): return text()
+            default: break
             }
+            if let a = TeXReader.around[name] { return [around(a, name)] }
+            if let a = TeXReader.arrows[name] {
+                let lower = optional(), upper = argument()
+                guard let lower else { return [template(.labeledArrow(a, .upper), [slot(upper)])] }
+                if upper.parts.isEmpty { return [template(.labeledArrow(a, .lower), [slot(lower)])] }
+                return [template(.labeledArrow(a, .both), [slot(upper), slot(lower)])]
+            }
+            if AutoStyle.functionNames.contains(name) || TeXReader.moreFunctions.contains(name) {
+                return [.name(name.unicodeScalars.map { Char($0, color: color) })]
+            }
+            if let op = TeXReader.bigOperators[name] {
+                // A bold ∑, or one with a prime: the character, if the writer has a command for it.
+                let isCharacter = (style != nil || next == .char("'")) && LaTeXWriter.symbols[op.scalar] != nil
+                return [isCharacter ? character(op.scalar) : bigOperator(op)]
+            }
+            if let s = TeXReader.spaces[name] { return s.map { character($0, $0 == " " ? nil : .text) } }
+            if TeXReader.ignored.contains(name) { return [] }
+            if let s = TeXReader.textSymbols[name] {
+                if has("{}") { i += 2 }
+                return [character(s)]
+            }
+            if let s = TeXReader.commands[name] {
+                let greek = (0x370...0x3FF).contains(s.value)
+                return [character(s, greek ? GreekLetters.style(for: s) : nil)]
+            }
+            // Unknown: its text, in the Text style.
+            return ("\\" + name).unicodeScalars.map { .item(.char(Char($0, style: .text, color: color))) }
+        }
+
+        /// `\text{...}`: its characters, spaces too.
+        private mutating func text() -> [Part] {
+            let old = style
+            style = .text
+            defer { style = old }
+            guard next == .char("{") else { return argument().parts }
+            let after = end(ofGroupAt: i)
+            i += 1
+            var out: [Part] = []
+            while i < after {
+                let t = tokens[i]
+                i += 1
+                switch t {
+                case .char("{"), .char("}"): break
+                case .char(let c): out.append(character(c))
+                case .command(let n):
+                    if let s = TeXReader.textSymbols[n] {
+                        if has("{}") { i += 2 }
+                        out.append(character(s))
+                    } else if n.count == 1, let s = n.unicodeScalars.first {
+                        out.append(character(s))
+                    } else {
+                        out += ("\\" + n).unicodeScalars.map { character($0) }
+                    }
+                }
+            }
+            return out
+        }
+
+        /// 𝔸 for A: the letters that Unicode has for `\mathbb`.
+        private static func doubleStruck(_ p: Part) -> Part {
+            guard case .item(.char(var c)) = p, ("A"..."Z").contains(c.scalar) else { return p }
+            let old: [Unicode.Scalar: Unicode.Scalar] = ["C": "\u{2102}", "H": "\u{210D}", "N": "\u{2115}", "P": "\u{2119}",
+                                                         "Q": "\u{211A}", "R": "\u{211D}", "Z": "\u{2124}"]
+            c.scalar = old[c.scalar] ?? Unicode.Scalar(0x1D538 + c.scalar.value - 0x41)!
+            return .item(.char(c))
+        }
+
+        /// `\color[RGB]{r,g,b}`: the color up to the end of the group.
+        private mutating func setColor() {
+            var model = ""
+            if next == .char("["), let close = tokens[i...].firstIndex(of: .char("]")) {
+                model = Self.string(tokens[(i + 1)..<close])
+                i = close + 1
+            }
+            let after = end(ofGroupAt: i)
+            let parts = Self.string(tokens[i..<after]).dropFirst().dropLast().split(separator: ",").compactMap { UInt8($0) }
+            i = after
+            colorEnd = i
+            guard model == "RGB", parts.count == 3 else { return }
+            let new = EquationColor(red: parts[0], green: parts[1], blue: parts[2])
+            // Black inside a color is how the writer says "no color".
+            color = new == .black && color != nil ? nil : new
+        }
+
+        private static func string(_ t: ArraySlice<Token>) -> String {
+            var s = ""
+            for case .char(let c) in t { s.unicodeScalars.append(c) }
+            return s
+        }
+
+        private mutating func around(_ a: (mark: Embellishment?, template: TemplateKind?), _ name: String) -> Part {
+            // \overline{\overline{x}} is one template.
+            let double = has("{\\\(name)"), isTemplate = argumentIsInTemplate
+            let l = argument()
+            if double, let t = l.template {
+                switch (name, t.kind) {
+                case ("overline", .bar(.over)): return template(.bar(.overDouble), t.slots)
+                case ("underline", .bar(.under)): return template(.bar(.underDouble), t.slots)
+                default: break
+                }
+            }
+            if let m = a.mark, canMark(l) && !isTemplate || l.char != nil && a.template == nil { return mark(l, m) }
+            if name == "hat", l.parts.isEmpty { return character("^") } // the writer's ^
+            if let k = a.template { return template(k, [slot(l)]) }
+            return marked(l, a.mark!)
+        }
+
+        /// A mark that has no template, on nothing or on more than one character: a zero space with the mark, or
+        /// the mark over the middle.
+        private func marked(_ l: List, _ m: Embellishment) -> Part {
+            if l.parts.isEmpty { return .item(.char(Char(MathSpace.zero, style: .text, embellishments: [m], color: color))) }
+            let sign = Slot(items: (m.scalar.map { [$0] } ?? []).map { .char(Char(MathMLWriter.spacingMarks[$0]?.unicodeScalars.first ?? $0)) })
+            return template(.limit(m.placement == .under ? .under : .over), [slot(l), sign])
+        }
+
+        /// `\overset{over}{base}`, `\underset{under}{base}`.
+        private mutating func set(_ name: String) -> Part {
+            let under = name == "underset"
+            let labelEnd = end(ofGroupAt: i)
+            let sign = next == .char("{") ? TeXReader.set[name]?[Array(tokens[(i + 1)..<max(i + 1, labelEnd - 1)])] : nil
+            let label = slot(argument())
+            let baseEnd = end(ofGroupAt: i)
+            if next == .char("{"), let a = TeXReader.arrowBases[Array(tokens[(i + 1)..<max(i + 1, baseEnd - 1)])] {
+                i = baseEnd
+                return template(.labeledArrow(a, under ? .lower : .upper), [label])
+            }
+            let isTemplate = argumentIsInTemplate
+            let quotient = has("{\\left)\\overline{"), nested = has("{\\underset")
+            let base = argument()
+            if let sign {
+                if canMark(base), !isTemplate { return mark(base, sign.mark) }
+                if let k = sign.template { return template(k, [slot(base)]) }
+                if base.parts.isEmpty { return marked(base, sign.mark) }
+            }
+            if !under, let t = base.template {
+                switch t.kind {
+                case .longDivision where quotient: return template(.longDivisionWithQuotient, [t.slots[0], label])
+                case .limit(.under) where nested: return template(.limit(.overUnder), t.slots + [label])
+                case .labeledArrow(let a, .lower) where nested && TeXReader.arrowBases.values.contains(a):
+                    return template(.labeledArrow(a, .both), [label, t.slots[0]])
+                default: break
+                }
+            }
+            return template(.limit(under ? .under : .over), [slot(base), label])
+        }
+
+        /// `\mathop{X}` with `\limits` or `\nolimits` and limits; without them, X.
+        private mutating func largeOperator() -> [Part] {
+            let op = argument()
+            guard next == .command("limits") || next == .command("nolimits") else { return op.parts }
+            let over = next == .command("limits")
+            i += 1
+            guard case .template(let t) = next == .char("^") || next == .char("_") ? script() : nil else { return op.parts }
+            let kind: OperatorLimits = switch t.kind {
+            case .superscript: over ? .over : .sup
+            case .subscript: over ? .under : .sub
+            default: over ? .overUnder : .subSup
+            }
+            return [template(.largeOperator(kind), [slot(op)] + t.slots)]
         }
 
         /// A big operator with the limits that follow it, and the next atom with its scripts as
         /// its operand (best guess: TeX has no operand; the operator takes one atom). \sum and \prod put
-        /// limits over and under, integrals at the script places, as TeX does in display style.
-        mutating func bigOperator(_ op: BigOperator) -> Item {
-            var lower: [Item]?, upper: [Item]?
-            // \limits / \nolimits, as the LaTeX writer puts them: the limit places come from the operator.
-            while next == .command("limits") || next == .command("nolimits") { i += 1 }
-            while let t = next, t == .char("^") || t == .char("_") {
+        /// limits over and under, integrals at the script places, as TeX does in display style, or as
+        /// \limits and \nolimits say.
+        private mutating func bigOperator(_ op: BigOperator) -> Part {
+            let whole = i - 1 == colorEnd // {\color[RGB]{...}\sum ...}: all of the group is the operand
+            var over = !op.isIntegral
+            while next == .command("limits") || next == .command("nolimits") {
+                over = next == .command("limits")
                 i += 1
-                let a = argument()
-                if t == .char("^") { upper = a } else { lower = a }
             }
-            var operand = next == nil || next == .char("}") || next == .command("right") ? [] : atom()
-            // The operand's own scripts belong to it: \sum x^2 is ∑ over x², not (∑x)² (#305).
-            if !operand.isEmpty, let t = next, t == .char("^") || t == .char("_") { operand.append(scripts()) }
-            let limits: Limits
-            switch (lower != nil || upper != nil, upper != nil, op.isIntegral) {
-            case (false, _, _): limits = .none
-            case (true, true, false): limits = .underOver
-            case (true, false, false): limits = .under
-            case (true, true, true): limits = .subSup
-            case (true, false, true): limits = .sub
+            var limits: [Slot] = []
+            if next == .char("^") || next == .char("_"), case .template(let t) = script() {
+                limits = t.kind == .superscript ? [Slot()] + t.slots : t.slots
             }
-            var slots = [Slot(items: operand)]
-            if limits.limitCount >= 1 { slots.append(Slot(items: lower ?? [])) }
-            if limits.limitCount == 2 { slots.append(Slot(items: upper ?? [])) }
-            return .template(Template(.bigOperator(op, limits), slots))
+            // The operand's own scripts and primes belong to it: \sum x^2 is ∑ over x², not (∑x)² (#305).
+            func isScript(_ t: Token?) -> Bool { t == .char("^") || t == .char("_") || t == .char("'") }
+            var operand = List()
+            if !isScript(next) {
+                while operand.parts.isEmpty, !atEnd, next != .char("}") { unit(&operand) }
+                if case .item(.template(let t))? = operand.parts.last, t.kind.isLeftScript, !atEnd { unit(&operand) }
+                while !operand.parts.isEmpty, !atEnd, whole || isScript(next) { unit(&operand) }
+            }
+            let kind: Limits = switch limits.count {
+            case 0: .none
+            case 1: over ? .under : .sub
+            default: over ? .underOver : .subSup
+            }
+            return template(.bigOperator(op, kind), [slot(operand)] + limits)
+        }
+
+        // MARK: Fences
+
+        private mutating func fence() -> Part {
+            let open = delimiter()
+            let divides = has("\\overline{")
+            let ends: Set<Token> = [.command("right"), .command("middle"), .char("}")]
+            var content = list(until: stops.union(ends))
+            var middle: [(Unicode.Scalar?, List)] = []
+            while next == .command("middle") {
+                i += 1
+                middle.append((delimiter(), list(until: stops.union(ends))))
+            }
+            var close: Unicode.Scalar?
+            if next == .command("right") {
+                i += 1
+                close = delimiter()
+            }
+            if open == "\u{27E8}", close == "\u{27E9}", middle.count == 1, middle[0].0 == "|" {
+                return template(.braKet, [slot(content), slot(middle[0].1)])
+            }
+            for (d, l) in middle { content.add((d.map { [character($0)] } ?? []) + l.parts) }
+            if divides, open == ")", close == nil, let t = content.template, t.kind == .bar(.over) {
+                return template(.longDivision, t.slots)
+            }
+            return template(fenceKind(open, close), [slot(content)])
         }
 
         /// A \left / \right delimiter: nil for ".".
-        mutating func delimiter() -> Unicode.Scalar? {
+        private mutating func delimiter() -> Unicode.Scalar? {
             guard let t = next else { return nil }
             i += 1
             switch t {
             case .char("."): return nil
-            case .char(let c): return c.unicodeScalars.first
-            case .command(let n):
-                let named: [String: Unicode.Scalar] = [
-                    "{": "{", "}": "}", "|": "\u{2016}", "langle": "\u{27E8}", "rangle": "\u{27E9}",
-                    "lfloor": "\u{230A}", "rfloor": "\u{230B}", "lceil": "\u{2308}", "rceil": "\u{2309}",
-                    "lbrace": "{", "rbrace": "}", "lvert": "|", "rvert": "|", "Vert": "\u{2016}",
-                ]
-                return named[n]
+            case .char(let c): return c
+            case .command(let n): return TeXReader.commands[n]
             }
         }
 
-        func fenceKind(_ open: Unicode.Scalar?, _ close: Unicode.Scalar?) -> TemplateKind {
+        private func fenceKind(_ open: Unicode.Scalar?, _ close: Unicode.Scalar?) -> TemplateKind {
             switch (open, close) {
             case ("(", ")"): .parentheses
             case ("[", "]"): .brackets
@@ -240,6 +808,139 @@ public enum TeXReader {
             case ("|", "|"): .absoluteValue
             default: .fence(open: open, close: close)
             }
+        }
+
+        // MARK: Environments
+
+        /// `\begin{name}...\end{name}`: a pile, a matrix, or a box with some of its sides.
+        private mutating func environment() -> [Part] {
+            let nameEnd = end(ofGroupAt: i)
+            let name = String(Self.string(tokens[i..<nameEnd]).dropFirst().dropLast())
+            guard let around = TeXReader.environments[name] else {
+                return "\\begin".unicodeScalars.map { .item(.char(Char($0, style: .text, color: color))) } // unknown: its text
+            }
+            i = nameEnd
+            var vertical = VAlignment.center
+            if ["array", "aligned"].contains(name), has("[t]") || has("[b]") {
+                vertical = has("[t]") ? .top : .bottom
+                i += 3
+            }
+            var columns: [HAlignment] = [], bars: Set<Int> = [] // a bar before column n
+            if name == "array" {
+                let specEnd = end(ofGroupAt: i)
+                (columns, bars) = Self.columns(Array(tokens[i..<specEnd]))
+                i = specEnd
+            }
+            var (rows, rules) = cells()
+            let bottom = rows.count > 1 && rows.last!.count == 1 && rows.last![0].list.parts.isEmpty && !rows.last![0].braced
+            if bottom { rows.removeLast() } // \\ at the end, or \\ \hline
+            if name.hasPrefix("align") || name == "split" { columns = [.equals] }
+            if name == "cases" { columns = [.left, .left] }
+
+            // One l, c or r per column of the equation: r@{}l is one column that is split.
+            func width(_ c: Int) -> Int { c < columns.count && columns[c].splits ? 2 : 1 }
+            var logical = max(columns.count, 1)
+            let widest = rows.map(\.count).max() ?? 1
+            while (0..<logical).reduce(0, { $0 + width($1) }) < widest { logical += 1 }
+            // A larger matrix is refused at the insert.
+            logical = min(logical, EquationCodec.Limits.maxMatrixSide + 1)
+            var slots: [Slot] = []
+            var splits: [[Int]] = Array(repeating: [], count: logical) // where the second part starts
+            for row in rows.prefix(EquationCodec.Limits.maxMatrixSide + 1) {
+                var k = 0
+                for c in 0..<logical {
+                    var l = k < row.count ? row[k].list : List()
+                    splits[c].append(items(l).count)
+                    if width(c) == 2, k + 1 < row.count { l.parts += row[k + 1].list.parts }
+                    k += width(c)
+                    slots.append(slot(l))
+                }
+            }
+            let count = slots.count / logical
+            for c in columns.indices where columns[c].splits && c < logical {
+                // Align At = or Align At .: the one that splits each line at this place.
+                func fits(_ a: HAlignment) -> Bool {
+                    (0..<count).allSatisfy { slots[$0 * logical + c].alignmentSplit(for: a) == splits[c][$0] }
+                }
+                if !fits(.equals), fits(.decimal) { columns[c] = .decimal }
+            }
+
+            var t: Template
+            var sides: BoxSides = []
+            if rules.contains(0) { sides.insert(.top) }
+            if rules.contains(1), bottom { sides.insert(.bottom) }
+            if bars.contains(0) { sides.insert(.left) }
+            if bars.contains(columns.count) { sides.insert(.right) }
+            let inner = rules.filter { $0 > 0 && $0 < count }
+            if name == "array", count == 1, columns == [.center], !sides.isEmpty {
+                t = Template(.box(sides), slots)
+            } else if logical == 1, inner.isEmpty, !name.hasSuffix("matrix") {
+                t = Template(kind: .pile, slots: slots, alignments: [name.hasPrefix("gather") ? .center : columns.first ?? .center])
+            } else {
+                t = Template(kind: .matrix(rows: count, columns: logical), slots: slots)
+                if columns.contains(where: { $0 != .center }) {
+                    t.alignments = columns + Array(repeating: .center, count: max(0, logical - columns.count))
+                }
+                t.columnLines = Template.normalized((1..<max(logical, 1)).map { bars.contains($0) ? .solid : .none }, count: logical - 1)
+                t.rowLines = Template.normalized((1..<max(count, 1)).map { inner.contains($0) ? .solid : .none }, count: count - 1)
+            }
+            t.verticalAlignment = vertical
+            t.color = color
+            guard let around else { return [.item(.template(t))] }
+            return [template(around, [Slot(items: [.template(t)])])]
+        }
+
+        /// A cell. `braced`: it starts with `{}`.
+        private struct Cell {
+            var list: List
+            var braced: Bool
+        }
+
+        /// The rows up to `\end{name}`, and the rows that have an `\hline` before them.
+        private mutating func cells() -> (rows: [[Cell]], rules: Set<Int>) {
+            let ends: Set<Token> = [.char("&"), .command("\\"), .command("end"), .char("}")]
+            var rows: [[Cell]] = [[]], rules: Set<Int> = []
+            while true {
+                if rows[rows.count - 1].isEmpty {
+                    while next == .command("hline") { rules.insert(rows.count - 1); i += 1 }
+                }
+                let braced = has("{}")
+                rows[rows.count - 1].append(Cell(list: list(until: ends), braced: braced))
+                switch next {
+                case .char("&"): i += 1
+                case .command("\\"):
+                    i += 1
+                    // \\* and \\[2pt]: the space after the row.
+                    if next == .char("*") { i += 1 }
+                    if next == .char("["), let close = tokens[i...].firstIndex(of: .char("]")) { i = close + 1 }
+                    rows.append([])
+                case .command("end"):
+                    i = end(ofGroupAt: i + 1)
+                    return (rows, rules)
+                default: return (rows, rules)
+                }
+            }
+        }
+
+        /// The columns of an array: `{l|c|r@{}l}`.
+        private static func columns(_ spec: [Token]) -> ([HAlignment], bars: Set<Int>) {
+            var columns: [HAlignment] = [], bars: Set<Int> = []
+            var joined = false
+            var k = 0
+            while k < spec.count {
+                switch spec[k] {
+                case .char("l"):
+                    if joined, columns.last == .right { columns[columns.count - 1] = .equals } else { columns.append(.left) }
+                case .char("c"): columns.append(.center)
+                case .char("r"): columns.append(.right)
+                case .char("|"): bars.insert(columns.count)
+                default: break
+                }
+                joined = spec[k] == .char("@")
+                if joined, k + 2 < spec.count, spec[k + 1] == .char("{"), spec[k + 2] == .char("}") { k += 2 }
+                k += 1
+            }
+            return (columns, bars)
         }
     }
 }

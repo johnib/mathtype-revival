@@ -36,7 +36,8 @@ private func around(_ mark: Embellishment, _ write: (String, [Embellishment]) ->
     let sin: (Embellishment) -> [Item] = { [ch("s"), ch("i"), ch("n", nil, [$0]), ch("x")] }
     #expect(latex(sin(.prime)) == "\\sin'x")
     #expect(latex(sin(.overBar)) == "\\mathrm{si\\bar{n}}x")
-    #expect(latex([ch("d", .function, [.not])]) == "\\mathrm{\\not{d}}")
+    #expect(latex([ch("a", .function, [.prime]), ch("b", .function)]) == "\\mathrm{a}'\\mathrm{b}")
+    #expect(latex([ch("d", .function, [.not])]) == "\\not{\\mathrm{d}}")
 }
 
 @Test func marksOnRunsInMathML() {
