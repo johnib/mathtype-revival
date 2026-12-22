@@ -53,6 +53,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A bug report that waits for a connection goes out one time, also when two sends start at the same time.
 - Copy as LaTeX and Copy as MathML keep each mark over a bold, text or function character, and MathML over a number:
   a bold v with an arrow is `\vec{\mathbf{v}}`. Bold digits and small Greek letters are bold.
+- Copy as LaTeX gives no LaTeX error for a row that starts with `[` or `*`, for a degree sign or a prime after a
+  superscript, and for a `]` in the index of a root or in the label under an arrow.
 
 ## [0.2.1] - 2026-12-22
 
