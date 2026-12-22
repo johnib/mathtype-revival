@@ -44,6 +44,9 @@ struct PagesCopy {
     var answered: @MainActor () -> Void
     /// Pages may write the types in steps; give it a moment.
     var pauseForTheRest: @MainActor () async throws -> Void = Self.pauseForTheRest
+    /// Asked while no answer is there, with the time of the wait. True: nothing is selected, so none will
+    /// come (`settle` still looks for a late one).
+    var nothingToCopy: @MainActor (ContinuousClock.Instant) throws -> Bool = { _ in false }
 
     /// `isWhole`: the value says all there is to know, so there is no wait for more.
     func ask<Value>(_ read: @MainActor (NSPasteboard) -> Value,
@@ -76,7 +79,7 @@ struct PagesCopy {
         var time = FreeTime()
         let end = time.now + .seconds(timeout)
         while pasteboard.changeCount == start {
-            guard time.now < end else { return false }
+            guard try !nothingToCopy(time.now), time.now < end else { return false }
             try await time.pause(.milliseconds(5))
         }
         return PagesSelection.isFromPages(pasteboard)
