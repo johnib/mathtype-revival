@@ -190,7 +190,7 @@ Keyboard Shortcuts > Accessibility); the other keys still work. View > Show All 
 background, darker for deeper slots. Neither shows in the picture put in Pages.
 
 Style > Define, Size > Define and Format > Define Spacing open beside the editor, so Apply shows
-its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
+its effect on the equation. When the editor closes, an open dialog closes too, as with Cancel. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
 Each equation keeps the styles, sizes, spacing and upright function names that it was made with, also when you

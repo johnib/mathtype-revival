@@ -143,6 +143,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   click.
 - Report a Bug comes back with your text when a report is not accepted. The text was lost.
 - Change Matrix keeps the partition lines when you type a size with two digits, such as 12.
+- An open dialog, such as Define Sizes, closes with its editor, as with Cancel. It stayed open and changed the next
+  equation.
 
 ## [0.2.1] - 2026-12-22
 

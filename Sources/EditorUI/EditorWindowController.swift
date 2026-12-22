@@ -939,6 +939,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         isOpen = false
         isParked = false
         unbindMenuTargets()
+        openDialog?.pressCancel() // a Define panel would change the next equation (#565)
         paletteToolbar?.closePopup() // Cmd+W with a palette open: its event monitors stayed (#458)
         let picture = currentPicture()
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).
