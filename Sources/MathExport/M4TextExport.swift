@@ -32,16 +32,8 @@ extension LaTeXWriter {
         switch s {
         case "{": return "\\{"
         case "}": return "\\}"
-        case "\u{27E8}": return "\\langle"
-        case "\u{27E9}": return "\\rangle"
-        case "\u{2016}": return "\\|"
-        case "\u{230A}": return "\\lfloor"
-        case "\u{230B}": return "\\rfloor"
-        case "\u{2308}": return "\\lceil"
-        case "\u{2309}": return "\\rceil"
-        case "\u{27E6}": return "\\llbracket"
-        case "\u{27E7}": return "\\rrbracket"
-        default: return String(Character(s))
+        case "\\": return "\\backslash"
+        default: return s.isASCII ? String(Character(s)) : token(for: s)
         }
     }
 
@@ -159,11 +151,7 @@ extension LaTeXWriter {
             let top = sides.contains(.top) ? "\\hline " : "", bottom = sides.contains(.bottom) ? "\\\\\\hline" : ""
             return { "\\begin{array}{\(spec)}\(top)\($0[0])\(bottom)\\end{array}" }
         case .limit(let p):
-            switch p {
-            case .under: return { "\\underset{\($0[1])}{\($0[0])}" }
-            case .over: return { "\\overset{\($0[1])}{\($0[0])}" }
-            case .overUnder: return { "\\overset{\($0[2])}{\\underset{\($0[1])}{\($0[0])}}" }
-            }
+            return { limit(p, $0) }
         case .largeOperator(let l):
             let mode = l.isOverUnder ? "\\limits" : "\\nolimits"
             return { s in

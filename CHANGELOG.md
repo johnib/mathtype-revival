@@ -110,6 +110,24 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - `mtr render` uses the styles, sizes and spacing of the equation, and `mtr latex` and `mtr mathml` its function names.
   `mtr dump eq.pdf > eq.json` gives a file that `mtr render` takes: the page size goes to standard error. A wrong
   number of arguments always ends with 64, and `mtr help <command>` works.
+- A close or a copy with an open TeX entry takes `{x^2}^3`. The status bar said that the TeX is not complete.
+- TeX entry puts the script of `\lim`, `\max`, `\min`, `\sup`, `\inf`, `\det` and the like, and of `\underbrace` and `\overbrace`, under
+  or over it, and `\limits` and `\nolimits` decide. It was at the right. Copy as LaTeX writes `\lim\limits_{x\to0}`, and
+  `\nolimits` where the script is at the right.
+- TeX entry reads `\operatorname*{argmax}_{x}` as the upright name argmax with x under it. It gave `*argmax`.
+- A TeX row can start with a bracket on a new line: `\\`, a new line and `[0,1]`. The bracket and what is in it got
+  lost with no message.
+- TeX entry puts the lines of `aligned`, `align` and `split` where their `&` is, also before a `+` or a word, and `align`
+  takes more pairs in a line with no gap in a pair. A line that starts with its `=` has it under the `=` of the
+  other lines, also with Format > Align At =.
+- TeX entry reads `~` as a space and `$x>0$` in `\text{}` as math, and drops the comments (`%` up to the end of the line)
+  of pasted TeX with more than one line. In one line `%` is a percent sign. All of them went into the equation as
+  characters, with no message.
+- TeX with more than one line keeps its lines when you paste it into an open TeX entry. The status bar shows ↵ for each
+  new line.
+- `\mathbb{1}`, and any other character that `\mathbb` does not have, is not known, as other unknown TeX. It was a plain 1.
+- Copy as LaTeX writes the command for all double-struck capitals (`\mathbb{E}`), `\|`, `\lfloor`, `\lceil`, harpoons and
+  the like, also in an upright name such as `\mathrm{\Delta G}`. They were raw Unicode, which pdfLaTeX does not take.
 - TeX entry and pasted TeX keep the colors of the TeX: they came out in the color for new text. `\color{red}` and the
   other standard color names work too, and the status bar says when a color is not known.
 - A pick from the toolbar or a menu during TeX entry puts the typed TeX in first, as Return does. The TeX went into the

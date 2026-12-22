@@ -674,13 +674,17 @@ public struct LinearLayout: Sendable {
             let b = spacing.binary * spacing.scale(.operatorSpacing)
             return reduced ? (0, 0) : (b, b)
         case .relation:
-            if reduced { return (0, 0) }
-            let rel = spacing.relation * spacing.scale(.operatorSpacing)
+            let rel = relationSpace(in: size)
             return (i == 0 ? 0 : rel, i == r.count - 1 ? 0 : rel)
         case .punctuation: return (0, i == r.count - 1 ? 0 : spacing.punctuation * spacing.scale(.nonOperatorSpacing))
         default:
             return (0, 0)
         }
+    }
+
+    /// The space of a relation, in percent of full size.
+    func relationSpace(in size: SizeRole) -> Double {
+        size == .sub || size == .subSub ? 0 : spacing.relation * spacing.scale(.operatorSpacing)
     }
 
     /// The function spaces of each item, in percent of full size:

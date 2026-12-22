@@ -60,6 +60,61 @@ private func text(_ s: String) -> String { read(s).linearText }
     #expect(read("\\int f").items[0].template?.kind == .bigOperator(.integral, .none))
 }
 
+/// #543: under and over, as TeX does in display style: \lim and the others of LaTeX with limits, and the braces.
+@Test(arguments: ["lim", "max", "min", "sup", "inf", "limsup", "liminf", "det", "gcd", "Pr", "underbrace{abc}", "overbrace{abc}",
+                  "underbracket{abc}", "mathop{ab}"])
+func operatorsWithTheirScriptsUnderAndOver(_ name: String) {
+    let tex = "\\" + name, base = read(tex).items
+    for (scripts, kind) in [("_{x}", .limit(.under)), ("^{n}", .limit(.over)), ("_{x}^{n}", .limit(.overUnder)),
+                            ("^n_x", .limit(.overUnder))] as [(String, TemplateKind)] {
+        let s = read(tex + scripts + " f")
+        #expect(s.items.first?.template?.kind == kind && s.items.count == 2, "\(tex + scripts)")
+        #expect(s.items.first?.template?.slots.first?.items == base, "\(tex + scripts)")
+        #expect(TeXReader.problem(in: tex + scripts + " f") == nil)
+    }
+    let both = read(tex + "_x^n").items.first?.template
+    #expect(both?.slots.dropFirst().map(\.linearText) == ["x", "n"])
+}
+
+/// #544: the star says that the name takes limits; it is not the name.
+@Test func operatornameWithAStar() {
+    let s = read("\\operatorname*{argmax}_{x} f(x)")
+    #expect(s.linearText == "(argmax)__(x)f(x)" && s.items.first?.template?.kind == .limit(.under))
+    #expect(s.items.first?.template?.slots[0].items.allSatisfy { $0.char?.style == .function } == true, "upright")
+    #expect(read("\\operatorname *{arg\\,min}^n_x").items.first?.template?.kind == .limit(.overUnder))
+    #expect(text("\\operatorname*{argmax} f") == "argmaxf" && text("\\operatorname*{argmax}\\nolimits_x") == "argmax_(x)")
+    #expect(TeXReader.problem(in: "\\operatorname*{argmax}_{x} f(x)") == nil && TeXReader.problem(in: "\\operatorname*") == .notComplete)
+    #expect(latex(s) == "\\operatorname*{argmax}\\limits_{x}f(x)" && read(latex(s)) == s)
+}
+
+/// \log, \sin and the like have them at the side. \limits and \nolimits decide for each operator (#543).
+@Test func limitsAndNolimitsDecide() {
+    func kind(_ tex: String) -> TemplateKind? { read(tex).items.lazy.compactMap(\.template).first?.kind }
+    for name in ["log", "sin", "arg", "dim", "hom", "operatorname{erf}", "mathrm{max}"] {
+        #expect(kind("\\\(name)_x f") == .subscript && kind("\\\(name)^2 f") == .superscript, "\(name)")
+    }
+    #expect(kind("\\log\\limits_x") == .limit(.under) && kind("\\operatorname{erf}\\limits_x^n") == .limit(.overUnder))
+    #expect(kind("\\lim\\limits_x") == .limit(.under) && kind("\\lim\\nolimits_x f") == .subscript)
+    #expect(kind("\\underbrace{abc}\\nolimits_n") == .accent(.underBrace))
+    #expect(kind("\\sum\\nolimits_x f") == .bigOperator(.sum, .sub) && kind("\\sum_x f") == .bigOperator(.sum, .under))
+    #expect(kind("\\int\\limits_a^b f") == .bigOperator(.integral, .underOver) && kind("\\int_a^b f") == .bigOperator(.integral, .subSup))
+    // One argument is \\lim alone, as in TeX: the script is on what is around it.
+    #expect(read("\\bar\\lim_x").items.last?.template?.kind == .subscript)
+    #expect(kind("{\\lim}_x") == .subscript, "a group is not an operator")
+    // Not after an operator, or a second one: an error of TeX.
+    for tex in ["x\\limits_a", "\\limits", "\\lim_x_y", "\\max_x^a^b"] { #expect(TeXReader.problem(in: tex) == .notComplete, "\(tex)") }
+}
+
+/// The place of the scripts of an operator stays, from Copy as LaTeX back to TeX entry (#543).
+@Test(arguments: [("\\lim_{x\\to 0}f", "\\lim\\limits_{x\\to0}f"), ("\\lim\\nolimits_{x} f", "\\lim\\nolimits_{x}f"),
+                  ("\\max^{n}_{x} f", "\\max\\limits_{x}^{n}f"), ("\\underbrace{abc}_{n}", "\\underbrace{abc}_{n}"),
+                  ("\\overbrace{abc}\\nolimits^{2}", "\\overbrace{abc}\\nolimits^{2}"), ("\\log_{2}x", "\\log_{2}x"),
+                  ("\\inf\\nolimits'_{x}f", "\\inf\\nolimits'_{x}f"), ("\\underset{x}{\\lim}^{2}", "\\underset{x}{\\lim}^{2}")])
+func theScriptsOfAnOperatorKeepTheirPlace(_ tex: String, _ written: String) {
+    #expect(latex(read(tex)) == written)
+    #expect(read(written) == read(tex))
+}
+
 @Test func fences() {
     #expect(read("\\left(x\\right)").items[0].template?.kind == .parentheses)
     #expect(read("\\left[x\\right]").items[0].template?.kind == .brackets)
@@ -120,6 +175,17 @@ func incompleteTeXIsAProblem(_ tex: String) {
     #expect(TeXReader.problem(in: tex) == .notComplete)
 }
 
+/// #550: braces close the script, so the group can take one more. The same script two times on one base is an error of TeX.
+@Test(arguments: ["{x^2}^3", "{e^{x}}^{2}+1", "{x_1}_2", "{x_a^b}^c", "{{x^2}}^3", "\\mathrm{m^2}^3", "\\mathbf{x^{2}}^{T}", "{x^2}^3_4"])
+func aScriptOnAGroupThatEndsInAScriptIsComplete(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == nil)
+}
+
+@Test(arguments: ["x^2^3", "x_1_2", "{x}^2^3", "{x^2}^3^4", "{x^2^3}", "x_a^b_c", "{}^2^3", "\\sum x^2^3"])
+func theSameScriptTwoTimesOnOneBaseIsNotComplete(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == .notComplete)
+}
+
 @Test func anUnknownTeXCommandIsAProblem() {
     #expect(TeXReader.problem(in: "\\foo{x}") == .unknownCommand("\\foo"))
     #expect(TeXReader.problem(in: "\\frac{\\foo}{\\bat}") == .unknownCommand("\\foo"), "the first one")
@@ -146,6 +212,52 @@ private func latex(_ s: Slot) -> String { LaTeXWriter.latex(Equation(root: s)) }
     #expect(text("50\\%\\#\\&\\_\\$") == "50%#&_$")
     #expect(text("$x^2$") == "x^(2)" && text("$$x$$") == "x" && text("\\(x\\)") == "x" && text("\\[x\\]") == "x")
     #expect(text("a\\ b") == "a b")
+}
+
+/// #545: in TeX with one line, typed or pasted, a % is a percent sign: nothing after it gets lost.
+@Test func aPercentSignInOneLine() {
+    #expect(text("50% of x") == "50%ofx" && text("\\frac{50%}{2}") == "(50%)/(2)" && text("\\text{100% of $x$}") == "100% of x")
+    #expect(text("50\\% of x") == text("50% of x"))
+    // The new line at the end of a copied line, and one before it, make no second line.
+    for tex in ["50% of x\n", "50% of x\r\n", " \n50% of x\n\n"] { #expect(text(tex) == "50%ofx", "\(tex)") }
+    for tex in ["50% of x", "50% of x\n", "\\text{100%}"] { #expect(TeXReader.problem(in: tex) == nil, "\(tex)") }
+    #expect(!TeXReader.hasLines("") && !TeXReader.hasLines("\n") && !TeXReader.hasLines("a\n") && !TeXReader.hasLines("\na"))
+    #expect(TeXReader.hasLines("a\nb") && TeXReader.hasLines("\na\u{2028}b\n"))
+}
+
+/// #545: in TeX with more lines, a % and what follows it on the line, and the spaces that start the next line, are not
+/// in the equation.
+@Test func commentsAreDropped() {
+    #expect(text("a+b % the sum\n+c") == "a+b+c" && text("a+b % the sum\r\n+c") == "a+b+c")
+    #expect(text("a\n+b % \\frac{1}{2") == "a+b" && TeXReader.problem(in: "a\n+b % \\frac{1}{2") == nil, "in the last line")
+    #expect(text("%\n\\frac% numerator\n  {a}{b}") == "(a)/(b)")
+    #expect(text("50\\% of\nx") == "50%ofx" && text("\\text{50\\% of\n x}") == "50% of\n x")
+    #expect(text("\\text{for % x\n   all}") == "for all" && TeXReader.problem(in: "a\n\\text{100%}") == .notComplete)
+    // In a row space: the comment takes the new line away, but not a space before it.
+    #expect(rows("\\begin{matrix}a\\\\% c\n [2pt]b\\end{matrix}") == [["a"], ["b"]])
+    #expect(rows("\\begin{matrix}a\\\\ % c\n [2pt]b\\end{matrix}") == [["a"], ["[2pt]b"]])
+}
+
+/// #545: ~ is the space of `\ `.
+@Test func aTieIsASpace() {
+    #expect(read("a~b") == read("a\\ b") && read("\\text{a~b}") == read("\\text{a b}"))
+    #expect(text("25~^{\\circ}\\mathrm{C}") == "25 °C")
+    #expect(text("a\\sim b") == "a\u{223C}b" && latex(read("\\text{\\textasciitilde{}}")) == "\\text{\\textasciitilde{}}")
+}
+
+/// #545: $...$ and \(...\) in \text are math.
+@Test func mathInText() {
+    for tex in ["\\text{if $x > 0$, then}", "\\text{if \\(x > 0\\), then}", "\\mbox{if $x > 0$, then}"] {
+        let s = read(tex)
+        #expect(s == read("\\text{if }x>0\\text{, then}"), "\(tex)")
+        #expect(TeXReader.problem(in: tex) == nil && read(latex(s)) == s)
+    }
+    #expect(read("\\text{$\\frac{a}{b}$ and $x_i$}").items.compactMap(\.template?.kind) == [.fraction, .subscript])
+    #expect(text("\\text{a $b \\text{ c $d e$ f}$ g}") == "a b c de f g", "text in the math in text")
+    #expect(text("\\text{\\$5}") == "$5")
+    for tex in ["\\text{if $x > 0}", "\\text{a $x} b$", "\\text{a \\(x$ b}", "\\mathrm{if $x$}"] {
+        #expect(TeXReader.problem(in: tex) == .notComplete, "\(tex)")
+    }
 }
 
 @Test func stylesAndLetters() {
@@ -191,6 +303,51 @@ private func latex(_ s: Slot) -> String { LaTeXWriter.latex(Equation(root: s)) }
     let lines = try #require(read("\\begin{array}{l|c}a&b\\\\[2pt]\\hline c&d\\end{array}").items[0].template)
     #expect(lines.kind == .matrix(rows: 2, columns: 2) && lines.columnLines == [.solid] && lines.rowLines == [.solid])
     #expect(lines.alignments == [.left, .center] && lines.slots[2].linearText == "c")
+}
+
+/// The lines of an environment, each with its cells.
+private func rows(_ tex: String) -> [[String]] {
+    func table(_ s: Slot) -> Template? {
+        for t in s.items.compactMap(\.template) {
+            switch t.kind {
+            case .matrix, .pile: return t
+            default: if let inner = t.slots.lazy.compactMap(table).first { return inner }
+            }
+        }
+        return nil
+    }
+    guard let t = table(read(tex)) else { return [] }
+    var columns = 1
+    if case .matrix(_, let c) = t.kind { columns = c }
+    let cells = t.slots.map(\.linearText)
+    return stride(from: 0, to: cells.count, by: columns).map { Array(cells[$0..<($0 + columns)]) }
+}
+
+/// #541: in the environments of amsmath a `[` after a space or a new line is content of the row.
+@Test func aRowOfAmsmathCanStartWithABracket() {
+    #expect(rows("\\begin{cases} x>0 \\\\\n[0,1] \\end{cases}") == [["x>0", ""], ["[0,1]", ""]])
+    #expect(rows("\\begin{pmatrix} a & b \\\\ [c] & d \\end{pmatrix}") == [["a", "b"], ["[c]", "d"]])
+    for name in ["aligned", "align*", "split", "gathered", "matrix", "bmatrix", "smallmatrix"] {
+        let start = "\\begin{\(name)}a", end = "b\\end{\(name)}"
+        #expect(rows(start + "\\\\ [2pt]" + end) == [["a"], ["[2pt]b"]], "\(name)")
+        #expect(rows(start + "\\\\* \n[2pt]" + end) == [["a"], ["[2pt]b"]], "\(name)")
+        #expect(rows(start + "\\\\[2pt]" + end) == [["a"], ["b"]] && rows(start + "\\\\*[2pt] " + end) == [["a"], ["b"]], "\(name)")
+    }
+    // The star: amsmath reads it after a space, but not in cases and the matrices.
+    #expect(rows("\\begin{aligned}a\\\\ *b\\end{aligned}") == [["a"], ["b"]])
+    #expect(rows("\\begin{matrix}a\\\\ *b\\end{matrix}") == [["a"], ["*b"]] && rows("\\begin{matrix}a\\\\*b\\end{matrix}") == [["a"], ["b"]])
+}
+
+/// The array of LaTeX goes over the space (#541). A bracket that is no length is content everywhere: it was lost.
+@Test func theRowSpaceOfAnArray() {
+    #expect(rows("\\begin{array}{c}a\\\\ [2pt] b\\end{array}") == [["a"], ["b"]])
+    #expect(rows("\\begin{array}{c}a\\\\ [0,1]\\end{array}") == [["a"], ["[0,1]"]])
+    for length in ["2pt", "-2pt", ".5em", "1,5 ex", "\\jot", "-0.5\\baselineskip", "2 pt plus 1fil", "1.5 true cm"] {
+        #expect(rows("\\begin{array}{c}a\\\\[\(length)]b\\end{array}") == [["a"], ["b"]], "\(length)")
+    }
+    for content in ["c", "0,1", "2", "p", "em", "\\alpha", "2x"] {
+        #expect(rows("\\begin{matrix}a\\\\[\(content)]b\\end{matrix}") == [["a"], ["[" + text(content) + "]b"]], "\(content)")
+    }
 }
 
 @Test func colors() {
@@ -248,7 +405,7 @@ func everyTemplateComesBack(kind: TemplateKind) {
 /// user is that the equation has no room.
 @MainActor
 @Test(arguments: [("\\begin{matrix}", "\\end{matrix}"), ("\\vec", "x"), ("{}^{", "}"), ("{\\backprime}", "x"), ("\\overset{a}{", "}"),
-                  ("\\mathbf{\\sum ", "}"), ("\\underset{\\sim}{a", "}"), ("{a}/{", "}"), ("\\left\\langle a\\middle|", "\\right\\rangle")])
+                  ("\\mathbf{\\sum ", "}"), ("\\underset{\\sim}{a", "}"), ("{a}/{", "}"), ("\\left\\langle a\\middle|", "\\right\\rangle"), ("\\text{$", "$}")])
 func newCommandsThatAreTooDeepAreRefused(_ open: String, _ close: String) {
     let tex = String(repeating: open, count: 3_000) + (close == "x" ? "x" : String(repeating: close, count: 3_000))
     #expect(TeXReader.items(tex) == nil)
@@ -269,6 +426,17 @@ func completeTeXOfTheNewCommandsHasNoProblem(_ tex: String) {
                   "\\int\\limits_0^1_2 x", "\\hspace", "\\mathop"])
 func incompleteTeXOfTheNewCommandsIsAProblem(_ tex: String) {
     #expect(TeXReader.problem(in: tex) == .notComplete)
+}
+
+/// amssymb has only the capitals: the others were plain characters, with no message.
+@Test func aCharacterWithNoDoubleStruckFormIsNotKnown() {
+    for tex in ["\\mathbb{1}", "\\mathbb 1", "\\mathbb{R1}", "\\mathbb{k}", "\\mathbb{\\Gamma}", "\\mathbb{\\sin}"] {
+        #expect(TeXReader.problem(in: tex) == .unknownCommand("\\mathbb"), "\(tex)")
+    }
+    #expect(text("\\mathbb{1}_A") == "\\mathbb1_(A)", "its text, as for other unknown commands")
+    for tex in ["\\mathbb{R}", "\\mathbb R^n", "\\mathbb{RP}^n", "\\mathbb {E} [X]", "\\mathbb{R^n}", "\\mathbb{A\\,B}"] {
+        #expect(TeXReader.problem(in: tex) == nil, "\(tex)")
+    }
 }
 
 @Test func whatIsStillNotKnownIsAProblem() {
@@ -304,7 +472,8 @@ func aColorThatIsNotKnownIsAProblem(_ tex: String, _ name: String) {
                  "\\int", "\\limits", "x", "1", " ", "\\", "\\\\", "&", "\\alpha", "\\,", "e\u{301}", "\u{5E9}", "%", "$", "/",
                  "\\begin{matrix}", "\\end{matrix}", "\\begin{array}{r@{}l|c}", "\\end{array}", "\\hline", "\\color[RGB]{1,2,3}",
                  "\\color", "\\text{", "\\mathbf", "\\vec", "\\overset", "\\underset{\\sim}", "\\mathop", "{\\backprime}", "\\sin", "\\not",
-                 "\\begin{", "\\hspace", "\\scriptscriptstyle"]
+                 "\\begin{", "\\hspace", "\\scriptscriptstyle", "~", "\n", "\\(", "\\)", "\\lim", "\\begin{align}", "\\end{align}", "[2pt]",
+                 "\\operatorname*"]
     for _ in 0..<20_000 {
         let tex = (0..<random(25)).map { _ in parts[random(parts.count)] }.joined()
         _ = LaTeXWriter.latex(Equation(root: Slot(items: TeXReader.items(tex) ?? [])))

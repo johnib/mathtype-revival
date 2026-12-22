@@ -227,7 +227,7 @@ pasted text with TeX markup is read as TeX too (see Cut, Copy and Paste).
 A close (Cmd+W), an Update (Cmd+S), a copy, Select All, and a command from the toolbar or a menu that changes the
 equation put the open TeX entry in first. If the TeX is not complete, or has a command that the app does not know,
 the editor stays open, the command does nothing, and the status bar says what to
-do. A click in the equation does the same, and then the insertion point goes to the place that you clicked. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry. Cmd+Z takes the TeX
+do. A click in the equation does the same, and then the insertion point goes to the place that you clicked. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry; the status bar shows ↵ for a new line in it. Cmd+Z takes the TeX
 entry away, and Cmd+Y brings it back.
 
 The app reads all that its own Copy as LaTeX writes. It does not know all of TeX: a command that is not in this
@@ -236,20 +236,33 @@ second time to go on without the color. Parts with no color of their own get the
 
 | What | Commands |
 |---|---|
-| Letters and symbols | The Greek letters, `\mathbb{R}`, and the commands of the symbol palettes such as `\le`, `\to`, `\infty`, `\in`. `\{ \} \% \# \& \_ \$` give the character |
-| Functions | `\sin`, `\log`, `\lim` and the other names of Functions Recognized; `\mathrm{name}`, `\operatorname{name}` |
+| Letters and symbols | The Greek letters, `\mathbb{R}` and the other capitals, and the commands of the symbol palettes such as `\le`, `\to`, `\infty`, `\in`. `\{ \} \% \# \& \_ \$` give the character |
+| Functions | `\sin`, `\log`, `\lim` and the other names of Functions Recognized; `\mathrm{name}`, `\operatorname{name}`, `\operatorname*{name}` |
 | Fractions and roots | `\frac`, `\tfrac`, `\dfrac`, `{a}/{b}`, `\sqrt{x}`, `\sqrt[3]{x}` |
 | Scripts | `x^2`, `x_i`, `x'`, `90^\circ`; `{}^{14}C` for a script on the left |
 | Sums and integrals | `\sum`, `\prod`, `\coprod`, `\bigcup`, `\bigcap`, `\int`, `\iint`, `\iiint`, `\oint`, `\oiint`, with `\limits` or `\nolimits`; `\mathop{}` |
 | Fences | `\left( ... \right)` with `( ) [ ] \{ \} \langle \rangle \lfloor \lceil \|` and `.` for no fence; `\middle` |
 | Marks | `\vec`, `\hat`, `\bar`, `\tilde`, `\dot`, `\ddot`, `\breve`, `\not`, `\cancel`; `\overline`, `\underline`, `\widehat`, `\overbrace`, `\underbrace`, `\overrightarrow`; `\overset{a}{b}`, `\underset{a}{b}`, `\boxed` |
 | Labeled arrows | `\xrightarrow[below]{above}`, `\xleftarrow`, `\xleftrightarrow`, `\xrightleftharpoons` |
-| Styles | `\text{...}` (the spaces stay), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}`, `\color{red}` (also black, white, green, blue, cyan, magenta and yellow) |
+| Styles | `\text{...}` (the spaces stay; `$x>0$` and `\(x>0\)` in it are math), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}`, `\color{red}` (also black, white, green, blue, cyan, magenta and yellow) |
 | Rows and columns | `\begin{matrix}`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, and `array` with its columns, lines and `\hline`: `&` between cells, `\\` between rows |
-| Spaces | `\,` `\;` `\quad` and a backslash with a space. `$` signs are dropped |
+| Spaces | `\,` `\;` `\quad`, `~`, and a backslash with a space. `$` signs are dropped |
+| Comments | In pasted TeX with more than one line, `%` and the rest of its line are dropped, and `\%` is the percent sign. In one line `%` is the percent sign too |
 
 A mark on one letter is a mark; on more, it is a template around them. After `\sum` and `\int`, one item with its
 scripts is the operand.
+
+The place of a script is that of TeX in a displayed equation: under and over `\sum`, `\lim`, `\max`, `\min`, `\sup`,
+`\inf`, `\limsup`, `\liminf`, `\det`, `\gcd`, `\Pr`, `\operatorname*{}`, `\mathop{}` and the braces, and at the side of `\int`, `\log`, `\sin` and the
+other names. `\limits` directly after one of these puts it under and over, `\nolimits` at the side.
+
+`\\[2pt]` is the end of a row with a space, which the app does not use. As in LaTeX, a `[` after a space or a new
+line belongs to the next row, so a row can start with `[0,1]`. Only in `array` it can still be the row space.
+
+In `aligned`, `align` and `split` the lines meet at their `&`. Where that is not at the first relation symbol, as in
+`&+ b`, the line gets an invisible alignment mark with no width: Format > Align At = uses it in place of the relation
+symbol. An arrow key takes one more press there, and Delete removes it. With more pairs in a line
+(`x &= 1 & y &= 2`) each pair is one column of a matrix.
 
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
@@ -351,8 +364,8 @@ When the status bar says "Not pasted", press Cmd+V again.
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
 `x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. With a selection, both take only the
-selection. ℝ ℤ ℂ ℚ ℕ are written as
-`\mathbb{R}` ... (needs the amssymb package). A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
+selection. ℝ, 𝔼 and the other double-struck capitals are written as
+`\mathbb{R}` ... (needs the amssymb package, as `\backprime` does). A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
 amsmath package). A mark from the Embellishments palette is around its character: `\vec{\mathbf{v}}`, and for a
 repeating decimal `0.\bar{3}`. Every toolbar symbol is written as a command, not raw
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need

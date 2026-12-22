@@ -76,9 +76,15 @@ public enum LaTeXWriter {
                     if i == 0 || prev?.kind.isScript == true { out.append("{}") }
                 }
                 let pagesForm = pages ? PagesLaTeX.template(t, slots) : nil
-                let form = pagesForm ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined()
+                var form = pagesForm ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined()
+                if case .limit(let p) = t.kind, let next = slot.items.dropFirst(i + 1).first(where: { $0.char?.scalar != MathSpace.zero }),
+                   next.template?.kind.isScript ?? next.char.map({ "^'".contains(token(for: $0.scalar).first ?? " ") }) ?? false {
+                    form = overUnder(p, slots) // \lim\limits_{x} would take the script that follows
+                }
                 // A script attaches to its base: no group around it; its characters keep their colors.
-                out.append(pages || t.kind.isScript ? form : colored(form, own(t.color)))
+                let whole = pages || t.kind.isScript ? form : colored(form, own(t.color))
+                out.append(whole)
+                out.takesLimits = !pages && limitOperator(whole) != nil
                 i += 1
             case .char(let c):
                 let style = resolved[i].style
@@ -98,9 +104,10 @@ public enum LaTeXWriter {
                         // A prime goes after the group.
                         if resolved[i - 1].endsFunction || d.embellishments.last?.placement == .after { break }
                     }
-                    let fn = functionName(run)
+                    let fn = functionName(run, pages: pages)
                     // \mathop keeps the function spacing around the colored group.
                     out.append(pages || own(c.color) == nil ? fn : "\\mathop{" + colored(fn, own(c.color)) + "}")
+                    out.takesLimits = !pages && own(c.color) == nil && limitOperator(fn) != nil
                 } else if c.style == .text || c.style == .vectorMatrix {
                     // Explicit Text or Vector-Matrix: one group for the run. A character with marks has a
                     // group of its own, inside its marks (#502).
@@ -139,7 +146,7 @@ public enum LaTeXWriter {
 
     /// A run of Function-style characters: `\sin`, or `\mathrm{...}` for a name TeX does not know or a
     /// name with a mark inside. Primes at the end go after the name (`\sin'`) (#502).
-    static func functionName(_ run: [Char]) -> String {
+    static func functionName(_ run: [Char], pages: Bool = false) -> String {
         var run = run
         var after: [Embellishment] = []
         if let last = run.last, last.embellishments.allSatisfy({ $0.placement == .after }) {
@@ -152,11 +159,56 @@ public enum LaTeXWriter {
         }
         let name = String(String.UnicodeScalarView(run.map(\.scalar)))
         let marked = run.contains { !$0.embellishments.isEmpty }
-        // \mathrm drops a space.
-        let inside = run.map {
-            embellished($0.scalar == " " ? "\\ " : escapeText(String(Character($0.scalar))), $0.embellishments)
-        }.joined()
-        return embellished(!marked && AutoStyle.functionNames.contains(name) ? "\\" + name : "\\mathrm{\(inside)}", after)
+        var inside = TokenString()
+        for c in run {
+            // \mathrm drops a space. A symbol is its command, as in math (#546).
+            let command = c.scalar.isASCII ? "" : token(for: c.scalar)
+            let t = c.scalar == " " ? "\\ " : command.hasPrefix("\\") || command.hasPrefix("^") ? command : escapeText(String(Character(c.scalar)))
+            inside.append(embellished(t, c.embellishments))
+        }
+        guard !marked, AutoStyle.functionNames.contains(name) else { return embellished("\\mathrm{\(inside.value)}", after) }
+        // A prime is a superscript too: \max' has it over the name in display style (#543).
+        let isOver = !pages && limitNames.contains(name) && after.first?.placement == .after
+        return embellished("\\" + name + (isOver ? "\\nolimits" : ""), after)
+    }
+
+    /// The function names that LaTeX writes with the next ^ and _ over and under them in display style (#543).
+    static let limitNames = ["lim", "max", "min", "sup", "inf", "det", "gcd"]
+    /// The braces that do so in each style (LaTeX, and mathtools for the brackets).
+    static let limitAccents = ["underbrace", "overbrace", "underbracket", "overbracket"]
+
+    /// `latex` with what puts the next ^ and _ over and under it, or nil when it is not an operator with limits.
+    static func limitOperator(_ latex: String) -> String? {
+        guard latex.hasPrefix("\\") else { return nil }
+        if limitNames.contains(String(latex.dropFirst())) { return latex + "\\limits" }
+        guard limitAccents.contains(where: { latex.hasPrefix("\\\($0){") }) else { return nil }
+        let a = Array(latex.unicodeScalars)
+        return a.last == "}" && TokenString.groupStart(a) == a.firstIndex(of: "{") ? latex : nil
+    }
+
+    /// Scripts under and over `s[0]`. On an operator they are its limits: \underset would take away the space around it.
+    static func limit(_ p: ScriptPlacement, _ s: [String]) -> String {
+        guard let base = limitOperator(s[0]) ?? otherName(s[0]) else { return overUnder(p, s) }
+        switch p {
+        case .under: return base + "_{\(s[1])}"
+        case .over: return base + "^{\(s[1])}"
+        case .overUnder: return base + "_{\(s[1])}^{\(s[2])}"
+        }
+    }
+
+    /// A function name that TeX does not know, with limits (#544).
+    private static func otherName(_ latex: String) -> String? {
+        guard latex.hasPrefix("\\mathrm{"), latex.hasSuffix("}") else { return nil }
+        let name = latex.dropFirst("\\mathrm{".count).dropLast()
+        return name.count > 1 && name.unicodeScalars.allSatisfy(TokenString.isLetter) ? "\\operatorname*{\(name)}\\limits" : nil
+    }
+
+    static func overUnder(_ p: ScriptPlacement, _ s: [String]) -> String {
+        switch p {
+        case .under: "\\underset{\(s[1])}{\(s[0])}"
+        case .over: "\\overset{\(s[1])}{\(s[0])}"
+        case .overUnder: "\\overset{\(s[2])}{\\underset{\(s[1])}{\(s[0])}}"
+        }
     }
 
     /// \mathbf makes only letters, digits and the Greek capitals bold; \boldsymbol (amsmath) also the
@@ -231,13 +283,11 @@ public enum LaTeXWriter {
 
     /// A cell's LaTeX: one part, or for Align At = / . the parts before and after the split
     /// point. The second part of an equals split starts with `{}`, so the relation keeps its
-    /// space on the left.
+    /// space on the left. Not before a degree sign: {}^{\circ} is a script with no base.
     static func splitCell(_ slot: Slot, _ a: HAlignment, pages: Bool = false) -> [String] {
-        guard let k = slot.alignmentSplit(for: a) else { return [latex(slot, pages: pages)] }
-        let before = Slot(items: Array(slot.items[..<k]), size: slot.size)
-        let after = Slot(items: Array(slot.items[k...]), size: slot.size)
-        let rest = latex(after, pages: pages)
-        return [latex(before, pages: pages), a == .equals && !rest.isEmpty ? "{}" + rest : rest]
+        guard let parts = slot.alignmentParts(for: a) else { return [latex(slot, pages: pages)] }
+        let rest = latex(parts.after, pages: pages)
+        return [latex(parts.before, pages: pages), a == .equals && !rest.isEmpty && !rest.hasPrefix("^") ? "{}" + rest : rest]
     }
 
     /// LaTeX for one math-mode character.
@@ -265,10 +315,23 @@ public enum LaTeXWriter {
     /// MathType spaces (MathSpace): zero, 1 pt, thin, thick, em.
     static let spaces: [Unicode.Scalar: String] = [
         MathSpace.zero: "", MathSpace.onePoint: "\\hspace{1pt}", MathSpace.thin: "\\,",
-        MathSpace.thick: "\\;", MathSpace.em: "\\quad",
+        MathSpace.thick: "\\;", MathSpace.em: "\\quad", Slot.alignmentMark: "",
     ]
 
-    static let symbols: [Unicode.Scalar: String] = [
+    /// The letters of `\mathbb` (amssymb): capitals only. Seven of them are older than the others in Unicode.
+    static func doubleStruck(_ letter: Unicode.Scalar) -> Unicode.Scalar? {
+        let old: [Unicode.Scalar: Unicode.Scalar] = ["C": "\u{2102}", "H": "\u{210D}", "N": "\u{2115}", "P": "\u{2119}",
+                                                     "Q": "\u{211A}", "R": "\u{211D}", "Z": "\u{2124}"]
+        return ("A"..."Z").contains(letter) ? old[letter] ?? Unicode.Scalar(0x1D538 + letter.value - 0x41) : nil
+    }
+
+    static let symbols: [Unicode.Scalar: String] = {
+        var m = otherSymbols
+        for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ".unicodeScalars { m[doubleStruck(letter)!] = "\\mathbb{\(letter)}" }
+        return m
+    }()
+
+    private static let otherSymbols: [Unicode.Scalar: String] = [
         "\u{2212}": "-", "\u{00B1}": "\\pm", "\u{2213}": "\\mp", "\u{00D7}": "\\times", "\u{00F7}": "\\div",
         "\u{22C5}": "\\cdot", "\u{00B7}": "\\cdot", "\u{2022}": "\\bullet", "\u{2217}": "\\ast",
         "\u{2295}": "\\oplus", "\u{2297}": "\\otimes", "\u{2218}": "\\circ",
@@ -287,8 +350,6 @@ public enum LaTeXWriter {
         "{": "\\{", "}": "\\}", "#": "\\#", "$": "\\$", "%": "\\%", "&": "\\&", "_": "\\_",
         "\\": "\\backslash", "~": "\\sim", "^": "\\hat{}", " ": "\\ ",
         // The symbol palettes (#118): ASCII LaTeX (amssymb) in place of raw Unicode.
-        "\u{211D}": "\\mathbb{R}", "\u{2124}": "\\mathbb{Z}", "\u{2102}": "\\mathbb{C}",
-        "\u{211A}": "\\mathbb{Q}", "\u{2115}": "\\mathbb{N}",
         "\u{2118}": "\\wp", "\u{2111}": "\\Im", "\u{211C}": "\\Re", "\u{2135}": "\\aleph",
         "\u{2020}": "\\dagger", "\u{2206}": "\\Delta", "\u{2127}": "\\mho", "\u{25CA}": "\\lozenge",
         "\u{2210}": "\\coprod", "\u{2221}": "\\measuredangle", "\u{2222}": "\\sphericalangle",
@@ -300,10 +361,13 @@ public enum LaTeXWriter {
         "\u{2198}": "\\searrow", "\u{2196}": "\\nwarrow", "\u{21C4}": "\\rightleftarrows",
         "\u{21CC}": "\\rightleftharpoons", "\u{2299}": "\\odot", "\u{27E8}": "\\langle", "\u{27E9}": "\\rangle",
         "\u{22EE}": "\\vdots", "\u{22F1}": "\\ddots",
+        // What TeX entry reads (#546): all in LaTeX, and \backprime in amssymb.
+        "\u{2016}": "\\|", "\u{230A}": "\\lfloor", "\u{230B}": "\\rfloor", "\u{2308}": "\\lceil", "\u{2309}": "\\rceil",
+        "\u{21C0}": "\\rightharpoonup", "\u{21BC}": "\\leftharpoonup", "\u{21C1}": "\\rightharpoondown",
+        "\u{21BD}": "\\leftharpoondown", "\u{2322}": "\\frown", "\u{2323}": "\\smile", "\u{2035}": "\\backprime",
         // The rest of the toolbar (#128). amssymb / LaTeX where it has the symbol; else the
         // unicode-math name, which the stix2 package (pdfLaTeX) defines too.
-        "\u{1D504}": "\\mathfrak{A}", "\u{1D510}": "\\mathfrak{M}", "\u{1D53D}": "\\mathbb{F}",
-        "\u{1D54A}": "\\mathbb{S}", "\u{1D55C}": "\\Bbbk",
+        "\u{1D504}": "\\mathfrak{A}", "\u{1D510}": "\\mathfrak{M}", "\u{1D55C}": "\\Bbbk",
         "\u{220D}": "\\smallni", "\u{2219}": "\\vysmblkcircle", "\u{2259}": "\\stackrel{\\wedge}{=}", "\u{225C}": "\\triangleq",
         "\u{22B2}": "\\vartriangleleft", "\u{22B3}": "\\vartriangleright", "\u{22B8}": "\\multimap",
         "\u{25B7}": "\\triangleright", "\u{25C1}": "\\triangleleft",
@@ -344,7 +408,7 @@ public enum LaTeXWriter {
         var s: Set<String> = ["frac", "tfrac", "sqrt", "left", "right", "text", "mathbf", "boldsymbol", "mathrm", "circ",
                               "textbackslash", "textasciicircum", "textasciitilde", "textdagger", "hat",
                               "scriptscriptstyle", "overline", "overset", "langle", "rangle", "middle",
-                              "color", "mathbin", "mathrel", "mathop"]
+                              "color", "mathbin", "mathrel", "mathop", "operatorname"]
         s.formUnion(m4Commands)
         s.formUnion(AutoStyle.functionNames)
         for t in Array(symbols.values) + Array(greek.values) + Array(spaces.values) {
@@ -373,10 +437,15 @@ public enum LaTeXWriter {
 /// base `{}` before a script that the base on the left cannot take (`x^{2}{}'`, #503).
 struct TokenString {
     private(set) var value = ""
+    /// TeX puts the next ^ and _ over and under what is at the end. A script that is appended has its place at the side:
+    /// \nolimits goes before it (#543).
+    var takesLimits = false
 
     mutating func append(_ token: String) {
         if let first = token.unicodeScalars.first {
             if Self.joinsControlWord(first), endsWithControlWord { value += " " }
+            if takesLimits, "'^_".unicodeScalars.contains(first) { value += "\\nolimits" }
+            takesLimits = false
             if "'^_".unicodeScalars.contains(first), needsNewBase(for: token) { value += "{}" }
         }
         value += token
@@ -408,7 +477,7 @@ struct TokenString {
     }
 
     /// The `{` of the group that ends `a`, or nil.
-    private static func groupStart(_ a: [Unicode.Scalar]) -> Int? {
+    static func groupStart(_ a: [Unicode.Scalar]) -> Int? {
         var depth = 0
         for i in a.indices.reversed() where a[i] == "{" || a[i] == "}" {
             if a[..<i].reversed().prefix(while: { $0 == "\\" }).count % 2 == 1 { continue } // \{ or \}

@@ -396,7 +396,7 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 13 | Symbol palette grids (8 of 10), template palette grids | Column counts in PaletteCatalog / TemplatePalettes | K7 order, our column counts |
 | 14 | File / Edit / Window / Help menu items | 7.x items (section 4) | MN7 |
 | 15 | Define Sizes, Matrix, Workspace Preferences dialogs | 7.x Windows pictures (section 6) | DL7 |
-| 16 | Align At = / Align At . (#164) | Split before the first relation symbol not inside a template (=, <, ≤…), or before the first "."; a line without one ends at the alignment point (`Slot.alignmentSplit`) | MathType 7 "relation align" / "decimal align" docs; the no-split rule is ours |
+| 16 | Align At = / Align At . (#164) | Split before the first relation symbol not inside a template (=, <, ≤…), or before the first "."; a line without one ends at the alignment point (`Slot.alignmentSplit`). An alignment mark in the line goes before the relation symbol; only TeX entry puts one in (#542) | MathType 7 "relation align" / "decimal align" docs; the no-split rule is ours |
 | 17 | Align At Top / Bottom (#164) | Top: the first line's baseline on the baseline; Bottom: the last line's (`M4Layout.grid`) | MathType 7 docs; LaTeX `array[t]` / `[b]` mean the same |
 | 18 | Matrix partition lines (#164) | Only between cells (no outer border); dashed = dashes of 4 line widths with gaps of 2, dotted = squares with gaps of 2 (`M4Layout.lineRects`) | DL7 picture shows lines between cells; dash lengths are ours |
 | 19 | Format > Color menu (#164) | Black, Red, Green, Blue, Cyan, Magenta, Yellow as pure RGB (#000000, #FF0000, #00FF00, …), then Other… (`ColorMenu.colors`). No Edit Color Menu… | MN7 lists the basic colors, no values |

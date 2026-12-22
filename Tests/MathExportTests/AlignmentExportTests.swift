@@ -25,6 +25,18 @@ private let pile = Template(.pile, [Slot(text: "a=b"), Slot(text: "cc<d"), Slot(
     #expect(PagesLaTeX.make(eq(pile)).latex == "\\begin{aligned}a&{}=b\\\\cc&{}<d\\\\e&\\end{aligned}")
 }
 
+/// #542: a line splits at its alignment mark, and the mark is not in the text.
+@Test func theAlignmentMarkSplitsALine() {
+    let marked = eq(Template(.pile, [Slot(text: "f=a"), Slot(text: "\u{2060}+b"), Slot(text: "c=d\u{2060}")], alignments: [.equals]))
+    #expect(LaTeXWriter.latex(marked) == "\\begin{array}{r@{}l}f&{}=a\\\\&{}+b\\\\c=d&\\end{array}")
+    #expect(PagesLaTeX.make(marked).latex == "\\begin{aligned}f&{}=a\\\\&{}+b\\\\c=d&\\end{aligned}")
+    #expect(MathMLWriter.mathML(marked).contains("<mtr><mtd><mrow></mrow></mtd><mtd><mrow><mo>+</mo><mi>b</mi></mrow></mtd></mtr>"),
+            "\(MathMLWriter.mathML(marked))")
+    // Anywhere else it is a space with no width.
+    let row = Equation(root: Slot(text: "a\u{2060}b"))
+    #expect(LaTeXWriter.latex(row) == "ab" && MathMLWriter.mathML(row).contains("<mspace width=\"0em\"/>"))
+}
+
 @Test func mathMLSplitsAlignedColumnsAndKeepsVerticalAlignment() {
     let out = MathMLWriter.mathML(eq(pile))
     #expect(out.contains("<mtable columnalign=\"right left\" columnspacing=\"0em\">"), "\(out)")

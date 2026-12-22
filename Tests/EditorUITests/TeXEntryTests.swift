@@ -216,6 +216,45 @@ func closeWithTeXThatCannotBeReadKeepsTheEditorOpen(_ typed: String, _ says: Str
     #expect(only.validateMenuItem(latex) && only.equationView.validateMenuItem(copy))
 }
 
+/// #545: TeX with more lines keeps them when it is pasted into an open entry, so that a comment ends where its line ends.
+/// In one line a % is a percent sign, typed or pasted, and it stays one when the other part brings a second line.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aPasteIntoTheTeXEntryKeepsItsLines() throws {
+    let (c, host) = editorTakingTeX("\\alpha ")
+    let v = c.equationView
+    func paste(_ s: String) {
+        host.copyPasteboard.clearContents()
+        host.copyPasteboard.setString(s, forType: .string)
+        v.paste(nil)
+    }
+    func result() -> String {
+        v.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        defer { v.state = EditorState() }
+        return v.state.equation.linearText
+    }
+    paste("+b % the sum\r\n+c % and c\n")
+    #expect(v.texEntry == "\\alpha +b % the sum\n+c % and c\n")
+    // The status bar has one line: a new line shows as a sign, and Delete takes it back like each other character.
+    #expect(c.statusText.contains("TeX: \\alpha +b % the sum↵+c % and c↵"), "\(c.statusText)")
+    v.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+    #expect(v.texEntry == "\\alpha +b % the sum\n+c % and c" && c.statusText.contains("+c % and c") && !c.statusText.contains("c↵"))
+    paste("\n")
+    type(v, "+d")
+    #expect(result() == "α+b+c+d")
+    // One line, with the new line at its end.
+    type(v, "\\beta ")
+    paste("50% of x\n")
+    type(v, "+1")
+    #expect(v.texEntry == "\\beta 50% of x +1" && result() == "β50%ofx+1")
+    type(v, "\\beta 50%+20\\%")
+    paste("a % c\n+b")
+    #expect(v.texEntry == "\\beta 50\\%+20\\%a % c\n+b" && result() == "β50%+20%a+b", "typed first")
+    type(v, "\\beta ")
+    paste("a % c\n+b")
+    paste("+50% x")
+    #expect(result() == "βa+b+50%x", "one line after more")
+}
+
 /// Cmd+V, Cmd+Z and Cmd+A work on the TeX entry, not on the equation behind it.
 @MainActor
 @Test(.noVisibleWindows, .ownDefaults) func pasteUndoAndSelectAllWorkOnTheOpenTeXEntry() throws {
@@ -224,13 +263,13 @@ func closeWithTeXThatCannotBeReadKeepsTheEditorOpen(_ typed: String, _ says: Str
     pb.clearContents()
     pb.setString("{\\beta\nc}", forType: .string)
     v.paste(nil)
-    #expect(v.texEntry == "\\frac{a}{\\beta c}" && v.state.equation.linearText == "x=")
+    #expect(v.texEntry == "\\frac{a}{\\beta\nc}" && v.state.equation.linearText == "x=")
     v.undo(nil)
     #expect(v.texEntry == nil && v.state.equation.linearText == "x=", "the entry goes, the equation stays")
     let redo = NSMenuItem(title: "", action: #selector(EquationView.redo(_:)), keyEquivalent: "")
     #expect(v.validateMenuItem(redo))
     v.redo(nil)
-    #expect(v.texEntry == "\\frac{a}{\\beta c}")
+    #expect(v.texEntry == "\\frac{a}{\\beta\nc}")
     // An equation cannot go into TeX: the TeX goes in first, then the equation.
     EquationClipboard.write(try PDFWriter.make(Equation(root: Slot(text: "z"))), to: pb)
     v.paste(nil)

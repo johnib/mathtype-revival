@@ -27,6 +27,16 @@ private func matrix(_ s: EditorState) -> Template { s.equation.root.items[0].tem
     #expect(Slot(text: "a=b").alignmentSplit(for: .left) == nil)
 }
 
+/// #542: the alignment mark is before the relation sign in a line with Align At =.
+@Test func theAlignmentMarkIsTheSplitPoint() throws {
+    let line = Slot(text: "x=1\u{2060}+b")
+    #expect(line.alignmentSplit(for: .equals) == 3 && line.alignmentSplit(for: .decimal) == 6)
+    let parts = try #require(line.alignmentParts(for: .equals))
+    #expect(parts.before.linearText == "x=1" && parts.after.linearText == "+b", "the mark is in no part")
+    #expect(Slot(text: "a=b").alignmentParts(for: .equals)?.after.linearText == "=b")
+    #expect(Slot(text: "ab").alignmentParts(for: .equals)?.after.isEmpty == true && line.alignmentParts(for: .left) == nil)
+}
+
 @Test func alignAtEqualsAndDecimalSetThePileAlignment() {
     var s = pileState("a=b", "cc=d")
     do { let ok = s.apply(.align(.equals)); #expect(ok) }

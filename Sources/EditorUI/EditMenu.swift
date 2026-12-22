@@ -129,7 +129,7 @@ extension EquationView {
         if let tex = texEntry {
             // Into the TeX, as typed; an equation goes in after the TeX (#499).
             if case .text(let t)? = pasted {
-                texEntry = tex + String(t.map { $0.isWhitespace ? " " : $0 })
+                texEntry = TeXReader.joined(tex, t)
                 return
             }
             guard completeTeXEntry() else { return }

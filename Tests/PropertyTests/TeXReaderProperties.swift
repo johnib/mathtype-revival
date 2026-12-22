@@ -83,6 +83,25 @@ private func tokens(_ latex: String) -> [TeXReader.Token] {
     return out
 }
 
+/// `slot` with an alignment mark at any place in some of its lines with Align At = (#542).
+private func withMarks(_ slot: Slot, _ rng: inout SeededRNG) -> Slot {
+    var s = slot
+    for i in s.items.indices {
+        guard case .template(var t) = s.items[i] else { continue }
+        t.slots = t.slots.map { withMarks($0, &rng) }
+        var columns: Int?
+        if case .pile = t.kind { columns = 1 } else if case .matrix(_, let c) = t.kind { columns = c }
+        if let columns {
+            if t.alignments.isEmpty, rng.chance(0.5) { t.alignments = Array(repeating: .equals, count: columns) }
+            for k in t.slots.indices where t.alignment(column: k % columns) == .equals && rng.chance(0.5) {
+                t.slots[k].items.insert(.char(Char(Slot.alignmentMark)), at: rng.int(0...t.slots[k].items.count))
+            }
+        }
+        s.items[i] = .template(t)
+    }
+    return s
+}
+
 /// #514: TeX entry reads all that Copy as LaTeX writes: the LaTeX of a random equation, read and written
 /// again, is the same LaTeX (spaces between tokens aside). So nothing that is in the LaTeX is lost, and no
 /// command goes in as its text.
@@ -90,6 +109,18 @@ private func tokens(_ latex: String) -> [TeXReader.Token] {
 func texEntryReadsWhatCopyAsLaTeXWrites(chunk: Int) {
     checkProperty("TeX entry", seeds: Seeds.chunk(chunk, of: Seeds.chunks.count)) { eq in
         let written = LaTeXWriter.latex(Equation(root: canonical(eq.root)))
+        if let p = TeXReader.problem(in: written) { return "\(p) in \(written)" }
+        let again = LaTeXWriter.latex(Equation(root: Slot(items: TeXReader.items(written) ?? [])))
+        return tokens(again) == tokens(written) ? nil : "\(written)\n   read as: \(again)"
+    }
+}
+
+/// #542: so does a line that is aligned at another place than its relation sign.
+@Test(arguments: Seeds.chunks)
+func texEntryReadsTheAlignmentMarks(chunk: Int) {
+    checkProperty("Alignment marks", seeds: Seeds.chunk(chunk, of: Seeds.chunks.count)) { eq in
+        var rng = SeededRNG(seed: UInt64(eq.json.utf8.count))
+        let written = LaTeXWriter.latex(Equation(root: withMarks(canonical(eq.root), &rng)))
         if let p = TeXReader.problem(in: written) { return "\(p) in \(written)" }
         let again = LaTeXWriter.latex(Equation(root: Slot(items: TeXReader.items(written) ?? [])))
         return tokens(again) == tokens(written) ? nil : "\(written)\n   read as: \(again)"

@@ -376,7 +376,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// The status bar text for the current state.
     public var statusText: String {
         StatusText.make(state: equationView.state, zoom: equationView.zoom, sizes: settings.sizes,
-                        pendingPrefix: equationView.texEntry.map { "TeX: \($0)" } ?? equationView.keys.pendingPrefixDescription, functions: settings.functionNames,
+                        pendingPrefix: equationView.texEntryInOneLine.map { "TeX: \($0)" } ?? equationView.keys.pendingPrefixDescription, functions: settings.functionNames,
                         colorNames: settings.menuColors)
     }
 
@@ -400,7 +400,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// The status text, with the Color swatch (■) drawn in the color (#164).
     func updateStatus() {
-        let hint = equationView.texNote.map { "\($0) TeX: \(equationView.texEntry ?? "")" } ?? equationView.pasteNote?.text ?? hint
+        let hint = equationView.texNote.map { "\($0) TeX: \(equationView.texEntryInOneLine ?? "")" } ?? equationView.pasteNote?.text ?? hint
         statusLabel.toolTip = hint
         // A TeX entry or the first key of a shortcut shows only in the status text.
         if let hint, equationView.texNote != nil

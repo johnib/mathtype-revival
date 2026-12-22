@@ -195,10 +195,8 @@ public enum MathMLWriter {
         }
         let cells = t.slots.indices.map { i -> String in
             let a = align[i % columns], slot = t.slots[i]
-            guard let k = slot.alignmentSplit(for: a) else { return "<mtd>\(row(slot))</mtd>" }
-            let before = Slot(items: Array(slot.items[..<k]), size: slot.size)
-            let after = Slot(items: Array(slot.items[k...]), size: slot.size)
-            return "<mtd>\(row(before))</mtd><mtd>\(row(after))</mtd>"
+            guard let parts = slot.alignmentParts(for: a) else { return "<mtd>\(row(slot))</mtd>" }
+            return "<mtd>\(row(parts.before))</mtd><mtd>\(row(parts.after))</mtd>"
         }
         let rows = stride(from: 0, to: cells.count, by: columns).map { "<mtr>" + cells[$0..<min($0 + columns, cells.count)].joined() + "</mtr>" }
         return "<mtable columnalign=\"\(names.joined(separator: " "))\"\(attrs)>" + rows.joined() + "</mtable>"
@@ -223,7 +221,7 @@ public enum MathMLWriter {
     /// MathType spaces (MathSpace): zero, 1 pt, thin, thick, em.
     static let spaceWidths: [Unicode.Scalar: String] = [
         MathSpace.zero: "0em", MathSpace.onePoint: "1pt", MathSpace.thin: "0.1667em",
-        MathSpace.thick: "0.3333em", MathSpace.em: "1em",
+        MathSpace.thick: "0.3333em", MathSpace.em: "1em", Slot.alignmentMark: "0em",
     ]
 
     /// Identifiers that are not letters.

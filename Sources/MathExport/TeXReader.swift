@@ -56,40 +56,102 @@ public enum TeXReader {
     enum Token: Hashable {
         case command(String)  // without the backslash
         case char(Unicode.Scalar)
+        case rowSpace // between `\\` or `\\*` and a `[` or `*`: only there a space can change the equation (#541)
     }
 
-    /// Spaces are dropped, but not in the group of a text command.
+    /// True when `text` has more than one line; spaces and new lines around it do not count. Only then a % starts a
+    /// comment, as in a TeX file. In one line, as a person types it, it is a percent sign: `50% of x` is not 50 (#545).
+    public static func hasLines(_ text: String) -> Bool {
+        let a = text.unicodeScalars
+        guard let newline = a.firstIndex(where: isNewline) else { return false }
+        guard let first = a.firstIndex(where: { !$0.properties.isWhitespace }),
+              let last = a.lastIndex(where: { !$0.properties.isWhitespace }) else { return false }
+        return newline > first ? newline < last : a[first...last].contains(where: isNewline)
+    }
+
+    /// `entry` with `pasted` after it: one line, or with the new lines when one of the two has more lines. The other one
+    /// can have a percent sign, which must not start a comment then: it becomes `\%`.
+    public static func joined(_ entry: String, _ pasted: String) -> String {
+        func percentSigns(_ s: String) -> String {
+            var out = "", isEscaped = false
+            for c in s {
+                out += c == "%" && !isEscaped ? "\\%" : String(c)
+                isEscaped = c == "\\" && !isEscaped
+            }
+            return out
+        }
+        let entryHasLines = hasLines(entry), pastedHasLines = hasLines(pasted), hasLines = entryHasLines || pastedHasLines
+        let text = String(pasted.map { hasLines && $0.isNewline ? "\n" : $0.isWhitespace ? " " : $0 })
+        guard hasLines else { return entry + text }
+        return (entryHasLines ? entry : percentSigns(entry)) + (pastedHasLines ? text : percentSigns(text))
+    }
+
+    /// Spaces are dropped, but not in the group of a text command. There $...$ and \(...\) are math again. A comment
+    /// (from a % to the end of the line, and the spaces that start the next one) is no token (`hasLines`), and ~ is a
+    /// space (#545).
     static func tokenize(_ s: String) -> [Token] {
         var out: [Token] = []
         // Scalars: a letter and a combining mark after it are one Character.
-        let a = Array(s.unicodeScalars)
+        let a = Array(s.unicodeScalars), hasComments = hasLines(s)
         var i = 0
-        var textDepth = 0 // open braces of a \text group; 0: math
+        var spaceAt = -1 // the place in `out` of the last space that was dropped
+        // The \text groups that are open and the math in them, each with its open braces. `isText`: the last one is text.
+        var outer: [(isText: Bool, braces: Int)] = []
+        var isText = false, braces = 0
+        func open(text: Bool) {
+            outer.append((isText, braces))
+            (isText, braces) = (text, 0)
+        }
+        func close() { if let o = outer.popLast() { (isText, braces) = o } }
         while i < a.count {
             let c = a[i]
             i += 1
-            if c == "\\" {
+            switch c {
+            case "\\":
                 let start = i
                 while i < a.count, TokenString.isLetter(a[i]) { i += 1 }
                 if i > start {
                     out.append(.command(String(String.UnicodeScalarView(a[start..<i]))))
                 } else if i < a.count {
                     out.append(.command(String(a[i])))
+                    if a[i] == "(", isText { open(text: false) }
+                    if a[i] == ")", !isText, braces == 0 { close() }
                     i += 1
                 } else {
                     out.append(.char("\\"))
                 }
                 continue
+            case "%" where hasComments:
+                while i < a.count, !isNewline(a[i]) { i += 1 }
+                while i < a.count, a[i].properties.isWhitespace { i += 1 }
+                continue
+            case "~":
+                out.append(isText ? .char(" ") : .command(" "))
+                continue
+            case "$":
+                if isText { open(text: false) } else if braces == 0 { close() }
+            case "{":
+                if !isText, case .command(let name)? = out.last, textCommands.contains(name) { open(text: true) }
+                braces += 1
+            case "}":
+                if !isText, braces == 0, !outer.isEmpty { close() } // the math in the text has no end: an error
+                braces = max(0, braces - 1)
+                if isText, braces == 0 { close() }
+            default: break
             }
-            if c == "{" {
-                if textDepth > 0 { textDepth += 1 }
-                else if case .command(let name)? = out.last, textCommands.contains(name) { textDepth = 1 }
-            } else if c == "}", textDepth > 0 {
-                textDepth -= 1
+            if !isText, c.properties.isWhitespace {
+                spaceAt = out.count
+                continue
             }
-            if textDepth > 0 || !c.properties.isWhitespace { out.append(.char(c)) }
+            if spaceAt == out.count, c == "[" || c == "*",
+               out.last == .command("\\") || out.suffix(2) == [.command("\\"), .char("*")] { out.append(.rowSpace) }
+            out.append(.char(c))
         }
         return out
+    }
+
+    private static func isNewline(_ c: Unicode.Scalar) -> Bool {
+        (0x0A...0x0D).contains(c.value) || c == "\u{85}" || c == "\u{2028}" || c == "\u{2029}"
     }
 
     // MARK: Tables
@@ -147,7 +209,7 @@ public enum TeXReader {
     ]
 
     /// Commands with no part in the equation: they are dropped.
-    static let ignored: Set<String> = ["limits", "nolimits", "displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
+    static let ignored: Set<String> = ["displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
                                        "(", ")", "[", "]"]
 
     /// The colors that LaTeX knows with no package option.
@@ -165,6 +227,15 @@ public enum TeXReader {
 
     /// Function names that the Math style does not make itself.
     static let moreFunctions: Set<String> = ["limsup", "liminf", "hom", "Pr", "arccot", "arcsec", "arccsc", "sech", "csch"]
+
+    /// Operators that have the next ^ and _ over and under them in display style (LaTeX, amsopn; the braces of mathtools
+    /// too), and `\mathop{}` and `\operatorname*{}`. The other function names have them at the side (#543).
+    static let limitOperators: Set<String> = Set(LaTeXWriter.limitNames).union(LaTeXWriter.limitAccents)
+        .union(["limsup", "liminf", "Pr"])
+
+    static func isFunction(_ name: String) -> Bool {
+        AutoStyle.functionNames.contains(name) || moreFunctions.contains(name)
+    }
 
     /// Commands with one argument: a mark for one character, a template for more.
     static let around: [String: (mark: Embellishment?, template: TemplateKind?)] = [
@@ -230,10 +301,12 @@ public enum TeXReader {
         }
     }
 
-    /// A list of parts. `single`: the last thing read gave one part, so a prime after it is its mark.
+    /// A list of parts. `single`: the last thing read gave one part, so a prime after it is its mark. `endsInScript`: it
+    /// was a script of this list, so its base cannot take the same one again; braces around both close them (#550).
     struct List {
         var parts: [Part] = []
         var single = false
+        private(set) var endsInScript = false
 
         var template: Template? {
             guard parts.count == 1, case .item(.template(let t)) = parts[0] else { return nil }
@@ -252,6 +325,11 @@ public enum TeXReader {
             guard !new.isEmpty else { return }
             parts += new
             single = new.count == 1
+            endsInScript = false
+        }
+        mutating func add(script: Item) {
+            add([.item(script)])
+            endsInScript = true
         }
     }
 
@@ -420,13 +498,42 @@ public enum TeXReader {
             switch next {
             case .char("^"), .char("_"):
                 // A second ^ or _ on one base.
-                if case .item(.template(let t))? = out.parts.last,
+                if out.endsInScript, case .item(.template(let t))? = out.parts.last,
                    t.kind == .subSuperscript || t.kind == (next == .char("^") ? .superscript : .subscript) { isIncomplete = true }
                 scripts(&out)
             case .char("'"): prime(&out)
             case .char("{"): braces(&out)
-            default: out.add(atom())
+            default:
+                let start = i
+                let parts = atom()
+                out.add(withLimits(parts, readFrom: start))
             }
+        }
+
+        /// `parts`, an atom that starts at `start`, with the ^ and _ over and under it that TeX puts there: after
+        /// \lim, \max or a brace, as in display style, or as \limits and \nolimits say (#543). Else `parts`, and the
+        /// scripts follow at the side.
+        private mutating func withLimits(_ parts: [Part], readFrom start: Int) -> [Part] {
+            guard start < tokens.count, case .command(let name) = tokens[start], let last = parts.last else { return parts }
+            if case .item(.template(let t)) = last {
+                // These two have read what belongs to them.
+                if case .largeOperator = t.kind { return parts }
+                if case .bigOperator = t.kind, name != "mathop" { return parts }
+            }
+            var over = switch name {
+            case "operatorname": has("*", at: start + 1)
+            case "mathop": !has("{{\\color", at: start + 1) // else the writer's colored function name
+            default: TeXReader.limitOperators.contains(name)
+            }
+            guard over || name == "operatorname" || TeXReader.isFunction(name) || TeXReader.bigOperators[name] != nil else { return parts }
+            while next == .command("limits") || next == .command("nolimits") {
+                over = next == .command("limits")
+                i += 1
+            }
+            guard over, next == .char("^") || next == .char("_"), case .template(let t) = script() else { return parts }
+            if next == .char("^") || next == .char("_") { isIncomplete = true }
+            let kind: ScriptPlacement = t.kind == .superscript ? .over : t.kind == .subscript ? .under : .overUnder
+            return [template(.limit(kind), [slot(List(parts: parts))] + t.slots)]
         }
 
         private mutating func braces(_ out: inout List) {
@@ -479,7 +586,7 @@ public enum TeXReader {
                 let primed = last.embellishments.last?.placement == .after || plain && last.scalar == "\u{2032}"
                 if plain && last.scalar == "\u{00B0}" && t.kind != .subscript
                     || primed && t.kind == .subSuperscript && first == .char("_") {
-                    return out.add([.item(.template(t))])
+                    return out.add(script: .template(t))
                 }
             }
             // Else {}^{14}C: before the next thing. At the start with no next thing: a script with no base.
@@ -488,7 +595,7 @@ public enum TeXReader {
                 t.kind = t.kind == .superscript ? .leftSuperscript : t.kind == .subscript ? .leftSubscript : .leftSubSuperscript
                 t.color = color
             }
-            out.add([.item(.template(t))])
+            out.add(script: .template(t))
         }
 
         /// The next thing can have scripts on its left: not the end, a script, an operator or a relation.
@@ -496,7 +603,7 @@ public enum TeXReader {
             guard !atEnd, let t = next else { return false }
             let s: Unicode.Scalar?
             switch t {
-            case .char("^"), .char("_"), .char("'"): return false
+            case .char("^"), .char("_"), .char("'"), .rowSpace: return false
             case .char(let c): s = c
             case .command(let n): s = TeXReader.commands[n]
             }
@@ -537,9 +644,9 @@ public enum TeXReader {
             }
             if next == .char("_"), symbol("circ", at: end(ofGroupAt: i + 1)) != nil {
                 i += 1
-                return out.add([.item(.template(Template(.subscript, [slot(argument())])))])
+                return out.add(script: .template(Template(.subscript, [slot(argument())])))
             }
-            out.add([.item(script())])
+            out.add(script: script())
         }
 
         private mutating func prime(_ out: inout List) {
@@ -581,7 +688,10 @@ public enum TeXReader {
             i += 1
             switch t {
             case .char("{"): i -= 1; return group().parts
-            case .char("$"): return [] // the math of $x^2$
+            case .char("$"): // the math of $x^2$; in \mathrm{if $x$} an error of TeX
+                if style != nil { isIncomplete = true }
+                return []
+            case .rowSpace: return []
             case .char("\\"): // the last character, with no command after it
                 isIncomplete = true
                 return [character("\\")]
@@ -628,9 +738,15 @@ public enum TeXReader {
                 _ = delimiter() // without \left: dropped
                 return []
             case "mathbf", "boldsymbol", "bm": return argument(style: .vectorMatrix).parts
+            case "operatorname" where next == .char("*"): // the name takes limits: `withLimits`
+                i += 1
+                return argument(style: .function).parts
             case "mathrm", "operatorname": return argument(style: .function).parts
             case "mathit", "mathbin", "mathrel", "mathord", "mathopen", "mathclose", "mathpunct": return argument().parts
-            case "mathbb": return argument().parts.map(Self.doubleStruck)
+            case "mathbb":
+                let parts = argument().parts
+                let letters = parts.compactMap(Self.doubleStruck)
+                return letters.count < parts.count ? unknownCommand(name) + parts : letters
             case "mathop": return largeOperator()
             case "overset", "underset", "stackrel": return [set(name)]
             case "color":
@@ -654,7 +770,7 @@ public enum TeXReader {
                 if upper.parts.isEmpty { return [template(.labeledArrow(a, .lower), [slot(lower)])] }
                 return [template(.labeledArrow(a, .both), [slot(upper), slot(lower)])]
             }
-            if AutoStyle.functionNames.contains(name) || TeXReader.moreFunctions.contains(name) {
+            if TeXReader.isFunction(name) {
                 return [.name(name.unicodeScalars.map { Char($0, color: color) })]
             }
             if let op = TeXReader.bigOperators[name] {
@@ -664,6 +780,10 @@ public enum TeXReader {
             }
             if let s = TeXReader.spaces[name] { return s.map { character($0, $0 == " " ? nil : .text) } }
             if TeXReader.ignored.contains(name) { return [] }
+            if name == "limits" || name == "nolimits" { // not after an operator: an error of TeX
+                if unknown == nil { isIncomplete = true }
+                return []
+            }
             if let s = TeXReader.textSymbols[name] {
                 if has("{}") { i += 2 }
                 return [character(s)]
@@ -672,14 +792,25 @@ public enum TeXReader {
                 let greek = (0x370...0x3FF).contains(s.value)
                 return [character(s, greek ? GreekLetters.style(for: s) : nil)]
             }
-            // Unknown: its text, in the Text style.
+            return unknownCommand(name)
+        }
+
+        /// Its text, in the Text style.
+        private mutating func unknownCommand(_ name: String) -> [Part] {
             if unknown == nil { unknown = name }
             return ("\\" + name).unicodeScalars.map { .item(.char(Char($0, style: .text, color: color))) }
         }
 
-        /// `\text{...}`: its characters, spaces too.
+        /// `\text{...}`: its characters, spaces too, and the math in it.
         private mutating func text() -> [Part] {
             let old = style
+            func math(_ p: inout Parser, to end: Token) -> [Part] {
+                p.style = nil
+                let l = p.list(until: [end, .char("}")])
+                p.close(end)
+                p.style = .text
+                return l.parts
+            }
             style = .text
             defer { style = old }
             guard next == .char("{") else { return argument().parts }
@@ -691,7 +822,9 @@ public enum TeXReader {
                 let t = tokens[i]
                 i += 1
                 switch t {
-                case .char("{"), .char("}"): break
+                case .char("{"), .char("}"), .rowSpace: break
+                case .char("$"): out += math(&self, to: .char("$"))
+                case .command("("): out += math(&self, to: .command(")"))
                 case .char(let c): out.append(character(c))
                 case .command(let n):
                     if let s = TeXReader.textSymbols[n] {
@@ -708,12 +841,12 @@ public enum TeXReader {
             return out
         }
 
-        /// 𝔸 for A: the letters that Unicode has for `\mathbb`.
-        private static func doubleStruck(_ p: Part) -> Part {
-            guard case .item(.char(var c)) = p, ("A"..."Z").contains(c.scalar) else { return p }
-            let old: [Unicode.Scalar: Unicode.Scalar] = ["C": "\u{2102}", "H": "\u{210D}", "N": "\u{2115}", "P": "\u{2119}",
-                                                         "Q": "\u{211A}", "R": "\u{211D}", "Z": "\u{2124}"]
-            c.scalar = old[c.scalar] ?? Unicode.Scalar(0x1D538 + c.scalar.value - 0x41)!
+        /// 𝔸 for A, and a space or a template as it is. Nil: amssymb has no such letter.
+        private static func doubleStruck(_ p: Part) -> Part? {
+            guard case .item(let item) = p else { return nil }
+            guard case .char(var c) = item, !MathSpace.isSpace(c.scalar), c.scalar != " " else { return p }
+            guard let s = LaTeXWriter.doubleStruck(c.scalar) else { return nil }
+            c.scalar = s
             return .item(.char(c))
         }
 
@@ -879,7 +1012,7 @@ public enum TeXReader {
             guard let t = next else { isIncomplete = true; return nil }
             i += 1
             switch t {
-            case .char("."): return nil
+            case .char("."), .rowSpace: return nil
             case .char(let c): return c
             case .command(let n):
                 if TeXReader.commands[n] == nil, unknown == nil { unknown = n }
@@ -917,10 +1050,11 @@ public enum TeXReader {
             if name == "array" {
                 (columns, bars) = Self.columns(Array(rawGroup()))
             }
-            var (rows, rules) = cells()
+            var (rows, rules) = cells(of: name)
             let bottom = rows.count > 1 && rows.last!.count == 1 && rows.last![0].list.parts.isEmpty && !rows.last![0].braced
             if bottom { rows.removeLast() } // \\ at the end, or \\ \hline
-            if name.hasPrefix("align") || name == "split" { columns = [.equals] }
+            let isAlign = name.hasPrefix("align") || name == "split" // amsmath: pairs of a right and a left column
+            if isAlign { columns = Array(repeating: .equals, count: max(1, (rows.map(\.count).max() ?? 1) + 1) / 2) }
             if name == "cases" { columns = [.left, .left] }
 
             // One l, c or r per column of the equation: r@{}l is one column that is split.
@@ -931,15 +1065,22 @@ public enum TeXReader {
             // A larger matrix is refused at the insert.
             logical = min(logical, EquationCodec.Limits.maxMatrixSide + 1)
             var slots: [Slot] = []
+            var lines: [(list: List, second: Int)] = [] // for each slot: its parts, and where those of the second cell start
             var splits: [[Int]] = Array(repeating: [], count: logical) // where the second part starts
+            var braced: Set<Int> = [] // the columns with {} before a second part: the writer's Align At =, not At .
             for row in rows.prefix(EquationCodec.Limits.maxMatrixSide + 1) {
                 var k = 0
                 for c in 0..<logical {
                     var l = k < row.count ? row[k].list : List()
                     splits[c].append(items(l).count)
-                    if width(c) == 2, k + 1 < row.count { l.parts += row[k + 1].list.parts }
+                    let second = l.parts.count
+                    if width(c) == 2, k + 1 < row.count {
+                        l.parts += row[k + 1].list.parts
+                        if row[k + 1].braced { braced.insert(c) }
+                    }
                     k += width(c)
                     slots.append(slot(l))
+                    lines.append((l, second))
                 }
             }
             let count = slots.count / logical
@@ -948,7 +1089,16 @@ public enum TeXReader {
                 func fits(_ a: HAlignment) -> Bool {
                     (0..<count).allSatisfy { slots[$0 * logical + c].alignmentSplit(for: a) == splits[c][$0] }
                 }
-                if !fits(.equals), fits(.decimal) { columns[c] = .decimal }
+                if fits(.equals) || isAlign && count == 1 { continue }
+                if isAlign, splits[c].allSatisfy({ $0 == 0 }) { columns[c] = .left; continue }
+                if isAlign, (0..<count).allSatisfy({ splits[c][$0] == slots[$0 * logical + c].items.count }) { columns[c] = .right; continue }
+                if !braced.contains(c), fits(.decimal) { columns[c] = .decimal; continue }
+                // The & at another place than the first relation: a mark there (#542).
+                for r in 0..<count where slots[r * logical + c].alignmentSplit(for: .equals) != splits[c][r] {
+                    var (list, second) = lines[r * logical + c]
+                    list.parts.insert(character(Slot.alignmentMark), at: second)
+                    slots[r * logical + c] = slot(list)
+                }
             }
 
             var t: Template
@@ -982,8 +1132,47 @@ public enum TeXReader {
             var braced: Bool
         }
 
+        /// The `*` and the space `[2pt]` after `\\`. LaTeX finds them after a space or a new line too, but amsmath looks
+        /// for the `[` directly after `\\` or `\\*` (\math@cr@), and in cases and the matrices for the `*` too
+        /// (\new@ifnextchar): there `\\ [0,1]` is a row that starts with a bracket (#541). A bracket with no length in
+        /// it would be an error of TeX: it is content.
+        private mutating func rowEnd(in name: String) {
+            let hasAmsStar = name == "cases" || name.hasSuffix("matrix") && name != "smallmatrix"
+            i += 1
+            var spaced = false
+            func skipSpace(_ p: inout Parser) {
+                spaced = p.next == .rowSpace
+                if spaced { p.i += 1 }
+            }
+            skipSpace(&self)
+            if next == .char("*"), !spaced || !hasAmsStar {
+                i += 1
+                skipSpace(&self)
+            }
+            if next == .char("["), !spaced || name == "array", let close = tokens[i...].firstIndex(of: .char("]")),
+               Self.isLength(tokens[(i + 1)..<close]) { i = close + 1 }
+        }
+
+        /// `2pt`, `-.5\baselineskip`, `1ex plus 1fil`.
+        private static func isLength(_ t: ArraySlice<Token>) -> Bool {
+            var rest = t.drop { $0 == .char("+") || $0 == .char("-") }
+            let number = rest.prefix { if case .char(let c) = $0 { c == "." || c == "," || ("0"..."9").contains(c) } else { false } }
+            rest = rest.dropFirst(number.count)
+            if case .command(let n)? = rest.first { return lengths.contains(n) }
+            var unit = string(rest).lowercased()
+            if unit.hasPrefix("true") { unit.removeFirst(4) }
+            let after = unit.dropFirst(2)
+            return number.contains { $0 != .char(".") && $0 != .char(",") } && units.contains(String(unit.prefix(2)))
+                && (after.isEmpty || after.hasPrefix("plus") || after.hasPrefix("minus"))
+        }
+
+        private static let units: Set<String> = ["pt", "pc", "in", "bp", "cm", "mm", "dd", "cc", "sp", "ex", "em"]
+        private static let lengths: Set<String> = ["baselineskip", "normalbaselineskip", "lineskip", "jot", "parskip", "smallskipamount",
+                                                   "medskipamount", "bigskipamount", "abovedisplayskip", "belowdisplayskip",
+                                                   "arraycolsep", "tabcolsep"]
+
         /// The rows up to `\end{name}`, and the rows that have an `\hline` before them.
-        private mutating func cells() -> (rows: [[Cell]], rules: Set<Int>) {
+        private mutating func cells(of name: String) -> (rows: [[Cell]], rules: Set<Int>) {
             let ends: Set<Token> = [.char("&"), .command("\\"), .command("end"), .char("}")]
             var rows: [[Cell]] = [[]], rules: Set<Int> = []
             while true {
@@ -995,10 +1184,7 @@ public enum TeXReader {
                 switch next {
                 case .char("&"): i += 1
                 case .command("\\"):
-                    i += 1
-                    // \\* and \\[2pt]: the space after the row.
-                    if next == .char("*") { i += 1 }
-                    if next == .char("["), let close = tokens[i...].firstIndex(of: .char("]")) { i = close + 1 }
+                    rowEnd(in: name)
                     rows.append([])
                 case .command("end"):
                     i += 1

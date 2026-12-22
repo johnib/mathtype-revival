@@ -32,14 +32,14 @@ private let latexGolden: [(String, Equation, String)] = [
      "{}^{2}x^{2}{}_{i}"),
     ("log-base", eq(chars("log"), [S.t(.subscript, S.s("2"))], chars("n")), "\\log_{2}n"),
     ("limit", eq(chars("lim"), [S.t(.subscript, S.s("x\u{2192}0"))], chars("sinhx")),
-     "\\lim_{x\\to0}\\sinh x"),
+     "\\lim\\nolimits_{x\\to0}\\sinh x"), // at the side, as in the picture (#543)
     ("specials", eq(chars("{a}%&#_")), "\\{a\\}\\%\\&\\#\\_"),
     // M4
     ("m4-sum", S.sum, "\\sum\\limits_{i=1}^{n} i^{2}=\\frac{n(n+1)}{2}"),
     ("m4-integral", eq([S.t(.bigOperator(.integral, .subSup), S.s("f"), S.s("0"), S.s("1"))]), "\\int\\nolimits_{0}^{1} f"),
     ("m4-matrix", eq([S.t(.parentheses, S.s(S.t(.matrix(rows: 2, columns: 2), S.s("a"), S.s("b"), S.s("c"), S.s("d"))))]),
      "\\left(\\begin{matrix}a&b\\\\c&d\\end{matrix}\\right)"),
-    ("m4-limit", S.limit, "\\underset{x\\to\\infty}{\\lim}\\frac{1}{x}=0"),
+    ("m4-limit", S.limit, "\\lim\\limits_{x\\to\\infty}\\frac{1}{x}=0"),
     ("m4-fences", eq([S.t(.fence(open: "\u{27E8}", close: "\u{27E9}"), S.s("v")), S.t(.fence(open: "{", close: nil), S.s("x"))]),
      "\\left\\langle v\\right\\rangle\\left\\{x\\right."),
     ("m4-arrow", eq(chars("A"), [S.t(.labeledArrow(.right, .both), S.s("f"), S.s("g"))], chars("B")), "A\\xrightarrow[g]{f}B"),
