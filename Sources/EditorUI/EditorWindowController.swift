@@ -353,6 +353,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public var worksWhenModal: Bool { true }
 
     private func validateRouted(_ item: NSMenuItem, action: Selector) -> Bool {
+        // A text field writes the name of its last step into the item, such as Undo Paste, and nobody takes it away (#601).
+        if action == #selector(undo(_:)) { item.title = MainMenu.undoTitle }
+        if action == #selector(redo(_:)) { item.title = MainMenu.redoTitle }
         guard let t = routeTarget(action, from: item) else { return false }
         // By the method and not by the protocol: the target for a view of another process does not declare it.
         return t.validateMenuItem?(item) ?? t.validateUserInterfaceItem?(item) ?? true

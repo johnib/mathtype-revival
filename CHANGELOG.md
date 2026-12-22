@@ -156,6 +156,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   it. The style was always Math, and the menus had no check mark.
 - Undo, Redo, Cut, Copy, Paste and Select All work in the Save and the Open panel of macOS, with the keys and in the Edit
   menu. They did nothing there. With the Colors panel in front of a dialog, they work in the Colors panel.
+- The Edit menu says Undo and Redo in the editor also after a paste in a dialog. It said Undo Paste in each later editor.
 - An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
   subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
