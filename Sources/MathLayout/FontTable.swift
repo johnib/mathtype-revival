@@ -170,6 +170,8 @@ public struct Spacing: Equatable, Sendable {
     public var fenceOverhang: Double = 8
     /// Space between a fence and its content.
     public var fenceGap: Double = 4
+    /// Least space between the ink of an italic letter that leaves its box (f, j, V, θ) and a prime or a template next to it.
+    public var inkGap: Double = 4
 
     // M4 templates, % of the template's slot size unless noted.
     /// Smallest big operator glyph height. The glyph is the smallest MATH variant of at

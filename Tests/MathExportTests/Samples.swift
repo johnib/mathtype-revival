@@ -98,6 +98,12 @@ enum Samples {
     static let emptyMore = eq(t(.braKet, Slot(), Slot()), t(.longDivisionWithQuotient, Slot(), Slot()),
                               t(.leftSubSuperscript, Slot(), Slot()), c("X"), t(.largeOperator(.under), Slot(), Slot()))
 
+    /// f′(x) f″ and an f next to a root, a bar, a box, a fraction and a subscript (#562).
+    static let italicGaps = eq(ce("f", .prime), c("("), c("x"), c(")"), ce("f", .doublePrime), c("+"), c("f"), t(.squareRoot, s("x")), c("+"),
+                               c("f"), t(.bar(.over), s("x")), c("+"), c("f"), t(.box(.all), s("f")), c("+"),
+                               t(.fraction, s("d"), s("dx")), c("f"), t(.fraction, s("dy"), s("dx")), c("+"),
+                               c("x"), t(.subscript, s("j")), c("f"), c("+"), ce("\u{3B8}", .prime), t(.squareRoot, s("2")), c("j"))
+
     // #512: right-to-left text.
     private static func words(_ s: String) -> [Item] { s.unicodeScalars.map { .char(Char($0, style: .text)) } }
     private static func cases(_ rows: [Item]...) -> Item {
@@ -121,7 +127,7 @@ enum Samples {
         ("rtl-hebrew", hebrew), ("rtl-arabic", arabic),
         ("more-braket-longdiv", braKetLongDivision), ("more-left-scripts", leftScripts),
         ("more-generic-operators", genericOperators), ("more-empty", emptyMore),
-        ("m4-limit", limit),
+        ("italic-gaps", italicGaps), ("m4-limit", limit),
         ("m4-sum", sum), ("m4-integrals", integrals), ("m4-products", products), ("m4-matrix", matrix),
         ("m4-pile", pile), ("m4-bars", bars), ("m4-accents", accents), ("m4-arrows", arrows),
         ("m4-embellishments", embellishments), ("m4-boxes-fences", boxesAndFences), ("m4-empty", emptyM4),

@@ -230,6 +230,9 @@ public struct LinearLayout: Sendable {
         var x = 0.0
         var children = Piece()
         var itemInk: [CGRect] = []
+        // The item before, with no nudge, and its place. Nil: right-to-left text.
+        var previous: (piece: Piece, x: Double)?
+        let inkGap = spacing.inkGap * points / 100
         // The slots of the next item, when a left script needed them before that item's turn.
         var nextSlots: [Piece]?
 
@@ -258,6 +261,7 @@ public struct LinearLayout: Sendable {
                 x += text.piece.width
                 x += (space(around: last, resolved, in: slot.size).1 + functionSpace[last].after) * full / 100
                 caretX.append(x)
+                previous = nil
                 continue
             }
             var (before, after) = space(around: i, resolved, in: slot.size)
@@ -293,6 +297,11 @@ public struct LinearLayout: Sendable {
                    Self.isFenceOrBar(slot.items[i - 1], resolved[i - 1]) {
                     x -= Double(cp.ink.minX)
                 }
+                // ½f, xᵢf: and its tail stays clear of a template on its left (#562).
+                if let left = previous, slot.items[i - 1].template != nil, !cp.ink.isNull, cp.ink.minX < 0 {
+                    x += left.piece.distance(to: cp, at: x - left.x, gap: min(inkGap, -Double(cp.ink.minX)))
+                }
+                previous = (cp, x)
                 // A nudge moves the character only: the pen and the insertion points stay (#219).
                 cp.translate(dx: x + (ch.nudge?.dx ?? 0), dy: ch.nudge?.dy ?? 0)
                 piece.ink = piece.ink.union(cp.ink)
@@ -326,6 +335,17 @@ public struct LinearLayout: Sendable {
                 }
                 var tp = layoutTemplate(t, slots, slotSize: slot.size, baseInk: base, nextInk: next, baseItalic: italic)
                 tp.colorize(t.color, runs: false)
+                // f√x: the hook of an italic letter stays clear of a template (#562). It can go over a fraction bar, but
+                // not far. Scripts on the letter go under and over the hook. The insertion point is after the space.
+                if let left = previous, inkGap > 0, slot.items[i - 1].char != nil, Double(left.piece.ink.maxX) > left.piece.width,
+                   ![.superscript, .subscript, .subSuperscript].contains(t.kind) {
+                    let hook = Double(left.piece.ink.maxX) - left.piece.width
+                    let space = max(left.piece.distance(to: tp, at: x - left.x, gap: min(inkGap, hook + inkGap / 2)),
+                                    left.x + Double(left.piece.ink.maxX) - x - 2 * inkGap)
+                    x += space
+                    caretX[i] += space
+                }
+                previous = (tp, x)
                 tp.translate(dx: x + (t.nudge?.dx ?? 0), dy: t.nudge?.dy ?? 0)
                 itemInk.append(tp.ink)
                 piece.ink = piece.ink.union(tp.ink)

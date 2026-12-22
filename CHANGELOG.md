@@ -144,6 +144,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Report a Bug comes back with your text when a report is not accepted. The text was lost.
 - The insertion point has no place beside the lines that Return makes in a slot: Up, Down, Tab, a paste, a new
   template around the lines and a click go to the nearest line. The next letter went beside the lines, at half height.
+- An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
+  subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
+  old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
 
 ## [0.2.1] - 2026-12-22
 

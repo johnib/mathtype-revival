@@ -385,9 +385,10 @@ extension LinearLayout {
         let cap = Double(CTFontGetCapHeight(fonts.font(for: .text, points: points)))
         let ink = content.ink.isNull ? CGRect(x: 0, y: 0, width: content.width, height: cap) : content.ink
         let top = max(Double(ink.maxY), cap) + gap, bottom = min(Double(ink.minY), 0) - gap
-        let left = sides.contains(.left) ? t + gap : 0
+        // Italic ink that leaves the content box (f) keeps the gap to the lines too, as in a fence (#562).
+        let left = sides.contains(.left) ? t + gap + max(0, -Double(ink.minX)) : 0
+        let right = left + content.width + (sides.contains(.right) ? gap + max(0, Double(ink.maxX) - content.width) : 0)
         content.translate(dx: left, dy: 0)
-        let right = left + content.width + (sides.contains(.right) ? gap : 0)
         var p = Piece()
         if sides.contains(.left) { p.addRule(CGRect(x: 0, y: bottom - t, width: t, height: top - bottom + 2 * t)) }
         if sides.contains(.right) { p.addRule(CGRect(x: right, y: bottom - t, width: t, height: top - bottom + 2 * t)) }
@@ -445,7 +446,12 @@ extension LinearLayout {
         guard let mf else { p.width = x; p.inkOnBaselineIfNone(); return p }
         // Define Spacing, Prime height: primes move up by the change from the factory value (#157).
         let primeRaise = spacing.primeRaise * points / 100
-        for e in marks where e.placement == .after {
+        for (n, e) in marks.filter({ $0.placement == .after }).enumerated() {
+            // f′: the first prime stays clear of the hook of the letter (#562).
+            if n == 0, Double(p.ink.maxX) > x {
+                let (run, ink) = Self.glyphRun(String(Character(e.scalar!)), mf.ctFont, .extraMath, x: 0, dy: primeRaise, inkMetrics: true)
+                x += p.distance(to: Piece(runs: [run], ink: ink), at: x, gap: min(spacing.inkGap * points / 100, Double(p.ink.maxX) - x))
+            }
             run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true, dy: primeRaise)
         }
 
