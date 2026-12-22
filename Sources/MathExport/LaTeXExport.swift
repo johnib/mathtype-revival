@@ -25,7 +25,7 @@ public enum LaTeXWriter {
         .subscript: { "_{\($0[0])}" },
         .subSuperscript: { "_{\($0[0])}^{\($0[1])}" },
         .squareRoot: { "\\sqrt{\($0[0])}" },
-        .nthRoot: { "\\sqrt[\($0[1])]{\($0[0])}" },
+        .nthRoot: { "\\sqrt[\(optional($0[1]))]{\($0[0])}" },
         .parentheses: { "\\left(\($0[0])\\right)" },
         .brackets: { "\\left[\($0[0])\\right]" },
         .braces: { "\\left\\{\($0[0])\\right\\}" },
@@ -196,10 +196,27 @@ public enum LaTeXWriter {
         let cells = t.slots.indices.map { i in splitCell(t.slots[i], align[i % columns]).joined(separator: "&") }
         let rows = stride(from: 0, to: cells.count, by: columns).map { cells[$0..<min($0 + columns, cells.count)].joined(separator: "&") }
         let body = rows.indices.map { r in
-            r == 0 ? rows[r] : "\\\\" + (t.rowLine(r - 1) != .none ? "\\hline " : "") + rows[r]
+            r == 0 ? rows[r] : "\\\\" + (t.rowLine(r - 1) != .none ? "\\hline " + rows[r] : rowStart(rows[r]))
         }.joined()
         let position = t.verticalAlignment == .top ? "[t]" : t.verticalAlignment == .bottom ? "[b]" : ""
         return "\\begin{array}\(position){\(spec)}" + body + "\\end{array}"
+    }
+
+    /// Rows with `\\` between them.
+    static func joinRows(_ rows: [String]) -> String {
+        rows.prefix(1).joined() + rows.dropFirst().map { "\\\\" + rowStart($0) }.joined()
+    }
+
+    /// A row after `\\` (or `\begin{aligned}`), which reads a `[` after it as an optional argument and
+    /// takes a `*`: `{}` before them (#503).
+    static func rowStart(_ row: String) -> String {
+        let first = row.unicodeScalars.first { $0 != " " }
+        return first == "[" || first == "*" ? "{}" + row : row
+    }
+
+    /// An optional argument ends at the first `]`: braces around one that has a `]` (#503).
+    static func optional(_ latex: String) -> String {
+        latex.unicodeScalars.contains("]") ? "{\(latex)}" : latex
     }
 
     /// A cell's LaTeX: one part, or for Align At = / . the parts before and after the split
@@ -342,13 +359,57 @@ public enum LaTeXWriter {
     }
 }
 
-/// Joins LaTeX tokens and puts a space after a control word when a letter follows (`\sin x`).
+/// Joins LaTeX tokens and puts a space after a control word when a letter follows (`\sin x`), and an empty
+/// base `{}` before a script that the base on the left cannot take (`x^{2}{}'`, #503).
 struct TokenString {
     private(set) var value = ""
 
     mutating func append(_ token: String) {
-        if let first = token.unicodeScalars.first, Self.joinsControlWord(first), endsWithControlWord { value += " " }
+        if let first = token.unicodeScalars.first {
+            if Self.joinsControlWord(first), endsWithControlWord { value += " " }
+            if "'^_".unicodeScalars.contains(first), needsNewBase(for: token) { value += "{}" }
+        }
         value += token
+    }
+
+    /// TeX allows one superscript and one subscript on a base. A `'` is a superscript too; it joins only
+    /// with the `'` or `^` directly after it.
+    private func needsNewBase(for token: String) -> Bool {
+        var a = Array(value.unicodeScalars)
+        while a.last == " ", a.dropLast().last != "\\" { a.removeLast() } // a space ends no base
+        let afterPrime = a.last == "'"
+        var sub = false, sup = false
+        // Backward over the scripts at the end: ' and _{...} and ^{...}.
+        while let c = a.last {
+            if c == "'" { sup = true; a.removeLast(); continue }
+            guard c == "}", let open = Self.groupStart(a), open > 0, a[open - 1] == "^" || a[open - 1] == "_",
+                  open < 2 || a[open - 2] != "\\" else { break }
+            if a[open - 1] == "^" { sup = true } else { sub = true }
+            a.removeSubrange((open - 1)...)
+        }
+        if token.hasPrefix("_") {
+            // _{i}^{2}: the ^ is not directly after a '.
+            let t = Array(token.unicodeScalars)
+            var depth = 0
+            let end = t.indices.dropFirst().first { i in
+                if t[i - 1] == "\\" { return false }
+                depth += t[i] == "{" ? 1 : t[i] == "}" ? -1 : 0
+                return depth == 0
+            }
+            return sub || sup && end.map { $0 + 1 < t.count && t[$0 + 1] == "^" } == true
+        }
+        return sup && !afterPrime
+    }
+
+    /// The `{` of the group that ends `a`, or nil.
+    private static func groupStart(_ a: [Unicode.Scalar]) -> Int? {
+        var depth = 0
+        for i in a.indices.reversed() where a[i] == "{" || a[i] == "}" {
+            if a[..<i].reversed().prefix(while: { $0 == "\\" }).count % 2 == 1 { continue } // \{ or \}
+            depth += a[i] == "}" ? 1 : -1
+            if depth == 0 { return i }
+        }
+        return nil
     }
 
     private var endsWithControlWord: Bool {
