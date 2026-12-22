@@ -88,7 +88,7 @@ so no release can go out without the key. `scripts/tests/telemetry-plist-test.sh
   repository, so forks never get the secret. GitHub masks the secret in the log. Check that a
   release has the key without printing it: `plutil -extract MTRHoneycombIngestKey raw <app>/Contents/Info.plist >/dev/null && echo present`.
 - **The owner's dev builds:** load the dev environment's key from `.env` (ignored by git), for
-  example `set -a; . ./.env; set +a; scripts/bundle.sh`. They report to `<slug>-dev`.
+  example `set -a; . ./.env; set +a; scripts/bundle.sh`. They report to `mathtype-revival-dev`.
 - **Everyone else:** no key, so the app sends nothing. `swift test` sees no key and gets
   `NoopSink` (`TelemetrySetupTests`).
 
@@ -103,8 +103,8 @@ so no release can go out without the key. `scripts/tests/telemetry-plist-test.sh
 
 ## Environments and volume
 
-- Two Honeycomb environments, created after the product name is final (#274, #307): `<slug>` for
-  release builds and `<slug>-dev` for the owner's dev builds, each with the dataset `<slug>`.
+- There are two Honeycomb environments (#307): `mathtype-revival` for release builds and
+  `mathtype-revival-dev` for the owner's dev builds. Each has the dataset `mathtype-revival`.
   An ingest key is scoped to one environment and has no permission to create datasets.
 - The Free plan allows 20 million events a month for the whole team and keeps events 60 days.
   Every span counts as one event: a commit is one root span, its steps (up to 7) and its
