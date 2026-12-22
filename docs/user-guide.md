@@ -253,9 +253,11 @@ MathML `display` mode. Cmd+arrow keys nudge the selection one pixel at the curre
 Reset Nudge puts it back. Nudges are not in LaTeX or MathML.
 
 Format > Color colors the selection (characters, and the lines and signs of its templates), or the
-characters you type next and the templates you insert next. Black, Red, Green, Blue, Cyan, Magenta
-and Yellow are in the menu; Other… picks any color. The status bar shows the color at the insertion
-point (a swatch and its name). The color is kept in the PDF picture, in Copy as LaTeX
+characters you type next and the templates you insert next. That color stays until you choose another one,
+also after a click, in the next slot and after an Undo. If you did not choose one, new text gets the color of
+what is on its left, or of its template. Black, Red, Green, Blue, Cyan, Magenta
+and Yellow are in the menu; Other… picks any color. The status bar shows the color of the selection, or the
+color for new text (a swatch and its name). The color is kept in the PDF picture, in Copy as LaTeX
 (`{\color[RGB]{255,0,0}x}`, needs the xcolor package) and in Copy as MathML (`mathcolor`); the
 Pages equation dialog gets no color.
 

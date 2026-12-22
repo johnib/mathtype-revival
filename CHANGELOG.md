@@ -23,6 +23,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- The color for new text stays until you choose another one: it was lost after a click, after an Undo and in the
+  second slot of a template. Greek letters, symbols, one-shot letters, toolbar expressions and TeX get it too, and
+  single characters also get the size.
 - Select with the mouse: a drag, Shift+click, and a double-click for the slot. Shift+Cmd+S selects the slot,
   Shift+Cmd+Left and Right go over a template, and the keys of macOS with Shift, Option+arrow, Option+Delete and
   Cmd+Delete work. Copy, Copy as LaTeX and Copy as MathML take the selection when there is one.

@@ -80,6 +80,10 @@ public struct EditorState: Equatable, Sendable {
     /// (no selection). Nil: they come from the character left of the insertion
     /// point (StyleEditing.swift). A move of the insertion point clears it.
     public internal(set) var typingOverride: TypingAttributes?
+    /// The color that the user picked for new text (Format > Color with no selection, the default color of new
+    /// equations). It stays until the user picks another one: not a click, an undo or a new slot ends it (#504). Nil: none
+    /// was picked, new text gets the color around it. Black is `.some(nil)`.
+    public internal(set) var pickedColor: EquationColor??
     /// Fence Alignment for new fence templates (Fence Alignment dialog, #219).
     public var fenceDefaults = FenceDefaults()
 
@@ -195,7 +199,7 @@ public struct EditorState: Equatable, Sendable {
         case .insert(let s):
             return insertChar(typed(s))
         case .insertChar(let c):
-            return insertChar(c)
+            return insertChar(inTypingColorAndSize(c))
         case .insertTemplate(let kind):
             insertTemplate(kind)
         case .deleteBackward:
@@ -492,7 +496,7 @@ public struct EditorState: Equatable, Sendable {
         let size = currentSlot.size
         var t = Template(kind, in: size)
         // Typing in a color (Format > Color): the template and what is typed in it take it (#164).
-        let color = selection == nil ? typingAttributes.color : nil
+        let color = selection == nil ? typingAttributes.color : pickedColor ?? nil
         t.color = color
         // A new fence gets the Fence Alignment default for its kind (#219).
         if let a = fenceDefaults.alignment(for: kind), a != .axis { t.fenceAlignment = a }
@@ -517,7 +521,6 @@ public struct EditorState: Equatable, Sendable {
         } else {
             cursor = Cursor(path: base.appending(item: at, slot: 0), index: t.slots[0].items.count)
         }
-        if let color { typingOverride = TypingAttributes(color: color) }
     }
 
     // MARK: Piles

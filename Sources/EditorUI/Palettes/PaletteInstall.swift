@@ -18,7 +18,7 @@ public enum PaletteRouter {
             return view.perform(command)
         case .expression(let id):
             guard let items = BarExpressions.items(for: id) else { return false }
-            return view.insert(items: items)
+            return view.insert(items: items, inTypingColor: true)
         case .pending:
             return false
         }
