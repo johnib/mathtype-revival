@@ -155,7 +155,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             self.equationView.workspacePreferences = self.settings.workspacePreferences
             self.ruler?.units = self.settings.workspacePreferences.rulerUnits
             if self.paletteToolbar?.scale != self.toolbarScale { self.layoutChrome() }
-            self.equationView.keys.setTable(self.settings.keyTable)
+            let keyTable = self.settings.keyTable
+            self.equationView.keys.setTable(keyTable)
+            self.paletteToolbar?.shortcuts = keyTable
             self.updateStatus()
         }
         updateStatus()

@@ -67,6 +67,7 @@ public extension EditorWindowController {
         toolbar.onPickSource = { [weak self] id in
             if let source = TelemetryAttribute.palettePicks(for: id) { self?.usage.pick(source) }
         }
+        toolbar.shortcuts = settings.keyTable
         toolbar.onPick = { [weak self] item in
             guard let self else { return }
             self.window?.makeFirstResponder(self.equationView)
@@ -97,7 +98,7 @@ public extension EditorWindowController {
             guard let self else { return }
             if let item {
                 // MathType shows the item name and its shortcut in place of the status areas.
-                self.statusLabel.stringValue = PaletteShortcuts.label(for: item)
+                self.statusLabel.stringValue = PaletteShortcuts.label(for: item, table: self.settings.keyTable)
             } else {
                 self.equationView.onChange?(self.equationView)
             }

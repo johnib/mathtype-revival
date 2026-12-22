@@ -115,6 +115,7 @@ public enum KeyCodes {
     }
 
     public static func name(_ code: UInt16) -> String { names[code] ?? "key \(code)" }
+    static func isNamed(_ code: UInt16) -> Bool { names[code] != nil }
 }
 
 public extension KeyStroke {

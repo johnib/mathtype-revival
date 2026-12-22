@@ -220,7 +220,9 @@ pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring
-the standard keys back. Changes are kept at once.
+the standard keys back. Changes are kept at once, and the tooltips show them. "Assigned to" also names
+the menu commands and the first keys of two-key shortcuts, such as Cmd+T. The keys that are always menu
+commands (Cmd+W, Cmd+S…) cannot be assigned. The Style and Size menus keep their own keys after a Remove.
 
 Format > Color > Edit Color Menu… changes the Color menu: reorder (Up, Down), add (New…), rename or
 recolor (Edit…), Remove, and Set as default (the color new equations type in); Default Settings
