@@ -137,6 +137,7 @@ public enum LiveSystem {
         lock.withLock { live = LiveInput() }
         UserClipboard.useGeneral()
         ClipboardLoan.liveFetch = ClipboardFetch.start
+        OtherDevice.live = ClipboardLoan.forThePaste
         // The first look at the window list of a process takes 40 ms, too long for the first press.
         DispatchQueue.global(qos: .utility).async { _ = MousePresses.windowsOnScreen() }
     }

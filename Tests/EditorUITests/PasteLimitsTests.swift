@@ -48,23 +48,6 @@ func editAgainIgnoresAHugePagesPDF(pagesType: String) throws {
     #expect(v.pasted == nil)
 }
 
-/// Menu validation reads the pasteboard once per change, and again after it changes.
-@MainActor
-@Test(.noVisibleWindows) func pasteReadsThePasteboardOncePerChange() throws {
-    let v = view(#function)
-    defer { v.pasteboard.releaseGlobally() }
-    let eq = Equation(root: Slot(text: "x"))
-    v.pasteboard.setData(try PDFWriter.make(eq).data, forType: .pdf)
-    #expect(v.pasted == .equation(eq))
-    let count = v.pasteboard.changeCount
-    #expect(v.pasteCache?.changeCount == count)
-    #expect(v.pasted == .equation(eq))
-    v.pasteboard.clearContents()
-    v.pasteboard.setString("y", forType: .string)
-    #expect(v.pasted == .text("y"))
-    #expect(v.pasteCache?.changeCount == v.pasteboard.changeCount)
-}
-
 /// A template past the depth limit is refused (the view beeps), so the equation stays editable.
 @MainActor
 @Test(.noVisibleWindows) func viewRefusesATemplatePastTheDepthLimit() throws {

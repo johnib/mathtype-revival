@@ -197,6 +197,10 @@ final class ClipboardLoan {
         fetch != nil && pasteboard.changeCount != fetched && (pasteboard.types ?? []).contains(ClipboardMarks.fromAnotherDevice)
     }
 
+    /// The same wait for Edit > Paste in the editor. A paste and a commit share one read.
+    static let forThePaste = OtherDevice(isElsewhere: { on($0).isElsewhere },
+                                         bring: { try await on($0).waitForTheOtherDevice() })
+
     /// Before `borrow`. The content of a copy from another device must be here before the app writes to the
     /// clipboard: that write ends the offer of the other device. The app does not stand still in the wait.
     /// Throws when it takes too long: nothing was sent and the clipboard is as it was. The user can also copy

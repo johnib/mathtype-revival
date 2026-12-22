@@ -13,7 +13,10 @@ import MathLayout
 @MainActor
 public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMenuItemValidation {
     public internal(set) var state = EditorState() {
-        didSet { relayout() }
+        didSet {
+            if pasteWait == nil, pasteNote != nil, state != oldValue { pasteNote = nil }
+            relayout()
+        }
     }
     /// 2 = 200%, the MathType default.
     public var zoom: CGFloat = 2 { didSet { fitToContent(); needsDisplay = true } }
@@ -53,8 +56,12 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var onUndo: (() -> Void)?
     /// Edit > Paste reads here (the editor sets the host's copy pasteboard).
     public var pasteboard: NSPasteboard = UserClipboard.pasteboard
-    /// What `pasted` last read, and from which pasteboard change.
-    var pasteCache: PasteCache?
+    /// For a paste of a copy from another device (nil: read as any other copy).
+    var otherDevice = OtherDevice.live
+    /// A paste that waits for the other device.
+    var pasteWait: Task<Void, Never>?
+    /// Why there is no paste yet: until the next paste or change.
+    var pasteNote: PasteNote? { didSet { if pasteNote != oldValue { onChange?(self) } } }
 
     /// The layout of the whole equation.
     public private(set) var row: RowLayout

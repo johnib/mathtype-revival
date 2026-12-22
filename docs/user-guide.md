@@ -261,6 +261,13 @@ the clipboard as an equation and removes it. Edit > Paste (Cmd+V) puts in, at th
   TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
 - any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
 
+Paste is on when the clipboard has text or a PDF. If the editor cannot use the content, such as a PDF
+that is not an equation, Paste beeps and changes nothing.
+
+If the copy is from your iPhone or another device, Paste waits until its content is on this Mac, up to 3
+seconds. The status bar shows this. Do not type or click in that time: the editor then does not paste.
+When the status bar says "Not pasted", press Cmd+V again.
+
 ## Copy as LaTeX or MathML
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example

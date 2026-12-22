@@ -30,6 +30,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A copy from your iPhone or another device does not block the app during an insert, and it is still on the
   clipboard after it. If its content does not come to this Mac in 3 seconds, the app stops with a message
   (MTR-309) and changes nothing.
+- The Edit menu and Paste in the editor do not block the app when the clipboard has a copy from another
+  device. Paste waits for it up to 3 seconds, and the status bar says so.
 - Your clipboard is not empty after an insert. It could be, when the app looked at the clipboard in the
   moment in which Pages had cleared it for its copy and had not written the copy yet.
 - The copy that Pages makes when the app looks at the selection leaves the clipboard after some

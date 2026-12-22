@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
-import EditorUI
+@testable import EditorUI
 import MathCore
 import MathExport
 import Testing
@@ -234,6 +234,160 @@ func theOpenAndTheNativeInsertWaitToo(native: Bool) async throws {
     #expect(PagesSelection.isFromPages(f.pb))
 }
 
+/// The editor with its equation "x", and a copy on the other device. The real wait.
+@MainActor
+private func editor(_ f: Fixture) -> EditorWindowController {
+    let c = EditorWindowController(host: f.host)
+    c.equationView.pasteboard = f.pb
+    c.equationView.otherDevice = ClipboardLoan.forThePaste
+    c.equationView.load(Equation(root: Slot(text: "x")))
+    f.phone.copy(to: f.pb)
+    return c
+}
+
+@MainActor
+private func text(_ c: EditorWindowController) -> String {
+    String(String.UnicodeScalarView(c.equationView.state.equation.root.items.compactMap { $0.char?.scalar }))
+}
+
+/// Cmd+V, with no real time. `pause` runs in each pause of the wait.
+@MainActor
+private func paste(_ c: EditorWindowController, pause: @escaping @MainActor (Int) -> Void = { _ in }) async {
+    await FreeTime.$clock.withValue(LateClock(late: .zero, onPause: pause)) {
+        c.equationView.paste(nil)
+        await c.equationView.pasteWait?.value
+    }
+}
+
+/// Edit > Paste in the editor (#495): the app goes on in the wait and says so, then the text comes. The next
+/// paste has nothing to wait for.
+@MainActor
+@Test func thePasteInTheEditorWaitsForTheOtherDevice() async throws {
+    let f = try Fixture()
+    defer { f.pb.releaseGlobally() }
+    let c = editor(f)
+    var inTheWait = ""
+    await paste(c) { if $0 == 50 { inTheWait = c.statusLabel.stringValue; f.comes() } }
+    #expect(inTheWait == EquationView.PasteNote.waits.text)
+    #expect(f.phone.readsTooEarly == 0)
+    #expect(text(c) == "xPHONE")
+    #expect(c.statusLabel.stringValue == c.statusText)
+    c.equationView.paste(nil)
+    #expect(c.equationView.pasteWait == nil)
+    #expect(text(c) == "xPHONEPHONE")
+    #expect(f.starts == 1)
+}
+
+/// Too slow, or gone: a message in the status bar until the next change, and no read. After a slow one, a
+/// second paste works.
+@MainActor
+@Test(arguments: [false, true])
+func aPasteThatDoesNotComeSaysSo(isGone: Bool) async throws {
+    let f = try Fixture()
+    defer { f.pb.releaseGlobally() }
+    let c = editor(f)
+    await paste(c) { _ in if isGone { f.state = .failed } }
+    #expect(c.statusLabel.stringValue.contains("MTR-309"))
+    #expect(text(c) == "x")
+    #expect(f.phone.readsTooEarly == 0)
+    #expect(f.stops == 0)
+    if isGone {
+        c.equationView.insertText("y", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(c.statusLabel.stringValue == c.statusText)
+        return
+    }
+    f.comes()
+    await paste(c)
+    #expect(text(c) == "xPHONE")
+    #expect(f.starts == 1)
+}
+
+/// The user goes on in the wait: a late paste would come at a wrong place, or replace a new selection.
+@MainActor
+@Test(arguments: ["type", "select", "TeX", "copy"])
+func aLatePasteDoesNotTouchWhatTheUserDid(_ action: String) async throws {
+    let f = try Fixture()
+    defer { f.pb.releaseGlobally() }
+    let c = editor(f), view = c.equationView
+    if action == "TeX" { view.workspacePreferences.allowTeXEntry = true }
+    var after = view.state
+    await paste(c) {
+        if $0 == 10 {
+            switch action {
+            case "type": view.insertText("y", replacementRange: NSRange(location: NSNotFound, length: 0))
+            case "select": view.selectAll(nil)
+            case "TeX": view.insertText("\\", replacementRange: NSRange(location: NSNotFound, length: 0))
+            default:
+                f.pb.clearContents()
+                f.pb.setString("NEW", forType: .string)
+            }
+            after = view.state
+        }
+        if $0 == 20 { f.comes() }
+    }
+    #expect(view.state == after)
+    #expect(view.pasteNote == .changed)
+    #expect(f.phone.readsTooEarly == 0)
+    if action == "type" { // the content is here now
+        view.paste(nil)
+        #expect(text(c) == "xyPHONE")
+        #expect(view.pasteNote == nil)
+    }
+}
+
+/// Two times Cmd+V in the wait is one paste. A copy of this Mac is pasted at once, and the old wait ends.
+@MainActor
+@Test func theNextPasteTakesThePlaceOfTheOneThatWaits() async throws {
+    let f = try Fixture()
+    defer { f.pb.releaseGlobally() }
+    let c = editor(f), view = c.equationView
+    try await FreeTime.$clock.withValue(LateClock(late: .zero)) {
+        view.paste(nil)
+        let first = try #require(view.pasteWait)
+        view.paste(nil)
+        let second = try #require(view.pasteWait)
+        await first.value
+        f.comes()
+        await second.value
+        #expect(text(c) == "xPHONE")
+        #expect(f.starts == 1)
+
+        f.phone.isHere = false
+        f.phone.copy(to: f.pb)
+        view.paste(nil)
+        let third = try #require(view.pasteWait)
+        f.pb.clearContents()
+        f.pb.setString("NEW", forType: .string)
+        view.paste(nil)
+        #expect(text(c) == "xPHONENEW")
+        await third.value
+    }
+    #expect(text(c) == "xPHONENEW")
+    #expect(view.pasteNote == nil)
+    #expect(f.phone.readsTooEarly == 0)
+}
+
+/// File > Update in the wait. The commit puts our equation on the clipboard: a late paste must not take it.
+@MainActor
+@Test func aCommitEndsThePasteThatWaits() async throws {
+    let f = try Fixture()
+    defer { f.pb.releaseGlobally() }
+    let c = editor(f), view = c.equationView
+    try await FreeTime.$clock.withValue(LateClock(late: .zero) { if $0 == 20 { f.comes() } }) {
+        view.paste(nil)
+        let wait = try #require(view.pasteWait)
+        c.updateHost(nil)
+        #expect(view.pasteWait == nil)
+        #expect(view.pasteNote == .changed)
+        await wait.value
+        await c.commitTask?.value
+    }
+    #expect(f.keys.sent.contains(.paste))
+    #expect(text(c) == "x")
+    #expect(f.clipboard == "PHONE")
+    #expect(f.phone.readsTooEarly == 0)
+}
+
 /// The work of the process: it reads all content, and says when there is none.
 @MainActor
 @Test func theProcessReadsAllOfIt() throws {
@@ -259,6 +413,17 @@ func theOpenAndTheNativeInsertWaitToo(native: Bool) async throws {
         })
         #expect(ClipboardFetch.readAll(f.pb.name.rawValue) == hasData)
         #expect(counter.read == ["com.example.a0", "com.example.b0", "com.example.a1", "com.example.b1"])
+    }
+}
+
+/// The app turns both waits on, and only there.
+@Test func theAppTurnsTheWaitsOn() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let live = try String(contentsOf: root.appending(path: "Sources/PagesBridge/LiveSystem.swift"), encoding: .utf8)
+    let on = try #require(live.range(of: "func turnOn() {")), end = try #require(live.range(of: "/// Off:"))
+    for line in ["ClipboardLoan.liveFetch = ClipboardFetch.start", "OtherDevice.live = ClipboardLoan.forThePaste"] {
+        let at = try #require(live.range(of: line))
+        #expect(on.upperBound < at.lowerBound && at.upperBound < end.lowerBound)
     }
 }
 
