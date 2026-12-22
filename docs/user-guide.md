@@ -465,6 +465,10 @@ In the Math style the - key types a minus sign (−), with space around it as fo
 style it types a hyphen. Equations saved before this change keep their hyphen in the file, but
 the editor draws it as a minus and the exports write it as one.
 
+The ' key types a prime on the letter before it: f′, and f″ with two. It is the same prime as from the Embellishments
+palette and from TeX entry. Backspace takes one prime at a time, and then the letter. In the Text and User styles, and in
+a font from Style > Other…, the ' key types an apostrophe.
+
 ## Known limits
 
 - A double-click on an equation in Pages does not open it. Click it once and press Cmd+E.

@@ -45,6 +45,7 @@ private func eq(_ items: [Item]...) -> Equation { Equation(root: Slot(items: ite
         (eq(chars("a\u{2264}b\u{2006}c")), "a less than or equal to b thin space c"),
         (eq(chars("if x > 0 ", .text), x), "if x > 0 x"),
         (eq(chars("v", .vectorMatrix)), "bold v"),
+        (eq(chars("f'x")), "f prime x"), // from before #602
         (eq([.char(Char("f", embellishments: [.prime])), .char(Char("=", embellishments: [.not])),
              .char(Char("v", embellishments: [.rightArrow]))]), "f prime not equals v with right arrow"),
     ]

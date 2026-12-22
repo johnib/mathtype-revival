@@ -61,7 +61,8 @@ public enum MathMLWriter {
     /// One slot as an `<mrow>`.
     public static func row(_ slot: Slot) -> String { "<mrow>" + nodes(slot).joined() + "</mrow>" }
 
-    static func nodes(_ slot: Slot) -> [String] {
+    static func nodes(_ original: Slot) -> [String] {
+        let slot = original.withPrimesOnLetters()?.slot ?? original // as in the picture (#602)
         var out: [String] = []
         let resolved = slot.resolved()
         // Left scripts wait for their base: the next element (a function name keeps its U+2061 after).
@@ -107,6 +108,14 @@ public enum MathMLWriter {
                 } else {
                     out.append(colored(render(t.kind, nil, slots), own(t.color)))
                 }
+                i += 1
+            case .char(let c) where c.primeCount > 0 && c.embellishments.isEmpty && !waiting && i > 0 && slot.items[i - 1].template != nil:
+                // After a template the prime is on it: x₁′ (#602).
+                let apply = out.last == applyFunction
+                if apply { out.removeLast() }
+                let base = out.popLast() ?? "<mrow/>"
+                out.append("<msup>\(base)" + colored("<mo>\(String(Character(c.scalar)))</mo>", own(c.color)) + "</msup>")
+                if apply { out.append(applyFunction) }
                 i += 1
             case .char(let c):
                 let style = resolved[i].style

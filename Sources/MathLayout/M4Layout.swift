@@ -425,7 +425,10 @@ extension LinearLayout {
     func charPiece(_ ch: Char, style: Style, points: Double) -> Piece {
         var p = Piece()
         var x = 0.0
-        let mf = ch.embellishments.isEmpty ? nil : MathFontCache.font(size: points)
+        let isPrime = ch.primeCount > 0
+        let mf = ch.embellishments.isEmpty && !isPrime ? nil : MathFontCache.font(size: points)
+        // Define Spacing, Prime height: primes move up by the change from the factory value (#157).
+        let primeRaise = spacing.primeRaise * points / 100
 
         @discardableResult
         func run(_ s: String, _ font: CTFont, _ style: Style, inkMetrics: Bool, dy: Double = 0) -> CGRect {
@@ -442,9 +445,14 @@ extension LinearLayout {
         if let mf {
             for e in marks where e.placement == .before { run(String(Character(e.scalar!)), mf.ctFont, .extraMath, inkMetrics: true) }
         }
-        let font = fonts.font(for: ch, style: style, points: points)
         let charStart = x
-        let charInk = run(String(Character(Self.drawnScalar(ch, in: font))), font, style, inkMetrics: false)
+        let charInk: CGRect
+        if isPrime, let mf { // the same glyph as the mark (#602)
+            charInk = run(String(Character(ch.scalar)), mf.ctFont, .extraMath, inkMetrics: true, dy: primeRaise)
+        } else {
+            let font = fonts.font(for: ch, style: style, points: points)
+            charInk = run(String(Character(Self.drawnScalar(ch, in: font))), font, style, inkMetrics: false)
+        }
         let letter = p.runs[p.runs.count - 1]
         // MathType spaces have their own width, whatever the font gives (#90).
         if let w = ch.scalar == Slot.alignmentMark ? 0 : MathSpace.width(of: ch.scalar, points: points), let last = p.runs.indices.last {
@@ -453,8 +461,6 @@ extension LinearLayout {
             p.runs[last].isExplicitSpace = true
         }
         guard let mf else { p.width = x; p.inkOnBaselineIfNone(); return p }
-        // Define Spacing, Prime height: primes move up by the change from the factory value (#157).
-        let primeRaise = spacing.primeRaise * points / 100
         for (n, e) in marks.filter({ $0.placement == .after }).enumerated() {
             // f′: the first prime stays clear of the hook of the letter (#562).
             if n == 0, Double(p.ink.maxX) > x {
