@@ -125,6 +125,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   characters, with no message.
 - TeX with more than one line keeps its lines when you paste it into an open TeX entry. The status bar shows ↵ for each
   new line.
+- `\mathbb{1}`, and any other character that `\mathbb` does not have, is not known, as other unknown TeX. It was a plain 1.
 - Copy as LaTeX writes the command for all double-struck capitals (`\mathbb{E}`), `\|`, `\lfloor`, `\lceil`, harpoons and
   the like, also in an upright name such as `\mathrm{\Delta G}`. They were raw Unicode, which pdfLaTeX does not take.
 - TeX entry and pasted TeX keep the colors of the TeX: they came out in the color for new text. `\color{red}` and the

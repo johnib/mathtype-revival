@@ -743,7 +743,10 @@ public enum TeXReader {
                 return argument(style: .function).parts
             case "mathrm", "operatorname": return argument(style: .function).parts
             case "mathit", "mathbin", "mathrel", "mathord", "mathopen", "mathclose", "mathpunct": return argument().parts
-            case "mathbb": return argument().parts.map(Self.doubleStruck)
+            case "mathbb":
+                let parts = argument().parts
+                let letters = parts.compactMap(Self.doubleStruck)
+                return letters.count < parts.count ? unknownCommand(name) + parts : letters
             case "mathop": return largeOperator()
             case "overset", "underset", "stackrel": return [set(name)]
             case "color":
@@ -789,7 +792,11 @@ public enum TeXReader {
                 let greek = (0x370...0x3FF).contains(s.value)
                 return [character(s, greek ? GreekLetters.style(for: s) : nil)]
             }
-            // Unknown: its text, in the Text style.
+            return unknownCommand(name)
+        }
+
+        /// Its text, in the Text style.
+        private mutating func unknownCommand(_ name: String) -> [Part] {
             if unknown == nil { unknown = name }
             return ("\\" + name).unicodeScalars.map { .item(.char(Char($0, style: .text, color: color))) }
         }
@@ -834,9 +841,11 @@ public enum TeXReader {
             return out
         }
 
-        /// 𝔸 for A.
-        private static func doubleStruck(_ p: Part) -> Part {
-            guard case .item(.char(var c)) = p, let s = LaTeXWriter.doubleStruck(c.scalar) else { return p }
+        /// 𝔸 for A, and a space or a template as it is. Nil: amssymb has no such letter.
+        private static func doubleStruck(_ p: Part) -> Part? {
+            guard case .item(let item) = p else { return nil }
+            guard case .char(var c) = item, !MathSpace.isSpace(c.scalar), c.scalar != " " else { return p }
+            guard let s = LaTeXWriter.doubleStruck(c.scalar) else { return nil }
             c.scalar = s
             return .item(.char(c))
         }

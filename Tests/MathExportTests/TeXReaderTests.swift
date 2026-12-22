@@ -428,6 +428,17 @@ func incompleteTeXOfTheNewCommandsIsAProblem(_ tex: String) {
     #expect(TeXReader.problem(in: tex) == .notComplete)
 }
 
+/// amssymb has only the capitals: the others were plain characters, with no message.
+@Test func aCharacterWithNoDoubleStruckFormIsNotKnown() {
+    for tex in ["\\mathbb{1}", "\\mathbb 1", "\\mathbb{R1}", "\\mathbb{k}", "\\mathbb{\\Gamma}", "\\mathbb{\\sin}"] {
+        #expect(TeXReader.problem(in: tex) == .unknownCommand("\\mathbb"), "\(tex)")
+    }
+    #expect(text("\\mathbb{1}_A") == "\\mathbb1_(A)", "its text, as for other unknown commands")
+    for tex in ["\\mathbb{R}", "\\mathbb R^n", "\\mathbb{RP}^n", "\\mathbb {E} [X]", "\\mathbb{R^n}", "\\mathbb{A\\,B}"] {
+        #expect(TeXReader.problem(in: tex) == nil, "\(tex)")
+    }
+}
+
 @Test func whatIsStillNotKnownIsAProblem() {
     #expect(TeXReader.problem(in: "\\begin{tikzpicture}x\\end{tikzpicture}") == .unknownCommand("\\begin"))
     #expect(TeXReader.problem(in: "\\text{a \\foo}") == .unknownCommand("\\foo"), "in text too")

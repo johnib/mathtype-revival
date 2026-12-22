@@ -236,7 +236,7 @@ second time to go on without the color. Parts with no color of their own get the
 
 | What | Commands |
 |---|---|
-| Letters and symbols | The Greek letters, `\mathbb{R}`, and the commands of the symbol palettes such as `\le`, `\to`, `\infty`, `\in`. `\{ \} \% \# \& \_ \$` give the character |
+| Letters and symbols | The Greek letters, `\mathbb{R}` and the other capitals, and the commands of the symbol palettes such as `\le`, `\to`, `\infty`, `\in`. `\{ \} \% \# \& \_ \$` give the character |
 | Functions | `\sin`, `\log`, `\lim` and the other names of Functions Recognized; `\mathrm{name}`, `\operatorname{name}`, `\operatorname*{name}` |
 | Fractions and roots | `\frac`, `\tfrac`, `\dfrac`, `{a}/{b}`, `\sqrt{x}`, `\sqrt[3]{x}` |
 | Scripts | `x^2`, `x_i`, `x'`, `90^\circ`; `{}^{14}C` for a script on the left |
