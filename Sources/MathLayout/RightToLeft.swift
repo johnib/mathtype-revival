@@ -18,7 +18,26 @@ import MathCore
 ///   In Latin text, each Hebrew part is a line and the Latin part keeps its layout.
 /// - What joins the text to the equation is not in the line: spaces at the ends, punctuation before the
 ///   first letter, and a comma, a colon or an operator after the last one. They go from left to right.
-enum RightToLeft {
+public enum RightToLeft {
+    /// A letter or a sign of a script that goes from right to left.
+    public static func has(_ s: Unicode.Scalar) -> Bool { direction(s) == .rightToLeft }
+
+    /// The ends of `slot`, and the gaps between right-to-left letters and other items, with the spaces and signs
+    /// there. At these the next character can go in at another place than `SlotFrame.caretX`. (Inside a Latin word
+    /// of Hebrew text too, but there a click means that word.)
+    public static func edges(in slot: Slot) -> Set<Int> {
+        let n = slot.items.count
+        /// For each gap: is the last letter, digit or template before it a right-to-left letter? nil: none is there.
+        func sides(_ items: [Item]) -> [Bool?] {
+            items.reduce(into: [nil]) { out, item in
+                let d = item.char.map { direction($0.scalar) }
+                out.append(d == .neutral || d == .mark ? out.last! : d == .rightToLeft)
+            }
+        }
+        let left = sides(slot.items), right = sides(slot.items.reversed())
+        return Set((0...n).filter { left[$0] != right[n - $0] }).union([0, n])
+    }
+
     enum Direction { case rightToLeft, leftToRight, number, mark, neutral }
 
     /// The Unicode bidirectional class of `s`, as far as `lines` needs it to find the ends. CoreText
@@ -151,6 +170,32 @@ extension SlotFrame {
             gap == line.lowerBound ? line.upperBound : gap == line.upperBound ? line.lowerBound : gap
         }
         return (startIsSelected ? start : inText(start), inText(end))
+    }
+}
+
+extension SlotFrame {
+    /// Where in this slot a character goes that is typed at the gap `gap`, as x (absolute). `typed` is the slot
+    /// with that character in it. In right-to-left text it is not always `caretX`: after the last Hebrew letter
+    /// the next one goes in at the left end of the word, and the next math at the right end (#523).
+    ///
+    /// It is after all that is at the left of the character. The old places count: the character itself can
+    /// move what is around it (a space at the end of the text becomes a part of it).
+    public func x(ofACharacterTypedAt gap: Int, in typed: SlotFrame) -> Double {
+        guard !(lines.isEmpty && typed.lines.isEmpty), caretX.indices.contains(gap), typed.caretX.count == caretX.count + 1
+        else { return caretX[gap] }
+        let old = itemSpans, new = typed.itemSpans, place = new[gap].lowerBound
+        return old.indices.reduce(caretX[0]) { x, i in
+            let now = new[i < gap ? i : i + 1]
+            let isAtTheLeft = now.lowerBound < now.upperBound && now.upperBound <= place + 1e-6
+            return isAtTheLeft ? max(x, old[i].upperBound) : x
+        }
+    }
+
+    /// From x to x of each item.
+    private var itemSpans: [ClosedRange<Double>] {
+        var out = caretX.indices.dropLast().map { min(caretX[$0], caretX[$0 + 1])...max(caretX[$0], caretX[$0 + 1]) }
+        for (line, spans) in lines { out.replaceSubrange(line, with: spans) }
+        return out
     }
 }
 
