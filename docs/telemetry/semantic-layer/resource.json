@@ -16,7 +16,7 @@
   {
     "name": "service.instance.id",
     "type": "uuid",
-    "description": "Random ID, new at each launch.",
+    "description": "Random ID, new at each launch and with each new install ID.",
     "privacy": "random-id",
     "source": "Sources/Telemetry/TelemetrySetup.swift"
   },

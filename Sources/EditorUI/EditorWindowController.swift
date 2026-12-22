@@ -400,10 +400,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// The status text, with the Color swatch (■) drawn in the color (#164).
     func updateStatus() {
-        let hint = equationView.pasteNote?.text ?? hint
+        let hint = equationView.texNote.map { "\($0) TeX: \(equationView.texEntry ?? "")" } ?? equationView.pasteNote?.text ?? hint
         statusLabel.toolTip = hint
         // A TeX entry or the first key of a shortcut shows only in the status text.
-        if let hint, equationView.texEntry == nil, equationView.keys.pendingPrefixDescription == nil {
+        if let hint, equationView.texNote != nil
+            || equationView.texEntry == nil && equationView.keys.pendingPrefixDescription == nil {
             statusLabel.attributedStringValue = NSAttributedString(string: hint, attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium),
                 .foregroundColor: NSColor.labelColor,
@@ -630,7 +631,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             return validateRouted(item, action: a)
         }
         if item.action == #selector(updateHost(_:)) {
-            return openDialog == nil && commitTask == nil && !equationView.state.equation.root.items.isEmpty
+            return openDialog == nil && commitTask == nil && equationView.hasContent
         }
         if let a = item.action, Self.viewActions.contains(a) { return validateRouted(item, action: a) }
         if let a = item.action, CopyAsText.actions.contains(a) {
@@ -696,6 +697,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// File > Update: commit and keep editing.
     @objc public func updateHost(_ sender: Any?) {
         guard commitTask == nil else { NSSound.beep(); return }
+        guard equationView.completeTeXEntry() else { return }
         let pdf: EquationPDF
         switch currentPicture() {
         case .empty: NSSound.beep(); return
@@ -904,6 +906,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
                 item.title = host.returnTitle
             }
         }
+    }
+
+    /// An open TeX entry goes into the equation; if it cannot, the editor stays open with it (#499).
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        !commitsOnClose || equationView.completeTeXEntry()
     }
 
     public func windowWillClose(_ notification: Notification) {

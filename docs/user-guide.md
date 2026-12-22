@@ -213,6 +213,10 @@ starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}
 the status bar, and press Return to put it in the equation (Escape drops it). With this option on,
 pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
 
+A close (Cmd+W) or an Update (Cmd+S) puts the open TeX entry in first. If the TeX is not complete, or has a
+command that the app does not know, the editor stays open and the status bar says what to do. Nothing
+goes into Pages then.
+
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring

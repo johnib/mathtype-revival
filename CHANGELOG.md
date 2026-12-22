@@ -23,6 +23,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- A close or an Update with an open TeX entry does not lose the typed TeX: it goes into the equation. If it is not
+  complete or has an unknown command, the editor stays open and the status bar says why.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
@@ -47,6 +49,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A key that you press in the moment when an insert ends cannot get lost in the app any more.
 - An accent key such as Option+E directly after Cmd+E, and then the letter, gives the letter with its accent
   (é). With Fast Insert off, the accent could get lost.
+- Reset ID in Preferences > Privacy… deletes the telemetry events that wait. They went out two times, with the
+  old ID and with the new one. Waiting events are now deleted after 7 days in each case, as PRIVACY.md says,
+  and Turn Off never makes a last send. Show Data Sent keeps the requests from before Reset ID.
 
 ## [0.2.1] - 2026-12-22
 

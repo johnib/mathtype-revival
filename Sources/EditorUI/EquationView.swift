@@ -295,14 +295,39 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// The TeX being typed (Workspace Preferences > Allow TeX language entry from the keyboard):
     /// a backslash starts it, Return reads it into the equation, Escape drops it, Delete takes
     /// back a character. Nil: not in TeX entry. The status bar shows it.
-    public internal(set) var texEntry: String? { didSet { onChange?(self) } }
+    public internal(set) var texEntry: String? { didSet { texNote = nil; onChange?(self) } }
 
-    private func finishTeXEntry() {
-        guard let tex = texEntry else { return }
-        texEntry = nil
+    /// Why the open TeX entry did not go into the equation, for the status bar: until the entry changes (#499).
+    private(set) var texNote: String? { didSet { if texNote != oldValue { onChange?(self) } } }
+
+    /// There is something for the document, also when it is only a TeX entry.
+    public var hasContent: Bool { !state.equation.root.items.isEmpty || texEntry != nil }
+
+    /// Before the equation leaves the editor (a close, an Update, an insert as a Pages equation): puts an open
+    /// TeX entry in, as Return does. False: that would not give all that was typed. The entry stays as it is,
+    /// the equation must not leave, and `texNote` says why (#499).
+    public func completeTeXEntry() -> Bool {
+        guard let tex = texEntry else { return true }
+        switch TeXReader.problem(in: tex) {
+        case .notComplete?: texNote = "The TeX is not complete. Correct it, or press Esc to drop it."
+        case .unknownCommand(let c)?: texNote = "\(c) is not known. Press Return to keep it as text, or Esc to drop it."
+        case nil: return finishTeXEntry()
+        }
+        NSSound.beep()
+        return false
+    }
+
+    /// False: the equation has no room for it (#73). The entry stays.
+    @discardableResult
+    private func finishTeXEntry() -> Bool {
+        guard let tex = texEntry else { return true }
         let items = TeXReader.items(tex)
-        guard !items.isEmpty else { return }
-        guard insert(items: items) else { NSSound.beep(); return }
+        guard items.isEmpty || insert(items: items) else {
+            texNote = "The equation has no room for this TeX. Press Esc to drop it."
+            NSSound.beep()
+            return false
+        }
+        texEntry = nil
         // TeX that ends with a sum, integral or product: the insertion point goes to the end of
         // its operand, as when the template is inserted, so a superscript typed next belongs to
         // the operand (#305; best guess for the 6.x flow).
@@ -311,6 +336,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             let path = s.cursor.path.appending(item: s.cursor.index - 1, slot: 0)
             if s.setCursor(Cursor(path: path, index: t.slots[0].items.count)) { state = s }
         }
+        return true
     }
 
     /// Handles a text-input command during TeX entry. False: not in TeX entry.
