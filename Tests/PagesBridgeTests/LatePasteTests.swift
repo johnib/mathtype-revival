@@ -66,6 +66,13 @@ private final class SlowPages: KeySending, SelectionReading {
         mousePresses += 1
         objectSelected = false
         selected = range
+        // No edge in the middle of one step.
+        if selected.lowerBound < items.count, forth(back(selected.lowerBound)) != selected.lowerBound {
+            selected = back(selected.lowerBound)..<selected.upperBound
+        }
+        if selected.upperBound < items.count, forth(back(selected.upperBound)) != selected.upperBound {
+            selected = selected.lowerBound..<forth(back(selected.upperBound))
+        }
     }
     /// The user clicks the picture `i`: Pages selects it as an object.
     func clickPicture(_ i: Int) {
@@ -244,19 +251,19 @@ private final class SlowPages: KeySending, SelectionReading {
             pagesCopy(rich: (list.map { "\t\($0.marker(forItemNumber: 1))\t" } ?? "") + rich, plain: plain, pdf: pdf, to: pasteboard,
                       attributes: attributes)
         case .backspace:
-            if selected.isEmpty, selected.lowerBound > 0 { selected = selected.lowerBound - 1..<selected.lowerBound }
+            if selected.isEmpty { selected = back(selected.lowerBound)..<selected.lowerBound }
             items.removeSubrange(selected)
             caret(selected.lowerBound)
         case .shiftLeft where !selected.isEmpty && !movesStart: selected = selected.lowerBound..<selected.upperBound - 1
         case .shiftRight where !selected.isEmpty && movesStart: selected = selected.lowerBound + 1..<selected.upperBound
         case .shiftLeft:
             movesStart = true
-            selected = max(selected.lowerBound - 1, 0)..<selected.upperBound
+            selected = back(selected.lowerBound)..<selected.upperBound
         case .shiftRight:
             movesStart = false
-            selected = selected.lowerBound..<min(selected.upperBound + 1, items.count)
-        case .left: caret(selected.isEmpty ? max(selected.lowerBound - 1, 0) : selected.lowerBound)
-        case .right: caret(selected.isEmpty ? min(selected.upperBound + 1, items.count) : selected.upperBound)
+            selected = selected.lowerBound..<forth(selected.upperBound)
+        case .left: caret(selected.isEmpty ? back(selected.lowerBound) : selected.lowerBound)
+        case .right: caret(selected.isEmpty ? forth(selected.upperBound) : selected.upperBound)
         case .letterZ:
             items.replaceSubrange(selected, with: [.text("z")])
             caret(selected.lowerBound + 1)
@@ -268,6 +275,14 @@ private final class SlowPages: KeySending, SelectionReading {
     private var movesStart = false
     private var pdfs: [String: Data] = [:]
     private func caret(_ i: Int) { selected = i..<i }
+    /// A U+200C with no U+200B before it is one step with the character before it.
+    var joins = false
+    private func back(_ i: Int) -> Int {
+        joins && i > 1 && items[i - 1] == .nonJoiner && items[i - 2] != .zeroWidthSpace ? i - 2 : max(i - 1, 0)
+    }
+    private func forth(_ i: Int) -> Int {
+        joins && i + 1 < items.count && items[i + 1] == .nonJoiner && items[i] != .zeroWidthSpace ? i + 2 : min(i + 1, items.count)
+    }
 }
 
 private struct NoShift: BaselineShifting {
@@ -3330,8 +3345,12 @@ extension Fixture {
     /// What the user sees: `line` with no invisible character.
     fileprivate var seen: String { line.filter { $0 != "." && $0 != "~" } }
 
-    fileprivate func close(_ text: String) async throws -> PagesBridgeError? {
-        do { try await host.commit(pdf(text)); return nil } catch let e as PagesBridgeError { return e }
+    /// `nil`: a close with an empty equation.
+    fileprivate func close(_ text: String?) async throws -> PagesBridgeError? {
+        do {
+            if let text { try await host.commit(pdf(text)) } else { try await host.removeEquation() }
+            return nil
+        } catch let e as PagesBridgeError { return e }
     }
 
     /// `ab|cd`, and a stop with the mark in: another app is in front. `ab<.~>cd`.
@@ -3400,6 +3419,67 @@ func theAppsOwnRightDoesNotMoveThePlace(_ user: (does: String, result: String)) 
     }
     #expect(try await f.close("y") == nil)
     #expect(f.line == user.result)
+}
+
+/// #603: another equation is directly before or after the one that the user selected as text.
+@MainActor
+@Test(arguments: [("", "[q].", "cd", 1), ("", "[q]", "", 1), ("[p]", "", "cd", 1), ("[p]", "", "", 1), ("[p]", "[q]", "", 1),
+                  ("", "[q].", "", 2), ("", "[x]", "cd", 1)])
+func anEquationNextToTheOldOne(_ before: String, _ after: String, _ end: String, _ length: Int) async throws {
+    let f = try await Fixture.editing(.selection, before: "ab", after: end, zeroWidthSpace: length == 2)
+    defer { f.pasteboard.releaseGlobally() }
+    if !after.isEmpty { f.pages.put(String(after.dropFirst().first!), try pdf(String(after.dropFirst().first!)), at: 2 + length, zeroWidthSpace: after.hasSuffix(".")) }
+    if !before.isEmpty { f.pages.put("p", try pdf("p"), at: 2, zeroWidthSpace: false) }
+    let i = before.isEmpty ? 2 : 3
+    f.pages.selected = i..<i + length
+    f.host = try #require(try await f.open())
+    f.setUp(f.host)
+    if after == "[x]" { // two equal ones: no guess, and nothing changes
+        #expect(try await f.close("y") == .selectionChanged)
+        #expect(f.line == "ab[x][x]|cd")
+        return
+    }
+    #expect(try await f.close("y") == nil)
+    #expect(f.line == "ab" + before + "[y].|" + after + end)
+}
+
+/// #592: the close finds something else selected, and says that the old equation stays (MTR-303). The user clicks the
+/// old equation, or selects it as text, and closes again: it is replaced. Each close said that Pages has no
+/// insertion point. A click in the text puts the new one in there.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection], ["click", "selection", "text"])
+func aClickOnTheOldEquationAfterAWrongSelection(_ target: PagesHost.Target, then: String) async throws {
+    let f = try await Fixture.at(target, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.drag(0..<1)
+    #expect(try await f.close("y") == .selectionChanged)
+    let info = CommitAlert.make(for: PagesBridgeError.selectionChanged, editorOpen: true, next: f.host.nextClose).info
+    #expect(info.contains(Advice.clickItIfItIsThere.text) && info.contains(Advice.clickInTheTextIfItIsNotThere.text))
+    switch then {
+    case "click": f.pages.clickPicture(2)
+    case "selection": f.pages.drag(2..<4)
+    default: f.pages.click(6)
+    }
+    #expect(try await f.close("y") == nil)
+    #expect(f.line == (then == "text" ? "ab[x].cd[y].|" : "ab[y].|cd"))
+}
+
+/// The user clicks another equation instead: that one stays, and Pages has no insertion point.
+@MainActor
+@Test func aClickOnAnotherEquationReplacesNothing() async throws {
+    let f = try await Fixture.at(.object, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.click(6)
+    let host = f.host
+    f.host = PagesHost(app: .current)
+    f.setUp(f.host)
+    try await f.host.commit(pdf("z"))
+    f.host = host
+    f.pages.drag(0..<1)
+    #expect(try await f.close("y") == .selectionChanged)
+    f.pages.clickPicture(6)
+    #expect(try await f.close("y") == .noTextCaret)
+    #expect(f.pages.pictures == ["x", "z"])
 }
 
 /// A selection that starts with the mark, or has it in it, is the user's: it stays.
@@ -3680,8 +3760,6 @@ private func sweep(_ s: Situation) async throws {
                     closes.append(f.line)
                 }
                 let what: Comment = "\(halt) at key \(n), \(then): \(place) -> \(moved) -> \(closes)"
-                // The message said that the old equation stays, and to click in the text: with an object there is no caret.
-                if stopped == .selectionChanged, then == .clicksTheEquation { continue }
                 #expect(isGood, what)
                 #expect(typed.count == letters.count + (then == .types && place.contains("|") ? 1 : 0), what)
                 #expect(f.pages.text == typed, what)
@@ -3701,7 +3779,7 @@ private func sweep(_ s: Situation) async throws {
 
 extension Fixture {
     /// A close with `y` that `halt` stops at its key `n`, and all is well again after it.
-    fileprivate func closeWithAStop(_ halt: AfterAStopTests.Halt, at n: Int) async throws -> PagesBridgeError? {
+    fileprivate func closeWithAStop(_ halt: AfterAStopTests.Halt, at n: Int, remove: Bool = false) async throws -> PagesBridgeError? {
         host.keysTimeout = 0.03
         host.copyTimeout = 0.03
         host.objectCopyTimeout = 0.03
@@ -3724,7 +3802,7 @@ extension Fixture {
         case .click0: atTheKey { click(0) }
         case .click2: atTheKey { click(2) }
         }
-        let error = try await close("y")
+        let error = try await close(remove ? nil : "y")
         pages.onHandled = nil
         pages.thrownAway = 0..<0
         pagesIsBack()
@@ -3744,5 +3822,125 @@ extension Fixture {
         case .clicksTheEquation: if let i = pages.items.firstIndex(where: { if case .picture = $0 { true } else { false } }) { pages.clickPicture(i) }
         case .clicksAt5: pages.click(min(5, pages.items.count))
         }
+    }
+}
+
+/// A U+200C of the user, which the app did not put in, is text: Pages can delete it together with the character
+/// before the equation. A whole mark counts as nothing.
+@MainActor
+@Test(arguments: [("~", false), (".~", true), ("..~", true), (".~~", false), ("~.", false)])
+func aNonJoinerOfTheUserIsText(_ after: String, isOurs: Bool) async throws {
+    let f = try await Fixture.editing(.selection, before: "abc", after: "")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.items += after.map { $0 == "." ? .zeroWidthSpace : .nonJoiner }
+    f.pages.selected = 3..<f.pages.items.count
+    if isOurs {
+        f.host = try #require(try await f.open())
+        f.setUp(f.host)
+        try await f.host.removeEquation()
+        #expect(f.pages.text == "abc")
+        #expect(f.pages.pictures.isEmpty)
+    } else {
+        await #expect(throws: PagesBridgeError.selectionNotOnlyEquation) { _ = try await f.open() }
+    }
+}
+
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// Random documents with letters, lines, equations and marks everywhere, up to two stops, and random acts of the
+/// user in between. No letter and no other equation goes, the new one is at the caret, and a second one is there
+/// only after a message.
+@MainActor
+@Test(.manyCommits, arguments: 0..<4)
+func randomDocumentsWithStops(_ part: Int) async throws {
+    try await SteppedPasteboard.$looks.withValue(0) {
+        for seed in 0..<150 { try await randomDocument(UInt64(part * 1000 + seed)) }
+    }
+}
+
+@MainActor
+private func randomDocument(_ seed: UInt64) async throws {
+    var g = Seeded(state: seed)
+    func chance(_ n: Int) -> Bool { Int.random(in: 0..<n, using: &g) == 0 }
+    let f = Fixture("")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.joins = chance(2)
+    var letters = Array("abcdefgh"), names = ["p", "q", "x"]
+    for _ in 0..<Int.random(in: 1...9, using: &g) {
+        switch Int.random(in: 0..<10, using: &g) {
+        case 0..<4: f.pages.items.append(.text(letters.isEmpty ? " " : letters.removeFirst()))
+        case 4: f.pages.items.append(.text("\n"))
+        case 5, 6: f.pages.items += [.zeroWidthSpace, .nonJoiner]
+        case 7 where chance(3): f.pages.items.append(.nonJoiner)
+        default: if let n = names.popLast() { f.pages.put(n, try pdf(n), at: f.pages.items.count, zeroWidthSpace: !chance(4)) }
+        }
+    }
+    // Cmd+E: on an equation, clicked or selected as text with invisible characters around it, or at a caret.
+    var original: String?
+    let pictures = f.pages.items.indices.filter { if case .picture = f.pages.items[$0] { true } else { false } }
+    if let i = pictures.randomElement(using: &g), !chance(3) {
+        if case .picture(let name) = f.pages.items[i] { original = name }
+        if chance(2) {
+            f.pages.clickPicture(i)
+        } else {
+            let isInvisible: (Int) -> Bool = { [f] in [.zeroWidthSpace, .nonJoiner].contains(f.pages.items[$0]) }
+            var range = i..<i + 1
+            while range.lowerBound > 0, isInvisible(range.lowerBound - 1), chance(2) { range = range.lowerBound - 1..<range.upperBound }
+            while range.upperBound < f.pages.items.count, isInvisible(range.upperBound), !chance(4) { range = range.lowerBound..<range.upperBound + 1 }
+            f.pages.drag(range)
+        }
+    } else {
+        f.pages.click(Int.random(in: 0...f.pages.items.count, using: &g))
+    }
+    var log = "seed \(seed): \(f.line)"
+    do { f.host = try await f.open() ?? PagesHost(app: .current) } catch { return } // it says what is wrong with the selection
+    f.setUp(f.host)
+    let others = f.pages.pictures.filter { $0 != original }, remove = chance(4), stops = Int.random(in: 0...2, using: &g)
+    var hadAMessage = false, expected = original == nil ? f.seen.replacingOccurrences(of: "|", with: "[y]|") : nil
+    for k in 0...stops + 3 {
+        let text = f.pages.text
+        var error: PagesBridgeError?
+        if k < stops {
+            let halt = AfterAStopTests.Halt.allCases.randomElement(using: &g)!
+            error = try await f.closeWithAStop(halt, at: Int.random(in: 0..<20, using: &g), remove: remove)
+        } else {
+            error = try await f.close(remove ? nil : "y")
+        }
+        log += " -> \(f.line) \(error.map { "\($0)" } ?? "ok")"
+        let what = Comment(rawValue: log)
+        #expect(f.pages.text == text, what)
+        #expect(others.allSatisfy(f.pages.pictures.contains), what)
+        #expect(hadAMessage || f.pages.pictures.filter { $0 == "y" }.count <= 1, what)
+        if error == nil {
+            #expect(remove || f.pages.pictures.contains("y"), what)
+            if k >= stops, !remove, let expected { #expect(f.seen == expected, what) }
+            return
+        }
+        #expect(k < stops + 3, what)
+        hadAMessage = true
+        switch Int.random(in: 0..<5, using: &g) {
+        case 0: break
+        case 1 where f.pages.selected.isEmpty: f.pages.type("z")
+        case 2:
+            if let i = f.pages.items.firstIndex(of: .picture(original ?? "y")) { f.pages.clickPicture(i) }
+        case 3 where f.pages.items.count > 1:
+            let a = Int.random(in: 0..<f.pages.items.count, using: &g)
+            f.pages.drag(a..<Int.random(in: a + 1...f.pages.items.count, using: &g))
+        default: f.pages.click(Int.random(in: 0...f.pages.items.count, using: &g))
+        }
+        // With none of ours in, the place is the caret.
+        let isIn = f.pages.pictures.contains("y") || original.map(f.pages.pictures.contains) ?? false
+        let hasACaret = !f.pages.objectSelected && f.pages.selected.isEmpty
+        expected = !isIn && hasACaret ? f.seen.replacingOccurrences(of: "|", with: "[y]|") : nil
+        log += " user \(f.line)"
     }
 }

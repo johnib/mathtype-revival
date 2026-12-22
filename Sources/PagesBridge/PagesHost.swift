@@ -108,6 +108,8 @@ public final class PagesHost: EquationHost {
     private var deleteStarted = false
     /// The equation that `.selection` shows.
     private var selectedEquation: Equation?
+    /// `.caret`: the equation that was opened is still in the document.
+    private var theOldOneStays = false
     /// The old equation that the last paste went over. Still there: Pages threw the paste away.
     private var pastedOver: Equation?
     /// Nothing reached Pages since the editor opened (the editor kept the keyboard all the
@@ -339,7 +341,7 @@ public final class PagesHost: EquationHost {
     /// All that a stop leaves for the next commit (for the tests).
     var memory: String {
         "\(target) \(selectedLength) \(selectionUnknown) \(unknownSelectionExit.code) \(mustFindTheEquation) \(markMayBeThere) "
-            + "\(pastedOver != nil) \(lastInsertPDF != nil) \(selectedEquation != nil)"
+            + "\(pastedOver != nil) \(theOldOneStays) \(lastInsertPDF != nil) \(selectedEquation != nil)"
     }
 
     /// What the next close does, for the message after a stop: from what `selectTarget` goes by, so the
@@ -347,7 +349,7 @@ public final class PagesHost: EquationHost {
     public var nextClose: NextClose {
         guard isRunning(app) else { return .putsItIn } // `usePagesThatRuns`
         return switch target {
-        case .caret: .putsItIn
+        case .caret: theOldOneStays ? .replacesItOrPutsItIn : .putsItIn
         case .object, .selection: deleteStarted ? .replacesItOrPutsItIn : .replacesTheOldOne
         case .lastInsert: mustFindTheEquation ? .looksForItFirst : .replacesItOrPutsItIn
         }
@@ -397,7 +399,7 @@ public final class PagesHost: EquationHost {
             // it, there is no caret to wait for.
             if try await steadyLook(expecting: .caret) == .selection {
                 guard !movedSelection else {
-                    insertAtTheCaret()
+                    insertAtTheCaret(theOldOneStays: theOldOneStays)
                     throw PagesBridgeError.keysNotHandled
                 }
                 overASelection = true
@@ -869,8 +871,10 @@ public final class PagesHost: EquationHost {
 
     /// The equation goes in at the caret. What is selected there now is not the user's wish to
     /// replace it: it stays, and the equation goes in after it.
-    private func insertAtTheCaret() {
+    /// `theOldOneStays`: nothing was deleted, so the user can still click the old one (`selectTheOldOneAgain`).
+    private func insertAtTheCaret(theOldOneStays: Bool = false) {
         target = .caret
+        self.theOldOneStays = theOldOneStays
         selectionUnknown = true
         unknownSelectionExit = .right
         mustFindTheEquation = false
@@ -887,7 +891,7 @@ public final class PagesHost: EquationHost {
         guard target != .object, textCaret.hasTextFocus(pid: app.processIdentifier) == false else { return }
         // Something is selected that is not text: the last equation, if the user clicked it. The
         // commit looks at it.
-        if target != .caret, selection.hasSelection(pid: app.processIdentifier) == true { return }
+        if target != .caret || theOldOneStays, selection.hasSelection(pid: app.processIdentifier) == true { return }
         for _ in 1...3 {
             try await Task.sleep(for: .milliseconds(50))
             try stopIfPagesLostTheFront()
@@ -970,10 +974,13 @@ public final class PagesHost: EquationHost {
         let characters = Array(copied.text), picture = Character("\u{FFFC}")
         let follows = copied.scalars.suffix(2) == ["\u{FFFC}", "\u{200B}"]
         Diag.log(.commit, .info, "U+200B check: \(Self.ms(since: start)) ms, \(characters.count) characters, U+200B: \(follows ? "yes" : "no")")
-        if copied.equation != selectedEquation {
+        if characters == [picture, picture] {
+            try await selectOursOfTwo()
+            selectedLength = 1
+        } else if copied.equation != selectedEquation {
             Diag.log(.commit, .error, "the selection in Pages is not what was expected: nothing deleted")
             try sendToPages(.right)
-            insertAtTheCaret()
+            insertAtTheCaret(theOldOneStays: true)
             throw PagesBridgeError.selectionChanged
         } else if follows {
             selectedLength = 2
@@ -987,8 +994,32 @@ public final class PagesHost: EquationHost {
         } else {
             Diag.log(.commit, .error, "the selection in Pages has more than was expected: nothing deleted")
             try sendToPages(.right)
-            insertAtTheCaret()
+            insertAtTheCaret(theOldOneStays: true)
             throw PagesBridgeError.selectionChanged
+        }
+    }
+
+    /// Ours and the equation directly before or after it are selected (#603): look at each one alone. It leaves
+    /// ours selected, or the caret directly before it. Two equal ones: nothing says which one the user selected.
+    private func selectOursOfTwo() async throws {
+        try sendToPages(.left)
+        guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+        var isOurs: [Bool] = []
+        for keys in [[KeySender.Key.right, .shiftLeft], [.right, .right, .shiftLeft]] {
+            for key in keys { try sendToPages(key) }
+            let copied = try await copySelectionOrLeaveIt(characters: 1)
+            isOurs.append(copied.isEquation(selectedEquation) && copied.characters == 1)
+        }
+        guard isOurs[0] != isOurs[1] else {
+            Diag.log(.commit, .error, "not clear which of the two equations is the old one: nothing deleted")
+            try sendToPages(.right)
+            insertAtTheCaret(theOldOneStays: true)
+            throw PagesBridgeError.selectionChanged
+        }
+        if isOurs[0] {
+            try sendToPages(.left)
+            guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
+            try sendToPages(.left)
         }
     }
 
@@ -1206,7 +1237,13 @@ public final class PagesHost: EquationHost {
             let rich = [PagesHost.flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
                 .compactMap { d in NSAttributedString(rtfd: d, documentAttributes: nil).map { Self.withoutLabel($0, of: d, characters: most) } }.first
             text = rich?.string ?? pb.string(forType: .string) ?? ""
-            let rest = text.unicodeScalars.filter { !PagesHost.mark.contains($0) }
+            // What the app itself puts in counts as nothing. A U+200C with no U+200B before it is the user's.
+            var rest: [Unicode.Scalar] = []
+            var last: Unicode.Scalar?
+            for c in text.unicodeScalars {
+                if c != PagesHost.mark[0], !(c == PagesHost.mark[1] && last == PagesHost.mark[0]) { rest.append(c) }
+                last = c
+            }
             // The rich text (flat RTFD) has U+FFFC for each picture; the plain text is not reliable
             // (Pages writes a picture as a space, and drops it at the ends of a selection).
             hasMore = !isObject && (rest.count > 1 || (rich != nil && rest.count == 1 && rest.first != "\u{FFFC}"))
@@ -1396,12 +1433,12 @@ public final class PagesHost: EquationHost {
     @discardableResult
     func selectTarget(forAPaste: Bool = false) async throws -> Bool {
         switch target {
-        case .caret: return false
+        case .caret: return try await selectTheOldOneAgain(forAPaste: forAPaste)
         case .lastInsert: return try await selectTheLastInsert(forAPaste: forAPaste)
         case .object, .selection:
             guard try await steadyLook(expecting: .selection) == .selection else {
                 Diag.log(.commit, .info, "the picture is no longer selected (a caret): insert at the caret")
-                insertAtTheCaret()
+                insertAtTheCaret(theOldOneStays: true)
                 return false
             }
             // Only now, with the selection seen: right after the editor gives the keyboard back, Pages'
@@ -1419,7 +1456,7 @@ public final class PagesHost: EquationHost {
             Diag.log(.commit, .info, "selected picture check: Cmd+C answered in \(Self.ms(since: start)) ms")
             guard copied.isEquation(original) else {
                 Diag.log(.commit, .error, "the selection in Pages changed: nothing deleted")
-                insertAtTheCaret() // the next commit must not paste over it
+                insertAtTheCaret(theOldOneStays: true) // the next commit must not paste over it
                 throw PagesBridgeError.selectionChanged
             }
             return try await take(copied, forAPaste: forAPaste)
@@ -1436,6 +1473,17 @@ public final class PagesHost: EquationHost {
         }
         try await deleteTheClickedPicture(forAPaste: forAPaste)
         return true
+    }
+
+    /// `.caret` in an edit: a close found something else selected and left the old picture in the document. The user
+    /// can have clicked it, or selected it, since (#592).
+    private func selectTheOldOneAgain(forAPaste: Bool) async throws -> Bool {
+        guard theOldOneStays, let original, try await steadyLook(expecting: .caret) == .selection else { return false }
+        let copied = try await copySelection(clicked: onlyAnObjectIsSelected()).value()
+        if copied.isEquation(original) { return try await take(copied, forAPaste: forAPaste) }
+        // Another object: no key leads from it into the text.
+        if copied.isObject { throw PagesBridgeError.noTextCaret }
+        return false
     }
 
     /// `.lastInsert`: our picture and its U+200B are before the caret, or a stop left them selected,

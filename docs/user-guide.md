@@ -92,7 +92,7 @@ The equation is then still in the editor. The message says what to do for your c
 | MTR-204 | Pages shows a dialog. Nothing was pasted. | Close the dialog first. Then as for MTR-301. |
 | MTR-206 | Pages has no insertion point in the text. Nothing was pasted. | As for MTR-301. |
 | MTR-301, MTR-302 | Pages did not answer in time. Nothing was pasted. | New equation: click in the text where it goes, then close the editor. Equation that you opened: click it in Pages, then close the editor. |
-| MTR-303 | The equation to replace is not selected in Pages, or not alone. The old one stays. | Click in the text where the new one goes, then close the editor. Delete the old one if you do not need it. |
+| MTR-303 | The equation to replace is not selected in Pages, or not alone. The old one stays. | Click the old equation, then close the editor to replace it. Or click in the text where the new one goes, then close the editor; the old one stays then. |
 | MTR-304 | Cmd+E opened no editor: the selection is not one equation in the text. | Click only the equation, then press Cmd+E. For an equation that floats, see [below](#edit-an-equation-again). |
 | MTR-305 | You went to another app before the paste. | As for MTR-301. |
 | MTR-307 | Another program, such as a clipboard manager, changed the clipboard each time that the app looked at the selection, or directly before a paste. | If text of that program is in the document now, choose Edit > Undo in Pages. Turn that program off for Pages. Then as for MTR-301. |
@@ -497,7 +497,7 @@ too, and ” is two.
 - When you use the mouse or go to another app in the moment before the equation goes in, the app
   stops with a message (MTR-305, MTR-308), and these two invisible characters can stay in the text. The
   next close of the editor takes them out if the insertion point is directly after them, and Edit > Undo
-  in Pages does it too. They change nothing that you see.
+  in Pages does it too. They normally change nothing that you see, but a line can break there.
 - In a right-to-left paragraph (Hebrew, Arabic), a Latin letter typed right after an equation
   is drawn over the equation; Hebrew text typed there is placed correctly. The text itself is in
   the right order. Pages draws it so when a zero-width space follows a picture, the same with a
