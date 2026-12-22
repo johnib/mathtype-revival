@@ -24,8 +24,13 @@ import Testing
             try LiveSystem.$testInput.withValue(input) {
                 try KeyLayout.$testLayout.withValue(layout) { try KeySender(gap: 0).posting(to: 42).send(key) }
             }
-            #expect(input.posted.map(\.event.type) == [.keyDown, .keyUp])
-            for (event, _) in input.posted {
+            let events = input.posted.map(\.event)
+            #expect(events.prefix(2).map(\.type) == [.keyDown, .keyUp])
+            #expect(input.posted.allSatisfy { $0.pid == 42 && OwnEvents.isOurs($0.event) })
+            // After a string of its own: the key for the menus, which is not one that Pages knows.
+            #expect(events.count == (PagesKeys.ownString(of: events[0]) == nil ? 2 : 4), "\(name) \(key)")
+            #expect(events.dropFirst(2).allSatisfy { PagesKeys.command(of: $0, on: layout) == nil })
+            for event in events.prefix(2) {
                 #expect(PagesKeys.command(of: event, on: layout) == key, "\(name) \(key)")
             }
         }
@@ -44,6 +49,58 @@ import Testing
             let events = try KeyLayout.$testLayout.withValue(layout) { try KeySender.events(for: key) }
             #expect(events.allSatisfy { (PagesKeys.ownString(of: $0) != nil) == needsOne }, "\(name) \(key)")
             if ["US", "ABC", "British", "French", "German"].contains(name) { #expect(!needsOne) }
+        }
+    }
+}
+
+/// The key for the menus moves, selects, deletes and types nothing, on any layout: the key bindings of macOS have no
+/// command for it. It is an F key (KANA has a space there).
+@MainActor
+@Test func theKeyForTheMenusDoesNothing() throws {
+    let url = URL(filePath: "/System/Library/Frameworks/AppKit.framework/Resources/StandardKeyBinding.dict")
+    let commands = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+    #expect(commands["^f"] as? String == "moveForward:")
+    func does(_ key: String) -> String? { commands[key].map { "\($0)" }.flatMap { $0 == "noop:" ? nil : $0 } }
+    let key = KeySender.Key.forTheMenus, f18 = String(UnicodeScalar(NSF18FunctionKey)!)
+    #expect(does("^" + f18) == nil && does(f18) == nil)
+    for (name, layout) in MacLayouts.all {
+        let typed = HeldKey.translate(key.code, flags: [], layout: try #require(layout.data)) ?? ""
+        #expect(does("^" + typed) == nil, "\(name)")
+        #expect(!HeldKey.isPrintable(typed) || typed == " " && name == "KANA", "\(name) \(typed)")
+        let events = try KeyLayout.$testLayout.withValue(layout) { try KeySender.events(for: key) }
+        #expect(events.map(\.type) == [.keyDown, .keyUp])
+        #expect(events.allSatisfy { PagesKeys.ownString(of: $0) == nil && $0.flags == .maskControl }, "\(name)")
+    }
+}
+
+/// It comes directly after an event with a string, and only there. It is for Pages only, and the hold of the user's
+/// keys knows it as ours.
+@MainActor
+@Test(arguments: ["US", "Hebrew-PC", "Hebrew", "Russian"])
+func theKeyForTheMenusComesAfterAStringOnly(_ name: String) throws {
+    let layout = try #require(MacLayouts.all[name]), input = FakeInput()
+    try LiveSystem.$testInput.withValue(input) {
+        try KeyLayout.$testLayout.withValue(layout) {
+            let hold = KeyboardHold()
+            hold.hold()
+            defer { hold.releaseWithoutTyping() }
+            var strings: [String] = []
+            for key in sentKeys {
+                let before = input.posted.count
+                try KeySender(gap: 0).posting(to: 42).send(key)
+                let new = input.posted.dropFirst(before).map(\.event)
+                let codes = new.map { Int($0.getIntegerValueField(.keyboardEventKeycode)) }
+                if let own = PagesKeys.ownString(of: new[0]) {
+                    strings.append(own)
+                    #expect(codes == [Int(key.code), Int(key.code), kVK_F18, kVK_F18])
+                    #expect(new.map(\.type) == [.keyDown, .keyUp, .keyDown, .keyUp])
+                } else {
+                    #expect(codes == [Int(key.code), Int(key.code)])
+                }
+            }
+            #expect(strings == (name == "US" ? [] : name == "Hebrew-PC" ? ["b", "f"] : ["b", "f", "B", "F"]))
+            #expect(input.posted.allSatisfy { $0.pid == 42 && input.taps[0].passes($0.event.type, $0.event) })
+            #expect(hold.kept.isEmpty)
         }
     }
 }
