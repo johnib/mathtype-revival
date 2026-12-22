@@ -6,11 +6,13 @@ import MathCore
 /// A class in this module, so `Bundle(for:)` finds the test bundle.
 private final class TestBundleMarker {}
 
-/// Runs the built `mtr` (next to the test bundle) and returns its exit code and output.
+/// The built `mtr`, next to the test bundle.
+let mtrPath = Bundle(for: TestBundleMarker.self).bundleURL.deletingLastPathComponent().appendingPathComponent("mtr")
+
+/// Runs the built `mtr` and returns its exit code and output.
 func mtr(_ arguments: String...) throws -> (status: Int32, out: String, err: String) {
-    let bundle = Bundle(for: TestBundleMarker.self)
     let process = Process()
-    process.executableURL = bundle.bundleURL.deletingLastPathComponent().appendingPathComponent("mtr")
+    process.executableURL = mtrPath
     process.arguments = arguments
     let out = Pipe(), err = Pipe()
     process.standardOutput = out

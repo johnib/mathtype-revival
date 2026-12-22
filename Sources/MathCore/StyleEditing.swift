@@ -346,11 +346,11 @@ extension EditorState {
 
     /// Inserts items (a tabbed-bar expression) at the insertion point, in place of
     /// the selection, sized for the current slot. The insertion point ends after them. `inTypingColor`: they are new
-    /// text, not a copy with its own colors (#504).
+    /// text, so those with no color of their own get the typing color (#504, #540).
     @discardableResult
     public mutating func insert(items: [Item], inTypingColor: Bool = false) -> Bool {
         guard !items.isEmpty else { return false }
-        let items = inTypingColor ? Slot(items: items).colored(typingAttributes.color).items : items
+        let items = inTypingColor ? Slot(items: items).inTypingColor(typingAttributes.color).items : items
         let sel = selection
         return edit { eq, c, anchor in
             var piece = Slot(items: items)
@@ -407,6 +407,24 @@ extension Slot {
             case .template(var t):
                 t.color = color
                 t.slots = t.slots.map { $0.colored(color) }
+                return .template(t)
+            }
+        }
+        return s
+    }
+
+    /// This slot as new text in the typing color `color`: each item with a color of its own, from TeX, keeps it (#540).
+    /// In a template with a color no color is black. Black is stored as no color.
+    func inTypingColor(_ color: EquationColor?) -> Slot {
+        func result(_ own: EquationColor?) -> EquationColor? { own == nil ? color : own == .black ? nil : own }
+        var s = self
+        s.items = items.map { item in
+            switch item {
+            case .char(var c): c.color = result(c.color); return .char(c)
+            case .template(var t):
+                let inner = t.color == nil ? color : nil
+                t.color = result(t.color)
+                t.slots = t.slots.map { $0.inTypingColor(inner) }
                 return .template(t)
             }
         }

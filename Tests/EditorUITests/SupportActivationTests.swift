@@ -14,7 +14,7 @@ import Testing
     var alertsWhenActivated: [Int] = []
     let env = SystemSupportEnvironment(activate: { alertsWhenActivated.append(presenter.alerts.count) })
     let before = presenter.alerts.count
-    _ = env.reportForm(diagnostics: "d")
+    _ = env.reportForm(ReportForm(whatHappened: "", email: "", diagnostics: "d"), problem: nil)
     _ = env.preview("d")
     env.tell("Thank you. Report #1 was sent.")
     #expect(presenter.alerts.count == before + 3)
@@ -27,7 +27,7 @@ final class FrontEnv: SupportEnvironment {
     func open(_ url: URL) {}
     func copy(_ text: String) {}
     func preview(_ text: String) -> String? { events.append("preview"); return nil }
-    func reportForm(diagnostics: String) -> ReportForm? { events.append("form"); return nil }
+    func reportForm(_ start: ReportForm, problem: String?) -> ReportForm? { events.append("form"); return nil }
     func tell(_ message: String) {}
     func bringToFront() { events.append("front") }
 }

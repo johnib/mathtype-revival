@@ -29,7 +29,7 @@ The app sends the report over HTTPS to a small relay service run by the develope
 in the project's public bug list (without the email and install ID). The relay keeps no copy of the report (only the email, as above) and
 writes no request logs. If the relay cannot be reached, the report waits in
 `~/Library/Application Support/dev.barazany.mathtyperevival/Reports/` (at most 20 reports) and is sent
-at the next launch or within 30 minutes; delete that folder to cancel them. The relay code is in
+at the next launch or within 30 minutes; delete that folder to cancel them. If the app cannot write there, it keeps nothing and tells you. The relay code is in
 [relay/](relay/).
 
 ## What the Accessibility permission lets the app do

@@ -347,6 +347,11 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     private var startIsSelected = false
     /// The insertion point of the press.
     private var pressed: Cursor?
+    /// The last press put a TeX entry in, and the letters moved under the mouse: where it was in the window, and the place
+    /// that the user clicked (#556). For the second click of a double-click, and for a hand that is not still.
+    private var pressOnMovedText: (location: CGPoint, place: Cursor)?
+    /// How far the mouse goes, in points, before that press is a drag.
+    private static let dragDistance: CGFloat = 4
 
     /// Selects from `dragStart` to `end`, a place on the screen.
     private func select(in s: inout EditorState, to end: Cursor) {
@@ -361,11 +366,24 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     /// A click puts the insertion point there, with Shift it extends the selection to there. A double-click selects
-    /// the slot (M5 "Selecting Entire Slots").
+    /// the slot (M5 "Selecting Entire Slots"). An open TeX entry goes in first; if it cannot, the click does nothing (#556).
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        let point = convert(event.locationInWindow, from: nil), position = position(at: point)
+        let point = convert(event.locationInWindow, from: nil)
+        // In the equation as the user sees it: before the TeX goes in.
+        var position = position(at: point), caret = clicked(point)
         dragStart = nil
+        if texEntry != nil {
+            let seen = state
+            guard completeTeXEntry() else { return }
+            position = place(of: position, in: seen)
+            caret = place(of: caret, in: seen)
+            pressOnMovedText = (event.locationInWindow, position)
+        } else if event.clickCount > 1, let first = pressOnMovedText {
+            position = first.place
+        } else {
+            pressOnMovedText = nil
+        }
         var s = state
         if event.clickCount > 1 {
             s.setCursor(position)
@@ -374,14 +392,39 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             let extends = event.modifierFlags.contains(.shift)
             dragStart = extends ? state.selectionStart : position
             startIsSelected = extends && (state.selection != nil || caretX != currentFrame.caretX[state.cursor.index])
-            pressed = extends ? nil : clicked(point)
+            pressed = extends ? nil : caret
             select(in: &s, to: position)
         }
         state = s
     }
 
+    /// Where `c`, a place in `old`, is now that TeX went in at the insertion point of `old` or over its selection. The
+    /// place of the insertion point itself is after the TeX.
+    private func place(of c: Cursor, in old: EditorState) -> Cursor {
+        let path = old.cursor.path, depth = path.steps.count
+        guard state.equation != old.equation, c.path.hasPrefix(path),
+              let count = state.equation.slot(at: path)?.items.count else { return c }
+        let taken = old.selection ?? old.cursor.index..<old.cursor.index
+        let growth = count - old.currentSlot.items.count
+        var c = c
+        if c.path == path {
+            if c.index >= taken.upperBound { c.index += growth } else if c.index > taken.lowerBound { c.index = taken.upperBound + growth }
+        } else if c.path.steps[depth].item >= taken.upperBound {
+            c.path.steps[depth].item += growth
+        } else if c.path.steps[depth].item >= taken.lowerBound {
+            c = Cursor(path: path, index: taken.upperBound + growth) // in a template that the TeX replaced
+        }
+        return c
+    }
+
     public override func mouseDragged(with event: NSEvent) {
-        guard let dragStart else { return }
+        // TeX that began with the button down keeps its place.
+        guard let dragStart, texEntry == nil else { return }
+        if let press = pressOnMovedText {
+            let p = event.locationInWindow
+            guard hypot(p.x - press.location.x, p.y - press.location.y) >= Self.dragDistance else { return }
+            pressOnMovedText = nil
+        }
         var s = state
         select(in: &s, to: dragPosition(convert(event.locationInWindow, from: nil), from: dragStart))
         if s.cursor != state.cursor || s.anchor != state.anchor { state = s }
@@ -431,18 +474,33 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// There is something for the document, also when it is only a TeX entry.
     public var hasContent: Bool { !state.equation.root.items.isEmpty || texEntry != nil }
 
-    /// Before a command that reads the whole equation (a close, an Update, a copy): puts an open TeX entry in, as
-    /// Return does. False: that would not give all that was typed. The entry stays as it is,
-    /// the command must not go on, and `texNote` says why (#499).
+    /// Before a command that reads or changes the equation (a close, an Update, a copy, a pick from the toolbar or a menu,
+    /// #547): puts an open TeX entry in, as Return does and as an undo step of its own. False: that would not give all
+    /// that was typed. The entry stays as it is, the command must not go on, and `texNote` says why (#499).
     public func completeTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
         switch TeXReader.problem(in: tex) {
         case .notComplete?: texNote = "The TeX is not complete. Correct it, or press Esc to drop it."
         case .unknownCommand(let c)?: texNote = "\(c) is not known. Press Return to keep it as text, or Esc to drop it."
+        case .unknownColor(let c)?: texNote = Self.message(unknownColor: c)
         case nil: return finishTeXEntry()
         }
         NSSound.beep()
         return false
+    }
+
+    private static func message(unknownColor name: String) -> String {
+        "The color \(name) is not known. Press Return to go on without it, or Esc to drop the TeX."
+    }
+
+    /// Return: puts the entry in as it can be read. A color that would be lost needs a second Return (#540).
+    private func endTeXEntry() {
+        if let tex = texEntry, case .unknownColor(let c)? = TeXReader.problem(in: tex), texNote != Self.message(unknownColor: c) {
+            texNote = Self.message(unknownColor: c)
+            NSSound.beep()
+        } else {
+            finishTeXEntry()
+        }
     }
 
     /// False: the equation has no room for it (#73). The entry stays.
@@ -450,13 +508,15 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     private func finishTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
         let items = TeXReader.items(tex)
+        var s = state
         // Nil: too deep for the reader (#510).
-        guard let items, items.isEmpty || insert(items: items, inTypingColor: true) else {
+        guard let items, items.isEmpty || s.insert(items: items, inTypingColor: true) else {
             texNote = "The equation has no room for this TeX: it takes \(EquationCodec.Limits.maxDepth) templates inside each other. "
                 + "Press Esc to drop it."
             NSSound.beep()
             return false
         }
+        state = s
         texEntry = nil
         // TeX that ends with a sum, integral or product: the insertion point goes to the end of
         // its operand, as when the template is inserted, so a superscript typed next belongs to
@@ -474,7 +534,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         guard let tex = texEntry else { return false }
         switch selector {
         case #selector(insertNewline(_:)), #selector(insertLineBreak(_:)), #selector(insertTab(_:)):
-            finishTeXEntry()
+            endTeXEntry()
         case #selector(cancelOperation(_:)):
             texEntry = nil
         case #selector(deleteBackward(_:)):
@@ -571,6 +631,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Nudge (Cmd+arrows) moves the selection one screen pixel: 1 pt at 100%, 1/8 pt at 800% (#219).
     @discardableResult
     public func perform(_ command: EditorCommand) -> Bool {
+        switch command {
+        case .focusToolbar, .bringTabToFront: break // nothing for the equation
+        default: guard completeTeXEntry() else { return false }
+        }
         if let kind = Self.templateKind(for: command) { return perform(.insertTemplate(kind)) }
         switch command {
         case .greekCharacter(let c):
@@ -703,6 +767,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Applies one edit command (also the entry point for tests).
     @discardableResult
     public func perform(_ command: EditCommand) -> Bool {
+        guard completeTeXEntry() else { return false }
         var s = state
         s.fenceDefaults = fenceDefaults
         let ok: Bool

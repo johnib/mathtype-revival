@@ -98,7 +98,7 @@ final class FakeSupportEnv: SupportEnvironment {
         if case .some(let a) = previewAnswer { return a }
         return text
     }
-    func reportForm(diagnostics: String) -> ReportForm? { nil }
+    func reportForm(_ start: ReportForm, problem: String?) -> ReportForm? { nil }
     func tell(_ message: String) {}
     var about: [String] = []
     func showAbout(version: String) { about.append(version) }

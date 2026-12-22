@@ -172,8 +172,8 @@ public protocol SupportEnvironment: AnyObject {
     func copy(_ text: String)
     /// Shows the text in an editable sheet; nil: cancelled.
     func preview(_ text: String) -> String?
-    /// The Report a Bug form, with the diagnostics in it; nil: cancelled.
-    func reportForm(diagnostics: String) -> ReportForm?
+    /// The Report a Bug form with `start` in it, and why it is back when it is (#549); nil: cancelled.
+    func reportForm(_ start: ReportForm, problem: String?) -> ReportForm?
     /// A short message to the user.
     func tell(_ message: String)
     /// Shows the user guide's page in the Help window (#379).
@@ -257,11 +257,11 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         return view.string
     }
 
-    public func reportForm(diagnostics: String) -> ReportForm? {
+    public func reportForm(_ start: ReportForm, problem: String?) -> ReportForm? {
         activate()
         let alert = AppAlert.make()
         alert.messageText = ReportMessages.formTitle
-        alert.informativeText = ReportMessages.formText
+        alert.informativeText = (problem.map { $0 + "\n\n" } ?? "") + ReportMessages.formText
         alert.addButton(withTitle: ReportMessages.send)
         alert.addButton(withTitle: "Cancel")
         func label(_ s: String) -> NSTextField {
@@ -286,11 +286,11 @@ public final class SystemSupportEnvironment: SupportEnvironment {
             scroll.documentView = view
             return (scroll, view)
         }
-        let (whatScroll, what) = textArea("", height: 90, name: ReportMessages.whatLabel, mono: false)
-        let email = NSTextField(string: "")
+        let (whatScroll, what) = textArea(start.whatHappened, height: 90, name: ReportMessages.whatLabel, mono: false)
+        let email = NSTextField(string: start.email)
         email.placeholderString = "name@example.com"
         email.setAccessibilityLabel("Email")
-        let (diagScroll, diag) = textArea(diagnostics, height: 200, name: "Diagnostics text", mono: true)
+        let (diagScroll, diag) = textArea(start.diagnostics, height: 200, name: "Diagnostics text", mono: true)
         let stack = NSStackView(views: [label(ReportMessages.whatLabel), whatScroll,
                                         label(ReportMessages.emailLabel), email,
                                         label(ReportMessages.diagnosticsLabel), diagScroll])
@@ -411,20 +411,25 @@ public final class SupportActions: NSObject {
     }
 
     /// The form with the diagnostics; on Send, the report goes to the relay, or waits in the
-    /// queue when the relay cannot be reached. The user hears which.
+    /// queue when the relay cannot be reached. The user hears which. When neither works, or the relay refuses
+    /// the report, the form is back with the text, until the user sends or cancels it (#549, #557).
     public func reportBug() async {
         let i = inputs()
-        let diagnostics = await text(forReport: true)
+        var form = ReportForm(whatHappened: "", email: "", diagnostics: await text(forReport: true))
+        var problem: String?
         let env = environment
-        guard let form = await modal({ env.reportForm(diagnostics: diagnostics) }) else { return }
-        let report = BugReport.make(whatHappened: form.whatHappened, email: form.email,
-                                    diagnostics: form.diagnostics, inputs: i, installID: installID())
-        switch await outbox.submit(report) {
-        case .sent(let n):
-            await modal { env.tell(ReportMessages.sent(n)) }
-            await outbox.flush()
-        case .queued: await modal { env.tell(ReportMessages.queued) }
-        case .refused: await modal { env.tell(ReportMessages.refused) }
+        while let filled = await modal({ [form, problem] in env.reportForm(form, problem: problem) }) {
+            let report = BugReport.make(whatHappened: filled.whatHappened, email: filled.email,
+                                        diagnostics: filled.diagnostics, inputs: i, installID: installID())
+            switch await outbox.submit(report) {
+            case .sent(let n):
+                await modal { env.tell(ReportMessages.sent(n)) }
+                await outbox.flush()
+                return
+            case .queued: return await modal { env.tell(ReportMessages.queued) }
+            case .refused: (form, problem) = (filled, ReportMessages.refused)
+            case .notSaved: (form, problem) = (filled, ReportMessages.notSaved)
+            }
         }
     }
 

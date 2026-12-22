@@ -37,8 +37,9 @@ private struct Mouse {
     }
 
     func click(_ p: Cursor, clicks: Int = 1, _ flags: NSEvent.ModifierFlags = []) {
-        send(.leftMouseDown, point(p), clicks: clicks, flags)
-        send(.leftMouseUp, point(p), clicks: clicks, flags)
+        let there = point(p)
+        send(.leftMouseDown, there, clicks: clicks, flags)
+        send(.leftMouseUp, there, clicks: clicks, flags)
     }
 }
 
@@ -187,4 +188,158 @@ private let fraction = Equation(root: Slot(items: Slot(text: "ab").items
     m.v.paste(nil)
     m.v.paste(nil)
     #expect(m.state.equation.linearText == "ab(123)/(45)b(123)/(45)c")
+}
+
+// #556: the mouse during TeX entry.
+
+/// An editor with `equation`, the insertion point at `cursor`, and `tex` typed there.
+@MainActor
+private func typingTeX(_ tex: String, at cursor: Cursor, in equation: Equation = fraction, _ name: String = #function) -> Mouse {
+    let m = Mouse(equation, name)
+    m.v.workspacePreferences.allowTeXEntry = true
+    m.v.state.setCursor(cursor)
+    type(m.v, tex)
+    return m
+}
+
+@MainActor
+private func type(_ v: EquationView, _ s: String) {
+    for ch in s { v.insertText(String(ch), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+}
+
+/// The TeX goes in where it was typed, and the insertion point to the place that the user saw and clicked, although the
+/// letters after the TeX move. The TeX is an undo step of its own.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aClickEndsTheTeXEntryFirst() {
+    // Clicks before the TeX, at its place, after it, in the fraction after it, and in the slot of the TeX.
+    let cases: [(typedAt: Cursor, click: Cursor, expected: Cursor)] = [
+        (at(1), at(0), at(0)), (at(1), at(1), at(4)), (at(1), at(2), at(5)), (at(1), at(4), at(7)),
+        (at(1), at(1, (2, 1)), at(1, (5, 1))), (at(4), at(1, (2, 0)), at(1, (2, 0))),
+        (at(1, (2, 0)), at(3, (2, 0)), at(6, (2, 0))), (at(1, (2, 0)), at(1, (2, 1)), at(1, (2, 1))), (at(1, (2, 0)), at(4), at(4)),
+    ]
+    for (typedAt, click, expected) in cases {
+        let m = typingTeX("\\alpha+\\beta", at: typedAt)
+        m.click(click)
+        #expect(m.v.texEntry == nil && m.state.cursor == expected && m.state.selection == nil, "\(typedAt) \(click): \(m.state.cursor)")
+        #expect(m.state.equation.slot(at: typedAt.path)?.linearText.contains("α+β") == true)
+        type(m.v, "z")
+        m.v.undo(nil)
+        #expect(m.state.equation.slot(at: typedAt.path)?.linearText.contains("α+β") == true && !m.state.equation.linearText.contains("z"))
+        m.v.undo(nil)
+        #expect(m.state.equation == fraction, "two steps")
+    }
+}
+
+/// The TeX takes the place of a selection, as with Return.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aClickEndsATeXEntryOverASelection() {
+    for (click, expected) in [(at(0), at(0)), (at(1), at(1)), (at(1, (2, 0)), at(3)), (at(3), at(3)), (at(4), at(4))] {
+        let m = Mouse(fraction)
+        m.v.workspacePreferences.allowTeXEntry = true
+        m.v.state.select(from: at(1), to: at(3)) // b and the fraction
+        type(m.v, "\\alpha\\beta")
+        m.click(click)
+        #expect(m.state.equation.linearText == "aαβc" && m.state.cursor == expected, "\(click): \(m.state.cursor)")
+    }
+}
+
+/// TeX that cannot go in stays, with the insertion point and the selection as they were, and the status bar says why.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: [("\\frac{a", "not complete"), ("\\foo", "\\foo is not known"),
+                                                    ("\\color{purple}x", "The color purple is not known")])
+func aClickKeepsTeXThatCannotBeRead(_ tex: String, _ says: String) {
+    let m = typingTeX(tex, at: at(1))
+    let before = m.state
+    for (clicks, flags) in [(1, []), (2, []), (1, .shift)] as [(Int, NSEvent.ModifierFlags)] {
+        m.send(.leftMouseDown, m.point(at(0)), clicks: clicks, flags)
+        m.send(.leftMouseDragged, m.point(at(4)))
+        m.send(.leftMouseUp, m.point(at(4)))
+        #expect(m.v.texEntry == tex && m.state == before)
+        #expect(m.c.statusLabel.stringValue.contains(says))
+    }
+}
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func shiftClickAndDoubleClickInATeXEntryUseThePlaceThatWasClicked() {
+    let wide = "\\alpha+\\beta+\\gamma+\\delta"
+    // From the end of the TeX to the click.
+    let shift = typingTeX(wide, at: at(1))
+    shift.click(at(2), .shift)
+    #expect(shift.state.selection == 8..<9)
+    let back = typingTeX(wide, at: at(1))
+    back.click(at(0), .shift)
+    #expect(back.state.selection == 0..<8, "the TeX and the letter before it")
+    // A double-click in the fraction: with the first click the fraction moves away from the mouse.
+    let double = typingTeX(wide, at: at(1))
+    let p = double.point(at(1, (2, 1)))
+    double.send(.leftMouseDown, p)
+    double.send(.leftMouseUp, p)
+    #expect(double.v.position(at: p).path.isRoot, "the fraction is not there any more")
+    double.send(.leftMouseDown, p, clicks: 2)
+    #expect(double.state.cursor.path == at(0, (9, 1)).path && double.state.selection == 0..<2)
+    // The next click is a usual one.
+    double.click(at(0))
+    double.click(at(0), clicks: 2)
+    #expect(double.state.cursor.path.isRoot && double.state.selection == 0..<11)
+}
+
+/// The letters move under the mouse, so a hand that is not still must not select. A real drag does, up to the mouse.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aDragFromAClickInATeXEntry() {
+    let m = typingTeX("\\alpha+\\beta+\\gamma", at: at(1))
+    var p = m.point(at(4))
+    m.send(.leftMouseDown, p)
+    let clicked = m.state.cursor
+    #expect(clicked == at(9) && m.v.position(at: p) != clicked)
+    p.x += 1
+    m.send(.leftMouseDragged, p)
+    #expect(m.state.cursor == clicked && m.state.selection == nil)
+    m.send(.leftMouseDragged, m.point(at(2)))
+    #expect(m.state.selection == 2..<9)
+    m.send(.leftMouseDragged, p)
+    #expect(m.state.selection?.upperBound == 9, "back near the click it is still a drag")
+    m.send(.leftMouseUp, p)
+    // TeX that begins while the button is down.
+    m.send(.leftMouseDown, m.point(at(3)))
+    type(m.v, "\\pi")
+    m.send(.leftMouseDragged, m.point(at(0)))
+    #expect(m.v.texEntry == "\\pi" && m.state.cursor == at(3))
+}
+
+/// The other things to press while a TeX entry is open do not move the insertion point.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func keysRulerAndDialogsKeepThePlaceOfATeXEntry() throws {
+    let m = typingTeX("\\alpha", at: at(1)), v = m.v
+    let before = m.state
+    for key in [#selector(NSResponder.moveLeft(_:)), #selector(NSResponder.moveRight(_:)), #selector(NSResponder.moveUp(_:)),
+                #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveToEndOfLine(_:)), #selector(NSResponder.moveWordLeft(_:)),
+                #selector(NSResponder.moveLeftAndModifySelection(_:)), #selector(NSResponder.insertBacktab(_:)),
+                #selector(NSResponder.deleteForward(_:))] { v.doCommand(by: key) }
+    let ruler = try #require(m.c.ruler)
+    ruler.click(at: CGPoint(x: 200, y: 25))
+    #expect(ruler.tabStops.count == 1)
+    for open in [m.c.defineStyles, m.c.defineSizes, m.c.defineSpacing] {
+        open(nil)
+        try #require(m.c.openDialog).pressOK()
+    }
+    m.c.settings.loadFactory()
+    m.c.loadPreferencesForNewEquations(nil)
+    #expect(v.texEntry == "\\alpha" && v.state == before)
+    // Tab puts the TeX in, as Return.
+    v.doCommand(by: #selector(NSResponder.insertTab(_:)))
+    #expect(m.state.equation.linearText.hasPrefix("aαb") && m.state.cursor == at(2))
+}
+
+/// In right-to-left text the insertion point goes where the same click puts it with no TeX entry.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aClickInHebrewTextEndsTheTeXEntryFirst() {
+    let word = "\u{5D0}\u{5D1}\u{5D2}".unicodeScalars.map { Item.char(Char($0, style: .text)) }
+    let equation = Equation(root: Slot(items: Slot(text: "x").items + word + Slot(text: "y").items))
+    for gap in 0...5 {
+        let plain = Mouse(equation), tex = typingTeX("\\alpha+\\beta", at: at(0), in: equation)
+        plain.v.state.setCursor(at(0))
+        plain.click(at(gap))
+        tex.click(at(gap))
+        #expect(tex.state.cursor == at(plain.state.cursor.index + 3) && tex.state.selection == nil, "\(gap)")
+    }
 }

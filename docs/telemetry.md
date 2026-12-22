@@ -68,10 +68,12 @@ line (`OTLPExporter.sensitiveHeaders`); add any new secret header there. No key 
 a test scans the tracked files for `hcaik_…` and `x-honeycomb-team=<value>`.
 
 **The exporter:** at most 500 items in memory (the oldest are dropped and counted as
-`mtr.telemetry.dropped`); a disk queue of 1 MB at most; each item is deleted after 7 days; a send every 300 s,
+`mtr.telemetry.dropped`); a disk queue of 1 MB at most; each item is deleted after 7 days (an item with a time in the
+future, because the clock went back, is as old as now); a send every 300 s,
 at 100 items, after a wake and at quit (2 s at most); retries after a transport error, 429 or 5xx
-from 60 s, doubling up to 6 h, with jitter (`Retry-After` wins); 401 or 403 stops sending and
-clears the queue until the app version changes (deleting the key is the remote off switch).
+from 60 s, doubling up to 6 h, with jitter (`Retry-After` wins; a new time of the clock does not
+change the wait); 401 or 403 stops sending and clears the queue until the app version
+changes (deleting the key is the remote off switch).
 
 **One ID, one time (#508):** the queue file has the install ID in its name, and an exporter deletes the
 queues of other IDs. Reset ID and Turn Off close the exporter: what waits is deleted, and what comes from

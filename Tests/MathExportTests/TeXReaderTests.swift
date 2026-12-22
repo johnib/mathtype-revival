@@ -419,8 +419,23 @@ func incompleteTeXOfTheNewCommandsIsAProblem(_ tex: String) {
 @Test func whatIsStillNotKnownIsAProblem() {
     #expect(TeXReader.problem(in: "\\begin{tikzpicture}x\\end{tikzpicture}") == .unknownCommand("\\begin"))
     #expect(TeXReader.problem(in: "\\text{a \\foo}") == .unknownCommand("\\foo"), "in text too")
-    #expect(TeXReader.problem(in: "{\\color{red}x}") == .unknownCommand("\\color"), "only the RGB model")
+    #expect(TeXReader.problem(in: "{\\color[rgb]{1,0,0}x}") == .unknownColor("1,0,0"), "of the models only RGB")
     #expect(TeXReader.problem(in: "\\mathcal{L}") == .unknownCommand("\\mathcal"))
+}
+
+@Test(arguments: [("black", 0, 0, 0), ("white", 255, 255, 255), ("red", 255, 0, 0), ("green", 0, 255, 0), ("blue", 0, 0, 255),
+                  ("cyan", 0, 255, 255), ("magenta", 255, 0, 255), ("yellow", 255, 255, 0)] as [(String, UInt8, UInt8, UInt8)])
+func theStandardColorsOfLaTeXAreKnown(_ name: String, _ r: UInt8, _ g: UInt8, _ b: UInt8) {
+    let tex = "a{\\color{\(name)}\\frac{x}{2}}"
+    #expect(TeXReader.problem(in: tex) == nil)
+    #expect(read(tex) == read("a{\\color[RGB]{\(r),\(g),\(b)}\\frac{x}{2}}"))
+}
+
+@Test(arguments: [("\\color{purple}x", "purple"), ("\\foo{\\color{red!50}x}", "red!50"), ("\\color[HTML]{FF0000}x", "FF0000"),
+                  ("\\color[RGB]{300,0,0}x", "300,0,0")])
+func aColorThatIsNotKnownIsAProblem(_ tex: String, _ name: String) {
+    #expect(TeXReader.problem(in: tex) == .unknownColor(name))
+    #expect(TeXReader.problem(in: "\\color{}x") == .notComplete)
 }
 
 /// Any text gives items: no crash and no endless loop.

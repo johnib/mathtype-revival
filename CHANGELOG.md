@@ -124,6 +124,20 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   All of them went into the equation as characters, with no message.
 - Copy as LaTeX writes the command for all double-struck capitals (`\mathbb{E}`), `\|`, `\lfloor`, `\lceil`, harpoons and
   the like, also in an upright name such as `\mathrm{\Delta G}`. They were raw Unicode, which pdfLaTeX does not take.
+- TeX entry and pasted TeX keep the colors of the TeX: they came out in the color for new text. `\color{red}` and the
+  other standard color names work too, and the status bar says when a color is not known.
+- A pick from the toolbar or a menu during TeX entry puts the typed TeX in first, as Return does. The TeX went into the
+  new template, or into another place.
+- Your own shortcuts from version 0.2.1 stay on their keys with a French, German, Dvorak or other layout that is not
+  U.S.
+- Report a Bug does not say that a report will be sent later when it could not be saved, for example with a full disk.
+  The form comes back with your text and says so.
+- `mtr` reads an equation from a pipe, such as `mtr latex <(cat eq.json)`, and `-` is the standard input.
+- Telemetry does not wait for days after the clock of the Mac goes back, and an event from a wrong time in the future
+  is deleted after 7 days too.
+- A click in the equation during TeX entry puts the typed TeX in first, where you typed it. It went to the place of the
+  click.
+- Report a Bug comes back with your text when a report is not accepted. The text was lost.
 
 ## [0.2.1] - 2026-12-22
 

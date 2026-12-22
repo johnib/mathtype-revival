@@ -609,6 +609,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func defineSpacing(_ sender: Any?) { present(DefineSpacingDialog(settings: settings)) }
 
     @objc public func otherStyle(_ sender: Any?) {
+        guard equationView.completeTeXEntry() else { return }
         var initial: FontChoice?
         if case .other(let f)? = equationView.currentStyleChoice { initial = f }
         let d = OtherStyleDialog(settings: settings, initial: initial)
@@ -617,6 +618,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func otherSize(_ sender: Any?) {
+        guard equationView.completeTeXEntry() else { return }
         var initial = settings.sizes.fullPoints
         if case .other(let p)? = equationView.currentSizeChoice { initial = p }
         let d = OtherSizeDialog(settings: settings, initial: initial)
