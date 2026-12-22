@@ -237,6 +237,16 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     /// What the entered keys do now.
     private var use: KeyUse? { settings.keyTable.use(of: shortcutField.strokes, menu: menu) }
 
+    /// What `key` starts now, with one shortcut as an example. Nil: it is not a first key.
+    private func firstKeyUse(_ key: KeyStroke) -> String? {
+        let table = settings.keyTable
+        if let example = table.bindings.first(where: { $0.sequence.count > 1 && $0.sequence[0] == key }) {
+            return "\(describe(.prefix)), such as \(PaletteShortcuts.format(example.sequence))"
+        }
+        if key == table.greekPrefix { return describe(.greekPrefix) }
+        return table.oneShots[key].map { describe(.oneShot($0)) }
+    }
+
     private func describe(_ use: KeyUse) -> String {
         switch use {
         case .command(.greekCharacter(let c)): "Greek letter \(c)"
@@ -264,6 +274,13 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
             NSSound.beep()
             assignedToLabel.textColor = .systemRed
             assignedToLabel.stringValue = "\(first) cannot be the first key. Use a key with ⌘ or ⌃, or a function key."
+            return
+        }
+        // Alone it would stop each two-key shortcut that starts with it (#577).
+        if shortcutField.strokes.count == 1, let other = firstKeyUse(first) {
+            NSSound.beep()
+            assignedToLabel.textColor = .systemRed
+            assignedToLabel.stringValue = "\(first) is \(other). Use a different key."
             return
         }
         // The editor would never get these keys (#507).

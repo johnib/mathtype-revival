@@ -282,9 +282,10 @@ private func keys(of command: EditorCommand, in settings: EditorSettings) -> [St
 @Test(.noVisibleWindows, .ownDefaults) func resetSelectionTakesTheFirstKeyOfATwoKeyShortcutBack() {
     let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
     d.show(on: nil)
-    d.select(.squareRoot)
-    d.enterShortcut([.letter("t", .command)])
-    d.assign()
+    // From an older version: the dialog does not take it any more (#577).
+    var k = KeyCustomization()
+    k.assign([.letter("t", .command)], to: .squareRoot)
+    settings.setKeyCustomization(k)
     d.select(.nthRoot)
     d.resetSelection()
     #expect(d.assignedToLabel.stringValue == "⌘T was taken from Square root.")
@@ -394,6 +395,62 @@ private func keys(of command: EditorCommand, in settings: EditorSettings) -> [St
     #expect(v.state.equation.linearText == "a+c")
     v.keyDown(with: Keys.event(code: 122, [], chars: "\u{F704}", ignoring: "\u{F704}", extraFlags: .function))
     #expect(v.state.equation.linearText == "a+c_()")
+}
+
+// #577: a key alone would stop each two-key shortcut that starts with it.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theFirstKeyOfATwoKeyShortcutIsNotAssignedAlone() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    d.select(.squareRoot)
+    func refused(_ keys: [KeyStroke], _ text: String) {
+        let before = settings.keyCustomization
+        d.enterShortcut(keys)
+        d.assign()
+        #expect(d.assignedToLabel.stringValue == text)
+        #expect(settings.keyCustomization == before && d.shortcutField.strokes == keys, "\(text)")
+    }
+    // Each first key of the app.
+    for first in KeyBindingTable.standard.prefixes {
+        let before = settings.keyCustomization
+        d.enterShortcut([first])
+        d.assign()
+        #expect(settings.keyCustomization == before, "\(first)")
+    }
+    refused([KeyBindingTable.templatePrefix], "⌘T is the first key of other shortcuts, such as ⌘T, ⇧F. Use a different key.")
+    refused([.letter("g", .command)], "⌘G is Greek letter (then a letter). Use a different key.")
+    refused([.letter("b", .command)], "⌘B is Vector-Matrix (then one key). Use a different key.")
+
+    // A two-key shortcut that the user made, also of the same command.
+    d.enterShortcut([.letter("y", .control), .letter("a")])
+    d.assign()
+    #expect(d.currentKeys == ["⌘R", "⌃Y, A"])
+    refused([.letter("y", .control)], "⌃Y is the first key of other shortcuts, such as ⌃Y, A. Use a different key.")
+    // It is free again without that shortcut.
+    d.selectCurrentKey("⌃Y, A")
+    d.removeKey()
+    d.enterShortcut([.letter("y", .control)])
+    d.assign()
+    #expect(d.currentKeys == ["⌘R", "⌃Y"])
+
+    // The other direction: the first key is a shortcut alone, of the app or of the user.
+    refused([.letter("y", .control), .letter("a")], "⌃Y alone is Square root. Use a different first key.")
+    refused([cmdF, .letter("a")], "⌘F alone is Full-size fraction. Use a different first key.")
+}
+
+/// An older version could save ⌘T alone. Another command does not get it.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aFirstKeyThatAnOlderVersionAssignedAloneIsNotAssignedAgain() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    var k = KeyCustomization()
+    k.assign([KeyBindingTable.templatePrefix], to: .squareRoot)
+    settings.setKeyCustomization(k)
+    d.show(on: nil)
+    d.select(.fraction)
+    d.enterShortcut([KeyBindingTable.templatePrefix])
+    d.assign()
+    #expect(d.currentKeys == ["⌘F"])
 }
 
 // #548: 0.2.1 kept the place of a key, with no version.
