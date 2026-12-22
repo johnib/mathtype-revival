@@ -283,7 +283,9 @@ When the status bar says "Not pasted", press Cmd+V again.
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
 `x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. ℝ ℤ ℂ ℚ ℕ are written as
-`\mathbb{R}` ... (needs the amssymb package). Every toolbar symbol is written as a command, not raw
+`\mathbb{R}` ... (needs the amssymb package). A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
+amsmath package). A mark from the Embellishments palette is around its character: `\vec{\mathbf{v}}`, and for a
+repeating decimal `0.\bar{3}`. Every toolbar symbol is written as a command, not raw
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
 XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column that is not centered, and a
 pile, are written as `\begin{array}{lc}...` (MathML: `<mtable columnalign="left center">`) so
