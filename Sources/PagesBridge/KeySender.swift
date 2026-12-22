@@ -13,6 +13,8 @@ public protocol KeySending {
 /// Posts key presses to the session (the front app gets them). Needs Accessibility
 /// permission (`CGPreflightPostEventAccess`).
 public struct KeySender: Sendable {
+    /// A key, by its place on a U.S. keyboard. With Cmd and with Control that means its letter: Cmd+C goes out as
+    /// the key that gives c with Cmd in the layout in use.
     public struct Key: Sendable, Equatable {
         public var code: CGKeyCode
         public var flags: CGEventFlags
@@ -45,24 +47,20 @@ public struct KeySender: Sendable {
             }
         }
 
-        /// The string that the event must have on `layout`. macOS finds the command of Control+F by the character of
-        /// the key without Control, and by its case (^f moves, ^F selects). It takes the character from the
-        /// layout in use: on a Hebrew one there is no f, and Pages did nothing (#530). A string on the event
-        /// counts more than the layout.
+        /// How the key goes out on `layout`: its key code, and a string for the event.
         ///
-        /// Only where the layout has another character on the key: after such an event the menus of Pages show the
-        /// new selection about 1 s later (measured). And only for these keys: a menu does not find Cmd+C on an event with a string of its own, and it
-        /// knows the Latin letter of a key without one.
-        func text(on layout: KeyLayout) -> String? {
-            let letter: String
-            switch (Int(code), flags.contains(.maskControl)) {
-            case (kVK_ANSI_B, true): letter = "b"
-            case (kVK_ANSI_F, true): letter = "f"
-            default: return nil
-            }
+        /// - With Cmd: the key with that letter (#529). Pages finds a menu item by the character that the key gives
+        ///   with Cmd. A string of our own would hide the item from it.
+        /// - With Control: macOS finds the command by the character of the key without Control, and by its case
+        ///   (^f moves, ^F selects). So the key that types it. On a Hebrew layout no key types an f, and Pages did
+        ///   nothing (#530): only there the event has a string, which counts more than the layout. After such an
+        ///   event the menus of Pages show the new selection about 1 s later (measured, see `forTheMenus`).
+        func event(on layout: KeyLayout) -> (code: CGKeyCode, text: String?) {
+            if flags.contains(.maskCommand) { return (layout.commandKey(code), nil) }
             let shift = flags.contains(.maskShift)
-            let text = shift ? letter.uppercased() : letter
-            return layout.character(code, shift: shift) == text ? nil : text
+            guard flags.contains(.maskControl), let text = KeyLayout.us(code, shift: shift) else { return (code, nil) }
+            let key = layout.key(thatTypes: text, shift: shift, first: code)
+            return (key ?? code, key == nil ? text : nil)
         }
 
         /// Sent directly after an event with a string of its own: Pages then brings its menus up to date at once
@@ -93,7 +91,7 @@ public struct KeySender: Sendable {
     @MainActor
     public func send(_ key: Key) throws {
         for e in try Self.events(for: key) { LiveSystem.input.post(e, to: targetPID) }
-        if key.text(on: .current) != nil {
+        if key.event(on: .current).text != nil {
             for e in try Self.events(for: .forTheMenus) { LiveSystem.input.post(e, to: targetPID) }
         }
         if gap > 0 { Thread.sleep(forTimeInterval: gap) }
@@ -102,15 +100,15 @@ public struct KeySender: Sendable {
     /// The press and the release of `key`, for the layout in use.
     @MainActor
     static func events(for key: Key) throws -> [CGEvent] {
+        let (code, text) = key.event(on: .current)
         // Our own state, not the session's: our Shift+arrows must not change the modifier
         // state other apps see (#198).
         let src = CGEventSource(stateID: .privateState)
         // Keys pressed by the user (Cmd from a hot key) must not leak into our events.
         src?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
                                                         state: .eventSuppressionStateSuppressionInterval)
-        let text = key.text(on: .current)
         return try [true, false].map { isDown in
-            guard let e = CGEvent(keyboardEventSource: src, virtualKey: key.code, keyDown: isDown)
+            guard let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: isDown)
             else { throw PagesBridgeError.eventCreation }
             e.flags = key.flags
             if let text {

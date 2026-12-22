@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import Carbon.HIToolbox
+import EditorUI
 
 /// A system-wide hot key through Carbon `RegisterEventHotKey`.
 ///
@@ -13,12 +14,16 @@ public final class HotKey {
     public let keyCode: UInt32
     public let modifiers: UInt32
     private let id: UInt32
-    private var takeOff: (@MainActor () -> Void)?
+    /// The key that is ours now, as macOS has it: a hot key has no character.
+    private var registered: UInt32?
+    /// By the key: what takes it off again. More than one after a change of the layout, until `dropOldKeys`.
+    private var takeOff: [UInt32: @MainActor () -> Void] = [:]
     private let handler: @MainActor () -> Void
 
-    public var isRegistered: Bool { takeOff != nil }
+    public var isRegistered: Bool { registered != nil }
 
-    /// `keyCode` is a virtual key code (`kVK_*`), `modifiers` Carbon flags (`cmdKey`, ...).
+    /// `keyCode` is a virtual key code (`kVK_*`) of a U.S. keyboard; the hot key is the key that gives its letter
+    /// with Cmd (`KeyLayout.commandKey`). `modifiers` Carbon flags (`cmdKey`, ...).
     public init(keyCode: UInt32, modifiers: UInt32, handler: @escaping @MainActor () -> Void) {
         self.keyCode = keyCode
         self.modifiers = modifiers
@@ -28,17 +33,30 @@ public final class HotKey {
         HotKeyCenter.shared.installIfNeeded()
     }
 
-    /// Registers the hot key. Throws the Carbon status on failure.
+    /// Registers the hot key on its key in the layout in use, also when it is on another one: that one stays until
+    /// `dropOldKeys`, so there is always one. Throws the Carbon status on failure; then no key is ours.
     public func register() throws {
-        guard takeOff == nil else { return }
-        takeOff = try LiveSystem.input.registerHotKey(keyCode, modifiers: modifiers, id: id)
-        HotKeyCenter.shared.handlers[id] = { [weak self] in self?.handler() }
+        let code = UInt32(KeyLayout.current.commandKey(UInt16(keyCode)))
+        if takeOff[code] == nil {
+            do {
+                takeOff[code] = try LiveSystem.input.registerHotKey(code, modifiers: modifiers, id: id)
+            } catch {
+                unregister()
+                throw error
+            }
+            HotKeyCenter.shared.handlers[id] = { [weak self] in self?.handler() }
+        }
+        registered = code
+    }
+
+    /// Takes off the keys of the layouts before this one.
+    func dropOldKeys() {
+        for code in takeOff.keys where code != registered { takeOff.removeValue(forKey: code)?() }
     }
 
     public func unregister() {
-        guard let takeOff else { return }
-        takeOff()
-        self.takeOff = nil
+        registered = nil
+        dropOldKeys()
         HotKeyCenter.shared.handlers[id] = nil
     }
 
@@ -91,12 +109,19 @@ public final class AppGatedHotKey {
         didSet { update(frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) }
     }
 
+    /// Returns when no commit runs. The key of the old layout stays that long: a press of it that is on its way
+    /// would go into Pages between the keys of the commit.
+    public var commitIsOver: @MainActor () async -> Void = {}
+    /// The rule said "register" the last time.
+    private var isOurs = false
+
     public init(hotKey: HotKey, bundleIDs: Set<String>) {
         self.hotKey = hotKey
         self.bundleIDs = bundleIDs
     }
 
     public func start() {
+        KeyLayout.onChange = { [weak self] in self?.layoutChanged() }
         update(frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         observer = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -107,9 +132,21 @@ public final class AppGatedHotKey {
         }
     }
 
+    /// The keyboard layout is another one: e can be on another key (#529).
+    func layoutChanged() {
+        guard isOurs else { return }
+        register()
+        Task { [weak self] in
+            await self?.commitIsOver()
+            self?.hotKey.dropOldKeys()
+        }
+    }
+
     public func stop() {
+        KeyLayout.onChange = nil
         if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         observer = nil
+        isOurs = false
         hotKey.unregister()
     }
 
@@ -121,17 +158,20 @@ public final class AppGatedHotKey {
     }
 
     func update(frontmost: String?) {
-        if Self.shouldRegister(frontmost: frontmost, bundleIDs: bundleIDs, suspended: suspended) {
-            do {
-                try hotKey.register()
-                lastError = nil
-            } catch {
-                let first = lastError == nil
-                lastError = error
-                if first { onError?(error) }
-            }
-        } else {
-            hotKey.unregister()
+        isOurs = Self.shouldRegister(frontmost: frontmost, bundleIDs: bundleIDs, suspended: suspended)
+        if isOurs { return register() }
+        hotKey.unregister()
+        onUpdate?(false)
+    }
+
+    private func register() {
+        do {
+            try hotKey.register()
+            lastError = nil
+        } catch {
+            let first = lastError == nil
+            lastError = error
+            if first { onError?(error) }
         }
         onUpdate?(hotKey.isRegistered)
     }

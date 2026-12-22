@@ -124,7 +124,7 @@ public struct HeldKey: Equatable, Sendable {
         let mods = [(CGEventFlags.maskCommand, cmdKey), (.maskShift, shiftKey), (.maskAlternate, optionKey),
                     (.maskControl, controlKey), (.maskSecondaryFn, KeyboardHold.carbonFn)]
             .reduce(0) { f.contains($1.0) ? $0 | $1.1 : $0 }
-        return (Int(keyCode) == kVK_ANSI_Q && f.contains(.maskCommand)) || system.contains([Int(keyCode), mods])
+        return (keyCode == KeyLayout.lastSeen.commandKey(CGKeyCode(kVK_ANSI_Q)) && f.contains(.maskCommand)) || system.contains([Int(keyCode), mods])
     }
 
     /// Text, not a control key (Return, Delete) or a function key (arrows: U+F700...).
@@ -740,7 +740,7 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         // The hot key's key-up always passes: with it dropped, the next Cmd+E did not fire the
         // hot key (seen on screen, #207). A key-up alone types nothing.
-        if type == .keyUp, event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E { return .pass }
+        if type == .keyUp, Self.isKey(kVK_ANSI_E, event) { return .pass }
         return holdDecision(type: type, ours: OwnEvents.isOurs(event), hotKey: passesHotKey && Self.isHotKey(event))
     }
 
@@ -798,7 +798,13 @@ public final class KeyboardHold: @unchecked Sendable {
     /// The app's hot key, Cmd+E (AppDelegate registers it): it is not held.
     static func isHotKey(_ event: CGEvent) -> Bool {
         let mods = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
-        return event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E && mods == .maskCommand
+        return isKey(kVK_ANSI_E, event) && mods == .maskCommand
+    }
+
+    /// The key of `event` gives, with Cmd, the letter that `code` has on a U.S. keyboard: the rule by which the
+    /// app registers its hot key and sends its keys (`KeyLayout.commandKey`).
+    private static func isKey(_ code: Int, _ event: CGEvent) -> Bool {
+        event.getIntegerValueField(.keyboardEventKeycode) == Int64(KeyLayout.lastSeen.commandKey(CGKeyCode(code)))
     }
 
     /// The Fn flag in Carbon modifiers: the arrow keys and the F keys have it.
@@ -817,12 +823,12 @@ public final class KeyboardHold: @unchecked Sendable {
         })
     }
 
-    /// Cmd+S and Cmd+W, for a commit's hold: by the character (as the menu finds them) or by the key
-    /// (a layout with no Latin letters). One too many does no harm: its hold ends at once.
+    /// Cmd+S and Cmd+W, for a commit's hold: by the key in the layout in use, or by the character, should the
+    /// layout have changed just now. One too many does no harm: its hold ends at once.
     static func isCommitKey(_ event: CGEvent) -> Bool {
         let mods = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
         guard mods == .maskCommand else { return false }
-        if [kVK_ANSI_S, kVK_ANSI_W].contains(Int(event.getIntegerValueField(.keyboardEventKeycode))) { return true }
+        if isKey(kVK_ANSI_S, event) || isKey(kVK_ANSI_W, event) { return true }
         var n = 0
         var c: UniChar = 0
         event.keyboardGetUnicodeString(maxStringLength: 1, actualStringLength: &n, unicodeString: &c)
