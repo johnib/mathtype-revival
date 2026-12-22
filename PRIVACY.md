@@ -11,8 +11,15 @@ say what, before that version is released.
 ## What the app sends
 
 The bug reports that you send, and [telemetry](#telemetry) until you turn it off. The app makes no
-other network connections. The only outside thing it opens is the Accessibility pane of System Settings, when you click "Open System Settings"
-in its permission alert.
+other network connections. It opens something outside only when you click, and only this:
+
+| Where you click | What opens |
+|---|---|
+| "Open System Settings" in the permission alert, "Open Accessibility Settings" in the welcome | The Accessibility pane of System Settings |
+| "Show what is sent" and "Privacy policy" in the telemetry notice, "Privacy policy" in the Privacy dialog | A page of this project on GitHub, in your browser |
+| A link in the Help window. In a build without the guide, also Help itself | That page, in your browser |
+
+If a second copy of the app starts, it opens the copy that runs, and quits.
 
 ### Bug reports
 
