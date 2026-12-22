@@ -28,6 +28,7 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
     case .pagesLostFrontPasted: ("pages_lost_front_pasted", 306)
     case .clipboardChanged: ("clipboard_changed", 307)
     case .mouseUsed: ("mouse_used", 308)
+    case .clipboardNotHere: ("clipboard_not_here", 309)
     case .insertNotConfirmed: ("insert_not_confirmed", 401)
     case .pagesShowedDialogDuringInsert: ("pages_showed_dialog_during_insert", 402)
     case .insertedButNotFinished: ("inserted_but_not_finished", 403)
@@ -60,7 +61,7 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
 /// A code is its name and nothing else: each one comes back from its raw value alone, so no
 /// case carries a value (that could hold user content).
 @Test func noErrorCodeCarriesAValue() {
-    #expect(DiagCode.allCases.count == 32)
+    #expect(DiagCode.allCases.count == 33)
     for c in DiagCode.allCases { #expect(DiagCode(rawValue: c.rawValue) == c) }
     for o in FlowOutcome.allCases { #expect(FlowOutcome(rawValue: o.rawValue) == o) }
     #expect(FlowOutcome.allCases.map(\.rawValue)
@@ -111,6 +112,8 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
      "the equation to replace is not selected in Pages, or not alone; nothing was deleted. The old equation stays in the document"),
     (.noCopyAnswer, .noCopyAnswer, .nothingInserted, false,
      "Pages did not answer in time; nothing was changed"),
+    (.clipboardNotHere, .clipboardNotHere, .nothingInserted, true,
+     "the clipboard has a copy from another device that is not on this Mac yet; nothing was changed. Wait a moment, or copy something on this Mac, then try again"),
     (.clipboardChanged, .clipboardChanged, .nothingInserted, false,
      "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document"),
     (.mouseUsed(pasted: false), .mouseUsed, .nothingInserted, true,

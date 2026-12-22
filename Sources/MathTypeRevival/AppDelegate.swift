@@ -329,9 +329,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 } else {
                     Diag.log(.open, .notice, "no equation selected: new equation")
                 }
-            } catch let error as PagesBridgeError where error.code == .selectionNotOnlyEquation {
+            } catch let error as PagesBridgeError
+                where error.code == .selectionNotOnlyEquation || error.code == .clipboardNotHere {
                 read.end(error: error)
-                flow.refuseOpen(.selectionHasText, error: error.code)
+                flow.refuseOpen(error.code == .clipboardNotHere ? .clipboardNotHere : .selectionHasText, error: error.code)
                 // The close would paste over the text in the selection too, or could not replace the equation.
                 Diag.log(.open, .notice, "edit again: \(error)")
                 self.openKeys.end(typing: false)

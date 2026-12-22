@@ -42,6 +42,9 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     /// Other programs wrote to the clipboard each time Pages answered our Cmd+C: the selection in
     /// Pages is not known. Nothing was changed.
     case clipboardChanged
+    /// The clipboard has a copy from another device, and its content did not come to this Mac in time: a write
+    /// of ours would lose it. Nothing was changed (#484).
+    case clipboardNotHere
     /// The user used the mouse during the commit: the caret or the selection in Pages is not
     /// what the app saw, and Pages can keep our keys or throw them away.
     case mouseUsed(pasted: Bool)
@@ -110,6 +113,8 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .noCopyAnswer: "Pages did not answer in time; nothing was changed"
         case .clipboardChanged:
             "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document"
+        case .clipboardNotHere:
+            "the clipboard has a copy from another device that is not on this Mac yet; nothing was changed. Wait a moment, or copy something on this Mac, then try again"
         case .selectionChanged:
             "the equation to replace is not selected in Pages, or not alone; nothing was deleted. The old equation stays in the document"
         }
@@ -122,6 +127,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .mouseUsed: "the mouse was used"
         case .keysNotHandled, .noCopyAnswer, .insertNotConfirmed: "Pages did not answer in time"
         case .clipboardChanged: "another program changed the clipboard"
+        case .clipboardNotHere: "a copy from another device came to the clipboard"
         case .pagesShowsDialog: "Pages shows a dialog"
         case .noTextCaret: "Pages has no insertion point in the text"
         case .selectionChanged: "the selection in Pages changed"
@@ -194,6 +200,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .selectionChanged: .selectionChanged
         case .noCopyAnswer: .noCopyAnswer
         case .clipboardChanged: .clipboardChanged
+        case .clipboardNotHere: .clipboardNotHere
         case .mouseUsed: .mouseUsed
         case .equationNotFound: .equationNotFound
         case .stoppedAfterTheDelete(let cause): cause.code
@@ -210,7 +217,8 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
              .unsupportedInPagesEquation:
             .refused
         case .pasteboardWrite, .eventCreation, .axElementNotFound, .axTimeout, .axCall, .valueMismatch,
-             .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer, .clipboardChanged:
+             .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer, .clipboardChanged,
+             .clipboardNotHere:
             .nothingInserted
         case .pagesLostFront(let pasted), .mouseUsed(let pasted): pasted ? .resultUnknown : .nothingInserted
         case .insertNotConfirmed, .pagesShowedDialogDuringInsert, .equationNotFound: .resultUnknown
@@ -225,7 +233,8 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         switch self {
         case .noAccessibilityPermission, .pagesNotRunning, .pagesNotFrontmost, .noPagesWindow,
              .pagesShowsDialog, .noTextCaret, .pagesShowedDialogDuringInsert, .selectionNotOnlyEquation,
-             .selectionNotInTheText, .unsupportedInPagesEquation, .mouseUsed, .equationNotFound:
+             .selectionNotInTheText, .unsupportedInPagesEquation, .mouseUsed, .equationNotFound,
+             .clipboardNotHere:
             true
         case .stoppedAfterTheDelete(let cause):
             cause.userFixable

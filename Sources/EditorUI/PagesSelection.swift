@@ -30,7 +30,9 @@ public enum PagesSelection {
     /// (`com.apple.iWork.TSPNativeData`, `com.apple.iWork.pasteboardState...`).
     @MainActor
     public static func isFromPages(_ pasteboard: NSPasteboard) -> Bool {
-        (pasteboard.types ?? []).contains {
+        let types = pasteboard.types ?? []
+        // Pages on another device: the user's copy, not an answer to our Cmd+C.
+        return !types.contains(ClipboardMarks.fromAnotherDevice) && types.contains {
             $0.rawValue.hasPrefix("com.apple.iWork.") || $0.rawValue.hasPrefix(objectTypePrefix)
         }
     }

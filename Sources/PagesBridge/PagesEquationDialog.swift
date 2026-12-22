@@ -282,6 +282,7 @@ extension PagesHost {
         try refuseIfPagesShowsADialog()
         try await waitUntilPagesIsReady()
         let clipboard = ClipboardLoan.on(pasteboard)
+        try await clipboard.waitForTheOtherDevice()
         clipboard.borrow()
         defer { clipboard.giveBack() }
         try await selectTarget()
@@ -293,7 +294,7 @@ extension PagesHost {
         // clipboard, and look like a new copy of the user's, so their old clipboard was lost.
         if try await settleCopies() { clipboard.copyIsRead() }
         clipboard.keysHandled()
-        clipboard.keepNewCopy() // the dialog writes the LaTeX to the pasteboard
+        try clipboard.keepNewCopy() // the dialog writes the LaTeX to the pasteboard
         do {
             try await dialog.insert(latex: latex, pid: app.processIdentifier)
         } catch {

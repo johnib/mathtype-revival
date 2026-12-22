@@ -5,9 +5,15 @@ import EditorUI
 import PagesBridge
 
 MainActor.assumeIsolated {
+    let args = CommandLine.arguments
+    // Started by the app itself: only read the clipboard, then stop (`ClipboardFetch`). In any case after a
+    // minute.
+    if args.count == 3, args[1] == ClipboardFetch.argument {
+        alarm(60)
+        exit(ClipboardFetch.readAll(args[2]) ? 0 : 1)
+    }
     // scripts/bundle.sh: write the app icon from the master SVG (#374), else from the
     // code-drawn one (#279), then stop.
-    let args = CommandLine.arguments
     if let i = args.firstIndex(of: "--write-iconset"), i + 1 < args.count {
         let source = args.firstIndex(of: "--icon-source").flatMap { $0 + 1 < args.count ? URL(fileURLWithPath: args[$0 + 1]) : nil }
         if let source, AppIconWriter.master(at: source) == nil {
