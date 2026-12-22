@@ -115,6 +115,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   or over it, and `\limits` and `\nolimits` decide. It was at the right. Copy as LaTeX writes `\lim\limits_{x\to0}`, and
   `\nolimits` where the script is at the right.
 - TeX entry reads `\operatorname*{argmax}_{x}` as the upright name argmax with x under it. It gave `*argmax`.
+- A TeX row can start with a bracket on a new line: `\\`, a new line and `[0,1]`. The bracket and what is in it got
+  lost with no message.
 
 ## [0.2.1] - 2026-12-22
 

@@ -253,6 +253,9 @@ The place of a script is that of TeX in a displayed equation: under and over `\s
 `\inf`, `\limsup`, `\liminf`, `\det`, `\gcd`, `\Pr`, `\operatorname*{}`, `\mathop{}` and the braces, and at the side of `\int`, `\log`, `\sin` and the
 other names. `\limits` directly after one of these puts it under and over, `\nolimits` at the side.
 
+`\\[2pt]` is the end of a row with a space, which the app does not use. As in LaTeX, a `[` after a space or a new
+line belongs to the next row, so a row can start with `[0,1]`. Only in `array` it can still be the row space.
+
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring

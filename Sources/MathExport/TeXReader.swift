@@ -52,11 +52,13 @@ public enum TeXReader {
     enum Token: Hashable {
         case command(String)  // without the backslash
         case char(Unicode.Scalar)
+        case rowSpace // between `\\` or `\\*` and a `[` or `*`: only there a space can change the equation (#541)
     }
 
     /// Spaces are dropped, but not in the group of a text command.
     static func tokenize(_ s: String) -> [Token] {
         var out: [Token] = []
+        var spaceAt = -1 // the place in `out` of the last space that was dropped
         // Scalars: a letter and a combining mark after it are one Character.
         let a = Array(s.unicodeScalars)
         var i = 0
@@ -83,7 +85,13 @@ public enum TeXReader {
             } else if c == "}", textDepth > 0 {
                 textDepth -= 1
             }
-            if textDepth > 0 || !c.properties.isWhitespace { out.append(.char(c)) }
+            if textDepth == 0, c.properties.isWhitespace {
+                spaceAt = out.count
+                continue
+            }
+            if spaceAt == out.count, c == "[" || c == "*",
+               out.last == .command("\\") || out.suffix(2) == [.command("\\"), .char("*")] { out.append(.rowSpace) }
+            out.append(.char(c))
         }
         return out
     }
@@ -528,7 +536,7 @@ public enum TeXReader {
             guard !atEnd, let t = next else { return false }
             let s: Unicode.Scalar?
             switch t {
-            case .char("^"), .char("_"), .char("'"): return false
+            case .char("^"), .char("_"), .char("'"), .rowSpace: return false
             case .char(let c): s = c
             case .command(let n): s = TeXReader.commands[n]
             }
@@ -614,6 +622,7 @@ public enum TeXReader {
             switch t {
             case .char("{"): i -= 1; return group().parts
             case .char("$"): return [] // the math of $x^2$
+            case .rowSpace: return []
             case .char("\\"): // the last character, with no command after it
                 isIncomplete = true
                 return [character("\\")]
@@ -730,7 +739,7 @@ public enum TeXReader {
                 let t = tokens[i]
                 i += 1
                 switch t {
-                case .char("{"), .char("}"): break
+                case .char("{"), .char("}"), .rowSpace: break
                 case .char(let c): out.append(character(c))
                 case .command(let n):
                     if let s = TeXReader.textSymbols[n] {
@@ -917,7 +926,7 @@ public enum TeXReader {
             guard let t = next else { isIncomplete = true; return nil }
             i += 1
             switch t {
-            case .char("."): return nil
+            case .char("."), .rowSpace: return nil
             case .char(let c): return c
             case .command(let n):
                 if TeXReader.commands[n] == nil, unknown == nil { unknown = n }
@@ -955,7 +964,7 @@ public enum TeXReader {
             if name == "array" {
                 (columns, bars) = Self.columns(Array(rawGroup()))
             }
-            var (rows, rules) = cells()
+            var (rows, rules) = cells(of: name)
             let bottom = rows.count > 1 && rows.last!.count == 1 && rows.last![0].list.parts.isEmpty && !rows.last![0].braced
             if bottom { rows.removeLast() } // \\ at the end, or \\ \hline
             if name.hasPrefix("align") || name == "split" { columns = [.equals] }
@@ -1020,8 +1029,47 @@ public enum TeXReader {
             var braced: Bool
         }
 
+        /// The `*` and the space `[2pt]` after `\\`. LaTeX finds them after a space or a new line too, but amsmath looks
+        /// for the `[` directly after `\\` or `\\*` (\math@cr@), and in cases and the matrices for the `*` too
+        /// (\new@ifnextchar): there `\\ [0,1]` is a row that starts with a bracket (#541). A bracket with no length in
+        /// it would be an error of TeX: it is content.
+        private mutating func rowEnd(in name: String) {
+            let hasAmsStar = name == "cases" || name.hasSuffix("matrix") && name != "smallmatrix"
+            i += 1
+            var spaced = false
+            func skipSpace(_ p: inout Parser) {
+                spaced = p.next == .rowSpace
+                if spaced { p.i += 1 }
+            }
+            skipSpace(&self)
+            if next == .char("*"), !spaced || !hasAmsStar {
+                i += 1
+                skipSpace(&self)
+            }
+            if next == .char("["), !spaced || name == "array", let close = tokens[i...].firstIndex(of: .char("]")),
+               Self.isLength(tokens[(i + 1)..<close]) { i = close + 1 }
+        }
+
+        /// `2pt`, `-.5\baselineskip`, `1ex plus 1fil`.
+        private static func isLength(_ t: ArraySlice<Token>) -> Bool {
+            var rest = t.drop { $0 == .char("+") || $0 == .char("-") }
+            let number = rest.prefix { if case .char(let c) = $0 { c == "." || c == "," || ("0"..."9").contains(c) } else { false } }
+            rest = rest.dropFirst(number.count)
+            if case .command(let n)? = rest.first { return lengths.contains(n) }
+            var unit = string(rest).lowercased()
+            if unit.hasPrefix("true") { unit.removeFirst(4) }
+            let after = unit.dropFirst(2)
+            return number.contains { $0 != .char(".") && $0 != .char(",") } && units.contains(String(unit.prefix(2)))
+                && (after.isEmpty || after.hasPrefix("plus") || after.hasPrefix("minus"))
+        }
+
+        private static let units: Set<String> = ["pt", "pc", "in", "bp", "cm", "mm", "dd", "cc", "sp", "ex", "em"]
+        private static let lengths: Set<String> = ["baselineskip", "normalbaselineskip", "lineskip", "jot", "parskip", "smallskipamount",
+                                                   "medskipamount", "bigskipamount", "abovedisplayskip", "belowdisplayskip",
+                                                   "arraycolsep", "tabcolsep"]
+
         /// The rows up to `\end{name}`, and the rows that have an `\hline` before them.
-        private mutating func cells() -> (rows: [[Cell]], rules: Set<Int>) {
+        private mutating func cells(of name: String) -> (rows: [[Cell]], rules: Set<Int>) {
             let ends: Set<Token> = [.char("&"), .command("\\"), .command("end"), .char("}")]
             var rows: [[Cell]] = [[]], rules: Set<Int> = []
             while true {
@@ -1033,10 +1081,7 @@ public enum TeXReader {
                 switch next {
                 case .char("&"): i += 1
                 case .command("\\"):
-                    i += 1
-                    // \\* and \\[2pt]: the space after the row.
-                    if next == .char("*") { i += 1 }
-                    if next == .char("["), let close = tokens[i...].firstIndex(of: .char("]")) { i = close + 1 }
+                    rowEnd(in: name)
                     rows.append([])
                 case .command("end"):
                     i += 1

@@ -259,6 +259,51 @@ private func latex(_ s: Slot) -> String { LaTeXWriter.latex(Equation(root: s)) }
     #expect(lines.alignments == [.left, .center] && lines.slots[2].linearText == "c")
 }
 
+/// The lines of an environment, each with its cells.
+private func rows(_ tex: String) -> [[String]] {
+    func table(_ s: Slot) -> Template? {
+        for t in s.items.compactMap(\.template) {
+            switch t.kind {
+            case .matrix, .pile: return t
+            default: if let inner = t.slots.lazy.compactMap(table).first { return inner }
+            }
+        }
+        return nil
+    }
+    guard let t = table(read(tex)) else { return [] }
+    var columns = 1
+    if case .matrix(_, let c) = t.kind { columns = c }
+    let cells = t.slots.map(\.linearText)
+    return stride(from: 0, to: cells.count, by: columns).map { Array(cells[$0..<($0 + columns)]) }
+}
+
+/// #541: in the environments of amsmath a `[` after a space or a new line is content of the row.
+@Test func aRowOfAmsmathCanStartWithABracket() {
+    #expect(rows("\\begin{cases} x>0 \\\\\n[0,1] \\end{cases}") == [["x>0", ""], ["[0,1]", ""]])
+    #expect(rows("\\begin{pmatrix} a & b \\\\ [c] & d \\end{pmatrix}") == [["a", "b"], ["[c]", "d"]])
+    for name in ["aligned", "align*", "split", "gathered", "matrix", "bmatrix", "smallmatrix"] {
+        let start = "\\begin{\(name)}a", end = "b\\end{\(name)}"
+        #expect(rows(start + "\\\\ [2pt]" + end) == [["a"], ["[2pt]b"]], "\(name)")
+        #expect(rows(start + "\\\\* \n[2pt]" + end) == [["a"], ["[2pt]b"]], "\(name)")
+        #expect(rows(start + "\\\\[2pt]" + end) == [["a"], ["b"]] && rows(start + "\\\\*[2pt] " + end) == [["a"], ["b"]], "\(name)")
+    }
+    // The star: amsmath reads it after a space, but not in cases and the matrices.
+    #expect(rows("\\begin{aligned}a\\\\ *b\\end{aligned}") == [["a"], ["b"]])
+    #expect(rows("\\begin{matrix}a\\\\ *b\\end{matrix}") == [["a"], ["*b"]] && rows("\\begin{matrix}a\\\\*b\\end{matrix}") == [["a"], ["b"]])
+}
+
+/// The array of LaTeX goes over the space (#541). A bracket that is no length is content everywhere: it was lost.
+@Test func theRowSpaceOfAnArray() {
+    #expect(rows("\\begin{array}{c}a\\\\ [2pt] b\\end{array}") == [["a"], ["b"]])
+    #expect(rows("\\begin{array}{c}a\\\\ [0,1]\\end{array}") == [["a"], ["[0,1]"]])
+    for length in ["2pt", "-2pt", ".5em", "1,5 ex", "\\jot", "-0.5\\baselineskip", "2 pt plus 1fil", "1.5 true cm"] {
+        #expect(rows("\\begin{array}{c}a\\\\[\(length)]b\\end{array}") == [["a"], ["b"]], "\(length)")
+    }
+    for content in ["c", "0,1", "2", "p", "em", "\\alpha", "2x"] {
+        #expect(rows("\\begin{matrix}a\\\\[\(content)]b\\end{matrix}") == [["a"], ["[" + text(content) + "]b"]], "\(content)")
+    }
+}
+
 @Test func colors() {
     let red = EquationColor(red: 255, green: 0, blue: 0)
     #expect(read("{\\color[RGB]{255,0,0}x+1}y").items.map { $0.char?.color } == [red, red, red, nil])
