@@ -166,6 +166,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
         window.center()
         restorePosition()
+        layoutChrome(isNew: true)
         tracksPosition = true
         bindMenuTargets()
         kept = withDefinitions(equationView.state.equation)
@@ -203,6 +204,25 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         guard Self.visibleFrames().contains(where: { $0.contains(grip) }) else { return }
         window.setFrameTopLeftPoint(topLeft)
     }
+
+    /// `frame` with all of it on the screen that has the most of `place`: moved, and smaller only when the screen is (#636).
+    static func onScreen(_ frame: NSRect, where place: NSRect) -> NSRect {
+        guard let screen = screen(of: place) else { return frame }
+        let w = min(frame.width, screen.width), h = min(frame.height, screen.height)
+        let x = min(max(frame.minX, screen.minX), screen.maxX - w), top = max(min(frame.maxY, screen.maxY), screen.minY + h)
+        return NSRect(x: x, y: top - h, width: w, height: h)
+    }
+
+    /// The visible frame that has the most of `place`, else the nearest one.
+    static func screen(of place: NSRect) -> NSRect? {
+        func area(_ s: NSRect) -> CGFloat { let r = s.intersection(place); return r.width * r.height }
+        func distance(_ s: NSRect) -> CGFloat { hypot(s.midX - place.midX, s.midY - place.midY) }
+        return visibleFrames().max { (area($0), -distance($0)) < (area($1), -distance($1)) }
+    }
+
+    /// The width that the window got from `layoutChrome`, and the one that the user gave it since then.
+    var chromeWidth: CGFloat?
+    var userWidth: CGFloat?
 
     /// Off while the window is placed at open: its own centering must not be kept.
     private var tracksPosition = false

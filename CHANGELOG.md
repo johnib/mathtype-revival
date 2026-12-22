@@ -219,6 +219,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A click on Simple or Advanced in Define Styles keeps your changes when that form shows already.
 - The Colors panel of macOS closes with Workspace Preferences and with New… and Edit… of Edit Color Menu, as it does with
   Color > Other….
+- With another toolbar size the open editor stays on its screen: it moves when it would go over the edge, and it is not
+  wider than the screen. Back to a smaller size it gets its width from before. A new editor is on the screen as a whole too.
 - A recent preferences file that was moved or deleted leaves the Preferences menu when you choose it, and the message
   says that the file is not there.
 - VoiceOver reads the equation as words, such as "x to the power of 2" or "fraction, a over b", with the insertion point
