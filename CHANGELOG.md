@@ -189,6 +189,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   Embellishments palette. The mark came after the letter. The same in TeX, and Copy as LaTeX writes `\bar{x}`.
 - Copy as LaTeX writes a command for a letter that has its accent in it: `\bar{y}` for ȳ, `\hat{y}` for ŷ, `\acute{e}`
   for é. LaTeX does not take the letter itself in math. In Text style it stays the letter. TeX entry reads all of them.
+- Undo, Redo, Cut and Paste from the Edit menu with the mouse also end the first key of a two-key shortcut.
 
 ## [0.2.1] - 2026-12-22
 

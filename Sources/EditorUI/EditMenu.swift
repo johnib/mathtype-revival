@@ -69,6 +69,7 @@ extension EquationView {
 
     /// Puts the selection on the pasteboard as an equation and removes it.
     @objc public func cut(_ sender: Any?) {
+        endOpenShortcut()
         var s = state
         // An open TeX entry replaces the selection, so there is nothing to cut before it is in.
         guard texEntry == nil, let selected = s.selectedEquation, s.cutSelection() != nil else { NSSound.beep(); return }
@@ -83,6 +84,7 @@ extension EquationView {
 
     /// Inserts the pasteboard's equation or text at the insertion point, in place of the selection.
     @objc public func paste(_ sender: Any?) {
+        endOpenShortcut()
         guard canPaste else { NSSound.beep(); return }
         pasteWait?.cancel()
         pasteWait = nil

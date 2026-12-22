@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
 import MathCore
+import MathExport
 import Testing
 @testable import EditorUI
 
@@ -341,4 +342,27 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     e.view.load(Equation())
     e.cmd("t"); e.type("n")
     #expect(e.state.equation.root.items.first?.template?.kind == .nthRoot)
+}
+
+/// #590: the same for the Edit menu with the mouse: Undo, Redo, Cut and Paste.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: ["Undo", "Redo", "Cut", "Paste"])
+func anEditMenuItemEndsTheFirstKeyOfAShortcut(_ title: String) throws {
+    let e = EditorDriver()
+    e.type("ab")
+    if title == "Redo" { e.view.undo(nil) }
+    if title == "Cut" { e.cmd("a") }
+    if title == "Paste" {
+        // A copied equation into an empty editor: it becomes the whole equation.
+        e.view.load(Equation())
+        e.pasteboard.clearContents()
+        e.pasteboard.setData(try PDFWriter.make(Equation(root: Slot(text: "ab"))).data, forType: .pdf)
+    }
+    e.cmd("t")
+    #expect(e.controller.statusText.contains("⌘T…"))
+    try e.choose(title)
+    #expect(!e.controller.statusText.contains("⌘T…"))
+    #expect(e.text == (title == "Undo" || title == "Cut" ? "" : "ab"), "the command itself works: \(e.text)")
+    e.type("n")
+    #expect(e.text.hasSuffix("n") && !e.text.contains("root"), "\(e.text)")
 }

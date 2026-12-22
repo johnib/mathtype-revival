@@ -484,7 +484,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// A click and a pick from the toolbar or a menu end an open first key of a two-key shortcut: the next key is a
     /// letter (#575, #588). A command from the keys has ended it before.
-    private func endOpenShortcut() {
+    func endOpenShortcut() {
         guard keys.pendingPrefixDescription != nil else { return }
         keys.reset()
         onChange?(self)
@@ -808,6 +808,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// An open TeX entry is what the user typed last: Undo takes that away, not a part of the equation.
     @objc public func undo(_ sender: Any?) {
+        endOpenShortcut()
         if let tex = texEntry {
             texEntry = nil
             undoneTeXEntry = tex
@@ -819,6 +820,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     @objc public func redo(_ sender: Any?) {
+        endOpenShortcut()
         if let tex = undoneTeXEntry { texEntry = tex; return }
         guard texEntry == nil, step({ $0.redo(look: &$1) }) else { NSSound.beep(); return }
     }
