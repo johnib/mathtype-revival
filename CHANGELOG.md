@@ -35,6 +35,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - The message after an insert that stopped says what the next close really does. Cmd+E on two selected
   equations, or on one that floats on the page, says that the app cannot replace them (MTR-304) and how to
   go on; before, the close said that the equation was no longer selected (MTR-303).
+- A key that you press in the moment when an insert ends cannot get lost in the app any more.
 
 ## [0.2.1] - 2026-12-22
 
