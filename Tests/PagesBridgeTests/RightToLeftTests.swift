@@ -140,7 +140,7 @@ private func commit(into p: Paragraph, target: PagesHost.Target? = nil, selected
 /// #530, #529: an insert is the same with each keyboard layout. With a Hebrew one it stopped with MTR-403, and
 /// with Dvorak Pages got Cmd+J and Cmd+K.
 @MainActor
-@Test(arguments: ["US", "ABC", "Hebrew", "Hebrew-PC", "Hebrew-QWERTY", "Russian", "Greek", "Arabic",
+@Test(.noRealTime, arguments: ["US", "ABC", "Hebrew", "Hebrew-PC", "Hebrew-QWERTY", "Russian", "Greek", "Arabic",
                   "Dvorak", "DVORAK-QWERTYCMD", "Dvorak-Left", "Colemak", "French", "Turkish"])
 func anInsertWorksOnTheLayout(_ name: String) async throws {
     let layout = try #require(MacLayouts.all[name])
@@ -163,7 +163,7 @@ func anInsertWorksOnTheLayout(_ name: String) async throws {
 /// The picture and its U+200B go in at the caret; the shift goes on the picture alone, and the caret ends after the U+200B, in a left-to-right and in a
 /// right-to-left paragraph.
 @MainActor
-@Test(arguments: [false, true])
+@Test(.noRealTime, arguments: [false, true])
 func theShiftGoesOnThePictureInBothDirections(rightToLeft: Bool) async throws {
     // "abc|def" or Hebrew "אבג|דהו": the caret after the third letter.
     let p = Paragraph(rightToLeft ? "אבגדהו" : "abcdef", caret: 3, rightToLeft: rightToLeft)
@@ -178,7 +178,7 @@ func theShiftGoesOnThePictureInBothDirections(rightToLeft: Bool) async throws {
 /// Edit again: the old picture and its U+200B are selected as text. The new picture goes over them,
 /// in both directions.
 @MainActor
-@Test(arguments: [false, true])
+@Test(.noRealTime, arguments: [false, true])
 func editAgainReplacesTheSelectedPictureInBothDirections(rightToLeft: Bool) async throws {
     let p = Paragraph(rightToLeft ? "אבג\u{FFFC}\u{200B}דהו" : "abc\u{FFFC}\u{200B}def", caret: 3, rightToLeft: rightToLeft)
     p.focus = 5 // the old picture and its U+200B selected

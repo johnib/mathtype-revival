@@ -87,8 +87,7 @@ public final class OpenKeyHold {
 
     private func endLater(after seconds: TimeInterval) {
         let g = generation
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+        FreeTime.clock.after(.seconds(seconds)) { [weak self] in
             guard let self, self.generation == g else { return }
             self.end()
         }

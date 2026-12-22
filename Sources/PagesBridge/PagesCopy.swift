@@ -32,7 +32,7 @@ struct PagesCopy {
 
     static let attempts = 3
 
-    static let pauseForTheRest: @MainActor () async throws -> Void = { try await Task.sleep(for: .milliseconds(50)) }
+    static let pauseForTheRest: @MainActor () async throws -> Void = { try await FreeTime.sleep(for: .milliseconds(50)) }
 
     let keys: any KeySending
     let pasteboard: NSPasteboard
@@ -115,7 +115,7 @@ struct PagesCopy {
                 end = max(end, time.now + .milliseconds(100))
             }
             if pasteboard.changeCount != start, PagesSelection.isFromPages(pasteboard) {
-                try await Task.sleep(for: .milliseconds(50)) // Pages may write the types in steps
+                try await FreeTime.sleep(for: .milliseconds(50)) // Pages may write the types in steps
                 return true
             }
             if selection.hasSelection(pid: pid) != nil || !selection.canRead {

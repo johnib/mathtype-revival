@@ -11,7 +11,7 @@ import Testing
 /// File > Update with Fast Insert. The editor panel keeps the keyboard while Pages is the
 /// active app, and the commit sends keys only while Pages has the keyboard: with the panel
 /// still key, every Update stopped before its first key (MTR-305).
-@Suite(.noVisibleWindows) struct FastInsertUpdateTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct FastInsertUpdateTests {}
 
 /// A Fast Insert editor over a fake Pages. Who has the keyboard follows the panel, as on
 /// screen: an open panel that can be key has it (a click also gives it back), else the app in

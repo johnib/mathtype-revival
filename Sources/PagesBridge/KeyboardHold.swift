@@ -239,8 +239,10 @@ public final class KeyboardHold: @unchecked Sendable {
     public var unclaimedAfter: TimeInterval = 1
     /// Such a hold ended: the tap has seen the start key, and nobody in the app got it (#614).
     @MainActor public var onUnclaimed: () -> Void = {}
-    /// The clock for that count (tests move it to stand for a blocked main thread).
-    @MainActor var now: () -> ContinuousClock.Instant = { .now }
+    /// The clock for that count and for the other times of the hold.
+    private let clock = FreeTime.clock
+    /// What it says (tests move it to stand for a blocked main thread).
+    @MainActor lazy var now: () -> ContinuousClock.Instant = { [clock] in clock.now }
     private var keepAppKeys = false
     /// After a close's hold: keys our app still gets with no window of ours key go on to Pages
     /// at once (they were typed for it; our app handled them late, #181).
@@ -746,12 +748,10 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         let step = min(0.1, unclaimedAfter / 2)
         let start = now()
-        DispatchQueue.main.asyncAfter(deadline: .now() + step) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let took = (self.now() - start) / .seconds(1)
-                self.endUnclaimed(n, free: took > step + 0.1 ? 0 : free + took)
-            }
+        clock.after(.seconds(step)) { [weak self] in
+            guard let self else { return }
+            let took = (self.now() - start) / .seconds(1)
+            self.endUnclaimed(n, free: took > step + 0.1 ? 0 : free + took)
         }
     }
 
@@ -1001,14 +1001,12 @@ public final class KeyboardHold: @unchecked Sendable {
         if let m = localMonitor {
             if typing, wasForAClose {
                 lock.withLock { forwarding = true }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                    MainActor.assumeIsolated {
-                        guard let self else { return }
-                        if self.lock.withLock({ self.holding }) { return } // a new hold uses it
-                        self.lock.withLock { self.forwarding = false }
-                        NSEvent.removeMonitor(m)
-                        if self.localMonitor as AnyObject? === m as AnyObject { self.localMonitor = nil }
-                    }
+                clock.after(.seconds(1.5)) { [weak self] in
+                    guard let self else { return }
+                    if self.lock.withLock({ self.holding }) { return } // a new hold uses it
+                    self.lock.withLock { self.forwarding = false }
+                    NSEvent.removeMonitor(m)
+                    if self.localMonitor as AnyObject? === m as AnyObject { self.localMonitor = nil }
                 }
             } else {
                 NSEvent.removeMonitor(m)

@@ -37,6 +37,10 @@ struct FreeTime {
         leaveOut(clock.now - start - time)
     }
 
+    /// A pause with no limit around it.
+    @MainActor
+    static func sleep(for time: Duration) async throws { try await clock.sleep(for: time) }
+
     private mutating func leaveOut(_ time: Duration) {
         if time > .zero { late = min(late + time, Self.mostLate) }
     }
@@ -44,12 +48,22 @@ struct FreeTime {
 
 protocol WaitClock: Sendable {
     var now: ContinuousClock.Instant { get }
+    @MainActor
     func sleep(for time: Duration) async throws
     func block(for time: Duration)
+    /// Runs `action` after `time`. Nobody waits for it.
+    @MainActor
+    func after(_ time: Duration, _ action: @escaping @MainActor () -> Void)
 }
 
 private struct RealClock: WaitClock {
     var now: ContinuousClock.Instant { .now }
     func sleep(for time: Duration) async throws { try await Task.sleep(for: time) }
     func block(for time: Duration) { Thread.sleep(forTimeInterval: time / .seconds(1)) }
+    func after(_ time: Duration, _ action: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: time)
+            action()
+        }
+    }
 }

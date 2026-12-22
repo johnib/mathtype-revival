@@ -29,8 +29,12 @@ swift test --filter Golden
   they run. The app turns the real ones on at launch (`LiveSystem.turnOn`); in a test run they are
   off, and there is nothing to set up. A test that needs a keyboard gives its own `FakeInput`. A
   test that copies or pastes makes its own named pasteboard. `RealSystemSafetyTests` checks this.
-- A Pages test that makes hundreds of commits has the trait `.manyCommits`: its pasteboards are in memory and
-  its waits take no real time. Else it holds the main thread, and the other tests wait behind it.
+- A Pages test that makes hundreds of commits has the trait `.manyCommits`: its pasteboards are in memory. Else it
+  holds the main thread, and the other tests wait behind it.
+- A Pages test does not measure real time: its suite has the trait `.noRealTime`, and the waits of the app go by a
+  clock of the test (`LateClock`). What a test lets happen later goes on that clock too: `FreeTime.clock.after`, not
+  `Task.sleep`. Other tests can hold the main thread for more than 30 s on CI. To see what that does, set
+  `MTR_BUSY_MAIN=1` (see below).
 - They do not need Pages or the Accessibility permission. Pages is replaced by fakes, except in
   the one manual test below, which also turns the real keyboard and clipboard on.
 
@@ -44,6 +48,7 @@ swift test --filter Golden
 | `PROPERTY_TRACE=1` | `PropertyTests` | Editor property: print each seed (to find the seed of a crash). |
 | `PROPERTY_TRACE_OPS=1` | `PropertyTests` | Editor property: print each edit and the state before it. |
 | `MATH_RENDER_DIR=<dir>` | `MathTableRenderTests` | Where the stretchy-glyph sheets go. Default: the temporary folder. |
+| `MTR_BUSY_MAIN=1` | `PagesBridgeTests` | Makes the main thread as busy as on a slow CI runner: held for 30 s, then 40 times for 2 s. Off by default. Takes about 2 minutes more. |
 | `MTR_LIVE_PAGES=1` | `LivePagesFallbackTests` | Turns on a manual test against the real Pages (see below). Off by default and in CI. |
 | `MTR_LIVE_PAGES_OUT=<file>` | `LivePagesFallbackTests` | Where that test writes its results (TSV). |
 

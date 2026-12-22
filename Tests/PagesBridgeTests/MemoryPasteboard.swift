@@ -69,14 +69,11 @@ final class MemoryPasteboard: SteppedPasteboard {
     override func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool { preconditionFailure("one item only") }
 }
 
-/// For a test that makes many commits: pasteboards in memory, and waits that take no real time. A pause of the
-/// app still gives the main thread to the other tests.
+/// For a test that makes many commits: pasteboards in memory.
 struct ManyCommits: TestTrait, TestScoping {
     func provideScope(for test: Test, testCase: Test.Case?,
                       performing function: @Sendable () async throws -> Void) async throws {
-        try await MemoryPasteboard.$isUsed.withValue(true) {
-            try await FreeTime.$clock.withValue(LateClock(late: .zero)) { try await function() }
-        }
+        try await MemoryPasteboard.$isUsed.withValue(true) { try await function() }
     }
 }
 

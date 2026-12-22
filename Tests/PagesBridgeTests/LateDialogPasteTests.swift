@@ -135,6 +135,10 @@ private final class Fixture {
 
 private let cmdA = KeySender.Key(kVK_ANSI_A, .maskCommand)
 
+@Suite(.noRealTime) struct LateDialogPasteTests {}
+
+extension LateDialogPasteTests {
+
 /// Pages handles the paste after the insert gave up. The LaTeX goes into the dialog, not the
 /// user's old text, and the user's clipboard is back after it. The dialog stays open for the
 /// keys that wait: with it closed they would go into the document.
@@ -250,6 +254,7 @@ func theClipboardIsBackWhenTheEquationDialogIsGone(pagesQuits: Bool) async throw
     await f.clipboardWait()
     #expect(f.clipboard == "NEW")
 }
+}
 
 /// Whether Pages has a selection: `next`, one answer for each read, then a caret.
 @MainActor
@@ -260,6 +265,8 @@ private final class ScriptedSelection: SelectionReading {
         return next.removeFirst()
     }
 }
+
+extension LateDialogPasteTests {
 
 /// Pages did not answer a Cmd+C of ours, and the insert gave up (MTR-302). The next insert waits
 /// for that answer before it uses the clipboard. An answer after that replaced the LaTeX, and with
@@ -289,4 +296,5 @@ private final class ScriptedSelection: SelectionReading {
     #expect(late.came)
     #expect(f.dialog.text == "x")
     #expect(f.clipboard == "OLD")
+}
 }

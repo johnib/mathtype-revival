@@ -8,7 +8,7 @@ import Testing
 
 /// A Cmd+V that Pages has not handled yet cannot be taken back: it pastes what is on the
 /// clipboard when Pages gets to it. The user's old clipboard must not be there then.
-@Suite(.noVisibleWindows) struct LatePasteTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct LatePasteTests {}
 
 /// A Pages document that handles its keys in order, or later. A paste reads the pasteboard
 /// when it is handled, not when it is sent.
@@ -112,6 +112,7 @@ final class SlowPages: KeySending, SelectionReading {
     let pasteboard: NSPasteboard
 
     init(_ text: String, pasteboard: NSPasteboard) {
+        NoRealTime.check()
         items = text.map(Item.text)
         selected = items.count..<items.count
         self.pasteboard = pasteboard
@@ -317,7 +318,7 @@ private final class Fixture {
         pasteboard.clearContents()
         pasteboard.setString("OLD", forType: .string)
         pages = SlowPages(text, pasteboard: pasteboard)
-        host = PagesHost(app: .current)
+        host = PagesHost(app: FakePagesApp())
         menus = Menus(pages)
         ClipboardLoan.on(pasteboard).quiet = .zero // one look is enough: no time in these tests
         setUp(host)
@@ -375,7 +376,7 @@ private final class Fixture {
     func pagesAsked(_ n: Int) async {
         let end = pages.asked + n
         while pages.asked < end, ClipboardLoan.on(pasteboard).waiting != nil {
-            try? await Task.sleep(for: .milliseconds(10))
+            try? await FreeTime.sleep(for: .milliseconds(10))
         }
     }
 }
@@ -552,7 +553,7 @@ private func anEmptyCloseWhileThePasteWaitsIsNotDone(_ state: SlowPages.State) a
     #expect(f.clipboard == nil)
     f.pages.state = .working
     #expect(f.pages.text == "ab")
-    let next = PagesHost(app: .current)
+    let next = PagesHost(app: FakePagesApp())
     f.setUp(next)
     f.pages.selected = 0..<0
     try await next.commit(pdf("z"))
@@ -563,7 +564,7 @@ private func anEmptyCloseWhileThePasteWaitsIsNotDone(_ state: SlowPages.State) a
 
 /// Another program writes to the clipboard when the app reads the selection with Cmd+C. That is
 /// not "the selection is not our picture": the commit then put a second equation in.
-@Suite(.noVisibleWindows) struct ClipboardRaceTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct ClipboardRaceTests {}
 
 extension Fixture {
     /// The document has the equation `x` from an Update.
@@ -583,8 +584,7 @@ extension Fixture {
             guard key == .copy, left > 0 else { return }
             left -= 1
             if ms == 0 { return write("another program", to: pasteboard) }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(ms))
+            FreeTime.clock.after(.milliseconds(ms)) {
                 write("another program", to: pasteboard)
             }
         }
@@ -619,8 +619,7 @@ func aWriteAfterPagesAnswerDoesNotMakeASecondEquation(ms: Int) async throws {
     f.pages.stateAfter = (.copy, .blocked)
     f.pages.onBlocked = { [pages = f.pages, pasteboard = f.pasteboard] in
         write("another program", to: pasteboard)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(100))
+        FreeTime.clock.after(.milliseconds(100)) {
             pages.state = .working
         }
     }
@@ -705,7 +704,7 @@ func aWriteAfterPagesAnswerDoesNotMakeASecondEquation(ms: Int) async throws {
 @Test func anUnclearLookAfterThePictureDeletesNothing() async throws {
     let f = try await Fixture.afterAnUpdate()
     defer { f.pasteboard.releaseGlobally() }
-    let host = PagesHost(app: .current, editing: Equation(root: Slot(text: "x")), target: .selection)
+    let host = PagesHost(app: FakePagesApp(), editing: Equation(root: Slot(text: "x")), target: .selection)
     f.setUp(host)
     host.lateCopyTimeout = 30
     f.pages.selected = 2..<3
@@ -751,7 +750,7 @@ func aWriteAfterPagesAnswerDoesNotMakeASecondEquation(ms: Int) async throws {
 /// A selection is replaced or deleted only after a look at it in the same commit. A commit that
 /// stopped before the look, or after it, leaves the next close to look again: the user's text can
 /// be selected by then, by the app's own Shift+arrow or by the user.
-@Suite(.noVisibleWindows) struct UncheckedSelectionTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct UncheckedSelectionTests {}
 
 extension Fixture {
     /// `x` in the document, and an editor on it: edit again (Cmd+E). `after`: the text after it.
@@ -761,7 +760,7 @@ extension Fixture {
         let i = before.count
         f.pages.put("x", try pdf("x"), at: i, zeroWidthSpace: zeroWidthSpace)
         if target == .object { f.pages.clickPicture(i) } else { f.pages.selected = i..<i + 1 }
-        f.host = PagesHost(app: .current, editing: Equation(root: Slot(text: "x")), target: target)
+        f.host = PagesHost(app: FakePagesApp(), editing: Equation(root: Slot(text: "x")), target: target)
         f.setUp(f.host)
         f.pages.copies = 0
         return f
@@ -987,7 +986,7 @@ func aTextSelectionIsNotTakenForTheClickedEquation(offForReads: Int) async throw
     let f = try await Fixture.editing(.object, after: "cd", zeroWidthSpace: true)
     defer { f.pasteboard.releaseGlobally() }
     f.pages.click(0)
-    let other = PagesHost(app: .current)
+    let other = PagesHost(app: FakePagesApp())
     f.setUp(other)
     try await other.commit(pdf("z"))
     f.setUp(f.host)
@@ -1147,7 +1146,7 @@ func theEndOfTheTextIsNotAStall(_ target: PagesHost.Target) async throws {
 /// Pages throws the keys away that come while a mouse button is down on one of its controls. The
 /// next close must find out what Pages did with the last ones: the equation stays the only one, at
 /// its place.
-@Suite(.noVisibleWindows) struct DroppedKeysTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct DroppedKeysTests {}
 
 extension Fixture {
     /// The caret after `before`, with `after` behind it.
@@ -1240,7 +1239,7 @@ func anEmptyCloseAfterADropTakesOnlyTheEquationOut(_ drop: (key: Int, before: St
 /// release puts the caret where the mouse is (seen on screen). So the caret can move between two of
 /// our keys. The next close must not put a second equation in: it replaces the first one, or it
 /// stops with a message and changes nothing.
-@Suite(.noVisibleWindows) struct LateKeysMovedCaretTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct LateKeysMovedCaretTests {}
 
 extension Fixture {
     /// "ab|cd" and a commit of `x`. The button goes down at the Cmd+V, and the app does not see it:
@@ -1398,7 +1397,7 @@ private func letter() throws -> CGEvent {
 }
 
 /// Pages in the background, or a switch while the commit looks: "Copy is off" is not "a caret".
-@Suite(.noVisibleWindows) struct MenusInTheBackgroundTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct MenusInTheBackgroundTests {}
 
 extension MenusInTheBackgroundTests {
 
@@ -1471,41 +1470,7 @@ extension Fixture {
 }
 
 /// A busy Mac: our app gets to its looks 0.9 s late each time, or not at all.
-@Suite(.noVisibleWindows) struct BusyMacTests {}
-
-/// A clock with no real time. Each pause ends late, and `onPause` is what happens in it. The pause itself
-/// is in time: it is the main thread that is busy then, and gets to our app after that.
-final class LateClock: WaitClock, @unchecked Sendable {
-    private let lock = NSLock()
-    private let start = ContinuousClock.now
-    private(set) var passed: Duration = .zero
-    private(set) var pauses = 0
-    private let late: Duration
-    private let onPause: @MainActor (Int) -> Void
-
-    init(late: Duration = .milliseconds(900), onPause: @escaping @MainActor (Int) -> Void = { _ in }) {
-        self.late = late
-        self.onPause = onPause
-    }
-
-    var now: ContinuousClock.Instant { lock.withLock { start + passed } }
-
-    private func goOn(_ time: Duration) -> Int {
-        lock.withLock {
-            passed += time
-            pauses += 1
-            return pauses
-        }
-    }
-
-    func sleep(for time: Duration) async throws {
-        try Task.checkCancellation()
-        await onPause(goOn(time))
-        DispatchQueue.main.async { [self] in lock.withLock { passed += late } }
-    }
-
-    func block(for time: Duration) { _ = goOn(time + late) }
-}
+@Suite(.noVisibleWindows, .noRealTime) struct BusyMacTests {}
 
 extension BusyMacTests {
 
@@ -1515,7 +1480,7 @@ extension BusyMacTests {
 private func aCommitOnABusyMacWorks(_ s: Situation) async throws {
     let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
     defer { f.pasteboard.releaseGlobally() }
-    let usual = PagesHost(app: .current)
+    let usual = PagesHost(app: FakePagesApp())
     f.host.keysTimeout = usual.keysTimeout
     f.host.objectCopyTimeout = usual.objectCopyTimeout
     f.host.lateCopyTimeout = usual.lateCopyTimeout
@@ -1617,7 +1582,7 @@ private func aCommitOnABusyMacWorks(_ s: Situation) async throws {
 }
 
 /// Clicks and drags in Pages between two keys of the commit.
-@Suite(.noVisibleWindows) struct MouseDuringACommitTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct MouseDuringACommitTests {}
 
 private struct Situation: CustomTestStringConvertible {
     var target: PagesHost.Target
@@ -1629,7 +1594,7 @@ private struct Situation: CustomTestStringConvertible {
 
 /// The commit has no fixed pause between its keys: each step waits for what it needs. Pages handles each
 /// key late here, so the menus show the state of before for a while.
-@Suite(.noVisibleWindows) struct NoPausesTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct NoPausesTests {}
 
 extension NoPausesTests {
 
@@ -1757,7 +1722,7 @@ func aDialogThatComesLateDuringThePaste(key: Int) async throws {
 /// Pages' own copy, the answer to a Cmd+C of ours, has no mark (#479): a clipboard manager records it
 /// when it looks in that time. So it leaves the clipboard as soon as the app has read it, not at the end
 /// of the commit.
-@Suite(.noVisibleWindows) struct PagesCopyIsShortTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct PagesCopyIsShortTests {}
 
 extension PagesCopyIsShortTests {
 
@@ -1985,7 +1950,7 @@ private final class AlwaysADialog: DialogReading {
 
 /// The delete of a clicked equation. Pages' menus can show the object for about a second after it, so
 /// the commit does not wait for them: the answer to the next Cmd+C shows what Pages did.
-@Suite(.noVisibleWindows) struct DeleteOfTheClickedEquationTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct DeleteOfTheClickedEquationTests {}
 
 extension DeleteOfTheClickedEquationTests {
 
@@ -2668,7 +2633,7 @@ func theOldEquationComesBackAsTheMessageSays(zeroWidthSpace: Bool) async throws 
 }
 
 /// #476: each message is true. The test reads the text of the alert and does what it says.
-@Suite(.noVisibleWindows) struct WhatTheMessageSaysTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct WhatTheMessageSaysTests {}
 
 /// A stop of a commit, at each of its keys.
 private enum Stop: CaseIterable {
@@ -2887,7 +2852,7 @@ func theMessageAfterPagesQuit(_ target: PagesHost.Target) async throws {
 }
 
 /// The letters that the user typed during a commit that fails.
-@Suite(.noVisibleWindows) struct HeldKeysAfterAFailureTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct HeldKeysAfterAFailureTests {}
 
 extension HeldKeysAfterAFailureTests {
 
@@ -2993,7 +2958,7 @@ private func heldLettersDoNotGoOverALateSelection(_ target: PagesHost.Target, _ 
 }
 
 /// The user's clipboard comes back, whatever happens.
-@Suite(.noVisibleWindows) struct ClipboardComesBackTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct ClipboardComesBackTests {}
 
 extension ClipboardComesBackTests {
 
@@ -3161,7 +3126,7 @@ func aNewCopyWhilePagesIsStuckOnOurs(pagesAnswers: Bool) async throws {
 }
 
 /// The mark that goes in before the equation (#554), and what a stop leaves of it.
-@Suite(.noVisibleWindows) struct MarkTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct MarkTests {}
 
 extension MarkTests {
 
@@ -3224,7 +3189,7 @@ func aShiftOfTheTextBeforeGoesFromTheMark(hasAShift: Bool) async throws {
     let f = Fixture(before: "ab", after: "cd")
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.commit(pdf("x"))
-    f.host = PagesHost(app: .current)
+    f.host = PagesHost(app: FakePagesApp())
     f.setUp(f.host)
     let first = f.pages.sent.count
     f.pages.thrownAway = first..<first + 1
@@ -3357,7 +3322,7 @@ func aDoubleClickAfterTwoStopsAddsNoEquation(_ n: Int) async throws {
 
 /// A stop, then something that the user does, then the next close. In a line: `|` the caret, `<>` the selection,
 /// `.` a U+200B, `~` the second U+200B of a mark, `'` a U+200C, `[x]` an equation.
-@Suite(.noVisibleWindows) struct AfterAStopTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct AfterAStopTests {}
 
 extension Fixture {
     fileprivate var line: String {
@@ -3507,7 +3472,7 @@ func aClickOnTheOldEquationAfterAWrongSelection(_ target: PagesHost.Target, then
     defer { f.pasteboard.releaseGlobally() }
     f.pages.click(6)
     let host = f.host
-    f.host = PagesHost(app: .current)
+    f.host = PagesHost(app: FakePagesApp())
     f.setUp(f.host)
     try await f.host.commit(pdf("z"))
     f.host = host
@@ -3558,7 +3523,7 @@ func aMarkThatStayedChangesNothing(_ mark: (isBefore: Bool, remove: Bool), _ tar
     f.setUp(f.host)
     if remove { try await f.host.removeEquation() } else { try await f.host.commit(pdf("y")) }
     #expect(f.seen == (remove ? "ab|cd" : "ab[y]|cd"))
-    let next = PagesHost(app: .current)
+    let next = PagesHost(app: FakePagesApp())
     f.setUp(next)
     try await next.commit(pdf("z"))
     #expect(f.seen == (remove ? "ab[z]|cd" : "ab[y][z]|cd"))
@@ -3712,7 +3677,7 @@ func anEmptyCloseWithNoClearAnswerKeepsTheText(_ why: String) async throws {
     defer { f.pasteboard.releaseGlobally() }
     f.pages.click(6)
     let host = f.host
-    f.host = PagesHost(app: .current)
+    f.host = PagesHost(app: FakePagesApp())
     f.setUp(f.host)
     try await f.host.commit(pdf("z"))
     f.host = host
@@ -3861,6 +3826,8 @@ extension Fixture {
     }
 }
 
+extension AfterAStopTests {
+
 /// A U+200C of the user, which the app did not put in, is text: Pages can delete it together with the character
 /// before the equation. A whole mark counts as nothing.
 @MainActor
@@ -3881,6 +3848,8 @@ func aNonJoinerOfTheUserIsText(_ after: String, isOurs: Bool) async throws {
     }
 }
 
+}
+
 private struct Seeded: RandomNumberGenerator {
     var state: UInt64
     mutating func next() -> UInt64 {
@@ -3892,6 +3861,8 @@ private struct Seeded: RandomNumberGenerator {
     }
 }
 
+extension AfterAStopTests {
+
 /// Random documents with letters, lines, equations and marks everywhere, up to two stops, and random acts of the
 /// user in between. No letter and no other equation goes, the new one is at the caret, and a second one is there
 /// only after a message.
@@ -3901,6 +3872,7 @@ func randomDocumentsWithStops(_ part: Int) async throws {
     try await SteppedPasteboard.$looks.withValue(0) {
         for seed in 0..<150 { try await randomDocument(UInt64(part * 1000 + seed)) }
     }
+}
 }
 
 @MainActor
@@ -3938,7 +3910,7 @@ private func randomDocument(_ seed: UInt64) async throws {
         f.pages.click(Int.random(in: 0...f.pages.items.count, using: &g))
     }
     var log = "seed \(seed): \(f.line)"
-    do { f.host = try await f.open() ?? PagesHost(app: .current) } catch { return } // it says what is wrong with the selection
+    do { f.host = try await f.open() ?? PagesHost(app: FakePagesApp()) } catch { return } // it says what is wrong with the selection
     f.setUp(f.host)
     let others = f.pages.pictures.filter { $0 != original }, remove = chance(4), stops = Int.random(in: 0...2, using: &g)
     var hadAMessage = false, expected = original == nil ? f.seen.replacingOccurrences(of: "|", with: "[y]|") : nil
@@ -3983,7 +3955,7 @@ private func randomDocument(_ seed: UInt64) async throws {
 
 /// #610: in a table cell a double-click on an equation selects only the U+200B after it, and Pages draws the highlight
 /// over the picture too. Cmd+E opens the equation, and the close goes over it.
-@Suite(.noVisibleWindows) struct InvisibleSelectionTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct InvisibleSelectionTests {}
 
 extension InvisibleSelectionTests {
 
@@ -4051,7 +4023,7 @@ func aStopOfThatLookLosesNoLetter(_ line: String) async throws {
             f.pages.state = .working
             await f.pagesAsked(1)
             let place = f.line
-            f.host = host ?? PagesHost(app: .current)
+            f.host = host ?? PagesHost(app: FakePagesApp())
             f.setUp(f.host)
             var closes = 1
             while try await f.close("y") != nil, closes < 3 { closes += 1 }
@@ -4107,7 +4079,7 @@ extension Fixture {
 
 /// #625: the mark is selected exactly, also directly after a word of the other direction. With a U+200C in the
 /// mark, Shift+Left went over the whole word in Pages, and the insert stopped with MTR-301.
-@Suite(.noVisibleWindows) struct MixedDirectionTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct MixedDirectionTests {}
 
 extension MixedDirectionTests {
 @MainActor

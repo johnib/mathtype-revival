@@ -8,7 +8,7 @@ import Testing
 
 /// The clipboard has a copy from another device (Universal Clipboard). Its content comes only when a
 /// program reads it, and the read waits. The app never reads it itself before it is here (#484).
-@Suite(.noVisibleWindows) struct OtherDeviceTests {}
+@Suite(.noVisibleWindows, .noRealTime) struct OtherDeviceTests {}
 
 private let mark = ClipboardMarks.fromAnotherDevice
 

@@ -162,7 +162,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
     /// that Pages handles late pastes what is on the clipboard then.
     func fill(_ box: TextBox, with latex: String, pid: pid_t) async throws {
         box.set(latex)
-        try await Task.sleep(for: .milliseconds(150))
+        try await FreeTime.sleep(for: .milliseconds(150))
         // Pages answers in order: with an answer it is done with the value we set, and from here
         // only our paste changes the text. With no answer nothing is pasted.
         let before = try await wait(.equationText, timeout: timeout) { await text(in: box, pid: pid) }
