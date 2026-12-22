@@ -230,7 +230,8 @@ do. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the T
 entry away, and Cmd+Y brings it back.
 
 The app reads all that its own Copy as LaTeX writes. It does not know all of TeX: a command that is not in this
-list goes in as its text.
+list goes in as its text. A color that is not in it has no effect, and the status bar says so: press Return a
+second time to go on without the color. Parts with no color of their own get the color for new text.
 
 | What | Commands |
 |---|---|
@@ -242,7 +243,7 @@ list goes in as its text.
 | Fences | `\left( ... \right)` with `( ) [ ] \{ \} \langle \rangle \lfloor \lceil \|` and `.` for no fence; `\middle` |
 | Marks | `\vec`, `\hat`, `\bar`, `\tilde`, `\dot`, `\ddot`, `\breve`, `\not`, `\cancel`; `\overline`, `\underline`, `\widehat`, `\overbrace`, `\underbrace`, `\overrightarrow`; `\overset{a}{b}`, `\underset{a}{b}`, `\boxed` |
 | Labeled arrows | `\xrightarrow[below]{above}`, `\xleftarrow`, `\xleftrightarrow`, `\xrightleftharpoons` |
-| Styles | `\text{...}` (the spaces stay), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}` |
+| Styles | `\text{...}` (the spaces stay), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}`, `\color{red}` (also black, white, green, blue, cyan, magenta and yellow) |
 | Rows and columns | `\begin{matrix}`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, and `array` with its columns, lines and `\hline`: `&` between cells, `\\` between rows |
 | Spaces | `\,` `\;` `\quad` and a backslash with a space. `$` signs are dropped |
 

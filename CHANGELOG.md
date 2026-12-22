@@ -110,6 +110,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - `mtr render` uses the styles, sizes and spacing of the equation, and `mtr latex` and `mtr mathml` its function names.
   `mtr dump eq.pdf > eq.json` gives a file that `mtr render` takes: the page size goes to standard error. A wrong
   number of arguments always ends with 64, and `mtr help <command>` works.
+- TeX entry and pasted TeX keep the colors of the TeX: they came out in the color for new text. `\color{red}` and the
+  other standard color names work too, and the status bar says when a color is not known.
 
 ## [0.2.1] - 2026-12-22
 
