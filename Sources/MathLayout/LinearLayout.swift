@@ -65,6 +65,8 @@ public struct SlotFrame: Equatable, Sendable {
     public var caretX: [Double]
     /// The dotted box of an empty slot (absolute), or nil if the slot has items.
     public var emptyBox: CGRect?
+    /// The slot holds only lines, a pile. The insertion point goes into one of them, not beside them (#561).
+    var isPile = false
     /// The lines of right-to-left text (#512): their items, and from x to x (absolute) of each one.
     var lines: [Range<Int>: [ClosedRange<Double>]] = [:]
 
@@ -127,12 +129,17 @@ public struct RowLayout: @unchecked Sendable {
     public func hitTest(x: Double) -> Int { Self.nearest(caretX, x) }
 
     /// The insertion point for a point in layout coordinates: the smallest slot
-    /// that contains the point (else the nearest slot), and its nearest gap.
+    /// that contains the point (else the nearest slot), and its nearest gap. In a slot that holds only
+    /// lines it is in the line at the height of the point; only beside all lines of the top slot it is not.
     public func hitTest(_ p: CGPoint) -> Cursor {
         let containing = slots.filter { $0.rect.insetBy(dx: -0.5, dy: -0.5).contains(p) }
         let frame = containing.min { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }
             ?? slots.min { Self.distance(p, $0.rect) < Self.distance(p, $1.rect) }
-        guard let frame else { return Cursor(index: 0) }
+        guard var frame else { return Cursor(index: 0) }
+        while frame.isPile, !frame.path.isRoot || frame.rect.insetBy(dx: -0.5, dy: -0.5).contains(p),
+              let line = slots.filter({ $0.path.parent?.path == frame.path }).min(by: { Self.height(p, $0.rect) < Self.height(p, $1.rect) }) {
+            frame = line
+        }
         return Cursor(path: frame.path, index: Self.nearest(frame.caretX, Double(p.x)))
     }
 
@@ -142,6 +149,9 @@ public struct RowLayout: @unchecked Sendable {
         for i in xs.indices where abs(xs[i] - x) < abs(xs[best] - x) { best = i }
         return best
     }
+
+    /// How far `p` is above or below `r`.
+    private static func height(_ p: CGPoint, _ r: CGRect) -> CGFloat { max(r.minY - p.y, 0, p.y - r.maxY) }
 
     private static func distance(_ p: CGPoint, _ r: CGRect) -> Double {
         let dx = max(r.minX - p.x, 0, p.x - r.maxX), dy = max(r.minY - p.y, 0, p.y - r.maxY)
@@ -346,7 +356,8 @@ public struct LinearLayout: Sendable {
         }
         piece.width = x
         piece.slots = [SlotFrame(path: path, size: slot.size, origin: .zero, width: x, ascent: piece.ascent,
-                                 descent: piece.descent, caretX: caretX, emptyBox: emptyBox, lines: spans)]
+                                 descent: piece.descent, caretX: caretX, emptyBox: emptyBox,
+                                 isPile: slot.items.count == 1 && slot.items[0].template?.kind == .pile, lines: spans)]
         piece.merge(children)
         return piece
     }

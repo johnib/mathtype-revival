@@ -150,6 +150,9 @@ struct EditorRun {
     static func problem(_ s: EditorState) -> String? {
         guard let slot = s.equation.slot(at: s.cursor.path) else { return "cursor path \(s.cursor.path.steps) does not exist" }
         if !(0...slot.items.count).contains(s.cursor.index) { return "cursor index \(s.cursor.index) outside 0...\(slot.items.count)" }
+        if s.selection == nil, s.cursor.path.parent != nil, slot.items.count == 1, slot.items[0].template?.kind == .pile {
+            return "the insertion point is beside the lines of the slot \(s.cursor.path.steps)" // #561
+        }
         if let a = s.anchor, !(0...slot.items.count).contains(a) { return "anchor \(a) outside 0...\(slot.items.count)" }
         for t in s.equation.allTemplates {
             if !t.kind.accepts(slotCount: t.slots.count) { return "\(t.kind) has \(t.slots.count) slots" }

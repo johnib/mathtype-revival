@@ -142,6 +142,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A click in the equation during TeX entry puts the typed TeX in first, where you typed it. It went to the place of the
   click.
 - Report a Bug comes back with your text when a report is not accepted. The text was lost.
+- The insertion point has no place beside the lines that Return makes in a slot: Up, Down, Tab, a paste, a new
+  template around the lines and a click go to the nearest line. The next letter went beside the lines, at half height.
 
 ## [0.2.1] - 2026-12-22
 
