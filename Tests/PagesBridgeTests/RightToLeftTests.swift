@@ -63,8 +63,12 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
         case (kVK_ANSI_B, true): move(-1, extend: shift)
         case (kVK_ANSI_F, true): move(1, extend: shift)
         case (kVK_ANSI_V, false) where key.flags.contains(.maskCommand):
-            picture = pasteboard?.data(forType: .pdf)
-            replaceSelection(with: clipboard)
+            if let new = pasteboard?.data(forType: .pdf) {
+                picture = new
+                replaceSelection(with: clipboard)
+            } else {
+                replaceSelection(with: Array(pasteboard?.string(forType: .string) ?? ""))
+            }
         case (kVK_ANSI_C, false) where key.flags.contains(.maskCommand):
             if let pasteboard, !selection.isEmpty { pagesCopy(rich: selectedText, plain: "", pdf: picture, to: pasteboard) }
         case (kVK_Delete, false):
@@ -151,13 +155,12 @@ func anInsertWorksOnTheLayout(_ name: String) async throws {
         #expect(p.shifted.last?.selected == "\u{FFFC}", "the shift is on the picture")
         #expect(p.selection == 5..<5)
         #expect(input.posted.allSatisfy { $0.pid == NSRunningApplication.current.processIdentifier })
-        // The keys for the menus: after each event with a string.
-        #expect((p.withoutCommand > 0) == !layout.typesLatinLetters)
+        // The keys for the menus: after the paste, and after each event with a string.
+        #expect((p.withoutCommand > 1) == !layout.typesLatinLetters)
     }
 }
 
-/// The picture and its U+200B go in at the caret; Use Default goes on both, the shift on the
-/// picture alone, and the caret ends after the U+200B, in a left-to-right and in a
+/// The picture and its U+200B go in at the caret; the shift goes on the picture alone, and the caret ends after the U+200B, in a left-to-right and in a
 /// right-to-left paragraph.
 @MainActor
 @Test(arguments: [false, true])
@@ -167,14 +170,12 @@ func theShiftGoesOnThePictureInBothDirections(rightToLeft: Bool) async throws {
     try await commit(into: p)
     let picture = "\u{FFFC}", zw = "\u{200B}"
     #expect(p.text == Array((rightToLeft ? "אבג" : "abc") + picture + zw + (rightToLeft ? "דהו" : "def")))
-    #expect(p.shifted.map(\.step) == ["reset", "apply -\(try PDFWriter.make(Equation(root: Slot(text: "y"))).descent)"])
-    #expect(p.shifted.first?.selected == picture + zw, "Use Default goes on the picture and its U+200B")
+    #expect(p.shifted.map(\.step) == ["apply -\(try PDFWriter.make(Equation(root: Slot(text: "y"))).descent)"])
     #expect(p.shifted.last?.selected == picture, "the Baseline Shift goes on the picture")
     #expect(p.selection == 5..<5, "the caret is after the U+200B in the text")
 }
 
-/// Edit again: the old picture and its U+200B are selected as text. The commit deletes them
-/// from after the selection (Right, Backspace twice) and puts the new picture in their place,
+/// Edit again: the old picture and its U+200B are selected as text. The new picture goes over them,
 /// in both directions.
 @MainActor
 @Test(arguments: [false, true])

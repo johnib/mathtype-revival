@@ -68,12 +68,13 @@ let pagesType = NSPasteboard.PasteboardType("com.apple.iWork.TSPNativeData")
 
 /// What Pages writes for Cmd+C on a text selection: our original PDF (if a picture of ours
 /// is in it) as TSPData, the rich text (U+FFFC for each picture) as flat RTFD, and plain
-/// text where a picture is a space. `atOnce`: a copy that the user made before.
+/// text where a picture is a space. `atOnce`: a copy that the user made before. `attributes`: of the rich text.
 @MainActor
-func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard, atOnce: Bool = false) {
+func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard, atOnce: Bool = false,
+               attributes: [NSAttributedString.Key: Any] = [:]) {
     var rest: [(NSPasteboard.PasteboardType, Data)] = []
     if let pdf { rest.append((tspType, pdf)) }
-    if let d = pagesRichText(rich, pdf) { rest.append((PagesHost.flatRTFD, d)) }
+    if let d = pagesRichText(rich, pdf, attributes) { rest.append((PagesHost.flatRTFD, d)) }
     rest.append((.string, Data(plain.utf8)))
     SteppedPasteboard.copy(to: pb, [{ pb.setData(Data(), forType: pagesType) },
                                     { for (type, data) in rest { pb.setData(data, forType: type) } }])
@@ -84,8 +85,8 @@ func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard, atO
 @MainActor private var richTexts: [String: [Data?: Data]] = [:]
 
 @MainActor
-private func pagesRichText(_ rich: String, _ pdf: Data?) -> Data? {
-    if let made = richTexts[rich]?[pdf] { return made }
+private func pagesRichText(_ rich: String, _ pdf: Data?, _ attributes: [NSAttributedString.Key: Any]) -> Data? {
+    if attributes.isEmpty, let made = richTexts[rich]?[pdf] { return made }
     // Each U+FFFC as a real attachment, as in Pages' rich text (a bare U+FFFC does not
     // survive the RTFD round trip).
     let s = NSMutableAttributedString()
@@ -98,8 +99,9 @@ private func pagesRichText(_ rich: String, _ pdf: Data?) -> Data? {
             s.append(NSAttributedString(string: String(ch)))
         }
     }
+    s.addAttributes(attributes, range: NSRange(location: 0, length: s.length))
     let made = s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:])
-    richTexts[rich, default: [:]][pdf] = made
+    if attributes.isEmpty { richTexts[rich, default: [:]][pdf] = made }
     return made
 }
 
@@ -118,8 +120,9 @@ private final class Fake {
     let host: PagesHost
     let keys = FakeKeys()
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
-    var lastPasted: Data?
-    var lastPastedRTFD: Data?
+    let last = LastPaste()
+    var lastPasted: Data? { last.picture }
+    var lastPastedRTFD: Data? { last.rtfd }
     var caretMoved = false
     let hold = FakeHold()
     let selection = FakeSelection()
@@ -150,18 +153,17 @@ private final class Fake {
         host.objectCopyTimeout = 0.3
         keys.observer = { [selection] in selection.keySent($0) }
         keys.onSend = { [unowned self] key in
-            if key == .paste {
-                lastPasted = pasteboard.data(forType: .pdf)
-                lastPastedRTFD = pasteboard.data(forType: .rtfd)
-            }
+            last.keySent(key, pasteboard)
             if key == .copy {
-                if let onCopy {
+                if last.isMark {
+                    last.copy(to: pasteboard)
+                } else if let onCopy {
                     onCopy()
                 } else if caretMoved {
                     caretMoved = false // the next look is at the new equation
                     pagesCopy(rich: "n", plain: "n", pdf: nil, to: pasteboard)
                 } else {
-                    pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: lastPasted, to: pasteboard)
+                    last.copy(to: pasteboard)
                 }
             }
         }
@@ -171,9 +173,10 @@ private final class Fake {
     /// object). After the paste: the new picture and its U+200B.
     func copies(_ texts: String..., old: Data) {
         var left = texts
+        last.forget()
         onCopy = { [unowned self] in
-            if keys.sent.contains(.paste) {
-                pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: lastPasted, to: pasteboard)
+            if last.equations > 0 {
+                last.copy(to: pasteboard)
             } else if !left.isEmpty {
                 let text = left.removeFirst()
                 if text == "p" { pagesObjectCopy(old, to: pasteboard) } else { pagesCopy(rich: text, plain: "", pdf: old, to: pasteboard) }
@@ -245,22 +248,30 @@ final class FakeHold: KeyboardHolding {
     }
 }
 
-/// What one commit sends when nothing has to be selected or deleted first: the paste (the
-/// picture and its U+200B), Shift+Left twice (both, for Use Default, #231), Cmd+C (they are the
-/// selection), Right, Left, Shift+Left (the picture, for its shift), then Right twice (after the
-/// U+200B).
-private let commitKeys: [KeySender.Key] = [.paste, .shiftLeft, .shiftLeft, .copy, .right, .left, .shiftLeft, .right, .right]
+/// What one commit sends at a caret: the paste of the mark, Shift+Left twice and Cmd+C (it is the selection,
+/// #554), the paste over it (the picture and its U+200B), Left, Shift+Left and Cmd+C (the picture is the
+/// selection, for its shift), then Right twice (after the U+200B).
+private let commitKeys: [KeySender.Key] = [.paste, .shiftLeft, .shiftLeft, .copy] + overTheMark
+private let overTheMark: [KeySender.Key] = [.paste, .left, .shiftLeft, .copy, .right, .right]
+/// After a clicked picture is deleted: the mark, then Right, Shift+Left three times and Cmd+C on the mark and
+/// what follows it (#141).
+private let markWithWhatFollows: [KeySender.Key] = [.paste, .right, .shiftLeft, .shiftLeft, .shiftLeft, .copy]
+/// The user's character follows: the mark is selected alone.
+private let theMarkAlone: [KeySender.Key] = [.right, .left, .shiftLeft, .shiftLeft, .copy]
+/// Over an old picture with its U+200B: the paste, Shift+Left twice (both, for Use Default, #231), Cmd+C (they
+/// are the selection), Right, Left, Shift+Left (the picture, for its shift), then Right twice.
+private let overTheOldOne: [KeySender.Key] = [.paste, .shiftLeft, .shiftLeft, .copy, .right, .left, .shiftLeft, .right, .right]
 /// After File > Update: select the picture and its U+200B before the caret and check them.
 private let reselect: [KeySender.Key] = [.shiftLeft, .shiftLeft, .copy]
-/// After an old picture is deleted alone: Shift+Right, Cmd+C on the character after it; not
-/// a U+200B, so Left puts the caret back (#141).
+/// After an old picture is deleted alone, with no paste after it: Shift+Right, Cmd+C on the character after it;
+/// not a U+200B, so Left puts the caret back (#141).
 private let lookAfter: [KeySender.Key] = [.shiftRight, .copy, .left]
 /// #179: a picture selected alone as text (the first Cmd+C). Right twice, Shift+Left twice and Cmd+C
 /// show what is after it, while the picture is still there. (Looking after the deletion went wrong at
 /// the end of the document: the caret was back before the letter in front of the picture.)
 private let lookFirst: [KeySender.Key] = [.copy, .right, .right, .shiftLeft, .shiftLeft, .copy]
-/// Its U+200B is after it.
-private let lookFirstThenDeleteBoth: [KeySender.Key] = lookFirst + deleteBoth
+/// Then the picture alone, and a look at it: nothing else is deleted or replaced.
+private let theOldOneAlone: [KeySender.Key] = [.right, .shiftLeft, .copy]
 /// Deletes the selected picture and its U+200B from the caret after them (#109).
 private let deleteBoth: [KeySender.Key] = [.right, .backspace, .backspace]
 
@@ -289,7 +300,7 @@ extension PagesCommitFlowTests {
     await Task.yield()
     c.window?.performClose(nil)
     await c.commitTask?.value
-    #expect(f.keys.sent == commitKeys + reselect + deleteBoth + commitKeys)
+    #expect(f.keys.sent == commitKeys + reselect + overTheOldOne)
     #expect(f.pasteboard.string(forType: .string) == "user text")
     #expect(f.pasteboard.data(forType: .pdf) == nil)
     #expect(updated == 0)
@@ -319,7 +330,7 @@ extension PagesCommitFlowTests {
     hold.take(try keyDown(kVK_ANSI_B, "b")) // typed after Cmd+W, for after the equation
     await c.commitTask?.value
     #expect(deliveredAt == [f.keys.sent.count])
-    #expect(f.keys.sent == commitKeys + reselect + deleteBoth + commitKeys)
+    #expect(f.keys.sent == commitKeys + reselect + overTheOldOne)
 }
 
 /// #76, picture clicked (object): the failed native insert already sent Backspace (the picture
@@ -403,7 +414,7 @@ extension PagesCommitFlowTests {
         }
     }
     try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == reselect + deleteBoth + commitKeys)
+    #expect(f.keys.sent == reselect + overTheOldOne)
 }
 
 @MainActor
@@ -490,9 +501,10 @@ func editAgainRefusesObjectsThatAreNotOneEquationInTheText(_ equations: [String]
 @Test func closeOnTheClickedPictureDeletesItFirst() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("p", "n", old: try pdf("a").data)
+    f.copies("p", old: try pdf("a").data)
+    f.last.follows = "n"
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + theMarkAlone + overTheMark)
 }
 
 /// #97: the user selected some text in Pages while the editor was open. Backspace would
@@ -589,12 +601,12 @@ func editAgainRefusesObjectsThatAreNotOneEquationInTheText(_ equations: [String]
         if target == .object {
             f.copies("p", "n", old: try pdf("a").data)
         } else {
-            f.copies("\u{FFFC}", "\u{FFFC}n", old: try pdf("a").data)
+            f.copies("\u{FFFC}", "\u{FFFC}n", "\u{FFFC}", old: try pdf("a").data)
         }
         try await f.host.removeEquation()
         // The selection is looked at first (#97).
         #expect(f.keys.sent == (target == .object ? [.copy, .backspace] + lookAfter
-                                : lookFirst + [.left, .right, .backspace]), "\(target)")
+                                : lookFirst + [.left] + theOldOneAlone + [.right, .backspace]), "\(target)")
         #expect(f.host.target == .caret)
     }
     let f = Fake()
@@ -618,12 +630,12 @@ func editAgainRefusesObjectsThatAreNotOneEquationInTheText(_ equations: [String]
         try await f.host.commit(p)
     }
     #expect(f.keys.sent == commitKeys)
-    #expect(shifter.calls == [0, -p.descent]) // the reset (#231), then the picture's shift
+    #expect(shifter.calls == [-p.descent]) // no reset: the mark has the default shift
     #expect(f.host.target == .lastInsert)
     f.keys.sent = []
     f.host.shifter = FakeShifter()
     try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == reselect + deleteBoth + commitKeys)
+    #expect(f.keys.sent == reselect + overTheOldOne)
 }
 
 @Test func baselineShifterSeesAGearScrolledOutOfTheInspector() {
@@ -702,9 +714,9 @@ private struct FailingShifter: BaselineShifting {
 @Test func removalAndNativeInsertHoldTheUsersKeys() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("\u{FFFC}", "\u{FFFC}x", old: try pdf("a").data) // a letter after it
+    f.copies("\u{FFFC}", "\u{FFFC}x", "\u{FFFC}", old: try pdf("a").data) // a letter after it
     try await f.host.removeEquation()
-    #expect(f.hold.events == ["hold@0", "release@\(lookFirst.count + 3)"])
+    #expect(f.hold.events == ["hold@0", "release@\(lookFirst.count + 6)"])
     f.hold.events = []
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
@@ -770,8 +782,8 @@ private struct FailingShifter: BaselineShifting {
     f.host.shifter = shifter
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(shifter.calls.map(\.points) == [0, -p.descent]) // picture and U+200B (#231), then the picture
-    #expect(shifter.calls.map(\.selected) == [true, true])
+    #expect(shifter.calls.map(\.points) == [-p.descent])
+    #expect(shifter.calls.map(\.selected) == [true])
 }
 
 /// #114: Pages never handles Shift+Left (no selection). The picture's shift is not sent: it
@@ -813,7 +825,7 @@ private struct FailingShifter: BaselineShifting {
         seen?(key)
     }
     try await f.host.commit(pdf("x"))
-    #expect(order == ["paste", "shiftLeft", "shiftLeft", "copy", "shift 0", "right", "left", "shiftLeft",
+    #expect(order == ["paste", "shiftLeft", "shiftLeft", "copy", "paste", "left", "shiftLeft", "copy",
                       "shift picture", "right", "right"])
     // The pasted text is the picture and a U+200B after it.
     let rtfd = try #require(f.lastPastedRTFD)
@@ -830,7 +842,7 @@ private struct FailingShifter: BaselineShifting {
     f.host.copyTimeout = 0.2
     f.host.objectCopyTimeout = 30 // the 0.6 s answer passes the short wait only (#298)
     let original = try pdf("a").data
-    f.copies("p", "n", old: original)
+    f.copies("p", old: original)
     let copy = f.onCopy
     f.onCopy = {
         guard f.keys.sent == [.copy] else { copy?(); return }
@@ -840,7 +852,7 @@ private struct FailingShifter: BaselineShifting {
         }
     }
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + overTheMark)
 }
 
 /// #132: the picture is selected but Pages never answers Cmd+C. Nothing is pasted (a paste
@@ -866,9 +878,8 @@ private struct FailingShifter: BaselineShifting {
     var writes = Int.max
     f.onCopy = {
         if f.keys.sent.contains(.paste) {
-            return pagesCopy(rich: "\u{FFFC}\u{200B}", plain: "", pdf: f.lastPasted, to: f.pasteboard)
+            return f.last.copy(to: f.pasteboard)
         }
-        if f.keys.sent.contains(.backspace) { return pagesCopy(rich: "n", plain: "n", pdf: nil, to: f.pasteboard) }
         pagesObjectCopy(original, to: f.pasteboard)
         guard writes > 0 else { return }
         writes -= 1
@@ -881,7 +892,7 @@ private struct FailingShifter: BaselineShifting {
     f.keys.sent = []
     writes = 1
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .copy, .backspace] + markWithWhatFollows + overTheMark)
 }
 
 /// #123: Cmd+E with a plain caret right after our equation. Like MathType, that is a new
@@ -964,9 +975,10 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
 @Test func reEditKeepsOneZeroWidthSpace() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("p", "\u{200B}", old: try pdf("a").data) // the clicked picture, the character after it
+    f.copies("p", old: try pdf("a").data) // the clicked picture
+    f.last.follows = "\u{200B}"
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace, .shiftRight, .copy, .right, .backspace] + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + overTheMark) // the paste goes over it too
 }
 
 /// #141: the character after the old picture is the user's (an older picture without a
@@ -975,9 +987,10 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
 @Test func reEditKeepsTheUsersCharacterAfterThePicture() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("p", "x", old: try pdf("a").data)
+    f.copies("p", old: try pdf("a").data)
+    f.last.follows = "x"
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == [.copy, .backspace, .shiftRight, .copy, .left] + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + theMarkAlone + overTheMark)
 }
 
 /// #141: edit again of a picture selected as text (one character) also drops its U+200B; an
@@ -988,7 +1001,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     defer { f.pasteboard.releaseGlobally() }
     f.copies("\u{FFFC}", "\u{FFFC}\u{200B}", old: try pdf("a").data)
     try await f.host.removeEquation()
-    #expect(f.keys.sent == lookFirstThenDeleteBoth)
+    #expect(f.keys.sent == lookFirst + deleteBoth)
 }
 
 /// #141 on screen: the look at the character after the old picture is the first Cmd+C after
@@ -1009,7 +1022,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
         }
     }
     try await f.host.removeEquation()
-    #expect(f.keys.sent == lookFirstThenDeleteBoth)
+    #expect(f.keys.sent == lookFirst + deleteBoth)
 }
 
 /// Edit > Copy as a fixed answer.
@@ -1061,7 +1074,8 @@ private struct FixedSelection: SelectionReading {
 /// #137: the reset before the paste goes through `reset` (Use Default in Pages, no popover),
 /// the picture shift through the popover. No fixed paste wait by default.
 @MainActor
-@Test func theResetBeforeThePasteUsesUseDefault() async throws {
+@Test(arguments: [false, true])
+func useDefaultIsOnlyForAShiftThatIsThere(overTheOldOne: Bool) async throws {
     final class Recorder: BaselineShifting {
         var calls: [String] = []
         func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
@@ -1073,14 +1087,15 @@ private struct FixedSelection: SelectionReading {
             return "Use Default"
         }
     }
-    let f = Fake()
+    let f = overTheOldOne ? Fake(target: .selection) : Fake()
     defer { f.pasteboard.releaseGlobally() }
+    if overTheOldOne { f.copies("\u{FFFC}\u{200B}", old: try pdf("a").data) }
     let r = Recorder()
     f.host.shifter = r
     let p = try pdf("x")
     try await f.host.commit(p)
-    // No reset before the paste (#149); after it, one on the picture and its U+200B (#231).
-    #expect(r.calls == ["reset", "apply \(-p.descent)"])
+    // The paste over the old picture takes its shift: one reset on the picture and its U+200B (#231).
+    #expect(r.calls == (overTheOldOne ? ["reset"] : []) + ["apply \(-p.descent)"])
     #expect(PagesHost(app: .current).pasteSettle == 0)
 }
 
@@ -1141,10 +1156,10 @@ private final class RecordingDialog: NativeEquationDialog {
     f.host.shifter = s
     let p = try pdf("x")
     try await f.host.commit(p)
-    // The reset of both (#231), the picture; a "before" not 0 still resets the U+200B again.
-    #expect(s.calls.map(\.0) == [0, -p.descent, 0])
-    #expect(s.calls.map(\.1) == [true, true, true])
-    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft, .copy, .right, .left, .shiftLeft, .right, .shiftRight, .right])
+    // The picture; a "before" not 0 still resets the U+200B.
+    #expect(s.calls.map(\.0) == [-p.descent, 0])
+    #expect(s.calls.map(\.1) == [true, true])
+    #expect(f.keys.sent == commitKeys.dropLast() + [.shiftRight, .right])
 }
 
 /// The common case: the paste brought no shift; nothing more is sent, and no reset before the
@@ -1157,7 +1172,7 @@ private final class RecordingDialog: NativeEquationDialog {
     f.host.shifter = shifter
     let p = try pdf("x")
     try await f.host.commit(p)
-    #expect(shifter.calls.map(\.points) == [0, -p.descent])
+    #expect(shifter.calls.map(\.points) == [-p.descent])
     #expect(f.keys.sent == commitKeys)
 }
 
@@ -1469,10 +1484,10 @@ private func objectFocus(_ f: Fake) -> any TextCaretReading {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
     f.host.selectionUnchanged = true
-    f.copies("n", old: try pdf("a").data)
+    f.copies(old: try pdf("a").data)
     f.host.textCaret = objectFocus(f)
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == [.backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.backspace] + markWithWhatFollows + overTheMark)
 }
 
 /// The same, but the menus do not show an object: text can be selected. Cmd+C decides.
@@ -1481,9 +1496,9 @@ private func objectFocus(_ f: Fake) -> any TextCaretReading {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
     f.host.selectionUnchanged = true
-    f.copies("p", "n", old: try pdf("a").data)
+    f.copies("p", old: try pdf("a").data)
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + markWithWhatFollows + overTheMark)
 }
 
 /// Pages is busy while a Cmd+C of ours waits for its answer: Edit > Copy gives no answer.
@@ -1531,7 +1546,7 @@ private final class PendingAwareSelection: SelectionReading {
     try await f.host.commit(p)
     try await waitUntil { pasted != nil } // the late answer, then the deferred paste (#298)
     #expect(pasted == .some(p.data))
-    #expect(f.keys.sent == lookFirstThenDeleteBoth + commitKeys)
+    #expect(f.keys.sent == lookFirst + overTheOldOne)
 }
 
 /// Pages is busy for some looks, then its late answer comes.
@@ -1653,7 +1668,7 @@ final class LateAnswer {
     defer { f.pasteboard.releaseGlobally() }
     f.copies("\u{FFFC}", "\u{FFFC}\u{200B}", old: try pdf("a").data)
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == lookFirstThenDeleteBoth + commitKeys)
+    #expect(f.keys.sent == lookFirst + overTheOldOne)
 }
 
 /// #179: nothing after the picture (no U+200B, end of the text): the second Right does nothing, and
@@ -1663,9 +1678,9 @@ final class LateAnswer {
 @Test func editAgainWithNothingAfterThePictureSendsNoLeft() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("\u{FFFC}", "n\u{FFFC}", old: try pdf("a").data)
+    f.copies("\u{FFFC}", "n\u{FFFC}", "\u{FFFC}", old: try pdf("a").data)
     try await f.host.removeEquation()
-    #expect(f.keys.sent == lookFirst + [.right, .backspace])
+    #expect(f.keys.sent == lookFirst + theOldOneAlone + [.right, .backspace])
 }
 
 /// #181 on screen: a key typed in the same instant as Cmd+W reached our own app before the
@@ -1786,10 +1801,10 @@ final class FakeCaret: TextCaretReading {
     let seen = f.keys.onSend
     f.keys.onSend = { key in
         seen?(key)
-        if key == .paste { dialogs.shows = true; dialogs.kind = .message }
+        if key == .paste, f.last.equations > 0 { dialogs.shows = true; dialogs.kind = .message }
     }
     await #expect(throws: PagesBridgeError.pagesShowedDialogDuringInsert) { try await f.host.commit(pdf("x")) }
-    #expect(f.keys.sent == [.paste])
+    #expect(f.keys.sent == Array(commitKeys.prefix(5)))
     #expect(f.host.target == .lastInsert) // the next close looks for it
     #expect(f.host.seenDialog == .message)
 }
@@ -1928,13 +1943,13 @@ final class FakeCaret: TextCaretReading {
 /// shift went on the old selection, and it said nothing. Now it stops before the paste and
 /// says so; the equation stays in the editor.
 @MainActor
-@Test func editAgainStopsWhenPagesDoesNotHandleTheDelete() async throws {
+@Test func editAgainStopsWhenPagesDoesNotHandleTheLook() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("\u{FFFC}\u{200B}", old: try pdf("a").data)
+    f.copies("\u{FFFC}", old: try pdf("a").data)
     f.host.selection = FixedSelection(selected: true) // the old picture stays selected
     await #expect(throws: PagesBridgeError.keysNotHandled) { try await f.host.commit(pdf("x")) }
-    #expect(f.keys.sent == [.copy, .right]) // no Backspace before the Right is handled
+    #expect(f.keys.sent == [.copy, .right]) // nothing more before the Right is handled
     #expect(f.host.target == .lastInsert) // the next close looks for the picture
 }
 
@@ -1961,7 +1976,7 @@ final class FakeCaret: TextCaretReading {
     defer { f.pasteboard.releaseGlobally() }
     f.copies("\u{FFFC}", "\u{FFFC}\u{200B}", old: try pdf("a").data)
     try await f.host.commit(pdf("b"))
-    #expect(f.keys.sent == lookFirst + deleteBoth + commitKeys)
+    #expect(f.keys.sent == lookFirst + overTheOldOne)
 }
 
 /// #187, clicked picture at the end: after its Backspace the look copied the letter before +
@@ -1971,9 +1986,8 @@ final class FakeCaret: TextCaretReading {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
     f.copies("p", "Q\u{200B}", old: try pdf("a").data)
-    try await f.host.commit(pdf("b"))
-    #expect(Array(f.keys.sent.prefix(6)) == [.copy, .backspace, .shiftRight, .copy, .right, .backspace])
-    #expect(Array(f.keys.sent.dropFirst(6)) == commitKeys)
+    try await f.host.removeEquation()
+    #expect(f.keys.sent == [.copy, .backspace, .shiftRight, .copy, .right, .backspace])
 }
 
 /// Anything else with the picture in the copy (not ours to guess): nothing is deleted, the
@@ -1996,7 +2010,7 @@ final class FakeCaret: TextCaretReading {
     defer { f.pasteboard.releaseGlobally() }
     f.selection.selected = true // the user's text is selected, and no key before the paste changes that
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == commitKeys)
+    #expect(f.keys.sent == overTheOldOne) // no mark: a selection is not an empty paragraph
     #expect((f.selection.readsBeforePaste ?? 9) <= 1, "one look before the paste, and no wait for a caret")
 }
 
@@ -2035,9 +2049,9 @@ final class FakeCaret: TextCaretReading {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     let keys = f.keys
-    f.host.pagesIsFront = { !keys.sent.contains(.paste) }
+    f.host.pagesIsFront = { keys.sent.filter { $0 == .paste }.count < 2 }
     await #expect(throws: PagesBridgeError.pagesLostFront(pasted: true)) { try await f.host.commit(pdf("x")) }
-    #expect(f.keys.sent == [.paste])
+    #expect(f.keys.sent == Array(commitKeys.prefix(5)))
     #expect(f.host.target == .lastInsert)
     let alert = CommitAlert.make(for: PagesBridgeError.pagesLostFront(pasted: true), editorOpen: true)
     #expect(alert.message == "The equation may not be in the document.")
@@ -2204,7 +2218,7 @@ private func recordSelectionAtPaste(_ f: Fake) -> () -> [Bool] {
     let keys = f.keys
     f.host.pagesIsFront = { keys.sent.last != .shiftRight } // lost at the look-ahead's Cmd+C
     await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .pagesLostFront(pasted: false))) {
-        try await f.host.commit(pdf("x"))
+        try await f.host.removeEquation()
     }
     #expect(f.keys.sent == [.copy, .backspace, .shiftRight])
     let atPaste = recordSelectionAtPaste(f)
@@ -2212,7 +2226,7 @@ private func recordSelectionAtPaste(_ f: Fake) -> () -> [Bool] {
     let before = f.keys.sent.count
     try await f.host.commit(pdf("x"))
     #expect(f.keys.sent[before...].prefix(2) == [.copy, .left])
-    #expect(atPaste() == [false])
+    #expect(atPaste() == [false, true]) // the mark at a caret, the equation over the mark
 }
 
 /// #202: edit again on a picture selected as text, and Pages lost the front before the first
@@ -2235,7 +2249,7 @@ func aLostFrontDuringTheLookDeletesNothingOnTheRetry(keys: Int) async throws {
     let atPaste = recordSelectionAtPaste(f)
     try await f.host.commit(pdf("x"))
     #expect(!f.keys.sent.contains(.backspace))
-    #expect(atPaste() == [false])
+    #expect(atPaste() == [false, true]) // the mark at a caret, the equation over the mark
 }
 
 /// #202: Pages lost the front at the clicked picture's Backspace (not sent): the picture was
@@ -2262,7 +2276,7 @@ func aLostFrontDuringTheLookDeletesNothingOnTheRetry(keys: Int) async throws {
         let before = f.keys.sent.count
         try await f.host.commit(pdf("x"))
         #expect(f.keys.sent[before...].first(where: { $0 != .copy }) == .backspace)
-        #expect(atPaste() == [false])
+        #expect(atPaste() == [false, true]) // the mark at a caret, the equation over the mark
     }
 }
 
@@ -2292,12 +2306,10 @@ private final class InheritedShifter: BaselineShifting {
         let shifter = RecordingShifter(f.selection)
         f.host.shifter = shifter
         let keys = f.keys
-        // The picture's shift is the second call (the first: the reset, #231).
-        f.host.pagesIsFront = { shifter.calls.count < 2 || keys.sent.filter { $0 == .right }.count < rights + 1 }
+        f.host.pagesIsFront = { shifter.calls.isEmpty || keys.sent.filter { $0 == .right }.count < rights }
         var failure: Error?
         do { try await f.host.commit(pdf("x")) } catch { failure = error }
-        #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft, .copy, .right, .left, .shiftLeft]
-                + Array(repeating: .right, count: rights))
+        #expect(f.keys.sent == commitKeys.dropLast(2) + Array(repeating: .right, count: rights))
         let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
         #expect(alert.message == "The equation is in the document, but not finished.")
         f.keys.sent.removeAll()
@@ -2305,7 +2317,7 @@ private final class InheritedShifter: BaselineShifting {
         let picture = try #require(f.lastPasted), both = "\u{FFFC}\u{200B}"
         if rights == 0 { f.copies("\u{FFFC}", both, old: picture) } else { f.copies("r\u{FFFC}", "\u{FFFC}", both, old: picture) }
         try await f.host.commit(pdf("y"))
-        #expect(f.keys.sent == (rights == 0 ? [] : reselect + [.right, .shiftLeft]) + lookFirstThenDeleteBoth + commitKeys)
+        #expect(f.keys.sent == (rights == 0 ? [] : reselect + [.right, .shiftLeft]) + lookFirst + overTheOldOne)
     }
 }
 
@@ -2317,10 +2329,10 @@ private final class InheritedShifter: BaselineShifting {
     defer { f.pasteboard.releaseGlobally() }
     let shifter = InheritedShifter()
     f.host.shifter = shifter
-    f.host.pagesIsFront = { shifter.calls.count < 3 } // the reset, the picture, the U+200B
+    f.host.pagesIsFront = { shifter.calls.count < 2 } // the picture, the U+200B
     var failure: Error?
     do { try await f.host.commit(pdf("x")) } catch { failure = error }
-    #expect(f.keys.sent == [.paste, .shiftLeft, .shiftLeft, .copy, .right, .left, .shiftLeft, .right, .shiftRight])
+    #expect(f.keys.sent == commitKeys.dropLast() + [.shiftRight])
     let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
     #expect(alert.message == "The equation is in the document, but not finished.")
     f.keys.sent.removeAll()
@@ -2328,7 +2340,7 @@ private final class InheritedShifter: BaselineShifting {
     f.copies("\u{200B}", "\u{FFFC}\u{200B}", old: try #require(f.lastPasted))
     f.host.shifter = RecordingShifter(f.selection)
     try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == [.copy, .right] + reselect + deleteBoth + commitKeys)
+    #expect(f.keys.sent == [.copy, .right] + reselect + overTheOldOne)
 }
 
 /// Pages' Format > Font > Baseline menu as the shifter uses it (#231): the shift before is not
@@ -2363,8 +2375,9 @@ private final class MenuShifter: BaselineShifting {
 /// so Cmd+Z still takes three steps (#226).
 @MainActor
 @Test func theZeroWidthSpaceGetsTheDefaultShiftWithTheMenu() async throws {
-    let f = Fake()
+    let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
+    f.copies("\u{FFFC}\u{200B}", old: try pdf("a").data)
     let menu = MenuShifter(f.keys)
     f.host.shifter = menu
     let p = try pdf("x")
@@ -2372,7 +2385,7 @@ private final class MenuShifter: BaselineShifting {
     let useDefault = menu.presses.filter { $0.item == "Use Default" }
     #expect(useDefault.count == 1)
     // On the picture and its U+200B: two Shift+Left from the caret after the paste.
-    #expect(useDefault.first?.keys == [.paste, .shiftLeft, .shiftLeft, .copy])
+    #expect(useDefault.first?.keys == [.copy, .paste, .shiftLeft, .shiftLeft, .copy])
     // Then the picture alone: Lower, once per point.
     let lowers = menu.presses.filter { $0.item == "Lower" }
     #expect(lowers.count == Int(p.descent.rounded()))
@@ -2387,6 +2400,7 @@ private final class MenuShifter: BaselineShifting {
 @Test func aSwitchDuringTheResetLetsTheRetryReplaceThePicture() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
+    f.selection.selected = true // over the user's selection, so with a reset
     let keys = f.keys
     f.host.pagesIsFront = { keys.sent != [.paste, .shiftLeft, .shiftLeft, .copy] }
     var failure: Error?
@@ -2397,7 +2411,7 @@ private final class MenuShifter: BaselineShifting {
     f.keys.sent.removeAll()
     f.host.pagesIsFront = { true }
     try await f.host.commit(pdf("y"))
-    #expect(f.keys.sent == [.copy] + deleteBoth + commitKeys)
+    #expect(f.keys.sent == [.copy] + overTheOldOne)
 }
 
 /// #242: once the selection after the paste is seen, Pages has handled the paste (it handles
@@ -2408,6 +2422,7 @@ private final class MenuShifter: BaselineShifting {
 @Test func aSwitchAfterTheResetSaysTheEquationIsIn() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
+    f.selection.selected = true
     let shifter = RecordingShifter(f.selection)
     f.host.shifter = shifter
     f.host.pagesIsFront = { shifter.calls.isEmpty } // lost right after the reset (Use Default)
@@ -2435,6 +2450,7 @@ private final class MenuShifter: BaselineShifting {
     }
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
+    f.selection.selected = true
     f.host.shifter = StuckAfterReset(f.selection)
     var failure: Error?
     do { try await f.host.commit(pdf("x")) } catch { failure = error }
@@ -2444,7 +2460,7 @@ private final class MenuShifter: BaselineShifting {
     #expect(alert.message == "The equation is in the document, but not finished.")
 }
 
-private let commitSteps = ["front", "select", "caret", "paste", "default", "select_picture", "baseline"]
+private let commitSteps = ["front", "select", "caret", "default", "paste", "select_picture", "baseline"]
 
 /// #311: a commit's steps are spans in its trace, children of its root.
 @MainActor
@@ -2635,7 +2651,8 @@ func theAlertEndsWithTheErrorAndReference(error: PagesBridgeError) throws {
     try await Flow.$sinkOverride.withValue(sink) { try await f.host.commit(try pdf("x")) }
     let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
     let steps = sink.all.filter { $0.parentID == root.spanID }
-    #expect(steps.map(\.name) == FlowStep.allCases.map(\.rawValue))
+    #expect(steps.map(\.name) == commitSteps)
+    #expect(Set(commitSteps) == Set(FlowStep.allCases.map(\.rawValue)))
     #expect(Set(sink.all.map(\.traceID)) == [root.traceID])
     #expect(steps.allSatisfy { $0.outcome == .ok })
     #expect(root.outcome == .ok)

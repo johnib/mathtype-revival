@@ -42,6 +42,8 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     /// Other programs wrote to the clipboard each time Pages answered our Cmd+C: the selection in
     /// Pages is not known. Nothing was changed.
     case clipboardChanged
+    /// Another program wrote to the clipboard directly before a Cmd+V of ours: Pages pasted that.
+    case otherTextPasted
     /// The clipboard has a copy from another device, and its content did not come to this Mac in time: a write
     /// of ours would lose it. Nothing was changed (#484).
     case clipboardNotHere
@@ -105,7 +107,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .equationNotFound:
             "the app does not find the equation at the insertion point in Pages. It can be at another place in the document, or not in it"
         case .stoppedAfterTheDelete(let cause):
-            "the app stopped after it began to delete the old equation (\(cause.reason)). Look at the text in Pages; Edit > Undo there brings the old equation back"
+            "the app stopped after it began to delete the old equation (\(cause.reason)). Look at the text in Pages: if the old equation is not there, choose Edit > Undo there until it is back"
         case .insertedButNotFinished(let stage, let cause): "the equation is in the document, but " + Self.unfinished(stage, cause)
         case .unsupportedInPagesEquation(let c):
             "Pages equations do not support " + c.map { "\\" + $0 }.joined(separator: ", ")
@@ -113,6 +115,8 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .noCopyAnswer: "Pages did not answer in time; nothing was changed"
         case .clipboardChanged:
             "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document"
+        case .otherTextPasted:
+            "another program changed the clipboard directly before the paste, and Pages can have pasted that. Look at the text in Pages; Edit > Undo there takes it out"
         case .clipboardNotHere:
             "the clipboard has a copy from another device that is not on this Mac yet; nothing was changed. Wait a moment, or copy something on this Mac, then try again"
         case .selectionChanged:
@@ -126,7 +130,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .pagesLostFront: "another app came to the front"
         case .mouseUsed: "the mouse was used"
         case .keysNotHandled, .noCopyAnswer, .insertNotConfirmed: "Pages did not answer in time"
-        case .clipboardChanged: "another program changed the clipboard"
+        case .clipboardChanged, .otherTextPasted: "another program changed the clipboard"
         case .clipboardNotHere: "a copy from another device came to the clipboard"
         case .pagesShowsDialog: "Pages shows a dialog"
         case .noTextCaret: "Pages has no insertion point in the text"
@@ -199,7 +203,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .pagesShowedDialogDuringInsert: .pagesShowedDialogDuringInsert
         case .selectionChanged: .selectionChanged
         case .noCopyAnswer: .noCopyAnswer
-        case .clipboardChanged: .clipboardChanged
+        case .clipboardChanged, .otherTextPasted: .clipboardChanged
         case .clipboardNotHere: .clipboardNotHere
         case .mouseUsed: .mouseUsed
         case .equationNotFound: .equationNotFound
@@ -218,7 +222,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
             .refused
         case .pasteboardWrite, .eventCreation, .axElementNotFound, .axTimeout, .axCall, .valueMismatch,
              .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer, .clipboardChanged,
-             .clipboardNotHere:
+             .otherTextPasted, .clipboardNotHere:
             .nothingInserted
         case .pagesLostFront(let pasted), .mouseUsed(let pasted): pasted ? .resultUnknown : .nothingInserted
         case .insertNotConfirmed, .pagesShowedDialogDuringInsert, .equationNotFound: .resultUnknown

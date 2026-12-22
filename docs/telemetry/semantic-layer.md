@@ -56,7 +56,7 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `select` | step | `mtr.outcome` | The old picture is selected. |
 | `caret` | step | `mtr.outcome` | The caret is placed. |
 | `paste` | step | `mtr.outcome` | The picture is pasted. |
-| `default` | step | `mtr.outcome` | The baseline shift is reset (Use Default). |
+| `default` | step | `mtr.outcome` | The place for the picture is ready, with the default baseline shift (Use Default when it had another one). |
 | `select_picture` | step | `mtr.outcome` | The new picture is selected. |
 | `baseline` | step | `mtr.outcome` | The baseline shift is set. |
 
