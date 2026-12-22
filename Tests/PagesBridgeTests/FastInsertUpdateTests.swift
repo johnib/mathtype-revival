@@ -173,6 +173,26 @@ extension FastInsertUpdateTests {
     #expect(f.pastes == 1)
 }
 
+/// The same on a busy Mac: each look comes 0.9 s late. Two looks took the second of this wait, and the
+/// Update stopped with "another app came to the front".
+@MainActor
+@Test func theUpdateWaitsForTheKeyboardOnABusyMac() async {
+    await FreeTime.$clock.withValue(LateClock()) {
+        let f = FastInsertFake()
+        defer { f.end() }
+        var looks = 0
+        f.host.pagesIsFront = { [unowned f] in
+            if !f.panelHasKeyboard { looks += 1 }
+            return !f.panelHasKeyboard && looks > 9
+        }
+        f.host.ourAppHasKeyboard = { [unowned f] in f.panelHasKeyboard || looks <= 9 }
+        f.type("x")
+        await f.update()
+        #expect(f.errors.isEmpty, "\(f.errors)")
+        #expect(f.pastes == 1)
+    }
+}
+
 /// Keys typed during the Update are for the editor, which stays open: they go out once, after
 /// the commit, when the panel has the keyboard again, and shortcuts are not dropped.
 @MainActor

@@ -62,7 +62,7 @@ public final class EditorFocus {
     private var takes = 0
     /// The app that the user chose just before our app came to the front.
     private var chosen: pid_t?
-    /// How long our app may need to become the active one after `takeFront`.
+    /// How long our app may need to become the active one, after the commit has waited for it.
     static let activationLimit: Duration = .seconds(2)
 
     /// Connects `editor`, which then keeps the result. `pages`: the Pages it works for.
@@ -101,8 +101,12 @@ public final class EditorFocus {
         let take = takes
         guard !editor.keepsHostInFront else { return }
         system.takeFront()
-        Task { [weak self] in
-            try? await Task.sleep(for: Self.activationLimit)
+        // The commit waits for our app now (`PagesHost.activationTimeout`). On a busy Mac that takes longer
+        // than its limit, and the user's switch must not be forgotten before.
+        Task { [weak self, commit = editor.commitTask] in
+            await commit?.value
+            var time = FreeTime()
+            try? await time.pause(Self.activationLimit)
             if let self, self.takes == take { self.end() }
         }
     }

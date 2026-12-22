@@ -237,12 +237,13 @@ public struct PagesEquationDialog: NativeEquationDialog {
 
     @discardableResult
     private func wait<T>(_ step: AXStep, timeout: TimeInterval, _ f: @MainActor () async -> T?) async throws -> T {
-        let end = ContinuousClock.now + .seconds(timeout)
-        repeat {
+        var time = FreeTime()
+        let end = time.now + .seconds(timeout)
+        while true {
             if let v = await f() { return v }
-            try await Task.sleep(for: .milliseconds(50))
-        } while ContinuousClock.now < end
-        throw PagesBridgeError.axTimeout(step)
+            guard time.now < end else { throw PagesBridgeError.axTimeout(step) }
+            try await time.pause(.milliseconds(50))
+        }
     }
 }
 

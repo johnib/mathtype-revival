@@ -103,12 +103,13 @@ final class ClipboardLoan {
 
     /// Waits until Pages has handled its keys. False: not in `limit`.
     func waitForTheKeys(_ limit: TimeInterval) async throws -> Bool {
-        let end = ContinuousClock.now + .seconds(limit)
+        var time = FreeTime()
+        let end = time.now + .seconds(limit)
         var look = QuietLook(quiet: quiet)
         while keysMayWait {
-            if await handled(&look) { break }
-            guard ContinuousClock.now < end else { return false }
-            try await Task.sleep(for: .milliseconds(20))
+            if await handled(&look, at: time.now) { break }
+            guard time.now < end else { return false }
+            try await time.pause(.milliseconds(20))
         }
         keysHandled()
         return true
@@ -126,25 +127,25 @@ final class ClipboardLoan {
         var since: ContinuousClock.Instant?
         var mouse: MouseState?
 
-        mutating func isOver(answers: Bool, mouse now: MouseState) -> Bool {
+        mutating func isOver(answers: Bool, mouse now: MouseState, at time: ContinuousClock.Instant) -> Bool {
             let same = mouse == nil || mouse == now
             mouse = now
             guard answers, !now.isDown, same else {
                 since = nil
                 return false
             }
-            let start = since ?? .now
+            let start = since ?? time
             since = start
-            return ContinuousClock.now - start >= quiet
+            return time - start >= quiet
         }
     }
 
-    private func handled(_ look: inout QuietLook) async -> Bool {
+    private func handled(_ look: inout QuietLook, at time: ContinuousClock.Instant) async -> Bool {
         guard let p = pages, p.isRunning() else { return true }
         if isLateAnswer { return true }
         guard p.pasted == nil else { return await lookForThePaste() }
         let answers = await p.answers()
-        return look.isOver(answers: answers, mouse: p.mouse())
+        return look.isOver(answers: answers, mouse: p.mouse(), at: time)
     }
 
     // MARK: The clipboard
@@ -227,17 +228,18 @@ final class ClipboardLoan {
 
     private func waitForPages() async {
         var look = QuietLook(quiet: quiet)
+        var time = FreeTime()
         let watch = LiveSystem.input.watchMouse()
         defer { watch?.stop() }
         while !isNewCopy {
-            let done = await handled(&look)
+            let done = await handled(&look, at: time.now)
             // A new commit has the pasteboard now, also when it came before the first look here.
             if Task.isCancelled { return }
             if done {
                 keysHandled()
                 break
             }
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await time.pause(.milliseconds(250))
             if Task.isCancelled { return }
         }
         if Task.isCancelled { return }

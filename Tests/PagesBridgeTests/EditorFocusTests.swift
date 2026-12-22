@@ -232,6 +232,23 @@ func anAppThatCameToTheFrontAsTheEditorTookTheKeyboardGetsIt(fastInsert: Bool) a
     #expect(s.front == FakeScreen.thirdApp)
 }
 
+/// The same on a busy Mac. The commit waits for our app to come to the front, and gives up late. The time
+/// of the watch for the app that the user chose begins only after that.
+@MainActor
+@Test func theAppGetsItBackAlsoOnABusyMac() async {
+    await FreeTime.$clock.withValue(LateClock()) {
+        let s = FakeScreen(fastInsert: false)
+        defer { s.end() }
+        s.takesFrontLate = true
+        s.betweenTheCheckAndTheTake = { [unowned s] in s.bringToFront(FakeScreen.thirdApp) }
+        await s.update()
+        s.deliverSwitches()
+        s.frontArrives()
+        s.deliverSwitches()
+        #expect(s.front == FakeScreen.thirdApp)
+    }
+}
+
 /// The usual switch, after the take: the editor does nothing. A later click in the editor gives it
 /// the keyboard, and it keeps it.
 @MainActor
