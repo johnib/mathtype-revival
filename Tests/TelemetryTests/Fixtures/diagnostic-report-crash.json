@@ -1,0 +1,43 @@
+{
+  "version": "2.0.0",
+  "timeRange": {"begin": 819644400, "end": 819644400},
+  "crashDiagnostic": {
+    "exceptionType": 6,
+    "exceptionCode": 0,
+    "signal": 6,
+    "virtualMemoryRegionInfo": "TEST-SECRET-REGION /Users/someone/Library/x",
+    "callStackTree": {
+      "callStackPerThread": true,
+      "binaryInfo": [
+        {"uuid": "F500E923-98F0-319C-8D99-0466194097A6", "name": "MathTypeRevival"},
+        {"uuid": "22222222-2222-2222-2222-222222222222", "name": "libswiftCore.dylib"},
+        {"uuid": "33333333-3333-3333-3333-333333333333", "name": "/Users/someone/Library/Frameworks/Plugin.framework/Plugin"}
+      ],
+      "callStackThreads": [
+        {"threadAttributed": false, "rootFrames": [
+          {"binaryUUID": "22222222-2222-2222-2222-222222222222", "offsetIntoBinaryTextSegment": 4096, "address": 1,
+           "sampleCount": 1, "subFrames": []}
+        ]},
+        {"threadAttributed": true, "rootFrames": [
+          {"binaryUUID": "22222222-2222-2222-2222-222222222222", "offsetIntoBinaryTextSegment": 100, "address": 2,
+           "sampleCount": 1, "subFrames": [
+             {"binaryUUID": "F500E923-98F0-319C-8D99-0466194097A6", "offsetIntoBinaryTextSegment": 790332, "address": 3,
+              "sampleCount": 1, "subFrames": [
+                {"binaryUUID": "33333333-3333-3333-3333-333333333333", "offsetIntoBinaryTextSegment": 77, "address": 4,
+                 "sampleCount": 1, "subFrames": [
+                   {"binaryUUID": "F500E923-98F0-319C-8D99-0466194097A6", "offsetIntoBinaryTextSegment": 65536, "address": 5,
+                    "sampleCount": 1, "subFrames": []}
+                 ]}
+              ]}
+           ]}
+        ]}
+      ]
+    }
+  },
+  "environment": {
+    "applicationVersion": "0.2.0", "applicationBuildVersion": "412", "bundleIdentifier": "test.app", "pid": 4242,
+    "deviceType": "Mac", "platformArchitecture": "arm64e", "regionFormat": "IL", "isTestFlightApp": false,
+    "lowPowerModeEnabled": false, "osVersion": {"platform": "macOS", "number": "27.3", "buildNumber": "26D1"},
+    "signpostData": [], "states": []
+  }
+}

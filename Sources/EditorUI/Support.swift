@@ -38,14 +38,22 @@ public struct Redactor: Sendable {
     public func redact(_ text: String) -> String {
         var s = text
         if !home.isEmpty { s = s.replacingOccurrences(of: home, with: "~") }
-        if !host.isEmpty { s = s.replacingOccurrences(of: host, with: "<host>") }
+        if !host.isEmpty { s = Self.replace(host, in: s, with: "<host>") }
         let shortHost = host.split(separator: ".").first.map(String.init) ?? ""
-        if shortHost.count > 2 { s = s.replacingOccurrences(of: shortHost, with: "<host>") }
-        if user.count > 1 { s = s.replacingOccurrences(of: user, with: "<user>") }
+        if shortHost.count > 2 { s = Self.replace(shortHost, in: s, with: "<host>") }
+        if user.count > 1 { s = Self.replace(user, in: s, with: "<user>") }
         for p in Self.patterns {
             s = p.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "<redacted>")
         }
         return s
+    }
+
+    /// Replaces a name. A short one ("tim", "mac") is a part of other words too ("time", "macOS"), so only
+    /// the whole word is replaced (#509).
+    private static func replace(_ name: String, in text: String, with mark: String) -> String {
+        guard name.count < 5 else { return text.replacingOccurrences(of: name, with: mark) }
+        let word = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: name) + "(?![\\p{L}\\p{N}])"
+        return text.replacingOccurrences(of: word, with: mark, options: .regularExpression)
     }
 }
 
@@ -110,10 +118,14 @@ public enum DiagnosticsReport {
         ]
         let crashes = i.crashReports()
         out += [
-            "### MetricKit reports (\(crashes.count))",
+            "### Crash and hang reports from macOS (\(crashes.count))",
             "```",
         ]
-        out += crashes.isEmpty ? ["none kept"] : crashes
+        // "None" is not a proof that there was no crash: MetricKit gives a report later, or never (#509).
+        out += crashes.isEmpty ? [
+            "none: macOS (MetricKit) gave the app no report. After a crash it comes at the next launch or later.",
+            "macOS keeps its own crash reports in ~/Library/Logs/DiagnosticReports.",
+        ] : crashes
         out += [
             "```",
             "",

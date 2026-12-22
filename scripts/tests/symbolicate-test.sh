@@ -46,6 +46,20 @@ expect "MetricKit payload: function" "deepFrame" "$OUT"
 expect "MetricKit payload: file and line" "crash.swift:" "$OUT"
 expect "MetricKit payload: other images as they are" "libswiftCore.dylib +100" "$OUT"
 
+# The JSON of a macOS 27 DiagnosticReport, as the app keeps it (#509): other keys, names in a table.
+cat > "$WORK/report27.json" <<JSON
+{"crashDiagnostic": {"callStackTree": {"callStackPerThread": true,
+  "binaryInfo": [{"uuid": "$UUID", "name": "MathTypeRevival"},
+                 {"uuid": "00000000-0000-0000-0000-000000000000", "name": "libswiftCore.dylib"}],
+  "callStackThreads": [{"threadAttributed": true,
+    "rootFrames": [{"binaryUUID": "$UUID", "offsetIntoBinaryTextSegment": $OFFSET, "address": 1234, "sampleCount": 1,
+      "subFrames": [{"binaryUUID": "00000000-0000-0000-0000-000000000000",
+        "offsetIntoBinaryTextSegment": 100, "address": 99, "subFrames": []}]}]}]}}}
+JSON
+OUT=$("$ROOT/scripts/symbolicate.sh" "$WORK/report27.json" "$WORK/MathTypeRevival.dSYM" 2>&1 || true)
+expect "macOS 27 report: file and line" "crash.swift:" "$OUT"
+expect "macOS 27 report: other images as they are" "libswiftCore.dylib +100" "$OUT"
+
 # A Honeycomb event (or a saved payload) with mtr.stack.top_frames: "<image>+0x<offset>".
 printf '{"mtr.stack.top_frames": ["MathTypeRevival+0x%x", "libsystem_c.dylib+0x10"]}\n' "$OFFSET" > "$WORK/event.json"
 OUT=$("$ROOT/scripts/symbolicate.sh" "$WORK/event.json" "$WORK/MathTypeRevival.dSYM")

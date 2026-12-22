@@ -4,7 +4,8 @@ import Diagnostics
 import Foundation
 import MetricKit
 
-/// Crash and hang reports from MetricKit (#323). Each payload is kept locally (the last 20,
+/// Crash and hang reports from MetricKit (#323): an `MXDiagnosticPayload`, or on macOS 27 and later a
+/// `DiagnosticReport`. The two have different JSON. Each payload is kept locally (the last 20,
 /// for Copy Diagnostics); each crash or hang becomes `mtr.crash` / `mtr.hang` with numbers,
 /// the app version, a stack hash and up to 12 frames of our binary (image UUID and offset,
 /// the `<image>+0x<offset>` form scripts/symbolicate.sh reads). Messages, format strings,
@@ -178,15 +179,16 @@ public enum CrashReports {
 
     /// Keeps the payload locally, then records its crashes and hangs.
     public static func handle(payloadJSON: Data, folder: URL = folder, ourImages: Set<String> = ourImages) {
-        keep(payloadJSON, in: folder)
+        guard keep(payloadJSON, in: folder) else { return }
         record(diagnostics(fromPayloadJSON: payloadJSON), ourImages: ourImages)
     }
 
-    /// The same for a macOS 27 `DiagnosticReport`: kept as its JSON, then recorded.
+    /// The same for a macOS 27 `DiagnosticReport`: a crash or hang is kept as its JSON, then recorded.
     @available(macOS 27.0, *)
     static func handle(report: DiagnosticReport, folder: URL = folder, ourImages: Set<String> = ourImages) {
-        if let data = try? JSONEncoder().encode(report) { keep(data, in: folder) }
-        record(raw(report).map { [$0] } ?? [], ourImages: ourImages)
+        guard let raw = raw(report) else { return } // CPU use, disk writes or a launch
+        if let data = try? JSONEncoder().encode(report), !keep(data, in: folder) { return }
+        record([raw], ourImages: ourImages)
     }
 
     @available(macOS 27.0, *)
@@ -227,8 +229,17 @@ public enum CrashReports {
         }
     }
 
-    /// One line per kept payload, newest first, for Copy Diagnostics (#328): when it came,
-    /// and per crash or hang only numbers (exception type and code, signal, hang time), the
+    /// The diagnostics in the JSON of a kept file, in one of the two forms, and when they were: only the
+    /// form of macOS 27 says it (#509).
+    private static func read(_ data: Data) -> (raws: [RawDiagnostic], date: Date?) {
+        if #available(macOS 27.0, *), let report = try? JSONDecoder().decode(DiagnosticReport.self, from: data) {
+            return (raw(report).map { [$0] } ?? [], report.timeRange.end)
+        }
+        return (diagnostics(fromPayloadJSON: data), nil)
+    }
+
+    /// One line per kept payload, newest first, for Copy Diagnostics (#328): when it was (else when it
+    /// came), and per crash or hang only numbers (exception type and code, signal, hang time), the
     /// app version and how many frames are ours. No binary names, paths or messages.
     public static func summaries(folder: URL = folder, ourImages: Set<String> = ourImages, limit: Int = 10) -> [String] {
         let fm = FileManager.default
@@ -242,8 +253,11 @@ public enum CrashReports {
         time.dateFormat = "yyyy-MM-dd HH:mm 'UTC'"
         return files.map { url in
             let ms = Double(url.lastPathComponent.split(separator: "-").first ?? "") ?? 0
-            let when = ms > 0 ? time.string(from: Date(timeIntervalSince1970: ms / 1_000)) : "?"
-            let raws = (try? Data(contentsOf: url)).map(diagnostics(fromPayloadJSON:)) ?? []
+            let came = Date(timeIntervalSince1970: ms / 1_000)
+            let (raws, date) = (try? Data(contentsOf: url)).map(read) ?? ([], nil)
+            // A time that cannot be right (0, or after the report came) is not shown.
+            let was = date.flatMap { $0 <= came && $0 > came.addingTimeInterval(-366 * 86_400) ? $0 : nil }
+            let when = ms > 0 ? time.string(from: was ?? came) : "?"
             guard !raws.isEmpty else { return "\(when): a report with no crash or hang this app reads" }
             return "\(when): " + raws.map { r in
                 let ours = r.frames.filter { $0.name.map(ourImages.contains) == true }.count
@@ -265,9 +279,14 @@ public enum CrashReports {
         }
     }
 
-    /// Writes `data` into `folder` and removes the oldest files past `keepLimit`.
-    static func keep(_ data: Data, in folder: URL) {
+    /// Writes `data` into `folder` and removes the oldest files past `keepLimit`. False when the same
+    /// report is there: Apple's documentation does not say that MetricKit gives each one only one time.
+    static func keep(_ data: Data, in folder: URL) -> Bool {
         let fm = FileManager.default
+        func object(_ data: Data) -> NSDictionary? { (try? JSONSerialization.jsonObject(with: data)) as? NSDictionary }
+        let new = object(data)
+        let old = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        if new != nil, old.contains(where: { (try? Data(contentsOf: $0)).flatMap(object) == new }) { return false }
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = "\(Int(Date().timeIntervalSince1970 * 1_000))-\(UUID().uuidString.prefix(8)).json"
         try? data.write(to: folder.appending(path: name), options: .atomic)
@@ -275,6 +294,7 @@ public enum CrashReports {
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         for old in files.dropLast(keepLimit) { try? fm.removeItem(at: old) }
+        return true
     }
 
     /// True once when `MTRDebugCrash` is set in a dev build (a release build ignores it); the
