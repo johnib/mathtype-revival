@@ -145,6 +145,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Change Matrix keeps the partition lines when you type a size with two digits, such as 12.
 - An open dialog, such as Define Sizes, closes with its editor, as with Cancel. It stayed open and changed the next
   equation.
+- Reset Selection in Customize Keyboard brings a standard key back also when another command has it now, and says which
+  one.
 
 ## [0.2.1] - 2026-12-22
 

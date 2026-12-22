@@ -267,7 +267,8 @@ symbol. An arrow key takes one more press there, and Delete removes it. With mor
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
 click Assign; Remove takes away the key chosen in Current keys; Reset Selection and Reset All bring
-the standard keys back. Changes are kept at once, and the tooltips show them. "Assigned to" also names
+the standard keys back. When another command has such a key now, Reset Selection takes it from that command, and the
+dialog says so. Changes are kept at once, and the tooltips show them. "Assigned to" also names
 the menu commands and the first keys of two-key shortcuts, such as Cmd+T. The keys that are always menu
 commands (Cmd+W, Cmd+S…) cannot be assigned. The Style and Size menus keep their own keys after a Remove.
 A key with a letter goes with the letter when you change the keyboard layout. Version 0.2.1 kept the place of the key:

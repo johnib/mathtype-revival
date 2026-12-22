@@ -138,12 +138,12 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         let assign = NSButton(title: "Assign", target: self, action: #selector(assignPressed(_:)))
         assign.frame = NSRect(x: x + 176, y: top - 168, width: 88, height: 30)
         content.addSubview(assign)
-        assignedToLabel.maximumNumberOfLines = 2
+        assignedToLabel.maximumNumberOfLines = 3
         assignedToLabel.lineBreakMode = .byWordWrapping
-        assignedToLabel.frame = NSRect(x: x, y: top - 202, width: 264, height: 32)
+        assignedToLabel.frame = NSRect(x: x, y: top - 218, width: 264, height: 48)
         content.addSubview(assignedToLabel)
         let reset = NSButton(title: "Reset Selection", target: self, action: #selector(resetPressed(_:)))
-        reset.frame = NSRect(x: x - 4, y: top - 232, width: 150, height: 30)
+        reset.frame = NSRect(x: x - 4, y: top - 248, width: 150, height: 30)
         content.addSubview(reset)
         showCategory()
     }
@@ -249,13 +249,24 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
         refresh()
     }
 
-    /// Reset Selection: the selected command's standard keys.
+    /// Reset Selection: the selected command's standard keys. The dialog says which other commands lost or got a key.
     public func resetSelection() {
         guard let c = selectedCommand else { return }
+        let before = settings.keyTable.bindings
         var k = settings.keyCustomization
         k.reset(c)
         settings.setKeyCustomization(k)
         refresh()
+        let after = settings.keyTable.bindings
+        func changes(_ a: [KeyBinding], _ b: [KeyBinding], _ text: (_ keys: String, _ name: String) -> String) -> [String] {
+            a.filter { $0.command != c && !b.contains($0) }
+                .map { text(PaletteShortcuts.format($0.sequence), describe(.command($0.command))) }
+        }
+        let changed = changes(before, after) { "\($0) was taken from \($1)." } + changes(after, before) { "\($1) has \($0) again." }
+        if !changed.isEmpty {
+            assignedToLabel.textColor = .labelColor
+            assignedToLabel.stringValue = changed.joined(separator: " ")
+        }
     }
 
     @objc func assignPressed(_ sender: Any?) { assign() }
