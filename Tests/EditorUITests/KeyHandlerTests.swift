@@ -292,3 +292,24 @@ private let specShortcuts: [(String, [NSEvent], EditorCommand)] = [
     let up = Keys.event(code: KeyCodes.letters["f"]!, .command, chars: "f", ignoring: "f", type: .keyUp)
     #expect(EditorKeyHandler().handle(up) == .passThrough)
 }
+
+/// #575: Cmd+T, a click in the equation, n: the click ends the shortcut and puts the insertion point there.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aClickEndsTheFirstKeyOfAShortcut() {
+    let e = EditorDriver()
+    e.type("abc"); e.cmd("t")
+    #expect(e.controller.statusText.contains("⌘T…"))
+    e.click(e.point(EditorDriver.at(1)))
+    #expect(!e.controller.statusText.contains("⌘T…") && e.state.cursor == EditorDriver.at(1))
+    e.type("n")
+    #expect(e.text == "anbc")
+    // One character in another style (Cmd+B), and a click with Shift, which selects.
+    e.cmd("b")
+    e.click(e.point(EditorDriver.at(4)), .shift)
+    #expect(e.state.selection == 2..<4)
+    e.type("d")
+    #expect(e.text == "and" && e.state.equation.root.items.last?.char?.style == nil)
+    // A shortcut after the click works.
+    e.cmd("t"); e.click(e.point(EditorDriver.at(3))); e.cmd("t"); e.type("n")
+    #expect(e.state.equation.root.items.last?.template?.kind == .nthRoot)
+}

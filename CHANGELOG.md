@@ -157,6 +157,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   put it in again.
 - The editor shows a part of an equation that you moved to the left, and the tail of a large f. They were outside the
   view, and no scroll got there. The picture in Pages was right.
+- A click in the equation ends the first key of a two-key shortcut: Cmd+T, a click and n types an n. It gave an nth
+  root.
 
 ## [0.2.1] - 2026-12-22
 

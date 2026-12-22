@@ -373,6 +373,11 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// the slot (M5 "Selecting Entire Slots"). An open TeX entry goes in first; if it cannot, the click does nothing (#556).
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        // It ends an open first key of a two-key shortcut: the next key is a letter (#575).
+        if keys.pendingPrefixDescription != nil {
+            keys.reset()
+            onChange?(self)
+        }
         let point = convert(event.locationInWindow, from: nil)
         // In the equation as the user sees it: before the TeX goes in.
         var position = position(at: point), caret = clicked(point)
