@@ -45,6 +45,8 @@ func plainObjectsInATestTouchNothingReal() throws {
         (#"\.post\(tap"#, ["LiveSystem.swift"]),
         (#"postToPid\("#, ["LiveSystem.swift"]),
         (#"\bRegisterEventHotKey\("#, ["LiveSystem.swift"]),
+        // Up to 0.5 s late: see `MousePresses`.
+        (#"\bcounterForEventType\b|\bsecondsSinceLastEventType\b"#, []),
         (#"(NSPasteboard|[=:({?])\s*\.general\b"#, ["UserClipboard.swift"]),
         (#"\buseGeneral\("#, ["UserClipboard.swift", "LiveSystem.swift"]),
         (#"LiveSystem\.turnOn\("#, ["main.swift", "LivePagesFallbackTests.swift"]),

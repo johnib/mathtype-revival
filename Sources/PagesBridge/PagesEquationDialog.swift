@@ -265,6 +265,7 @@ extension PagesHost {
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
         // The user's keys would go into the dialog's LaTeX (#96).
         keyboardHold.hold()
+        watchTheMouse()
         do {
             try await insertNative(latex: pages.latex, dialog: dialog)
         } catch {

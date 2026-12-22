@@ -23,6 +23,20 @@ final class FakeInput: SystemInput {
     /// Gets each posted event, as macOS sends it on.
     var onPost: ((CGEvent) -> Void)?
     private var hotKeys: Set<[UInt32]> = []
+    var mouseState = MouseState()
+    nonisolated func mouse() -> MouseState { MainActor.assumeIsolated { mouseState } }
+
+    /// Each start (true) and stop of a watch of the mouse, in order.
+    var mouseWatches: [Bool] = []
+    nonisolated func watchMouse() -> (any MouseWatch)? {
+        MainActor.assumeIsolated { mouseWatches.append(true) }
+        return Watch(self)
+    }
+    private final class Watch: MouseWatch {
+        let input: FakeInput
+        init(_ input: FakeInput) { self.input = input }
+        func stop() { MainActor.assumeIsolated { input.mouseWatches.append(false) } }
+    }
 
     nonisolated func startTap(_ handle: @escaping EventTap.Handler) -> (any EventTap)? {
         let tap = Tap(handle)

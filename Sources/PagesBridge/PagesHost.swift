@@ -132,6 +132,8 @@ public final class PagesHost: EquationHost {
     public var mouse: @MainActor () -> MouseState = { LiveSystem.input.mouse() }
     /// The same when this commit began to look at Pages.
     private var mouseAtStart: MouseState?
+    /// Sees the mouse presses while a commit, a removal or a native insert runs.
+    private var mouseWatch: (any MouseWatch)?
     /// Pages shows a caret for this long after a Shift+arrow: there is nothing to select there.
     static let nothingToSelect: TimeInterval = 1.0
     /// How long to wait for the keyboard to go from the Fast Insert panel to Pages.
@@ -247,6 +249,8 @@ public final class PagesHost: EquationHost {
             selection.hasSelection(pid: app.processIdentifier) != true
         }
         mouseAtStart = nil
+        mouseWatch?.stop()
+        mouseWatch = nil
         if mayType { keyboardHold.release(toEditor: toEditor) } else { keyboardHold.releaseWithoutTyping() }
     }
 
@@ -535,19 +539,26 @@ public final class PagesHost: EquationHost {
     /// Nothing is sent before both are over.
     func waitUntilPagesIsReady() async throws {
         let end = ContinuousClock.now + .seconds(keysTimeout)
-        while mouse().isDown {
-            guard ContinuousClock.now < end else {
-                Diag.log(.commit, .error, "a mouse button is down: nothing sent")
-                throw clipboard.pasteMayComeLate ? PagesBridgeError.insertNotConfirmed : .mouseUsed(pasted: false)
+        while true {
+            while mouse().isDown {
+                guard ContinuousClock.now < end else {
+                    Diag.log(.commit, .error, "a mouse button is down: nothing sent")
+                    throw clipboard.pasteMayComeLate ? PagesBridgeError.insertNotConfirmed : .mouseUsed(pasted: false)
+                }
+                try await Task.sleep(for: .milliseconds(20))
             }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        guard try await clipboard.waitForTheKeys(keysTimeout) else {
-            Diag.log(.commit, .error, "Pages has not handled the last keys: nothing sent")
-            throw clipboard.pasteMayComeLate ? PagesBridgeError.insertNotConfirmed : .keysNotHandled
+            guard try await clipboard.waitForTheKeys(keysTimeout) else {
+                Diag.log(.commit, .error, "Pages has not handled the last keys: nothing sent")
+                throw clipboard.pasteMayComeLate ? PagesBridgeError.insertNotConfirmed : .keysNotHandled
+            }
+            // Only presses count from here on, so no button may be down now: its release would move the caret.
+            let now = mouse()
+            guard now.isDown else {
+                mouseAtStart = now
+                break
+            }
         }
         unansweredCopy = nil
-        mouseAtStart = mouse()
     }
 
     /// Sends `key` to Pages. The one place where the commit's keys go out: only while Pages is the
@@ -570,7 +581,7 @@ public final class PagesHost: EquationHost {
 
     private func stopIfTheUserActed() throws {
         try stopIfPagesLostTheFront()
-        guard let mouseAtStart, mouse() != mouseAtStart else { return }
+        guard let mouseAtStart, mouse().presses != mouseAtStart.presses else { return }
         Diag.log(.commit, .error, "the mouse was used during the commit: stop")
         if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // looked for next time
         throw PagesBridgeError.mouseUsed(pasted: pasteSent)
@@ -936,8 +947,16 @@ public final class PagesHost: EquationHost {
     /// lasts through a close's commit queued behind it (#203).
     private var announcedHolds = 0
 
+    /// Up to `releaseKeys`.
+    func watchTheMouse() {
+        mouseWatch?.stop()
+        mouseWatch = LiveSystem.input.watchMouse()
+        Diag.log(.commit, .info, "mouse presses: \(mouseWatch == nil ? "no event tap, only the button state" : "from an event tap")")
+    }
+
     /// The hold for one commit or removal: `willCommit`'s, else a new one. Release it once.
     private func holdKeys() {
+        watchTheMouse()
         if announcedHolds > 0 { announcedHolds -= 1 } else { keyboardHold.hold() }
     }
 

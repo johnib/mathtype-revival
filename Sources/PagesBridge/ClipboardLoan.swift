@@ -227,6 +227,8 @@ final class ClipboardLoan {
 
     private func waitForPages() async {
         var look = QuietLook(quiet: quiet)
+        let watch = LiveSystem.input.watchMouse()
+        defer { watch?.stop() }
         while !isNewCopy {
             let done = await handled(&look)
             // A new commit has the pasteboard now, also when it came before the first look here.

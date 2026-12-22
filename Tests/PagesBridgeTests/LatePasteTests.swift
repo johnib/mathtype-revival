@@ -26,17 +26,16 @@ private final class SlowPages: KeySending, SelectionReading {
     var selected: Range<Int>
     var state = State.working {
         didSet {
-            if (state == .tracking) != (oldValue == .tracking) { mouseEvents += 1 }
+            if state == .tracking, oldValue != .tracking { mousePresses += 1 }
             handleKeys()
         }
     }
-    /// Presses and releases of the mouse button.
-    var mouseEvents: UInt32 = 0
+    var mousePresses: UInt32 = 0
     /// False: the app does not see the mouse, so only what Pages says is left.
     var showsMouse = true
     var mouse: MouseState {
         looked()
-        return showsMouse ? MouseState(events: mouseEvents, isDown: state == .tracking) : MouseState()
+        return showsMouse ? MouseState(presses: mousePresses, isDown: state == .tracking) : MouseState()
     }
     /// Pages works again after the app has looked at it so many times.
     var worksAfterLooks: Int?
@@ -47,19 +46,19 @@ private final class SlowPages: KeySending, SelectionReading {
     }
     /// The user clicks: the caret goes to `i`.
     func click(_ i: Int) {
-        mouseEvents += 2
+        mousePresses += 1
         objectSelected = false
         caret(i)
     }
     /// The user drags over `range`.
     func drag(_ range: Range<Int>) {
-        mouseEvents += 3
+        mousePresses += 1
         objectSelected = false
         selected = range
     }
     /// The user clicks the picture `i`: Pages selects it as an object.
     func clickPicture(_ i: Int) {
-        mouseEvents += 2
+        mousePresses += 1
         selected = i..<i + 1
         objectSelected = true
     }
@@ -1479,6 +1478,118 @@ private func theNextCloseAfterAFailedShiftReplacesTheEquation(_ step: FailingShi
     f.release(after: 0, caretTo: 1)
     #expect(f.pages.text == "abcd")
     #expect(f.pages.pictures == ["x"])
+}
+
+/// Fast Insert: Cmd+S, then a click in the editor to go on. That press does not reach Pages, so it is
+/// not counted, and the button that is down does not stop the Update. The same for a click that starts
+/// the commit (the close button) when macOS tells its end late.
+@MainActor
+@Test func aPressInTheEditorDoesNotStopTheCommit() async throws {
+    let f = try await Fixture.at(.lastInsert)
+    defer { f.pasteboard.releaseGlobally() }
+    let before = f.pages.sent.count
+    f.host.mouse = { [pages = f.pages] in MouseState(presses: 7, isDown: pages.sent.count > before) }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The button goes down while the commit waits for Pages. Its release moves the caret, and only presses
+/// are counted: no key goes out before it is up.
+@MainActor
+@Test func aPressDuringTheFirstWaitIsWaitedFor() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 30
+    var looks = 0, keysWhileDown = 0
+    f.host.mouse = { [pages = f.pages] in
+        looks += 1
+        let isDown = (2...30).contains(looks) // up at the first look, then the press
+        if isDown { keysWhileDown += pages.sent.count }
+        return MouseState(presses: looks > 1 ? 1 : 0, isDown: isDown)
+    }
+    try await f.host.commit(pdf("x"))
+    #expect(looks > 30)
+    #expect(keysWhileDown == 0)
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+}
+
+/// Where a press goes. The Dock and the Notification Center have clear windows over the whole screen.
+@MainActor
+@Test func onlyPressesInOurWindowsDoNotCount() {
+    let me: pid_t = 1, pages: pid_t = 2, dock: pid_t = 3
+    let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    let editor = MousePresses.Window(pid: me, frame: CGRect(x: 100, y: 100, width: 500, height: 300))
+    let document = MousePresses.Window(pid: pages, frame: CGRect(x: 0, y: 50, width: 900, height: 700))
+    let pagesPanel = MousePresses.Window(pid: pages, frame: CGRect(x: 100, y: 100, width: 50, height: 50))
+    let overlay = MousePresses.Window(pid: dock, frame: screen)
+    let presses = MousePresses()
+    _ = presses.tapStarted()
+    func counts(_ x: Double, _ y: Double, _ windows: [MousePresses.Window], time: UInt64 = 1_000) -> Bool {
+        let before = presses.seen(isDown: true)
+        presses.press(at: CGPoint(x: x, y: y), time: time, start: 1_000, windows: windows, me: me, pages: [pages])
+        return presses.seen(isDown: true) != before
+    }
+    #expect(!counts(200, 200, [overlay, editor, document]))
+    #expect(counts(700, 200, [overlay, editor, document])) // next to the editor, in Pages
+    #expect(counts(200, 200, [overlay, document, editor])) // Pages is above the editor
+    #expect(counts(120, 120, [pagesPanel, editor, document]))
+    #expect(counts(200, 10, [overlay, editor, document])) // the menu bar
+    #expect(counts(200, 200, [])) // no list
+    #expect(!counts(700, 200, [document], time: 999)) // the click that started the commit
+    #expect(counts(700, 200, [document], time: 0)) // no time on the event
+}
+
+/// With no tap, or when macOS turned it off, a button that is down counts as one press.
+@Test func withNoTapTheButtonStateCounts() {
+    let presses = MousePresses()
+    #expect([false, true, true, false, true].map { presses.seen(isDown: $0) } == [0, 1, 1, 1, 2])
+    #expect(presses.seen(isDown: false) == 2)
+    let tap = presses.tapStarted()
+    #expect(presses.seen(isDown: true) == 2) // the tap tells where the press went
+    #expect(presses.seen(isDown: false) == 2)
+    presses.tapEnded(tap)
+    #expect(presses.seen(isDown: true) == 3)
+}
+
+/// The app looks at the mouse only while it works in Pages, also when that stops.
+@MainActor
+@Test(arguments: [false, true])
+func theMouseIsWatchedOnlyDuringACommit(fails: Bool) async throws {
+    let input = FakeInput()
+    try await LiveSystem.$testInput.withValue(input) {
+        let f = try await Fixture.at(.object)
+        defer { f.pasteboard.releaseGlobally() }
+        let dialogs = FakeDialogs()
+        f.host.dialogs = dialogs
+        dialogs.shows = fails
+        input.mouseWatches = []
+        var watched: [[Bool]] = []
+        f.host.activator = { watched.append(input.mouseWatches) }
+        try? await f.host.commit(pdf("y"))
+        try? await f.host.removeEquation()
+        try? await f.host.insertNativeEquation(Equation(root: Slot(text: "y")), dialog: SelectionAtTheDialog(f.pages))
+        #expect(watched == [[true], [true, false, true], [true, false, true, false, true]])
+        #expect(input.mouseWatches == [true, false, true, false, true, false])
+    }
+}
+
+/// A click after the first press of a Baseline Shift step: no other press goes out. The same when it
+/// comes in the wait before the first one.
+@MainActor
+@Test(arguments: [0, 1, 2])
+func aClickDuringABaselineStepStopsIt(after done: Int) throws {
+    let input = FakeInput()
+    try LiveSystem.$testInput.withValue(input) {
+        let mouse = NoClickSince()
+        var pressed = 0
+        if done == 0 { input.mouseState.presses += 1 }
+        let press = {
+            pressed += 1
+            if pressed == done { input.mouseState.presses += 1 }
+        }
+        #expect(throws: PagesBridgeError.mouseUsed(pasted: true)) { try mouse.run([press, press, press]) }
+        #expect(pressed == done)
+    }
 }
 
 /// The button is down when the commit starts: it waits, and sends nothing.
