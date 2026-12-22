@@ -58,6 +58,12 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Insert as Pages Equation, right after an insert that Pages did not answer (MTR-302), keeps your
   clipboard.
 
+### Known limits
+
+- With Fast Insert on, one letter can get lost when you type fast directly after Cmd+S. Wait until
+  the equation is in Pages, then type.
+- With Fast Insert on, a close on a clicked equation takes about 2 seconds.
+
 ## [0.2.0] - 2026-12-22
 
 **Upgrade note:** this release is signed with a new certificate (SHA-1

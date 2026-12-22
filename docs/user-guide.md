@@ -326,6 +326,9 @@ the editor draws it as a minus and the exports write it as one.
   select the text and choose Format > Font > Baseline > Use Default; if it still sits low, set
   Baseline Shift to 0 pt in Format > Text > More Text Options. Pages gives typed text the
   attributes of the character before the caret, and the app cannot change that (#147).
+- With Fast Insert on, one letter can get lost when you type fast directly after Cmd+S (File >
+  Update). macOS drops it while the keyboard goes back from Pages to the editor. Wait until the
+  equation is in Pages, then type. With Fast Insert off this does not happen.
 - If you press Cmd+E while a Close and Return is still putting an equation in, and then go to
   another app before the editor opens, the editor does not open. Press Cmd+E again in Pages.
   During the insert, the app takes a moment to handle the key. When another app comes to the
