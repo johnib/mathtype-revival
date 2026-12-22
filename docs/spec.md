@@ -98,7 +98,7 @@ Not done: access to one.
 | Phase | Result | Status |
 |---|---|---|
 | 1. Test | Paste a PDF equation inline in Pages. Check baseline, size, wrap and metadata. | Done. See [phase1-results.md](archive/phase1-results.md). |
-| 2. Editor | Build the structure editor, palettes, shortcuts, styles and sizes. | Done. Released in 0.1.0 (pre-release). |
+| 2. Editor | Build the structure editor, palettes, shortcuts, styles and sizes. | Done. Released in 0.1.0 (pre-release). See [phase2-plan.md](archive/phase2-plan.md). |
 | 3. Pages flow | Connect Cmd+E, the insert on close, and the edit again. | Done. Released in 0.1.0 (pre-release). See [phase3-results.md](archive/phase3-results.md). |
 | 4. Compare | Compare each screen with MathType 6.7h on a Mac and correct the differences. | Not started. Waits for access to a Mac with MathType 6.7h. |
 
