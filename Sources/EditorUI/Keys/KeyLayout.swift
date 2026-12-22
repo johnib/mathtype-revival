@@ -113,6 +113,9 @@ public struct KeyLayout: Sendable {
         }
     }
 
+    /// What a key types, nil for a key that is the same on each layout.
+    public func character(_ code: UInt16, shift: Bool) -> String? { keys[code].map { shift ? $0.shift : $0.plain } }
+
     // MARK: What a key means in a shortcut
 
     static func latinLetter(_ s: String) -> Character? {

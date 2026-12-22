@@ -32,6 +32,22 @@ import Testing
     }
 }
 
+/// Pages shows its new selection about 1 s later after an event with a string of its own (measured). So an event has
+/// one only where the layout gives another character for the key: on U.S. all of them go out as before.
+@MainActor
+@Test func anEventHasAStringOnlyWhereTheLayoutHasNotTheLetter() throws {
+    for (name, layout) in MacLayouts.all {
+        for key in sentKeys {
+            let typed = layout.keys[key.code].map { key.flags.contains(.maskShift) ? $0.shift : $0.plain }
+            let letter = KeyLayout.us.keys[key.code].map { key.flags.contains(.maskShift) ? $0.shift : $0.plain }
+            let needsOne = key.flags.contains(.maskControl) && typed != letter
+            let events = try KeyLayout.$testLayout.withValue(layout) { try KeySender.events(for: key) }
+            #expect(events.allSatisfy { (PagesKeys.ownString(of: $0) != nil) == needsOne }, "\(name) \(key)")
+            if ["US", "ABC", "British", "French", "German"].contains(name) { #expect(!needsOne) }
+        }
+    }
+}
+
 /// The fake Pages sees what a program has set on an event, and not the string that macOS puts in, which is
 /// of the layout of this Mac.
 @MainActor

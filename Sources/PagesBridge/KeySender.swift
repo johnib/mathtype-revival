@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import Carbon.HIToolbox
 import CoreGraphics
+import EditorUI
 import Foundation
 
 /// Sends key presses to the front app. `KeySender` posts real events; tests use a fake.
@@ -44,21 +45,24 @@ public struct KeySender: Sendable {
             }
         }
 
-        /// The string that the event must have. macOS finds the command of Control+F by the character of
+        /// The string that the event must have on `layout`. macOS finds the command of Control+F by the character of
         /// the key without Control, and by its case (^f moves, ^F selects). It takes the character from the
         /// layout in use: on a Hebrew one there is no f, and Pages did nothing (#530). A string on the event
         /// counts more than the layout.
         ///
-        /// Only for these keys: a menu does not find Cmd+C on an event with a string of its own, and it
+        /// Only where the layout has another character on the key: after such an event the menus of Pages show the
+        /// new selection about 1 s later (measured). And only for these keys: a menu does not find Cmd+C on an event with a string of its own, and it
         /// knows the Latin letter of a key without one.
-        var text: String? {
+        func text(on layout: KeyLayout) -> String? {
             let letter: String
             switch (Int(code), flags.contains(.maskControl)) {
             case (kVK_ANSI_B, true): letter = "b"
             case (kVK_ANSI_F, true): letter = "f"
             default: return nil
             }
-            return flags.contains(.maskShift) ? letter.uppercased() : letter
+            let shift = flags.contains(.maskShift)
+            let text = shift ? letter.uppercased() : letter
+            return layout.character(code, shift: shift) == text ? nil : text
         }
     }
 
@@ -80,12 +84,14 @@ public struct KeySender: Sendable {
     /// The same sender, posting to `pid` only.
     public func posting(to pid: pid_t, gap: TimeInterval? = nil) -> KeySender { KeySender(gap: gap ?? self.gap, targetPID: pid) }
 
+    @MainActor
     public func send(_ key: Key) throws {
         for e in try Self.events(for: key) { LiveSystem.input.post(e, to: targetPID) }
         if gap > 0 { Thread.sleep(forTimeInterval: gap) }
     }
 
-    /// The press and the release of `key`.
+    /// The press and the release of `key`, for the layout in use.
+    @MainActor
     static func events(for key: Key) throws -> [CGEvent] {
         // Our own state, not the session's: our Shift+arrows must not change the modifier
         // state other apps see (#198).
@@ -93,11 +99,12 @@ public struct KeySender: Sendable {
         // Keys pressed by the user (Cmd from a hot key) must not leak into our events.
         src?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
                                                         state: .eventSuppressionStateSuppressionInterval)
+        let text = key.text(on: .current)
         return try [true, false].map { isDown in
             guard let e = CGEvent(keyboardEventSource: src, virtualKey: key.code, keyDown: isDown)
             else { throw PagesBridgeError.eventCreation }
             e.flags = key.flags
-            if let text = key.text {
+            if let text {
                 e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
             }
             // KeyboardHold lets these through while it holds the user's keys (#96).
