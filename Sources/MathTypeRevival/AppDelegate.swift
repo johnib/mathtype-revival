@@ -34,8 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let started = Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000
         return max(0, Int((Date().timeIntervalSince1970 - started) * 1_000))
     }
-    /// Help, Report a Bug, Copy Diagnostics (#282, #328, #371).
-    private lazy var support = SupportActions(inputs: { [weak self] in self?.diagnosticsInputs() ?? Self.emptyInputs })
+    /// Help, Report a Bug, Copy Diagnostics (#282, #328, #371), About and the version line (#481).
+    private lazy var support = SupportActions(version: BuildInfo.current.versionText,
+                                              inputs: { [weak self] in self?.diagnosticsInputs() ?? Self.emptyInputs })
     /// The app that was in front when the editor opened; Close and Return goes back to it.
     private var returnApp: NSRunningApplication?
     /// The edit-again read of a Cmd+E; a second Cmd+E during it is ignored.
@@ -115,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let help = mainMenu.item(withTitle: "Help")?.submenu {
             for item in help.items { item.target = support }
         }
+        support.showAboutFrom(mainMenu)
         // Reports that could not be sent before go now, and then every 30 minutes (#371). Only
         // reports the user sent with Report a Bug; telemetry has its own exporter.
         let outbox = support.outbox
@@ -154,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item.target = support
             menu.addItem(item)
         }
+        menu.addItem(support.versionItem())
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "")
@@ -277,6 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
             flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
             openKeys.cancel()
+            lookForTheInsertionPoint(in: front, for: editor.host)
             openEditor(returnTo: front, host: editor.host)
             flow.end()
             return
@@ -338,6 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 flow.set(.openMode, .token(OpenMode.new))
                 Diag.log(.open, .error, "edit again: \(error)")
             }
+            self.lookForTheInsertionPoint(in: front, for: host)
             self.openEditor(returnTo: front, host: host)
         }
         if started {
@@ -346,6 +351,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         } else {
             flow.refuseOpen(.busy)
             Diag.log(.open, .info, "edit again already running: Cmd+E ignored")
+        }
+    }
+
+    /// Just before the editor opens: Pages still has the keyboard, and the open does not wait for the
+    /// answer (#480). It comes when the editor is open.
+    private func lookForTheInsertionPoint(in front: NSRunningApplication?, for host: EquationHost) {
+        guard let front, front.bundleIdentifier == Pages.bundleID, InsertionPoint.isNeeded(by: host) else { return }
+        InsertionPoint.load(pid: front.processIdentifier) { [weak self] has in
+            Diag.log(.open, .info, "insertion point in Pages: \(has.map { $0 ? "yes" : "no" } ?? "not known")")
+            guard let editor = self?.editor, editor.host === host, let has else { return }
+            editor.hint = has ? nil : InsertionPoint.missing
         }
     }
 
@@ -747,7 +763,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             showAccessibilityAlert(trace: span?.traceID, alert: span)
             return
         }
-        let spec = CommitAlert.make(for: error, editorOpen: c?.window?.isVisible == true, trace: span?.traceID)
+        let spec = CommitAlert.make(for: error, editorOpen: c?.window?.isVisible == true,
+                                    dialog: (c?.host as? PagesHost)?.seenDialog, trace: span?.traceID)
         span?.set(.alertShown, .bool(true))
         // The reference the user sees goes to the local file too, with no consent needed.
         Diag.log(.commit, .notice, "alert shown: " + ErrorReference.line(code: (error as? DiagnosableError)?.code ?? .unknown,

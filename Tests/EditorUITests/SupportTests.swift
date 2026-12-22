@@ -97,12 +97,40 @@ final class FakeSupportEnv: SupportEnvironment {
     }
     func reportForm(diagnostics: String) -> ReportForm? { nil }
     func tell(_ message: String) {}
+    var about: [String] = []
+    func showAbout(version: String) { about.append(version) }
+}
+
+/// #481: the version line of the menu bar icon's menu copies its text. About and Copy Diagnostics
+/// have the same text.
+@MainActor
+@Test(.noVisibleWindows) func theVersionIsTheSameInTheMenuInAboutAndInTheDiagnostics() async throws {
+    let env = FakeSupportEnv()
+    let version = "Version 0.2.1 (dev 72f6a48)"
+    let support = SupportActions(environment: env, version: version, inputs: { inputs() }, logLines: { [] })
+    let line = support.versionItem()
+    #expect(line.title == version)
+    let copy = try #require(line.action)
+    #expect(line.target === support && support.responds(to: copy))
+    support.perform(copy, with: line)
+    #expect(env.clipboard == version)
+
+    let menu = MainMenu.make()
+    support.showAboutFrom(menu)
+    let about = try #require(menu.items.first?.submenu?.items.first)
+    #expect(about.title == "About \(AppInfo.name)")
+    let show = try #require(about.action)
+    #expect(about.target === support && support.responds(to: show))
+    support.perform(show, with: about)
+    #expect(env.about == [version])
+
+    #expect(await support.text().contains("- App: \(version), build 396, commit abc1234, release\n"))
 }
 
 @MainActor
 @Test(.noVisibleWindows) func helpItemsDoTheirOneThingOnlyWhenChosen() async {
     let env = FakeSupportEnv()
-    let support = SupportActions(environment: env, inputs: { inputs() }, logLines: { ["[app] x"] })
+    let support = SupportActions(environment: env, version: "Version 0.1.0", inputs: { inputs() }, logLines: { ["[app] x"] })
     #expect(env.opened.isEmpty && env.clipboard == nil, "nothing happens on its own")
     support.openHelp(nil)
     #expect(env.opened == [SupportLinks.helpURL])

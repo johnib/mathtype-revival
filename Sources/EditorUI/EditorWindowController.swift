@@ -377,8 +377,35 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
                         colorNames: settings.menuColors)
     }
 
+    /// What the user has to do in the host's app before the close (#480). It is in the status bar in
+    /// place of the status text, until the user goes to another app.
+    public var hint: String? {
+        didSet { updateStatus() }
+    }
+
+    /// A window of ours is key (tests replace it).
+    var weHaveTheKeyboard: @MainActor () -> Bool = { NSApp?.keyWindow != nil }
+    private(set) var afterResign: Task<Void, Never>?
+
+    /// The keyboard goes to a dialog of ours or to another app: that is known only after the resign.
+    private func dropTheHintIfTheUserLeft() {
+        guard hint != nil else { return }
+        afterResign = Task { [weak self] in
+            if self?.weHaveTheKeyboard() == false { self?.hint = nil }
+        }
+    }
+
     /// The status text, with the Color swatch (■) drawn in the color (#164).
     func updateStatus() {
+        statusLabel.toolTip = hint
+        // A TeX entry or the first key of a shortcut shows only in the status text.
+        if let hint, equationView.texEntry == nil, equationView.keys.pendingPrefixDescription == nil {
+            statusLabel.attributedStringValue = NSAttributedString(string: hint, attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium),
+                .foregroundColor: NSColor.labelColor,
+            ])
+            return
+        }
         let text = statusText
         let s = NSMutableAttributedString(string: text, attributes: [
             .font: statusLabel.font ?? .systemFont(ofSize: NSFont.smallSystemFontSize),
@@ -860,7 +887,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     // MARK: NSWindowDelegate
 
-    public func windowDidResignKey(_ notification: Notification) { host.editorHasKeyboard(false) }
+    public func windowDidResignKey(_ notification: Notification) {
+        host.editorHasKeyboard(false)
+        dropTheHintIfTheUserLeft()
+    }
 
     public func windowDidBecomeKey(_ notification: Notification) {
         host.editorHasKeyboard(true)

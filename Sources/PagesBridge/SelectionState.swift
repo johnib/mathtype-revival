@@ -64,25 +64,29 @@ public final class MenuSelectionReader: SelectionReading {
 public protocol DialogReading {
     /// true: a sheet or dialog is up; false: none; nil: cannot tell.
     func showsDialog(pid: pid_t) -> Bool?
+    /// What it is, after a yes (#480).
+    func openDialog(pid: pid_t) -> PagesDialog
 }
 
-/// Reads Pages' windows: a sheet on the focused or main window, or a dialog window in front.
+public extension DialogReading {
+    func openDialog(pid: pid_t) -> PagesDialog { .other }
+}
+
+/// Reads Pages' windows: a sheet on the window with the keyboard, or a dialog that has it
+/// (`PagesDialog.find`).
 public struct PagesDialogReader: DialogReading {
     public init() {}
 
-    public func showsDialog(pid: pid_t) -> Bool? {
+    public func showsDialog(pid: pid_t) -> Bool? { find(pid).map { $0 != nil } }
+
+    public func openDialog(pid: pid_t) -> PagesDialog {
+        if case .some(.some(let dialog)) = find(pid) { PagesDialog(of: dialog) } else { .other }
+    }
+
+    private func find(_ pid: pid_t) -> AXElement?? {
         guard AXIsProcessTrusted() else { return nil }
         let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
-        let focused = app.element(kAXFocusedWindowAttribute)
-        // Pages' close sheet ("Do you want to keep this new document?") is the focused window
-        // itself, role AXSheet (checked on screen, #180).
-        if let f = focused {
-            if f.role == "AXSheet" { return true }
-            let sub = f.string(kAXSubroleAttribute)
-            if sub == kAXDialogSubrole || sub == kAXSystemDialogSubrole { return true }
-        }
-        guard let win = app.element(kAXMainWindowAttribute) ?? focused else { return nil }
-        return win.children.contains { $0.role == "AXSheet" }
+        return PagesDialog.find(focused: app.element(kAXFocusedWindowAttribute), main: { app.element(kAXMainWindowAttribute) })
     }
 }
 
@@ -110,13 +114,20 @@ public final class MenuTextCaretReader: TextCaretReading {
         guard AXIsProcessTrusted() else { return nil }
         if let c = cached, c.pid == pid, let enabled = c.item.value(kAXEnabledAttribute) as? Bool { return enabled }
         cached = nil
+        guard let (item, enabled) = Self.lineBreakItem(pid: pid) else { return nil }
+        cached = (pid, item)
+        return enabled
+    }
+
+    /// Also off the main thread (`InsertionPoint`).
+    nonisolated static func lineBreakItem(pid: pid_t) -> (item: AXElement, enabled: Bool)? {
+        guard AXIsProcessTrusted() else { return nil }
         let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
         guard let bar = app.element(kAXMenuBarAttribute) else { return nil }
         let insert = bar.children.first { $0.string(kAXTitleAttribute) == "Insert" }
         guard let item = insert?.children.first?.children.first(where: { $0.string(kAXTitleAttribute) == "Line Break" }),
               let enabled = item.value(kAXEnabledAttribute) as? Bool else { return nil }
         AXUIElementSetMessagingTimeout(item.ref, 0.5)
-        cached = (pid, item)
-        return enabled
+        return (item, enabled)
     }
 }

@@ -104,17 +104,19 @@ public enum SingleInstance {
 public enum KeyboardFocus {
     @MainActor
     public static func pid() -> pid_t? {
-        if AXIsProcessTrusted() {
-            let system = AXUIElementCreateSystemWide()
-            AXUIElementSetMessagingTimeout(system, 0.25)
-            var v: AnyObject?
-            if AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &v) == .success,
-               let v, CFGetTypeID(v) == AXUIElementGetTypeID() {
-                var pid: pid_t = 0
-                // swiftlint:disable:next force_cast
-                if AXUIElementGetPid(v as! AXUIElement, &pid) == .success { return pid }
-            }
-        }
-        return NSWorkspace.shared.frontmostApplication?.processIdentifier
+        accessibilityPID() ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
+    /// Also off the main thread. nil: no permission, or no answer.
+    static func accessibilityPID() -> pid_t? {
+        guard AXIsProcessTrusted() else { return nil }
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.25)
+        var v: AnyObject?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &v) == .success,
+              let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        var pid: pid_t = 0
+        // swiftlint:disable:next force_cast
+        return AXUIElementGetPid(v as! AXUIElement, &pid) == .success ? pid : nil
     }
 }

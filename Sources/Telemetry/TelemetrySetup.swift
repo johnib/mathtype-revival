@@ -20,6 +20,14 @@ public struct BuildInfo: Sendable, Equatable {
         channel = value("MTRChannel").flatMap(Channel.init(rawValue:)) ?? .dev
     }
 
+    /// The version as the user sees it: in the menu of the menu bar icon, in About and in Copy
+    /// Diagnostics (#481). Only a build from a release tag has the channel `release`
+    /// (`MTR_CHANNEL` in release.yml): each other build has the version number of the last release, so
+    /// it shows its commit too.
+    public var versionText: String {
+        "Version \(version)" + (channel == .release ? "" : " (dev \(commit))")
+    }
+
     public static let current = BuildInfo(info: Bundle.main.infoDictionary ?? [:])
 }
 

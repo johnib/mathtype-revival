@@ -50,7 +50,7 @@ told: [PRIVACY.md](../PRIVACY.md#telemetry). Every name and value:
 | Setting | Where | Effect |
 |---|---|---|
 | `MTRHoneycombIngestKey` | `Info.plist`, written by `scripts/telemetry-plist.sh` from `MTR_HONEYCOMB_INGEST_KEY` (#326) | The built-in destination. No key: nothing can be sent (forks, `swift build`, CI, Homebrew from source). |
-| `MTRChannel` | `Info.plist`, from `MTR_CHANNEL` (`release` or `dev`, default `dev`) | Which environment the build reports to (`deployment.environment.name`). |
+| `MTRChannel` | `Info.plist`, from `MTR_CHANNEL` (`release` or `dev`, default `dev`) | Which environment the build reports to (`deployment.environment.name`). The version text also shows the commit for `dev` (#481). |
 | `MTRGitCommit` | `Info.plist`, from `git rev-parse --short HEAD` | The build's commit (`mtr.commit`). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | environment | Send to this OTLP/HTTP endpoint instead. The built-in key is then not sent. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | environment | `k1=v1,k2=v2` (percent-encoded values): the headers for that endpoint. |

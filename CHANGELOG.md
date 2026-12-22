@@ -7,6 +7,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Added
+
+- The menu of the menu bar icon shows the version, and also the commit for a build that is not a
+  release. Click the line to copy it. About and Copy Diagnostics show the same text.
+
 ### Changed
 
 - The equation goes into Pages faster: the app waits for what Pages shows, with no fixed pause after
@@ -25,6 +30,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - After the close on a clicked equation that floats on the page, Pages has no insertion point. The
   message says so (MTR-206), not that Pages did not answer in time. An empty close removes such an
   equation with no message.
+- When Pages has no insertion point at Cmd+E, the editor says so at once in its status bar, not only at the
+  close (MTR-206). The message about a dialog in Pages (MTR-301, MTR-402) says which dialog it is.
 
 ## [0.2.1] - 2026-12-22
 

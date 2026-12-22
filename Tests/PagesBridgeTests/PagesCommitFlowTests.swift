@@ -1630,7 +1630,9 @@ final class LateAnswer {
 @MainActor
 final class FakeDialogs: DialogReading {
     var shows = false
+    var kind = PagesDialog.other
     func showsDialog(pid: pid_t) -> Bool? { shows }
+    func openDialog(pid: pid_t) -> PagesDialog { kind }
 }
 
 /// Pages' text focus: a caret in the text unless a test says otherwise (#449).
@@ -1679,9 +1681,15 @@ final class FakeCaret: TextCaretReading {
     defer { f.pasteboard.releaseGlobally() }
     let dialogs = FakeDialogs()
     dialogs.shows = true
+    dialogs.kind = .savePanel
     f.host.dialogs = dialogs
     await #expect(throws: PagesBridgeError.pagesShowsDialog) { try await f.host.commit(pdf("x")) }
     #expect(f.keys.sent.isEmpty)
+    #expect(f.host.seenDialog == .savePanel)
+    // Only for the message of that commit.
+    dialogs.shows = false
+    try await f.host.commit(pdf("x"))
+    #expect(f.host.seenDialog == nil)
 }
 
 /// #182: Pages crashed and came back while the editor was open. The close used the old,
@@ -1715,11 +1723,12 @@ final class FakeCaret: TextCaretReading {
     let seen = f.keys.onSend
     f.keys.onSend = { key in
         seen?(key)
-        if key == .paste { dialogs.shows = true }
+        if key == .paste { dialogs.shows = true; dialogs.kind = .message }
     }
     await #expect(throws: PagesBridgeError.pagesShowedDialogDuringInsert) { try await f.host.commit(pdf("x")) }
     #expect(f.keys.sent == [.paste])
     #expect(f.host.target == .lastInsert) // the next close looks for it
+    #expect(f.host.seenDialog == .message)
 }
 
 /// #181 on screen, the first commit after launch: the key typed with Cmd+W came while the

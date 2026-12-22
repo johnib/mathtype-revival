@@ -53,6 +53,8 @@ public struct Redactor: Sendable {
 public enum DiagnosticsReport {
     public struct Inputs: Sendable {
         public var appVersion, build, commit, bundleID, signature, buildKind: String
+        /// The version as the user sees it (#481), when it says more than `appVersion`.
+        public var versionText: String?
         public var macOS, arch: String
         public var pagesVersion: String?
         public var pagesLanguage: String?
@@ -91,7 +93,7 @@ public enum DiagnosticsReport {
                             redactor: Redactor = Redactor()) -> String {
         var out = ["## \(AppInfo.name) diagnostics", ""]
         out += [
-            "- App: \(i.appVersion) (build \(i.build), commit \(i.commit), \(i.buildKind))",
+            "- App: \(i.versionText ?? i.appVersion), build \(i.build), commit \(i.commit), \(i.buildKind)",
             "- Bundle ID: \(i.bundleID), signature: \(i.signature)",
             "- macOS: \(i.macOS) (\(i.arch))",
             "- Pages: " + (i.pagesVersion.map { "\($0), language \(i.pagesLanguage ?? "?"), \(i.pagesRunning ? "running" : "not running")" } ?? "not installed"),
@@ -165,11 +167,14 @@ public protocol SupportEnvironment: AnyObject {
     func showGuide(html: String)
     /// Brings the app to the front, at the menu click (#397).
     func bringToFront()
+    /// The About panel with this version text (#481).
+    func showAbout(version: String)
 }
 
 public extension SupportEnvironment {
     func bringToFront() {}
     func showGuide(html: String) {}
+    func showAbout(version: String) {}
 }
 
 /// The real one: the browser, the general pasteboard and an alert with an editable text view.
@@ -188,6 +193,12 @@ public final class SystemSupportEnvironment: SupportEnvironment {
         let controller = GuideWindowController.shared ?? GuideWindowController()
         GuideWindowController.shared = controller
         controller.show(html: html)
+    }
+    public func showAbout(version: String) {
+        // The panel writes "Version " itself, and the build number after it, in parentheses. With no
+        // build number it writes no parentheses.
+        let number = version.hasPrefix("Version ") ? String(version.dropFirst(8)) : version
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: number, .version: ""])
     }
     public func copy(_ text: String) {
         let pb = UserClipboard.pasteboard
@@ -279,18 +290,21 @@ public final class SystemSupportEnvironment: SupportEnvironment {
 @MainActor
 public final class SupportActions: NSObject {
     let environment: SupportEnvironment
+    /// "Version 0.2.1", and the commit for a build that is not a release (#481).
+    let version: String
     let inputs: @MainActor () -> DiagnosticsReport.Inputs
     let logLines: @Sendable () -> [String]
     /// Sends reports and keeps the ones that wait (#371).
     public let outbox: ReportOutbox
     let installID: @MainActor () -> String
 
-    public init(environment: SupportEnvironment = SystemSupportEnvironment(),
+    public init(environment: SupportEnvironment = SystemSupportEnvironment(), version: String,
                 inputs: @escaping @MainActor () -> DiagnosticsReport.Inputs,
                 logLines: @escaping @Sendable () -> [String] = { DiagnosticsReport.recentLogLines() },
                 outbox: ReportOutbox = ReportOutbox(transport: RelayTransport(endpoint: RelayTransport.endpoint())),
                 installID: @escaping @MainActor () -> String = { ReportIdentity.installID() }) {
         self.environment = environment
+        self.version = version
         self.inputs = inputs
         self.logLines = logLines
         self.outbox = outbox
@@ -301,12 +315,36 @@ public final class SupportActions: NSObject {
     /// install ID, which joins all runs of this copy of the app.
     func text(forReport: Bool = false) async -> String {
         var i = inputs()
+        i.versionText = version
         if forReport { i.installID = "left out of reports" }
         let filled = i, lines = logLines
         return await Task.detached(priority: .userInitiated) {
             DiagnosticsReport.make(filled, logLines: lines(), history: DiagnosticsHistory.read(Diag.file))
         }.value
     }
+
+    // MARK: The version (#481)
+
+    /// The version line for the menu of the menu bar icon. A click copies it.
+    public func versionItem() -> NSMenuItem {
+        let item = NSMenuItem(title: version, action: #selector(copyVersion(_:)), keyEquivalent: "")
+        item.target = self
+        item.toolTip = "Click to copy"
+        return item
+    }
+
+    @objc func copyVersion(_ sender: Any?) { environment.copy(version) }
+
+    /// Points About in the app menu of `menu` at `showAbout`.
+    public func showAboutFrom(_ menu: NSMenu) {
+        let items = menu.items.first?.submenu?.items ?? []
+        for item in items where item.action == #selector(NSApplication.orderFrontStandardAboutPanel(_:)) {
+            item.target = self
+            item.action = #selector(showAbout(_:))
+        }
+    }
+
+    @objc func showAbout(_ sender: Any?) { environment.showAbout(version: version) }
 
     /// The guide inside the app (#379); nil in a build without it (`swift run`).
     public var guideMarkdown: @MainActor () -> String? = { GuideMarkdown.bundled() }

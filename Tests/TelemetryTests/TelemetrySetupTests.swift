@@ -133,6 +133,20 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
     #expect(release.version == "1.2.0" && release.build == "42" && release.commit == "abc1234" && release.channel == .release)
 }
 
+/// #481: what the user sees. Only the release workflow, which runs for a release tag, sets the
+/// channel to release: each other build also says its commit.
+@Test func theVersionTextTellsAReleaseFromADevBuild() {
+    func text(_ channel: String?) -> String {
+        var info = ["CFBundleShortVersionString": "0.2.1", "CFBundleVersion": "466", "MTRGitCommit": "72f6a48"]
+        info["MTRChannel"] = channel
+        return BuildInfo(info: info).versionText
+    }
+    #expect(text("release") == "Version 0.2.1")
+    #expect(text("dev") == "Version 0.2.1 (dev 72f6a48)")
+    #expect(text(nil) == "Version 0.2.1 (dev 72f6a48)")
+    #expect(text("nightly") == "Version 0.2.1 (dev 72f6a48)")
+}
+
 /// Tests never send: the test process is detected.
 @Test func theTestProcessIsDetected() {
     #expect(SendGate.isUnderTest)
