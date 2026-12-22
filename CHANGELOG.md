@@ -114,6 +114,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   other standard color names work too, and the status bar says when a color is not known.
 - A pick from the toolbar or a menu during TeX entry puts the typed TeX in first, as Return does. The TeX went into the
   new template, or into another place.
+- Your own shortcuts from version 0.2.1 stay on their keys with a French, German, Dvorak or other layout that is not
+  U.S.
 
 ## [0.2.1] - 2026-12-22
 

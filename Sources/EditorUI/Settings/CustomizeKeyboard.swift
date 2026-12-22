@@ -5,17 +5,28 @@ import MathCore
 extension EditorSettings {
     static let keyCustomizationKey = "MTRKeyCustomization"
 
-    /// Customize Keyboard's changes (#234), kept in user defaults.
+    /// Customize Keyboard's changes (#234), kept in user defaults. The first read of what 0.2.1 kept converts it, with
+    /// the keyboard layout in use at that time.
     public var keyCustomization: KeyCustomization {
-        defaults.data(forKey: Self.keyCustomizationKey).flatMap { try? JSONDecoder().decode(KeyCustomization.self, from: $0) }
-            ?? KeyCustomization()
+        guard let data = defaults.data(forKey: Self.keyCustomizationKey),
+              let k = try? JSONDecoder().decode(KeyCustomization.self, from: data) else { return KeyCustomization() }
+        guard k.version == nil else { return k }
+        let converted = k.converted(on: .current)
+        keep(converted)
+        return converted
     }
 
     public func setKeyCustomization(_ k: KeyCustomization) {
+        keep(k)
+        onChange?()
+    }
+
+    private func keep(_ k: KeyCustomization) {
+        var k = k
+        k.version = KeyCustomization.currentVersion
         if k.isEmpty { defaults.removeObject(forKey: Self.keyCustomizationKey) } else {
             defaults.set(try? JSONEncoder().encode(k), forKey: Self.keyCustomizationKey)
         }
-        onChange?()
     }
 
     /// The editor's key table: the standard one with the user's keys.

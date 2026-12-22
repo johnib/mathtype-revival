@@ -209,3 +209,113 @@ private func press(_ events: [NSEvent], in d: CustomizeKeyboardDialog) -> String
     let popup = PalettePopup(palette: palette, shortcuts: next.shortcuts, onPick: { _ in }, onHover: { _ in })
     #expect(popup.cells.first { $0.item.action == .command(.fraction) }?.toolTip?.hasSuffix("⌘P") == true)
 }
+
+// #548: 0.2.1 kept the place of a key, with no version.
+
+/// The data of 0.2.1 for keys (code, modifiers) that run `command`.
+private func dataOf021(_ keys: [[(UInt16, KeyStroke.Modifiers)]], command: String = "squareRoot", removed: String = "") -> Data {
+    let assigned = keys.map { sequence in
+        let strokes = sequence.map { #"{"code":\#($0.0),"modifiers":\#($0.1.rawValue)}"# }.joined(separator: ",")
+        return #"{"command":"\#(command)","strokes":[\#(strokes)]}"#
+    }
+    return Data(#"{"assigned":[\#(assigned.joined(separator: ","))],"removed":[\#(removed)]}"#.utf8)
+}
+
+@MainActor
+private func settingsOf021(_ data: Data, _ name: String = #function) -> EditorSettings {
+    let settings = fresh(name)
+    settings.defaults.set(data, forKey: EditorSettings.keyCustomizationKey)
+    return settings
+}
+
+@MainActor
+private func result(of keys: [(UInt16, KeyStroke.Modifiers)], on layout: KeyLayout, in settings: EditorSettings) -> KeySequenceMatcher.Result {
+    var m = KeySequenceMatcher(table: settings.keyTable)
+    return keys.map { m.feed(Layouts.press($0.0, $0.1, on: layout)) }.last!
+}
+
+/// Control+Shift+A of a French keyboard, where A is at the place of Q.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func anOwnShortcutOf021StaysOnItsKey() throws {
+    let french = try Layouts.named("French")
+    let settings = settingsOf021(dataOf021([[(12, [.control, .shift])]]))
+    KeyLayout.$testLayout.withValue(french) {
+        #expect(result(of: [(12, [.control, .shift])], on: french, in: settings) == .command(.squareRoot))
+        #expect(result(of: [(0, [.control, .shift])], on: french, in: settings) == .unmatched)
+        #expect(settings.keyTable.bindings.filter { $0.command == .squareRoot }.map { PaletteShortcuts.format($0.sequence) } == ["⌘R", "⌃⇧A"])
+    }
+    // One time only: another layout later does not move the letter again.
+    let kept = settings.defaults.data(forKey: EditorSettings.keyCustomizationKey)
+    KeyLayout.$testLayout.withValue(.us) {
+        #expect(result(of: [(0, [.control, .shift])], on: .us, in: settings) == .command(.squareRoot))
+    }
+    #expect(settings.defaults.data(forKey: EditorSettings.keyCustomizationKey) == kept)
+}
+
+/// Each key of each layout, alone and as a second key, runs the command that it ran in 0.2.1.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: Layouts.checked + Layouts.others)
+func eachOwnShortcutOf021StaysOnItsKeyOnTheLayout(_ name: String) throws {
+    let layout = try Layouts.named(name)
+    var moved: [String] = []
+    for code in layout.keys.keys.sorted() {
+        let none: KeyStroke.Modifiers = []
+        let sequences: [[(UInt16, KeyStroke.Modifiers)]] = [
+            [(code, [.control, .shift])], [(17, .command), (code, none)], [(17, .command), (code, .shift)],
+        ]
+        let k = try JSONDecoder().decode(KeyCustomization.self, from: dataOf021(sequences)).converted(on: layout)
+        var m = KeySequenceMatcher(table: .standard.customized(with: k))
+        if m.feed(Layouts.press(code, [.control, .shift], on: layout)) != .command(.squareRoot) { moved.append("⌃⇧\(code)") }
+        // Cmd+T is the key that has the letter T, as for the shortcuts of the app.
+        let t = try #require(Layouts.input(for: KeyBindingTable.templatePrefix, on: layout))
+        for shift in [none, .shift] {
+            _ = m.feed(t)
+            if m.feed(Layouts.press(code, shift, on: layout)) != .command(.squareRoot) { moved.append("⌘T,\(shift.symbols)\(code)") }
+        }
+    }
+    #expect(moved.isEmpty)
+}
+
+/// U.S. users: the same keys as before, also the signs and a removed key.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: ["US", "ABC", "built in"])
+func theOwnShortcutsOf021DoNotChangeOnAUSKeyboard(_ name: String) throws {
+    let layout = try name == "built in" ? .us : Layouts.named(name)
+    let removed = #"{"command":"fraction","strokes":[{"code":3,"modifiers":8}]}"#
+    let keys: [[(UInt16, KeyStroke.Modifiers)]] = (0...126).flatMap { [[($0, .command)], [(17, .command), ($0, .shift)]] }
+    let data = dataOf021(keys, removed: removed)
+    let old = try JSONDecoder().decode(KeyCustomization.self, from: data)
+    let settings = settingsOf021(data)
+    KeyLayout.$testLayout.withValue(layout) {
+        #expect(settings.keyCustomization.assigned == old.assigned && settings.keyCustomization.removed == old.removed)
+    }
+}
+
+/// The form of 0.2.1, which reads what this version writes: no crash, and the same fields.
+private struct KeyCustomization021: Codable {
+    struct Stored: Codable { var command: String; var strokes: [Stroke] }
+    struct Stroke: Codable { var code: UInt16?; var character: String?; var modifiers: UInt8 }
+    var assigned: [Stored], removed: [Stored]
+}
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func ownShortcutsGoToAnOlderAndComeFromANewerVersion() throws {
+    let settings = settingsOf021(dataOf021([[(12, .command)]]))
+    let key = EditorSettings.keyCustomizationKey
+    _ = settings.keyCustomization
+    let old = try JSONDecoder().decode(KeyCustomization021.self, from: try #require(settings.defaults.data(forKey: key)))
+    #expect(old.assigned.first?.strokes.first?.code == 12 && old.removed.isEmpty)
+    // A newer version: read if it has the form of this one, else no own shortcuts. Never converted.
+    settings.defaults.set(Data(#"{"version":3,"assigned":[{"command":"squareRoot","strokes":[{"code":12,"modifiers":5}],"new":1}],"removed":[]}"#.utf8), forKey: key)
+    KeyLayout.$testLayout.withValue(try Layouts.named("French")) {
+        #expect(settings.keyCustomization.assigned.first?.strokes.first?.code == 12)
+    }
+    settings.defaults.set(Data(#"{"version":3,"assigned":{"squareRoot":"A"}}"#.utf8), forKey: key)
+    #expect(settings.keyCustomization.isEmpty)
+    // What this version writes has its own version.
+    var k = KeyCustomization()
+    k.version = 3
+    k.assign([cmdF], to: .squareRoot)
+    settings.setKeyCustomization(k)
+    #expect(settings.keyCustomization.version == KeyCustomization.currentVersion)
+}
