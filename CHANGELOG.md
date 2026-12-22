@@ -114,6 +114,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - TeX entry puts the script of `\lim`, `\max`, `\min`, `\sup`, `\inf`, `\det` and the like, and of `\underbrace` and `\overbrace`, under
   or over it, and `\limits` and `\nolimits` decide. It was at the right. Copy as LaTeX writes `\lim\limits_{x\to0}`, and
   `\nolimits` where the script is at the right.
+- TeX entry reads `\operatorname*{argmax}_{x}` as the upright name argmax with x under it. It gave `*argmax`.
 
 ## [0.2.1] - 2026-12-22
 

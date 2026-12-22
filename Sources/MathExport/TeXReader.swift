@@ -155,9 +155,9 @@ public enum TeXReader {
     static let moreFunctions: Set<String> = ["limsup", "liminf", "hom", "Pr", "arccot", "arcsec", "arccsc", "sech", "csch"]
 
     /// Operators that have the next ^ and _ over and under them in display style (LaTeX, amsopn; the braces of mathtools
-    /// too). The other function names have them at the side (#543).
+    /// too), and `\mathop{}` and `\operatorname*{}`. The other function names have them at the side (#543).
     static let limitOperators: Set<String> = Set(LaTeXWriter.limitNames).union(LaTeXWriter.limitAccents)
-        .union(["limsup", "liminf", "Pr", "mathop"])
+        .union(["limsup", "liminf", "Pr"])
 
     static func isFunction(_ name: String) -> Bool {
         AutoStyle.functionNames.contains(name) || moreFunctions.contains(name)
@@ -445,8 +445,11 @@ public enum TeXReader {
                 if case .largeOperator = t.kind { return parts }
                 if case .bigOperator = t.kind, name != "mathop" { return parts }
             }
-            // \mathop{{\color...\sin}} is the writer's colored function name.
-            var over = TeXReader.limitOperators.contains(name) && !(name == "mathop" && has("{{\\color", at: start + 1))
+            var over = switch name {
+            case "operatorname": has("*", at: start + 1)
+            case "mathop": !has("{{\\color", at: start + 1) // else the writer's colored function name
+            default: TeXReader.limitOperators.contains(name)
+            }
             guard over || name == "operatorname" || TeXReader.isFunction(name) || TeXReader.bigOperators[name] != nil else { return parts }
             while next == .command("limits") || next == .command("nolimits") {
                 over = next == .command("limits")
@@ -657,6 +660,9 @@ public enum TeXReader {
                 _ = delimiter() // without \left: dropped
                 return []
             case "mathbf", "boldsymbol", "bm": return argument(style: .vectorMatrix).parts
+            case "operatorname" where next == .char("*"): // the name takes limits: `withLimits`
+                i += 1
+                return argument(style: .function).parts
             case "mathrm", "operatorname": return argument(style: .function).parts
             case "mathit", "mathbin", "mathrel", "mathord", "mathopen", "mathclose", "mathpunct": return argument().parts
             case "mathbb": return argument().parts.map(Self.doubleStruck)

@@ -76,6 +76,17 @@ func operatorsWithTheirScriptsUnderAndOver(_ name: String) {
     #expect(both?.slots.dropFirst().map(\.linearText) == ["x", "n"])
 }
 
+/// #544: the star says that the name takes limits; it is not the name.
+@Test func operatornameWithAStar() {
+    let s = read("\\operatorname*{argmax}_{x} f(x)")
+    #expect(s.linearText == "(argmax)__(x)f(x)" && s.items.first?.template?.kind == .limit(.under))
+    #expect(s.items.first?.template?.slots[0].items.allSatisfy { $0.char?.style == .function } == true, "upright")
+    #expect(read("\\operatorname *{arg\\,min}^n_x").items.first?.template?.kind == .limit(.overUnder))
+    #expect(text("\\operatorname*{argmax} f") == "argmaxf" && text("\\operatorname*{argmax}\\nolimits_x") == "argmax_(x)")
+    #expect(TeXReader.problem(in: "\\operatorname*{argmax}_{x} f(x)") == nil && TeXReader.problem(in: "\\operatorname*") == .notComplete)
+    #expect(latex(s) == "\\operatorname*{argmax}\\limits_{x}f(x)" && read(latex(s)) == s)
+}
+
 /// \log, \sin and the like have them at the side. \limits and \nolimits decide for each operator (#543).
 @Test func limitsAndNolimitsDecide() {
     func kind(_ tex: String) -> TemplateKind? { read(tex).items.lazy.compactMap(\.template).first?.kind }

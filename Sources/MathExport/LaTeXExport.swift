@@ -185,12 +185,19 @@ public enum LaTeXWriter {
 
     /// Scripts under and over `s[0]`. On an operator they are its limits: \underset would take away the space around it.
     static func limit(_ p: ScriptPlacement, _ s: [String]) -> String {
-        guard let base = limitOperator(s[0]) else { return overUnder(p, s) }
+        guard let base = limitOperator(s[0]) ?? otherName(s[0]) else { return overUnder(p, s) }
         switch p {
         case .under: return base + "_{\(s[1])}"
         case .over: return base + "^{\(s[1])}"
         case .overUnder: return base + "_{\(s[1])}^{\(s[2])}"
         }
+    }
+
+    /// A function name that TeX does not know, with limits (#544).
+    private static func otherName(_ latex: String) -> String? {
+        guard latex.hasPrefix("\\mathrm{"), latex.hasSuffix("}") else { return nil }
+        let name = latex.dropFirst("\\mathrm{".count).dropLast()
+        return name.count > 1 && name.unicodeScalars.allSatisfy(TokenString.isLetter) ? "\\operatorname*{\(name)}\\limits" : nil
     }
 
     static func overUnder(_ p: ScriptPlacement, _ s: [String]) -> String {
@@ -386,7 +393,7 @@ public enum LaTeXWriter {
         var s: Set<String> = ["frac", "tfrac", "sqrt", "left", "right", "text", "mathbf", "boldsymbol", "mathrm", "circ",
                               "textbackslash", "textasciicircum", "textasciitilde", "textdagger", "hat",
                               "scriptscriptstyle", "overline", "overset", "langle", "rangle", "middle",
-                              "color", "mathbin", "mathrel", "mathop"]
+                              "color", "mathbin", "mathrel", "mathop", "operatorname"]
         s.formUnion(m4Commands)
         s.formUnion(AutoStyle.functionNames)
         for t in Array(symbols.values) + Array(greek.values) + Array(spaces.values) {
