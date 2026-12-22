@@ -111,33 +111,33 @@ public enum MathMLWriter {
             case .char(let c):
                 let style = resolved[i].style
                 if style == .function {
-                    var name = ""
+                    var run: [Char] = []
                     while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .function, d.color == c.color {
-                        name.unicodeScalars.append(d.scalar)
+                        run.append(d)
                         i += 1
                         if resolved[i - 1].endsFunction { break }
                     }
-                    out.append(colored("<mi>\(escape(name))</mi>", own(c.color)))
+                    out.append(colored(functionName(run), own(c.color)))
                     out.append(applyFunction)
-                } else if style == .number {
-                    var run = ""
-                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == .number, d.color == c.color {
-                        run.unicodeScalars.append(d.scalar)
-                        i += 1
-                    }
-                    out.append(colored("<mn>\(escape(run))</mn>", own(c.color)))
-                } else if let width = spaceWidths[c.scalar] {
+                } else if style != .number, let width = spaceWidths[c.scalar] {
                     // MathType spaces are Text style; write them as mspace (#90).
-                    out.append("<mspace width=\"\(width)\"/>")
+                    out.append(embellished("<mspace width=\"\(width)\"/>", c.embellishments))
                     i += 1
-                } else if c.style == .text {
+                } else if style == .number || c.style == .text || isDigit(c.scalar) {
+                    // One element for the run. A character with marks is an element of its own, inside its
+                    // marks (#502).
                     var run = ""
-                    while i < slot.items.count, let d = slot.items[i].char, d.style == .text, spaceWidths[d.scalar] == nil,
-                          d.color == c.color {
+                    let first = i
+                    while i < slot.items.count, let d = slot.items[i].char, resolved[i].style == style, d.color == c.color,
+                          i == first || (c.embellishments.isEmpty && d.embellishments.isEmpty),
+                          style == .number
+                              || d.style == c.style && (style == .text ? spaceWidths[d.scalar] == nil : isDigit(d.scalar)) {
                         run.unicodeScalars.append(d.scalar)
                         i += 1
                     }
-                    out.append(colored("<mtext>\(escape(run))</mtext>", own(c.color)))
+                    let element = style == .text ? "<mtext>\(escape(run))</mtext>"
+                        : style == .vectorMatrix ? "<mn mathvariant=\"bold\">\(escape(run))</mn>" : "<mn>\(escape(run))</mn>"
+                    out.append(colored(embellished(element, c.embellishments), own(c.color)))
                 } else {
                     out.append(colored(embellished(element(for: c.scalar, style: style), c.embellishments), own(c.color)))
                     i += 1
@@ -208,7 +208,9 @@ public enum MathMLWriter {
 
     /// Format > Color (#164): `mathcolor` on the element's first tag. No color: as it is.
     static func colored(_ node: String, _ color: EquationColor?) -> String {
-        guard let color, node.hasPrefix("<"), let end = node.firstIndex(where: { $0 == ">" || $0 == "/" }) else { return node }
+        // Scalars: a ">" and a combining mark after it are one Character (#502).
+        guard let color, node.hasPrefix("<"), let end = node.unicodeScalars.firstIndex(where: { $0 == ">" || $0 == "/" })
+        else { return node }
         return String(node[..<end]) + " mathcolor=\"\(color.hex)\"" + String(node[end...])
     }
 
@@ -226,24 +228,49 @@ public enum MathMLWriter {
     /// Identifiers that are not letters.
     static let identifierSymbols: Set<Unicode.Scalar> = ["\u{221E}", "\u{2202}", "\u{2207}", "\u{210F}", "\u{2113}", "\u{2205}"]
 
+    static func isDigit(_ s: Unicode.Scalar) -> Bool { ("0"..."9").contains(s) }
+
+    /// A run of Function-style characters: one `<mi>`, with primes at the end around it; with another
+    /// mark, an `<mrow>` of the parts (#502).
+    static func functionName(_ run: [Char]) -> String {
+        func identifier(_ text: [Char]) -> String {
+            let t = escape(String(String.UnicodeScalarView(text.map(\.scalar))))
+            return text.count == 1 ? "<mi mathvariant=\"normal\">\(t)</mi>" : "<mi>\(t)</mi>"
+        }
+        var parts: [String] = []
+        var plain: [Char] = []
+        let marks = run.last?.embellishments ?? []
+        let primed = marks.allSatisfy { $0.placement == .after } && run.dropLast().allSatisfy(\.embellishments.isEmpty)
+        if primed { return embellished(identifier(run), marks) }
+        for c in run {
+            if c.embellishments.isEmpty { plain.append(c); continue }
+            if !plain.isEmpty { parts.append(identifier(plain)); plain = [] }
+            parts.append(embellished(identifier([c]), c.embellishments))
+        }
+        if !plain.isEmpty { parts.append(identifier(plain)) }
+        return parts.count == 1 ? parts[0] : "<mrow>" + parts.joined() + "</mrow>"
+    }
+
     static func element(for s: Unicode.Scalar, style: Style) -> String {
         if s == " " { return "<mspace width=\"0.25em\"/>" }
         let text = escape(String(Character(s == "-" ? "\u{2212}" : s)))
         if s.properties.isAlphabetic || identifierSymbols.contains(s) {
             return style == .vectorMatrix ? "<mi mathvariant=\"bold\">\(text)</mi>" : "<mi>\(text)</mi>"
         }
-        return "<mo>\(text)</mo>"
+        return style == .vectorMatrix ? "<mo mathvariant=\"bold\">\(text)</mo>" : "<mo>\(text)</mo>"
     }
 
     static func escape(_ s: String) -> String {
         var out = ""
-        for ch in s {
+        // Scalars: "<" and a combining mark after it are one Character (#502).
+        for ch in s.unicodeScalars {
             switch ch {
             case "&": out += "&amp;"
             case "<": out += "&lt;"
             case ">": out += "&gt;"
             case "\"": out += "&quot;"
-            default: out.append(ch)
+            case "\u{0}"..."\u{8}", "\u{B}"..."\u{1F}", "\u{FFFE}", "\u{FFFF}": break // not allowed in XML 1.0
+            default: out.unicodeScalars.append(ch)
             }
         }
         return out
