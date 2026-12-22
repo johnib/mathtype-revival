@@ -116,6 +116,8 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
      "the clipboard has a copy from another device that is not on this Mac yet; nothing was changed. Wait a moment, or copy something on this Mac, then try again"),
     (.clipboardChanged, .clipboardChanged, .nothingInserted, false,
      "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document"),
+    (.otherTextPasted, .clipboardChanged, .nothingInserted, false,
+     "another program changed the clipboard directly before the paste, and Pages can have pasted that. Look at the text in Pages; Edit > Undo there takes it out"),
     (.mouseUsed(pasted: false), .mouseUsed, .nothingInserted, true,
      "the mouse was used before the equation was in; nothing was pasted"),
     (.mouseUsed(pasted: true), .mouseUsed, .resultUnknown, true,
@@ -124,7 +126,7 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
      "the app does not find the equation at the insertion point in Pages. It can be at another place in the document, or not in it"),
     // The old equation: never "nothing was changed" once the app has started to delete it.
     (.stoppedAfterTheDelete(cause: .noCopyAnswer), .noCopyAnswer, .nothingInserted, false,
-     "the app stopped after it began to delete the old equation (Pages did not answer in time). Look at the text in Pages; Edit > Undo there brings the old equation back"),
+     "the app stopped after it began to delete the old equation (Pages did not answer in time). Look at the text in Pages: if the old equation is not there, choose Edit > Undo there until it is back"),
     (.insertedButNotFinished(stage: .baseline, cause: .mouseUsed(pasted: true)), .insertedButNotFinished,
      .insertedNotFinished, false,
      "the equation is in the document, but the mouse was used before its baseline was set: it may sit too high"),

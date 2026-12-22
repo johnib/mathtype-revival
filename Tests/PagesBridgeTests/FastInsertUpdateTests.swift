@@ -27,7 +27,7 @@ private final class FastInsertFake {
     var thirdAppInFront = false
     var errors: [Error] = []
     var updated = 0
-    private var picture: Data?
+    private let last = LastPaste()
     /// Fast Insert off: the commit makes Pages the active app.
     private var ourAppIsActive = true
     /// Text the user typed went into Pages, after the picture.
@@ -36,7 +36,7 @@ private final class FastInsertFake {
     var panelHasKeyboard: Bool {
         editor.isOpen && editor.window?.canBecomeKey == true && !thirdAppInFront && ourAppIsActive
     }
-    var pastes: Int { keys.sent.filter { $0 == .paste }.count }
+    var pastes: Int { last.equations }
     var backspaces: Int { keys.sent.filter { $0 == .backspace }.count }
 
     init(fastInsert: Bool = true) {
@@ -65,13 +65,13 @@ private final class FastInsertFake {
         host.ourAppHasKeyboard = { [unowned self] in panelHasKeyboard }
         keys.observer = { [selection] in selection.keySent($0) }
         keys.onSend = { [unowned self] key in
-            if key == .paste { picture = pasteboard.data(forType: .pdf) }
+            last.keySent(key, pasteboard)
             if key == .copy {
                 // Shift+Left selects what is before the caret: the typed text, if any.
-                guard typedIntoPages.isEmpty else {
+                guard typedIntoPages.isEmpty || last.isMark else {
                     return pagesCopy(rich: typedIntoPages, plain: typedIntoPages, pdf: nil, to: pasteboard)
                 }
-                pagesCopy(rich: "\u{FFFC}\u{200B}", plain: "", pdf: picture, to: pasteboard)
+                last.copy(to: pasteboard)
             }
         }
         editor.showWindow(nil)
@@ -119,7 +119,7 @@ extension FastInsertUpdateTests {
     await f.update()
     #expect(f.errors.isEmpty, "\(f.errors)")
     #expect(f.pastes == 2)
-    #expect(f.backspaces == 2) // the first picture and its U+200B
+    #expect(f.backspaces == 0) // the paste goes over the first picture and its U+200B
     #expect(f.panelHasKeyboard)
 }
 
@@ -134,7 +134,7 @@ extension FastInsertUpdateTests {
     await f.editor.commitTask?.value
     #expect(f.errors.isEmpty, "\(f.errors)")
     #expect(f.pastes == 2)
-    #expect(f.backspaces == 2)
+    #expect(f.backspaces == 0)
     #expect(!f.editor.isOpen)
 }
 
@@ -246,7 +246,7 @@ func keysTypedDuringAnUpdateDoNotMakeASecondEquation(fastInsert: Bool) async thr
     await f.editor.commitTask?.value
     #expect(f.errors.isEmpty, "\(f.errors)")
     #expect(f.pastes == 2)
-    #expect(f.backspaces == 2) // the close replaces the Update's picture and its U+200B
+    #expect(f.backspaces == 0) // the close goes over the Update's picture and its U+200B
 }
 
 /// Fast Insert off: Cmd+W during the Update. The keys typed after it are for Pages, and our app
@@ -294,7 +294,7 @@ func keysTypedDuringAnUpdateDoNotMakeASecondEquation(fastInsert: Bool) async thr
     let selection = f.selection
     f.keys.observer = { [unowned f] key in
         selection.keySent(key)
-        if key == .paste { f.thirdAppInFront = true }
+        if key == .paste, f.keys.sent.count > 1 { f.thirdAppInFront = true } // the equation
     }
     f.editor.updateHost(nil)
     hold.take(try keyPress(kVK_ANSI_A, "a"))

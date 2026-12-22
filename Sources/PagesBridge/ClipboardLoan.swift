@@ -76,6 +76,8 @@ final class ClipboardLoan {
     private var copyWaits = false
     /// A Cmd+C of ours went out since `borrow`, answered or not.
     private var copyWasSent = false
+    /// How many times another program or the user wrote to the pasteboard while the app used it.
+    private(set) var newCopies = 0
     /// The change count when our Cmd+C counted as handled, with something new on the pasteboard that was not
     /// Pages' copy yet: under this count Pages may still write its types.
     private var countOfTheCopy: Int?
@@ -95,6 +97,9 @@ final class ClipboardLoan {
 
     /// Pages may still paste what is on the pasteboard.
     var pasteMayComeLate: Bool { pasteWaits && keysMayWait }
+
+    /// The same, and it is our equation, not the mark that goes in before it.
+    var equationMayComeLate: Bool { pasteMayComeLate && written?.type == .pdf }
 
     func sent(_ key: KeySender.Key, to pages: @autoclosure () -> Pages) {
         if self.pages == nil || key == .paste { self.pages = pages() }
@@ -264,6 +269,7 @@ final class ClipboardLoan {
         if isNewCopy {
             if isElsewhere { throw PagesBridgeError.clipboardNotHere }
             keepTheClipboard()
+            newCopies += 1
             if copyWasSent { replaced = (old, ours) }
         } else if isBack, old.items.isEmpty, pasteboard.changeCount == ours, !isEmpty {
             keepTheClipboard() // the user's own copy was not whole yet at `borrow`
@@ -276,6 +282,7 @@ final class ClipboardLoan {
         guard let r = replaced, pasteboard.changeCount == r.count, PagesSelection.isFromPages(pasteboard) else { return }
         Diag.log(.commit, .notice, "the new copy on the clipboard was from Pages, for the app: not kept")
         saved = r.saved
+        newCopies -= 1
         replaced = nil
         isBack = false
     }
@@ -283,7 +290,7 @@ final class ClipboardLoan {
     /// Nothing on the pasteboard: another program is about to write, or it was cleared.
     private var isEmpty: Bool { (pasteboard.types ?? []).isEmpty }
 
-    /// Our equation is on the pasteboard now.
+    /// Our equation, or the mark before it, is on the pasteboard now.
     func wroteEquation() {
         ours = pasteboard.changeCount
         restored = false

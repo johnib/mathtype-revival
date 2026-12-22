@@ -208,7 +208,7 @@
   {
     "name": "default",
     "kind": "step",
-    "description": "The baseline shift is reset (Use Default).",
+    "description": "The place for the picture is ready, with the default baseline shift (Use Default when it had another one).",
     "source": "Sources/Diagnostics/Flow.swift",
     "attributes": [
       "mtr.outcome"

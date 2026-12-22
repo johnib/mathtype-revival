@@ -27,7 +27,7 @@ private final class FakeKeyboard {
     var queued: Int { queue.count }
     /// The key is down already: also the first press of `press` is a repeat.
     var isRepeating = false
-    private var picture: Data?
+    private let last = LastPaste()
     /// The text typed into Pages, after the equation.
     var typedIntoPages = ""
     var errors: [Error] = []
@@ -37,7 +37,7 @@ private final class FakeKeyboard {
 
     var beeps = 0
     /// How many equations went into Pages.
-    var pastes: Int { pages.sent.filter { $0 == .paste }.count }
+    var pastes: Int { last.equations }
 
     /// `becomesKey` false: the editor is shown, but another app keeps the keyboard.
     init(_ input: FakeInput, fastInsert: Bool, becomesKey: Bool = true) {
@@ -66,10 +66,8 @@ private final class FakeKeyboard {
         hold.editorHasKeyboard = { [unowned self] in editor.isOpen }
         pages.observer = { [selection] in selection.keySent($0) }
         pages.onSend = { [unowned self] key in
-            if key == .paste { picture = pasteboard.data(forType: .pdf) }
-            if key == .copy {
-                pagesCopy(rich: "\u{FFFC}\u{200B}", plain: "", pdf: picture, to: pasteboard)
-            }
+            last.keySent(key, pasteboard)
+            if key == .copy { last.copy(to: pasteboard) }
         }
         input.onPost = { [unowned self] in press($0) } // the held keys, typed again
         editor.showWindow(nil)

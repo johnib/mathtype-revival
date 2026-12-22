@@ -48,7 +48,7 @@ private final class FakeScreen {
 
     init(fastInsert: Bool) {
         editor = EditorWindowController(host: host, keepsHostInFront: fastInsert)
-        var pasted: Data?
+        let last = LastPaste()
         ClipboardLoan.on(pasteboard).quiet = .zero
         host.keys = keys
         host.shifter = RecordingShifter(selection)
@@ -67,8 +67,8 @@ private final class FakeScreen {
         host.ourAppHasKeyboard = { [unowned self] in keyboard == Self.ourApp }
         keys.observer = { [selection] in selection.keySent($0) }
         keys.onSend = { [pasteboard] key in
-            if key == .paste { pasted = pasteboard.data(forType: .pdf) }
-            if key == .copy { pagesCopy(rich: "\u{FFFC}\u{200B}", plain: "", pdf: pasted, to: pasteboard) }
+            last.keySent(key, pasteboard)
+            if key == .copy { last.copy(to: pasteboard) }
         }
         editor.onCommitError = { [unowned self] _, e in
             errors.append(e)
@@ -169,7 +169,7 @@ private final class MenuOfPages: TextCaretReading {
 }
 
 /// The keys of an Update that puts the first equation in.
-private let updateKeys = 9
+private let updateKeys = 10
 
 extension EditorFocusTests {
 

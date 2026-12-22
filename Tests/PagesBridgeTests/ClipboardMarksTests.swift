@@ -57,7 +57,7 @@ private func content(_ pb: NSPasteboard) -> [[String]] {
 @MainActor
 private func pdf(_ text: String) throws -> EquationPDF { try PDFWriter.make(Equation(root: Slot(text: text))) }
 
-/// Commits one new equation. `atPaste` runs when Pages gets the Cmd+V.
+/// Commits one new equation. `atPaste` runs when Pages gets a Cmd+V: the mark, then the equation.
 @MainActor
 private func commit(_ pdf: EquationPDF, on pb: NSPasteboard, atPaste: @escaping () -> Void = {}) async throws {
     let host = PagesHost(app: .current)
@@ -76,10 +76,12 @@ private func commit(_ pdf: EquationPDF, on pb: NSPasteboard, atPaste: @escaping 
     host.activator = {}
     host.pasteSettle = 0
     ClipboardLoan.on(pb).quiet = .zero
+    let last = LastPaste()
     keys.onSend = { key in
         selection.keySent(key)
+        last.keySent(key, pb)
         if key == .paste { atPaste() }
-        if key == .copy { pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: pdf.data, to: pb) }
+        if key == .copy { last.copy(to: pb) }
     }
     try await host.commit(pdf)
     #expect(keys.sent.contains(.paste))
@@ -91,7 +93,7 @@ private struct NoShift: BaselineShifting {
 
 extension ClipboardMarksTests {
 
-/// The marks are after the types of an unmarked equation, on the same item: Pages finds the same
+/// The mark goes in first (#554), then the equation. The marks are after the types of an unmarked equation, on the same item: Pages finds the same
 /// types in the same order.
 @MainActor
 @Test func theEquationForThePasteIsMarked() async throws {
@@ -99,18 +101,19 @@ extension ClipboardMarksTests {
     defer { pb.releaseGlobally(); plain.releaseGlobally() }
     let pdf = try pdf("x")
     EquationClipboard.write(pdf, to: plain)
-    var types: [String] = [], items: [[String]] = [], hostOnly: Bool?, writes = 0
+    var types: [String] = [], items: [[String]] = [], hostOnly: [Bool?] = [], writes = 0
     let count = pb.changeCount
     try await commit(pdf, on: pb) {
-        hostOnly = try? isHostOnly(pb)
+        hostOnly.append(try? isHostOnly(pb))
         writes = pb.changeCount - count
         types = (pb.types ?? []).map(\.rawValue)
-        items = (pb.pasteboardItems ?? []).map { $0.types.map(\.rawValue) }
+        items += (pb.pasteboardItems ?? []).map { $0.types.map(\.rawValue) }
     }
     #expect(types == (plain.types ?? []).map(\.rawValue) + marks)
-    #expect(items == [["com.apple.flat-rtfd", "com.adobe.pdf"] + marks])
-    #expect(hostOnly == true) // Universal Clipboard does not bring it to other devices
-    #expect(writes == 1) // `ClipboardLoan` counts the changes
+    #expect(items == [["public.utf8-plain-text"] + marks, ["com.apple.flat-rtfd", "com.adobe.pdf"] + marks])
+    #expect(hostOnly == [true, true]) // Universal Clipboard does not bring it to other devices
+    // `ClipboardLoan` counts the changes: the mark, Pages' copy of it, the user's clipboard, the equation.
+    #expect(writes == 4)
 }
 
 /// The LaTeX for Pages' equation dialog.
