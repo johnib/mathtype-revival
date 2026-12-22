@@ -1,0 +1,14 @@
+{
+  "name": "mathtype-revival-report-relay",
+  "private": true,
+  "type": "module",
+  "description": "Takes a bug report from the app and files it in the repository (#371).",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.36.0"
+  }
+}

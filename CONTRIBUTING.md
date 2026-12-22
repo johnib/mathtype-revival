@@ -35,6 +35,10 @@ lives in the menu bar: choose New Equation to open the editor. If the menu bar i
 icon is hidden, open the app again while it runs (Finder, Spotlight or `open`): that opens a new
 equation too.
 
+The Debug menu (Insert Test Equation) shows only in debug builds (#283). In the release build that
+`scripts/bundle.sh` makes, turn it on with
+`defaults write dev.barazany.mathtyperevival MTRShowDebugMenu -bool YES` and open the app again.
+
 ### A stable signature for the Accessibility permission
 
 The Pages flow needs System Settings > Privacy & Security > Accessibility. macOS keeps that
@@ -63,7 +67,10 @@ swift run mtr render eq.json out.pdf    # or out.png
 swift run mtr dump in.pdf               # the equation data and the descent of an equation PDF
 swift run mtr latex eq.json             # also reads an equation PDF
 swift run mtr mathml eq.json            # also reads an equation PDF
+swift run mtr --version                 # the version; the release app has mtr in Contents/MacOS
 ```
+
+The commands and exit codes: [docs/mtr.md](docs/mtr.md) (also `man mtr` after the cask install).
 
 ## Documents for contributors
 
@@ -90,7 +97,8 @@ Security problems: do not open a public issue. See [SECURITY.md](SECURITY.md).
 4. A bug fix comes with a test that fails without the fix and passes with it.
 5. Run `swift build` and `swift test`. All tests must pass. If golden PNGs change, say why in
    the PR (see [docs/testing.md](docs/testing.md)).
-6. If you change what the user sees, update [docs/user-guide.md](docs/user-guide.md).
+6. If you change what the user sees, update [docs/user-guide.md](docs/user-guide.md). Also add
+   one line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 7. Open a pull request and fill in the template. CI runs the build and the tests.
 
 ### Commit messages

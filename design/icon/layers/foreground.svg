@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Icon Composer foreground layer: the radical, the dashed slot and the glyph, on a transparent
+       square, at the same place as in AppIcon.svg. -->
+  <defs>
+    <linearGradient id="block" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD166"/>
+      <stop offset="1" stop-color="#F4A11D"/>
+    </linearGradient>
+  </defs>
+  <!-- the radical over the slot -->
+  <polyline points="196,560 268,604 372,800 500,268 836,268"
+            fill="none" stroke="#FFFFFF" stroke-width="64" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- the empty slot: dashed -->
+  <rect x="548" y="400" width="252" height="372" rx="34" fill="#FFFFFF" fill-opacity="0.10"
+        stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="22" stroke-dasharray="52 34"/>
+  <!-- the glyph dropping in: a faint trace above, then the block entering the slot -->
+  <rect x="600" y="300" width="148" height="60" rx="30" fill="#FFD166" opacity="0.35"/>
+  <rect x="582" y="384" width="184" height="184" rx="36" fill="url(#block)"/>
+</svg>

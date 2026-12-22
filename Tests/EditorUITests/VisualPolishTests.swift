@@ -21,7 +21,7 @@ private func color(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> NSColor {
 }
 
 @MainActor
-@Test func bevelIsGlossyWithHighlightAndBorder() throws {
+@Test(.noVisibleWindows) func bevelIsGlossyWithHighlightAndBorder() throws {
     let rect = NSRect(x: 0, y: 0, width: 50, height: 22)
     let rep = try render(rect.size) { PaletteMetrics.drawBevel(rect, hover: false, pressed: false) }
     let upper = color(rep, 25, 16).brightnessComponent
@@ -38,7 +38,7 @@ private func color(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> NSColor {
 }
 
 @MainActor
-@Test func selectedTabIsAquaBlueAndOthersGray() throws {
+@Test(.noVisibleWindows) func selectedTabIsAquaBlueAndOthersGray() throws {
     let strip = TabStripView(names: ["Algebra", "Derivs"], frame: NSRect(x: 0, y: 0, width: 112, height: 19))
     let rep = try render(strip.bounds.size) { strip.draw(strip.bounds) }
     let sel = color(rep, 4, 14), other = color(rep, 60, 14)
@@ -51,7 +51,7 @@ private func color(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> NSColor {
 }
 
 @MainActor
-@Test func toolbarDrawsABlueBandUnderTheTabs() throws {
+@Test(.noVisibleWindows) func toolbarDrawsABlueBandUnderTheTabs() throws {
     let t = PaletteToolbarView()
     let rep = try #require(t.bitmapImageRepForCachingDisplay(in: t.bounds))
     t.cacheDisplay(in: t.bounds, to: rep)
@@ -63,7 +63,7 @@ private func color(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> NSColor {
 }
 
 @MainActor
-@Test func popupBackgroundIsWhite() throws {
+@Test(.noVisibleWindows) func popupBackgroundIsWhite() throws {
     let palette = PaletteCatalog.symbolPalettes[3]
     let popup = PalettePopup(palette: palette, onPick: { _ in }, onHover: { _ in })
     let content = try #require(popup.contentView)
@@ -72,7 +72,7 @@ private func color(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> NSColor {
 }
 
 @MainActor
-@Test func matricesTabIconsAreRealMatrices() throws {
+@Test(.noVisibleWindows) func matricesTabIconsAreRealMatrices() throws {
     let tab = try #require(PaletteCatalog.tabs.first { $0.name == "Matrices" })
     func rows(_ icon: PaletteIcon) -> [[PaletteIcon]]? {
         if case .fence("(", ")", .matrix(let r)) = icon { return r }
@@ -89,7 +89,7 @@ private func color(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> NSColor {
 }
 
 @MainActor
-@Test func matrixIconRowsAreEvenlySpacedAndNotCramped() {
+@Test(.noVisibleWindows) func matrixIconRowsAreEvenlySpacedAndNotCramped() {
     let entry = PaletteIcon.italic("a")
     let one = PaletteIconRenderer.naturalSize(entry, pointSize: 13 * 0.8)
     let two = PaletteIconRenderer.naturalSize(.matrix([[entry, entry], [entry, entry]]), pointSize: 13)

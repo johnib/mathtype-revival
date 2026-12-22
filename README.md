@@ -19,8 +19,8 @@ Check these before you install:
 |---|---|
 | Mac | Apple silicon only. Intel Macs are not supported. |
 | macOS | macOS 15 (Sequoia) or later. Tested only on macOS 27.3. |
-| Pages | Pages must use **English** menus and labels. The app finds Pages controls by their English names, so it does not work when Pages uses another language. Tested with Pages 16.0 (Creator Studio). See [tested versions](docs/user-guide.md#tested-versions). |
-| Font | STIX Two Math. It comes with macOS; you do not need to install it. |
+| Pages | Pages must use **English** menus and labels. The app finds Pages controls by their English names, so it does not work when Pages uses another language. The document text can be in any language; right-to-left paragraphs (Hebrew) work. Tested with Pages 16.0 (Creator Studio). See [tested versions](docs/user-guide.md#tested-versions). |
+| Font | STIX Two Math. It comes with macOS; you do not need to install it. If it is missing, the app says so and quits: install it again from [stipub/stixfonts](https://github.com/stipub/stixfonts). |
 | Permission | Accessibility, once (System Settings > Privacy & Security > Accessibility). The app needs it to paste the equation into Pages. See [Privacy](#privacy). |
 
 The app is not notarized by Apple yet, so macOS blocks it the first time you open it. The
@@ -67,9 +67,20 @@ All known limits: [user guide, Known limits](docs/user-guide.md#known-limits).
 
 ## Privacy
 
-The app has no network code: it sends nothing anywhere. It reads only what it needs from Pages
-to put the equation in, and it does not log what you type or the text of your documents.
+The app sends anonymous usage and error reports, and you can turn this off (see [Telemetry](#telemetry)).
+It never sends your equations or your documents. It reads only what it needs from Pages to put the equation in, and it does not log what you type or the text of your documents.
 Details: [PRIVACY.md](PRIVACY.md).
+
+## Telemetry
+
+Telemetry is on by default in release builds from 0.2.0. To turn it off, use the notice that the
+app shows after the setup, or Preferences > Privacy… at any time. The app sends only closed names
+and values: versions, locale codes, a random install ID, counts, times, error codes, the app's own
+step names, and the stack frames of a crash or a hang. It never sends equation content, document
+names, clipboard data, keys, other apps, paths, or host or user names. `MTRTelemetryDisabled`,
+`OTEL_SDK_DISABLED=true` and `DO_NOT_TRACK=1` turn it off too. The `mtr` tool sends nothing. The full
+list: [PRIVACY.md](PRIVACY.md#telemetry) and
+[docs/telemetry/semantic-layer.md](docs/telemetry/semantic-layer.md).
 
 ## Help and contributing
 

@@ -1,16 +1,36 @@
 # Privacy
 
-Short version: the app sends nothing anywhere. It has no network code, no analytics and no
-crash reporting. It keeps your settings on your Mac. It does not log what you type or the text
-of your documents.
+Short version: the app sends anonymous usage and error reports, crashes included, and you can turn
+this off at any time. It never sends your equations, your documents, your clipboard or the keys that
+you press. It also sends a bug report when you write and send one with Help > Report a Bug. It
+keeps your settings on your Mac. It does not log what you type or the text of your documents.
 
 This file describes the current version. If a later version collects any data, this file will
 say what, before that version is released.
 
 ## What the app sends
 
-Nothing. The app makes no network connections. The only outside thing it opens is the Accessibility pane
-of System Settings, when you click "Open System Settings" in its permission alert.
+The bug reports that you send, and [telemetry](#telemetry) until you turn it off. The app makes no
+other network connections. The only outside thing it opens is the Accessibility pane of System Settings, when you click "Open System Settings"
+in its permission alert.
+
+### Bug reports
+
+Help > Report a Bug opens a form. Nothing is sent until you press Send. A report holds:
+
+| What | Notes |
+|---|---|
+| What you wrote | Your home folder shows as `~`; the user name, host name and key-like text are taken out. |
+| Your email, if you give one | Only so the developers can reply. It is not made public, and it is kept at most 180 days. |
+| The diagnostics shown in the form | The same text as Copy Diagnostics: versions, states and the app's last log lines, with the same redaction, but without the telemetry install ID. It has the random ID of this launch, so that the developers can find the telemetry of that launch. You can change it in the form. No equation, document, clipboard or settings content. |
+| A random install ID | Made on your first report. Used only to limit how many reports one copy of the app can send; it is not made public. |
+
+The app sends the report over HTTPS to a small relay service run by the developers, which files it
+in the project's public bug list (without the email and install ID). The relay keeps no copy of the report (only the email, as above) and
+writes no request logs. If the relay cannot be reached, the report waits in
+`~/Library/Application Support/dev.barazany.mathtyperevival/Reports/` (at most 20 reports) and is sent
+at the next launch or within 30 minutes; delete that folder to cancel them. The relay code is in
+[relay/](relay/).
 
 ## What the Accessibility permission lets the app do
 
@@ -43,6 +63,17 @@ back afterwards.
 |---|---|
 | Settings: styles, sizes, spacing, key shortcuts, the Color menu, toolbar and view options, and the paths of the last 4 preference files you saved or loaded | The app's preferences file in `~/Library/Preferences` (macOS user defaults) |
 | Preference files you save with Preferences > Save to File | Where you choose |
+| Bug reports that wait for a connection, and the random install ID | `~/Library/Application Support/dev.barazany.mathtyperevival/Reports/`; the ID in the preferences file |
+| A diagnostics record of the app's recent runs: status lines, flow steps, times, outcomes and error codes (the same closed text as the log; 1 MB, at most two files) | `~/Library/Logs/MathType Revival/diagnostics.jsonl` |
+| Crash and hang reports that macOS (MetricKit) gives the app, the last 20 | `~/Library/Application Support/dev.barazany.mathtyperevival/Diagnostics/metrickit/` |
+| The date of the first launch (for the install age range below) | The preferences file |
+| Your choice in the telemetry notice: on or off, its date, and the version of the notice | The preferences file |
+| Telemetry waiting to be sent, while telemetry is on (1 MB at most; deleted after 7 days, or at once when you turn it off) | `~/Library/Application Support/dev.barazany.mathtyperevival/telemetry/` |
+| The last version launched, the last day the app was used (UTC), and which error codes were reported on which day (at most 100) | The preferences file |
+
+These files stay on your Mac. Telemetry, while it is on, sends the values in the list below, some of
+them from these records (for example the install ID and the numbers and stack frames of a crash). Help > Copy Diagnostics shows the diagnostics text
+before you copy it anywhere.
 
 The app does not keep a copy of your equations. Each equation is stored only in your Pages
 document, inside the equation picture (see below).
@@ -59,10 +90,103 @@ The app writes short status messages to the macOS unified log: the steps of an i
 and counts. A test (`Tests/PagesBridgeTests/LogPrivacyTests.swift`) checks that no log message
 contains clipboard text, typed keys, document text or names, or the equation.
 
+## Telemetry
+
+**Telemetry is on by default in release builds from 0.2.0.** The app sends anonymous usage and
+error reports from its first launch. The welcome window says so, and a notice shows after the
+Accessibility setup: "Anonymous usage and error reports are on", with two buttons of equal size,
+Keep On and Turn Off. Closing the notice changes nothing.
+
+If you turn telemetry off, the app sends nothing more, not even your choice. A later version never
+turns it on again. If a later version adds a new kind of data, the notice shows again to those who
+share. A build without a key (a fork, or your own build) sends nothing, unless you give it your own collector
+(see "Turning it off").
+
+Preferences > Privacy… (also in the menu of the app's menu bar icon) changes your choice at any
+time, resets the install ID, and shows the data sent: the last 100 requests exactly as they went,
+and what waits to be sent. Turning it off deletes what waits at once. When something else keeps
+telemetry off (see below), the dialog says what.
+
+### What it sends
+
+Only names and values from a closed list in the code. Each value is a number, a yes/no, an app
+or Pages version, one of the app's own fixed words (for example `commit` or `no_copy_answer`), or
+stack frames of the app's own binary (an image ID and an offset, no names or paths). The full
+list, with every allowed value, is in
+[docs/telemetry/semantic-layer.md](docs/telemetry/semantic-layer.md); tests keep it equal to the
+code.
+
+| Event | What it is | Sent by this version |
+|---|---|---|
+| `mtr.app.install` | The first launch (no version stored before). | yes |
+| `mtr.app.update` | The first launch of a new version. | yes |
+| `mtr.app.launch` | A launch. | yes |
+| `mtr.app.active_day` | The first use on a UTC day (at launch, at activation, and hourly while the app runs). | yes |
+| `mtr.app.second_instance` | A second copy of the app handed over to this one. | not yet |
+| `mtr.permission.ax` | The Accessibility permission: its state at launch, the alert, Open System Settings, granted later. | yes |
+| `mtr.hotkey.register_failed` | Cmd+E could not be set up (another app holds it). | yes |
+| `mtr.keyhold.tap_unavailable` | The keyboard event tap could not be made. | yes |
+| `mtr.editor.closed` | An editor window closed: its outcome, open time and feature counts. | yes |
+| `mtr.export.copied` | Edit > Copy or Copy as LaTeX / MathML. | yes |
+| `mtr.prefs.changed` | A counted preference changed (fast insert, the View toggles, zoom, the preference dialogs). | yes |
+| `mtr.error` | An error outside a flow, once per code and source per UTC day. | yes |
+| `mtr.crash` | A crash from MetricKit. | yes |
+| `mtr.hang` | A hang from MetricKit. | yes |
+| `mtr.stall` | The main thread did not answer for more than 1 s. | yes |
+| `mtr.daily_metrics` | One day's MetricKit metrics. | yes |
+| `mtr.telemetry.dropped` | Events the exporter dropped because its memory was full. | yes |
+| `mtr.telemetry.enabled` | You turned telemetry on again in Preferences > Privacy… (a no sends nothing). | yes |
+
+The flows (open, Close and Return, Update, remove, Insert as Pages Equation) are also sent as
+traces: their step names, times, outcomes and error codes.
+
+Each event and trace also carries: the app version, build number, git commit and channel, the
+macOS version, the
+processor type, the language and region codes of your locale, a random ID new at each launch,
+a random install ID, and how long ago the app was first launched as a range (for example
+"1-7 days"), never the date.
+
+### What it never collects
+
+Equation content, document names or text, clipboard data, keystrokes, other apps (it records
+only whether the front app was Pages, this app, or another app), file paths, host names, user
+names, and hardware IDs. Error messages are never sent: an error is sent as its code.
+
+### The install ID
+
+A random ID, made on this Mac, not derived from the hardware. Preferences > Privacy… has a
+"Reset ID" button; turning telemetry off and on also makes a new one. (Bug reports use a separate random ID, described above.)
+
+### Where it goes
+
+To Honeycomb (honeycomb.io), in the United States, which keeps events for 60 days. Honeycomb
+receives the IP address of the connection, as any server does; the app does not send it as a
+field.
+
+### Turning it off
+
+Any one of these keeps telemetry off:
+
+- Turn Off in the notice, or Preferences > Privacy… at any time.
+- `defaults write dev.barazany.mathtyperevival MTRTelemetryDisabled -bool YES` (also from an MDM
+  profile).
+- The environment variable `OTEL_SDK_DISABLED=true`.
+- The environment variable `DO_NOT_TRACK=1`.
+
+`OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`, sends the data to your own
+OpenTelemetry collector instead (until you turn telemetry off); the app's own key goes only to its
+default endpoint. An app opened from the Finder or the Dock does not get variables from your shell
+profile: set them with `launchctl setenv NAME value` and open the app again.
+
+### The command-line tool
+
+`mtr` sends nothing. It does not contain the telemetry code (a test checks this).
+
 ## Remove the app and its data
 
-Delete the app and its preferences file. With Homebrew,
-`brew uninstall --cask --zap mathtype-revival` does both. Then remove the app from System Settings >
+Delete the app, its preferences file, `~/Library/Logs/MathType Revival/` and
+`~/Library/Application Support/dev.barazany.mathtyperevival/`. With Homebrew,
+`brew uninstall --cask --zap mathtype-revival` removes all of them. Then remove the app from System Settings >
 Privacy & Security > Accessibility.
 
 ## Questions

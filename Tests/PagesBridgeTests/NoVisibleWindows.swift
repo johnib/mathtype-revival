@@ -5,6 +5,9 @@ import EditorUI
 /// Suite trait for tests that make editor windows (#86): each test runs with an
 /// `OffscreenPresenter`, so nothing goes on the screen, and fails if a window of the test
 /// process is visible when it ends.
+///
+/// Two copies, one per test target: this one and `Tests/EditorUITests/NoVisibleWindows.swift`. They differ only in the
+/// EditorUI import. Change both together.
 struct NoVisibleWindows: SuiteTrait, TestTrait, TestScoping {
     var isRecursive: Bool { true }
 

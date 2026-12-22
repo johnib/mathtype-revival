@@ -1,0 +1,28 @@
+#compdef mtr
+# zsh completion for mtr (MathType Revival).
+
+_mtr() {
+    local -a commands
+    commands=(
+        'render:write a PDF (with the payload) or a PNG of an equation JSON'
+        'dump:print the payload, size and descent of an equation PDF'
+        'latex:print the equation as LaTeX'
+        'mathml:print the equation as presentation MathML'
+        'help:print the usage'
+    )
+    if (( CURRENT == 2 )); then
+        _describe -t commands 'mtr command' commands
+        _arguments '--version[print the version]' '(-h --help)'{-h,--help}'[print the usage]'
+        return
+    fi
+    case $words[2] in
+        render)
+            if (( CURRENT == 3 )); then _files -g '*.json'
+            elif (( CURRENT == 4 )); then _files -g '*.(pdf|png)'
+            fi ;;
+        dump) (( CURRENT == 3 )) && _files -g '*.pdf' ;;
+        latex|mathml) (( CURRENT == 3 )) && _files -g '*.(json|pdf)' ;;
+    esac
+}
+
+_mtr "$@"

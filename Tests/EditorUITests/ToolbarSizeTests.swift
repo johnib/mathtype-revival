@@ -11,14 +11,14 @@ private func fresh(_ name: String = #function) -> EditorSettings {
     EditorSettings(defaults: testDefaults(name))
 }
 
-@Test(.ownDefaults) func toolbarSizesScaleTheButtons() {
+@Test(.noVisibleWindows, .ownDefaults) func toolbarSizesScaleTheButtons() {
     #expect(ToolbarSize.allCases.map(\.title) == ["Small", "Medium", "Large"])
     #expect(ToolbarSize.small.scale == 1)
     #expect(abs(ToolbarSize.medium.scale * 50 - 68) < 0.01 && abs(ToolbarSize.large.scale * 50 - 85) < 0.01)
 }
 
 @MainActor
-@Test(.ownDefaults) func largeToolbarDrawsBiggerButtonsAndTheWindowMakesRoom() throws {
+@Test(.noVisibleWindows, .ownDefaults) func largeToolbarDrawsBiggerButtonsAndTheWindowMakesRoom() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let toolbar = try #require(c.paletteToolbar)

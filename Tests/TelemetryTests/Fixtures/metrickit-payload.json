@@ -1,0 +1,84 @@
+{
+  "timeStampBegin": "2026-12-21 10:00:00",
+  "timeStampEnd": "2026-12-21 11:00:00",
+  "crashDiagnostics": [
+    {
+      "version": "1.0.0",
+      "callStackTree": {
+        "callStackPerThread": true,
+        "callStacks": [
+          {
+            "threadAttributed": false,
+            "callStackRootFrames": [
+              {"binaryUUID": "11111111-1111-1111-1111-111111111111", "offsetIntoBinaryTextSegment": 4096,
+               "binaryName": "libsystem_kernel.dylib", "address": 1, "sampleCount": 1}
+            ]
+          },
+          {
+            "threadAttributed": true,
+            "callStackRootFrames": [
+              {"binaryUUID": "22222222-2222-2222-2222-222222222222", "offsetIntoBinaryTextSegment": 100,
+               "binaryName": "libswiftCore.dylib", "address": 2, "sampleCount": 1,
+               "subFrames": [
+                 {"binaryUUID": "F500E923-98F0-319C-8D99-0466194097A6", "offsetIntoBinaryTextSegment": 790332,
+                  "binaryName": "MathTypeRevival", "address": 3, "sampleCount": 1,
+                  "subFrames": [
+                    {"binaryUUID": "33333333-3333-3333-3333-333333333333", "offsetIntoBinaryTextSegment": 77,
+                     "binaryName": "/Users/someone/Library/Frameworks/Plugin.framework/Plugin", "address": 4,
+                     "sampleCount": 1,
+                     "subFrames": [
+                       {"binaryUUID": "F500E923-98F0-319C-8D99-0466194097A6", "offsetIntoBinaryTextSegment": 65536,
+                        "binaryName": "MathTypeRevival", "address": 5, "sampleCount": 1}
+                     ]}
+                  ]}
+               ]}
+            ]
+          }
+        ]
+      },
+      "diagnosticMetaData": {
+        "appVersion": "0.2.0",
+        "appBuildVersion": "412",
+        "exceptionType": 6,
+        "exceptionCode": 0,
+        "signal": 6,
+        "terminationReason": "Namespace SIGNAL, Code 6 TEST-SECRET-TERMINATION",
+        "regionFormat": "IL",
+        "pid": 4242,
+        "osVersion": "macOS 27.3",
+        "platformArchitecture": "arm64",
+        "exceptionReason": {
+          "composedMessage": "TEST-SECRET-MESSAGE x+y=z in /Users/someone/Documents/Thesis.pages",
+          "formatString": "TEST-SECRET-FORMAT %@",
+          "arguments": ["TEST-SECRET-ARGUMENT"],
+          "exceptionType": "NSInvalidArgumentException",
+          "className": "NSException",
+          "exceptionName": "NSInvalidArgumentException"
+        }
+      }
+    }
+  ],
+  "hangDiagnostics": [
+    {
+      "version": "1.0.0",
+      "callStackTree": {
+        "callStackPerThread": true,
+        "callStacks": [
+          {
+            "threadAttributed": true,
+            "callStackRootFrames": [
+              {"binaryUUID": "F500E923-98F0-319C-8D99-0466194097A6", "offsetIntoBinaryTextSegment": 1234,
+               "binaryName": "MathTypeRevival", "address": 6, "sampleCount": 20}
+            ]
+          }
+        ]
+      },
+      "diagnosticMetaData": {
+        "appVersion": "0.2.0",
+        "hangDuration": "2.5 sec",
+        "regionFormat": "IL",
+        "pid": 4242
+      }
+    }
+  ]
+}

@@ -82,7 +82,7 @@ private func matrix(_ s: EditorState) -> Template { s.equation.root.items[0].tem
     let v4 = Data(#"{"formatVersion":4,"root":{"size":"full","items":[{"template":{"kind":"pile","slots":[{"size":"full","items":[]}]}}]}}"#.utf8)
     let old = try EquationCodec.decode(v4).root.items[0].template!
     #expect(old.verticalAlignment == .center && old.rowAlignments.isEmpty)
-    #expect(Equation.currentFormatVersion == 5)
+    #expect(Equation.currentFormatVersion == 6)
 }
 
 // MARK: #164: Matrix dialog, equal widths / heights, partition lines

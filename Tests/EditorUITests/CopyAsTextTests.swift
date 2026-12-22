@@ -5,7 +5,7 @@ import MathExport
 @testable import EditorUI
 
 @MainActor
-@Test func editMenuHasCopyAsLaTeXAndMathMLAfterCopy() throws {
+@Test(.noVisibleWindows) func editMenuHasCopyAsLaTeXAndMathMLAfterCopy() throws {
     let edit = try #require(MainMenu.make().item(withTitle: "Edit")?.submenu)
     let titles = edit.items.map(\.title)
     let copy = try #require(titles.firstIndex(of: "Copy"))
@@ -15,7 +15,7 @@ import MathExport
 }
 
 @MainActor
-@Test func copyAsLaTeXAndMathMLWriteTextToTheHostPasteboard() throws {
+@Test(.noVisibleWindows) func copyAsLaTeXAndMathMLWriteTextToTheHostPasteboard() throws {
     _ = NSApplication.shared
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }

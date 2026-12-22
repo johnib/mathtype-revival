@@ -12,7 +12,7 @@ private func fresh(_ name: String = #function) -> EditorSettings {
 }
 
 @MainActor
-@Test(.ownDefaults) func recentPreferenceFilesAreKeptNewestFirstUpToFour() throws {
+@Test(.noVisibleWindows, .ownDefaults) func recentPreferenceFilesAreKeptNewestFirstUpToFour() throws {
     let settings = fresh()
     let c = EditorWindowController(settings: settings)
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("recent-\(UUID().uuidString)")

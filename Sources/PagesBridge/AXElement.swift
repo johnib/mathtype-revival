@@ -55,24 +55,24 @@ public struct AXElement: @unchecked Sendable {
         return nil
     }
 
-    public func perform(_ action: String, _ what: String) throws {
-        let r = AXUIElementPerformAction(ref, action as CFString)
-        guard r == .success else { throw PagesBridgeError.axCall("\(action) \(what)", r) }
+    public func perform(_ action: AXAction, _ step: AXStep) throws {
+        let r = AXUIElementPerformAction(ref, action.rawValue as CFString)
+        guard r == .success else { throw PagesBridgeError.axCall(.perform(action), step, r) }
     }
 
-    public func set(_ attribute: String, _ value: CFTypeRef, _ what: String) throws {
-        let r = AXUIElementSetAttributeValue(ref, attribute as CFString, value)
-        guard r == .success else { throw PagesBridgeError.axCall("set \(attribute) \(what)", r) }
+    public func set(_ attribute: AXSettable, _ value: CFTypeRef, _ step: AXStep) throws {
+        let r = AXUIElementSetAttributeValue(ref, attribute.rawValue as CFString, value)
+        guard r == .success else { throw PagesBridgeError.axCall(.set(attribute), step, r) }
     }
 
     /// Polls `f` until it returns a value (UI updates after AXPress are async).
-    public static func wait<T>(_ what: String, timeout: TimeInterval, interval: TimeInterval = 0.02,
+    public static func wait<T>(_ step: AXStep, timeout: TimeInterval, interval: TimeInterval = 0.02,
                                _ f: () -> T?) throws -> T {
         let end = Date().addingTimeInterval(timeout)
         repeat {
             if let v = f() { return v }
             Thread.sleep(forTimeInterval: interval)
         } while Date() < end
-        throw PagesBridgeError.axTimeout(what)
+        throw PagesBridgeError.axTimeout(step)
     }
 }

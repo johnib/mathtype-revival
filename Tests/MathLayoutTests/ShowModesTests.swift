@@ -28,12 +28,12 @@ private func render(_ slot: Slot, showSpaces: Bool = false, showNesting: Bool = 
     return (gray, w)
 }
 
-@Test func explicitSpacesAreMarkedInTheLayout() {
+@Test(.timeLimit(.minutes(1))) func explicitSpacesAreMarkedInTheLayout() {
     let r = engine.layout(Slot(items: [.char(Char("a")), .char(Char(MathSpace.thick, style: .text)), .char(Char("b"))]))
     #expect(r.runs.map(\.isExplicitSpace) == [false, true, false])
 }
 
-@Test func showAllDrawsTheSpacesInGray() throws {
+@Test(.timeLimit(.minutes(1))) func showAllDrawsTheSpacesInGray() throws {
     let s = Slot(items: [.char(Char("a")), .char(Char(MathSpace.em, style: .text)), .char(Char("b"))])
     let plain = try render(s), shown = try render(s, showSpaces: true)
     #expect(shown.gray > plain.gray + 10, "\(plain.gray) -> \(shown.gray)")
@@ -42,7 +42,7 @@ private func render(_ slot: Slot, showSpaces: Bool = false, showNesting: Bool = 
     #expect(try render(none, showSpaces: true).gray == render(none).gray)
 }
 
-@Test func showNestingGivesSlotsAGrayBackground() throws {
+@Test(.timeLimit(.minutes(1))) func showNestingGivesSlotsAGrayBackground() throws {
     let s = Slot(items: [.template(Template(.fraction, [Slot(text: "a"), Slot(text: "b")]))])
     let plain = try render(s), nested = try render(s, showNesting: true)
     #expect(nested.gray > plain.gray + 100, "\(plain.gray) -> \(nested.gray)")

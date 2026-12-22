@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import EditorUI
 import MathCore
 import MathExport
+import Diagnostics
 import Testing
 @testable import PagesBridge
 
@@ -10,11 +11,16 @@ import Testing
 /// Cmd+C gives what `copied` says.
 @MainActor
 final class FakeKeys: KeySending {
+    /// The keys, with the host's text-order moves (Control+B/F, #376) written as arrows.
     var sent: [KeySender.Key] = []
+    /// The keys as posted.
+    var posted: [KeySender.Key] = []
     var onSend: ((KeySender.Key) -> Void)?
     /// Sees every key, also when a test replaces `onSend`.
     var observer: ((KeySender.Key) -> Void)?
-    func send(_ key: KeySender.Key) throws {
+    func send(_ posted: KeySender.Key) throws {
+        self.posted.append(posted)
+        let key = posted.asArrow
         sent.append(key)
         observer?(key)
         onSend?(key)
@@ -33,7 +39,7 @@ private final class TimeoutShifter: BaselineShifting {
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         calls.append(points)
         if points == 0 { return ("0 pt", "0 pt") }
-        throw PagesBridgeError.axTimeout("More Text Options popover")
+        throw PagesBridgeError.axTimeout(.moreTextOptionsPopover)
     }
 }
 
@@ -41,7 +47,7 @@ private final class TimeoutShifter: BaselineShifting {
 private final class FailingDialog: NativeEquationDialog {
     var cancels = 0
     func insert(latex: String, pid: pid_t) async throws {
-        throw PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")
+        throw PagesBridgeError.axElementNotFound(.closedEquationDialog)
     }
     func cancel(pid: pid_t) { cancels += 1 }
 }
@@ -113,6 +119,7 @@ private final class Fake {
         host.isTrusted = { true }
         host.isRunning = { _ in true }
         host.dialogs = FakeDialogs()
+        host.textCaret = FakeCaret()
         host.pagesIsFront = { true }
         host.activator = {}
         host.pasteSettle = 0
@@ -340,7 +347,7 @@ extension PagesCommitFlowTests {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     f.host.copyTimeout = 0.2
-    f.host.objectCopyTimeout = 2.0
+    f.host.objectCopyTimeout = 30 // the 0.6 s answer passes the short wait only (#298)
     try await f.host.commit(pdf("x"))
     f.keys.sent = []
     let pasted = try #require(f.lastPasted)
@@ -531,7 +538,7 @@ private func editSelection(rich: String, plain: String) async throws -> PagesHos
     let shifter = TimeoutShifter()
     f.host.shifter = shifter
     let p = try pdf("x")
-    await #expect(throws: PagesBridgeError.insertedButNotFinished("its baseline could not be set (timeout waiting for More Text Options popover)")) {
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(stage: .baseline, cause: .axTimeout(.moreTextOptionsPopover))) {
         try await f.host.commit(p)
     }
     #expect(f.keys.sent == commitKeys)
@@ -571,7 +578,7 @@ private struct FailingShifter: BaselineShifting {
     final class Counter { var n = 0 }
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         calls.n += 1
-        if calls.n == failOn { throw PagesBridgeError.axTimeout("More Text Options popover") }
+        if calls.n == failOn { throw PagesBridgeError.axTimeout(.moreTextOptionsPopover) }
         return ("0 pt", "0 pt")
     }
 }
@@ -744,7 +751,7 @@ private struct FailingShifter: BaselineShifting {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
     f.host.copyTimeout = 0.2
-    f.host.objectCopyTimeout = 2.0
+    f.host.objectCopyTimeout = 30 // the 0.6 s answer passes the short wait only (#298)
     let original = try pdf("a").data
     f.onCopy = {
         Task { @MainActor in
@@ -897,7 +904,7 @@ private func keyDown(_ code: Int, _ text: String, _ flags: CGEventFlags = []) th
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
     f.host.copyTimeout = 0.2
-    f.host.objectCopyTimeout = 2.0
+    f.host.objectCopyTimeout = 30 // the 0.6 s answer passes the short wait only (#298)
     f.onCopy = {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
@@ -931,8 +938,11 @@ private struct FixedSelection: SelectionReading {
             pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: data, to: pb)
         }
     }
+    // A 30 s wait in place of the 3 s default: a busy machine cannot push the 0.5 s answer
+    // past it (#298).
     let host = try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb,
-                                                 selection: FixedSelection(selected: true), isTrusted: true)
+                                                 selection: FixedSelection(selected: true), isTrusted: true,
+                                                 copyTimeout: 30)
     #expect(host?.target == .selection)
     #expect(host?.selectedLength == 2)
 }
@@ -1375,7 +1385,7 @@ private final class PendingAwareSelection: SelectionReading {
     f.host.selection = PendingAwareSelection(f.selection) { pending }
     let p = try pdf("x")
     try await f.host.commit(p)
-    try await Task.sleep(for: .milliseconds(600))
+    try await waitUntil { pasted != nil } // the late answer, then the deferred paste (#298)
     #expect(pasted == .some(p.data))
     // The late U+200B was read as the old picture's and deleted (looked at first, #179).
     #expect(f.keys.sent.prefix(6).elementsEqual(lookFirstThenDeleteBoth))
@@ -1500,6 +1510,44 @@ private final class PendingAwareSelection: SelectionReading {
 final class FakeDialogs: DialogReading {
     var shows = false
     func showsDialog(pid: pid_t) -> Bool? { shows }
+}
+
+/// Pages' text focus: a caret in the text unless a test says otherwise (#449).
+final class FakeCaret: TextCaretReading {
+    var focus: Bool? = true
+    init(_ focus: Bool? = true) { self.focus = focus }
+    func hasTextFocus(pid: pid_t) -> Bool? { focus }
+}
+
+/// #449: Pages has no text insertion point (Esc: "Nothing selected"). The paste made a
+/// floating object in the middle of the page, then the baseline step timed out (MTR-403).
+/// Now nothing is sent, the error says to click in the text, and the next close tries again.
+@MainActor
+@Test func noKeysWithoutATextInsertionPoint() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.textCaret = FakeCaret(false)
+    await #expect(throws: PagesBridgeError.noTextCaret) { try await f.host.commit(pdf("x")) }
+    #expect(f.keys.sent.isEmpty, "a key, or the paste, went to Pages")
+    #expect(f.lastPasted == nil)
+    #expect(f.host.target == .caret)
+    let alert = CommitAlert.make(for: PagesBridgeError.noTextCaret, editorOpen: true)
+    #expect(alert.message == "The equation could not be put into the document.")
+    #expect(alert.info.contains("Click in the text in Pages"))
+    // With the caret back in the text, the next close puts it in.
+    f.host.textCaret = FakeCaret(true)
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent.contains(.paste))
+}
+
+/// When Pages does not answer the focus read, the commit goes on as before (no false alert).
+@MainActor
+@Test func anUnansweredFocusReadDoesNotStopTheCommit() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.textCaret = FakeCaret(nil)
+    try await f.host.commit(pdf("x"))
+    #expect(f.keys.sent.contains(.paste))
 }
 
 /// #180: Pages shows a sheet (its close sheet after a Cmd+W that reached it). Keys would go
@@ -2214,4 +2262,285 @@ private final class MenuShifter: BaselineShifting {
     #expect(f.host.target == .lastInsert)
     let alert = try #require(failure.map { CommitAlert.make(for: $0, editorOpen: true) })
     #expect(alert.message == "The equation is in the document, but not finished.")
+}
+
+private let commitSteps = ["front", "select", "caret", "paste", "default", "select_picture", "baseline"]
+
+/// #311: a commit's steps are spans in its trace, children of its root.
+@MainActor
+@Test func eachCommitStepIsASpanOfItsCommitsTrace() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    let lines = Lines()
+    try await Flow.$sinkOverride.withValue(sink) {
+        try await Diag.$observer.withValue({ _, _, line in lines.append(line) }) {
+            let root = Flow.begin(.commit)
+            try await Flow.$current.withValue(root) { try await f.host.commit(pdf("x")) }
+            root.end()
+        }
+    }
+    let root = try #require(sink.all.first { $0.name == "mtr.commit" })
+    let steps = sink.all.filter { commitSteps.contains($0.name) }
+    #expect(steps.map(\.name) == commitSteps)
+    #expect(steps.allSatisfy { $0.traceID == root.traceID && $0.parentID == root.spanID })
+    #expect(root.parentID == nil && root.outcome == .ok)
+    // The text line stays (#137), with the step names.
+    let times = lines.all.filter { $0.hasPrefix("commit times (ms): ") }
+    #expect(times.count == 1)
+    #expect(times.first.map { line in commitSteps.allSatisfy { line.contains("\($0) ") } && line.contains("total ") } == true)
+    // The log lines carry the trace's first 8 hex characters.
+    #expect(lines.all.contains { $0.contains("trace=\(root.traceID.short)") })
+}
+
+/// A commit with no flow around it (a direct call) is its own trace, and says how it ended.
+@MainActor
+@Test func aCommitWithNoFlowIsItsOwnTrace() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    f.selection.stuck = .shiftLeft // the picture is never selected: result not known
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        _ = try? await f.host.commit(pdf("x"))
+    }
+    let roots = sink.all.filter { $0.parentID == nil }
+    #expect(roots.map(\.name) == ["mtr.commit"])
+    #expect(roots.first?.outcome == .resultUnknown)
+    #expect(roots.first?.error == .insertNotConfirmed)
+    #expect(sink.all.allSatisfy { $0.traceID == roots.first?.traceID })
+}
+
+// MARK: #319: what the edit-again read found goes on its span
+
+/// Runs `editSelection` in a read span and returns that span's `mtr.selection.state`.
+@MainActor
+private func selectionState(selection: any SelectionReading, rich: String? = "\u{FFFC}", plain: String = " ",
+                            object: Bool = false) async -> TelemetryValue? {
+    let keys = FakeKeys()
+    let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let data = try? pdf("a").data
+    keys.onSend = { key in
+        guard key == .copy, let rich else { return }
+        if object {
+            let item = NSPasteboardItem()
+            item.setData(data ?? Data(), forType: NSPasteboard.PasteboardType(PagesSelection.objectTypePrefix + "0123"))
+            pb.clearContents()
+            pb.writeObjects([item])
+        } else {
+            pagesCopy(rich: rich, plain: plain, pdf: data, to: pb)
+        }
+    }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let read = Flow.begin(.editAgainRead)
+        _ = try? await Flow.$current.withValue(read) {
+            try await PagesHost.editSelection(in: .current, keys: keys, pasteboard: pb, selection: selection,
+                                              isTrusted: true, copyTimeout: 2, selectionTimeout: 0.05)
+        }
+        read.end()
+    }
+    return sink.all.first { $0.name == SpanName.editAgainRead.rawValue }?.attributes[.selectionState]
+}
+
+@MainActor
+@Test func theEditAgainReadRecordsWhatItFound() async {
+    #expect(await selectionState(selection: FixedSelection(selected: false)) == .token(SelectionState.none))
+    #expect(await selectionState(selection: FixedSelection(selected: true)) == .token(SelectionState.text))
+    #expect(await selectionState(selection: FixedSelection(selected: true), object: true) == .token(SelectionState.object))
+    #expect(await selectionState(selection: FixedSelection(selected: nil)) == .token(SelectionState.unknownBusy))
+    #expect(await selectionState(selection: FixedSelection(selected: true), rich: "see \u{FFFC} here", plain: "see   here")
+            == .token(SelectionState.mixed))
+}
+
+// MARK: #321: the native insert's trace and the alert's reference
+
+/// A dialog that does not take the LaTeX (lengths only, as the app reports it).
+@MainActor
+private final class TextNotTakenDialog: NativeEquationDialog {
+    func insert(latex: String, pid: pid_t) async throws {
+        try await Flow.child(.nativeFillText) {
+            throw PagesBridgeError.equationTextNotTaken(expectedLength: latex.count, actualLength: 0)
+        }
+    }
+    func cancel(pid: pid_t) {}
+}
+
+@MainActor
+@Test func aNativeInsertThatFailsIsTracedWithItsCode() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let flow = Flow.begin(.nativeInsert)
+        do {
+            try await Flow.$current.withValue(flow) {
+                try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: TextNotTakenDialog())
+            }
+            flow.end()
+        } catch {
+            flow.setFailedAXStep(of: error)
+            flow.end(error: error)
+        }
+    }
+    let root = try #require(sink.all.first { $0.name == SpanName.nativeInsert.rawValue })
+    #expect(root.error == .equationTextNotTaken)
+    #expect(root.attributes[.nativeUnsupportedCount] == .int(0))
+    let step = try #require(sink.all.first { $0.name == SpanName.nativeFillText.rawValue })
+    #expect(step.parentID == root.spanID && step.error == .equationTextNotTaken)
+}
+
+/// An unsupported command: the count goes on the span, never the names.
+@MainActor
+@Test func unsupportedCommandsAreACount() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let flow = Flow.begin(.nativeInsert)
+        _ = try? await Flow.$current.withValue(flow) {
+            let e = Equation(root: Slot(items: [.template(Template(.fraction, [Slot(text: "a"), Slot(text: "b")]))]))
+            try await f.host.insertNativeEquation(e, dialog: FailingDialog(), unsupported: ["frac"])
+        }
+        flow.end()
+    }
+    let root = try #require(sink.all.first)
+    #expect(root.attributes[.nativeUnsupportedCount] == .int(1))
+}
+
+/// The alert's last line for each outcome class: the code and the trace reference, nothing
+/// of the user's.
+@Test(arguments: [PagesBridgeError.pagesShowsDialog, .noCopyAnswer, .insertNotConfirmed,
+                  .insertedButNotFinished(stage: .baseline, cause: nil)])
+func theAlertEndsWithTheErrorAndReference(error: PagesBridgeError) throws {
+    let sink = SpanLog()
+    let trace = Flow.$sinkOverride.withValue(sink) { () -> TraceID in
+        let flow = Flow.begin(.commit)
+        flow.end(error: error)
+        return flow.traceID
+    }
+    let alert = CommitAlert.make(for: error, editorOpen: true, trace: trace)
+    let line = try #require(alert.info.components(separatedBy: "\n").last)
+    #expect(line == "Error \(error.code.reference) · Reference \(trace.short)")
+    #expect(line.count == "Error MTR-000 · Reference 00000000".count)
+}
+
+/// The reference is the start of the trace ID in the sink and in the local file.
+@Test func theReferenceFindsTheTraceInTheSinkAndTheFile() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "mtr-ref-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = DiagnosticsFile(folder: folder)
+    let sink = SpanLog()
+    let trace = Diag.$fileOverride.withValue(file) {
+        Flow.$sinkOverride.withValue(sink) { () -> TraceID in
+            let flow = Flow.begin(.commit)
+            flow.end(error: PagesBridgeError.noCopyAnswer)
+            return flow.traceID
+        }
+    }
+    file.flush()
+    let reference = String(try #require(CommitAlert.make(for: PagesBridgeError.noCopyAnswer, editorOpen: false, trace: trace)
+        .info.components(separatedBy: "Reference ").last))
+    #expect(sink.all.first?.traceID.hex.hasPrefix(reference) == true)
+    let text = try String(contentsOf: file.url, encoding: .utf8)
+    #expect(text.contains("\"trace\":\"\(reference)"))
+}
+
+// MARK: #320: the commit's trace
+
+/// A successful commit: one root and its 7 steps, all in one trace, each step ok; the root
+/// says what was replaced, that the paste went out, and how the shift was set.
+@MainActor
+@Test func aCommitTracesItsSevenSteps() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    let sink = SpanLog()
+    try await Flow.$sinkOverride.withValue(sink) { try await f.host.commit(try pdf("x")) }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    let steps = sink.all.filter { $0.parentID == root.spanID }
+    #expect(steps.map(\.name) == FlowStep.allCases.map(\.rawValue))
+    #expect(Set(sink.all.map(\.traceID)) == [root.traceID])
+    #expect(steps.allSatisfy { $0.outcome == .ok })
+    #expect(root.outcome == .ok)
+    #expect(root.attributes[.commitTarget] == .token(CommitTarget.caret))
+    #expect(root.attributes[.commitPasted] == .bool(true))
+    #expect(root.attributes[.baselinePath] == .token(BaselinePath.popover))
+    #expect(root.attributes[.axGranted] == .bool(true))
+    #expect(root.attributes[.pagesRelaunched] == .bool(false))
+    #expect(root.attributes[.selectionUnknown] == .bool(false))
+}
+
+/// A step that fails carries its own outcome and code; the root has them too, and no paste.
+@MainActor
+@Test func theFailedStepCarriesItsOutcome() async throws {
+    let f = Fake()
+    defer { f.pasteboard.releaseGlobally() }
+    (f.host.dialogs as? FakeDialogs)?.shows = true // Pages shows a sheet: refused at "front"
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) { _ = try? await f.host.commit(try pdf("x")) }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    let front = try #require(sink.all.first { $0.name == FlowStep.front.rawValue })
+    #expect(front.outcome == .refused && front.error == .pagesShowsDialog)
+    #expect(root.outcome == .refused && root.error == .pagesShowsDialog)
+    #expect(root.attributes[.commitPasted] == .bool(false))
+    #expect(root.attributes[.baselinePath] == .token(BaselinePath.none))
+}
+
+/// The issue's case: a Close and Return whose host throws keysNotHandled gives a root with
+/// the code keys_not_handled and the outcome nothing_inserted, and says it was a close.
+@MainActor
+@Test(.noVisibleWindows) func aCloseThatThrowsKeysNotHandledIsTraced() async throws {
+    final class Host: EquationHost {
+        var returnTitle: String { "Close and Return to Test" }
+        func load() -> Equation? { nil }
+        func commit(_ pdf: EquationPDF) async throws { throw PagesBridgeError.keysNotHandled }
+    }
+    let sink = SpanLog()
+    await Flow.$sinkOverride.withValue(sink) {
+        let c = EditorWindowController(host: Host())
+        c.showWindow(nil)
+        c.equationView.insertText("x+1", replacementRange: NSRange(location: NSNotFound, length: 0))
+        c.window?.performClose(nil)
+        await c.commitTask?.value
+        c.closeWithoutCommit()
+    }
+    let root = try #require(sink.all.first { $0.name == SpanName.commit.rawValue })
+    #expect(root.error == .keysNotHandled)
+    #expect(root.outcome == .nothingInserted)
+    #expect(root.attributes[.commitKind] == .token(CommitKind.close))
+    #expect(root.attributes[.equationSize] == .token(SizeClass.xs))
+    #expect(root.attributes[.fastInsert] == .bool(false))
+}
+
+/// An English menu title that is not there (a Pages in another language) is recorded on the
+/// span with the menu's token; a menu bar that did not answer is not a lookup failure.
+@MainActor
+@Test func aMissingEnglishMenuIsRecorded() throws {
+    #expect(MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Bearbeiten"], editFound: false, copyFound: false))
+    #expect(MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Edit"], editFound: true, copyFound: false))
+    #expect(!MenuSelectionReader.lookupFailed(barTitles: ["Pages", "Edit"], editFound: true, copyFound: true))
+    #expect(!MenuSelectionReader.lookupFailed(barTitles: [nil, nil], editFound: false, copyFound: false))
+    let sink = SpanLog()
+    Flow.$sinkOverride.withValue(sink) {
+        let root = Flow.begin(.commit)
+        Flow.$current.withValue(root) { Flow.menuLookupFailed(.editCopy) }
+        root.end()
+    }
+    #expect(sink.all.first?.attributes[.menuLookupFailed] == .token(MenuLookup.editCopy))
+}
+
+/// The Pages UI language: English or another, from its localizations and the preferred
+/// languages.
+@Test func pagesUILanguage() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "Pages-\(UUID().uuidString).app")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for l in ["en", "de"] {
+        try FileManager.default.createDirectory(at: dir.appending(path: "Contents/Resources/\(l).lproj"),
+                                                withIntermediateDirectories: true)
+    }
+    try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.apple.Pages"], format: .xml, options: 0)
+        .write(to: dir.appending(path: "Contents/Info.plist"))
+    #expect(Pages.uiLanguage(at: dir, preferred: ["en-US"]) == .english)
+    #expect(Pages.uiLanguage(at: dir, preferred: ["de-DE"]) == .other)
+    #expect(Pages.uiLanguage(at: nil) == nil)
 }

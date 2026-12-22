@@ -15,7 +15,7 @@ import Testing
 /// as a picture. The dialog closing is the check, not the press's answer.
 @MainActor
 @Test func anInsertPressAnsweredCannotCompleteCountsWhenTheDialogCloses() async throws {
-    let cannotComplete = PagesBridgeError.axCall("AXPress Insert", .cannotComplete)
+    let cannotComplete = PagesBridgeError.axCall(.perform(.press), .insertButton, .cannotComplete)
     try await PagesEquationDialog.pressInsert(press: { throw cannotComplete }, dialogClosed: { _ in true }, timeout: 3)
     // The dialog still open: not known (#251).
     await #expect(throws: PagesBridgeError.insertNotConfirmed) {
@@ -23,8 +23,8 @@ import Testing
     }
     // Any other failure of the press: not pressed, the dialog is not waited for.
     var waited = false
-    await #expect(throws: PagesBridgeError.axCall("AXPress Insert", .actionUnsupported)) {
-        try await PagesEquationDialog.pressInsert(press: { throw PagesBridgeError.axCall("AXPress Insert", .actionUnsupported) },
+    await #expect(throws: PagesBridgeError.axCall(.perform(.press), .insertButton, .actionUnsupported)) {
+        try await PagesEquationDialog.pressInsert(press: { throw PagesBridgeError.axCall(.perform(.press), .insertButton, .actionUnsupported) },
                                                   dialogClosed: { _ in waited = true; return true }, timeout: 3)
     }
     #expect(!waited)
@@ -35,7 +35,7 @@ import Testing
 /// the wait is longer; a dialog still open then is "not known", not "could not be put".
 @MainActor
 @Test func afterNoAnswerTheDialogGetsLongerToCloseAndStillOpenIsNotKnown() async throws {
-    let cannotComplete = PagesBridgeError.axCall("AXPress Insert", .cannotComplete)
+    let cannotComplete = PagesBridgeError.axCall(.perform(.press), .insertButton, .cannotComplete)
     var waits: [TimeInterval] = []
     // Closes after 5 s.
     try await PagesEquationDialog.pressInsert(press: { throw cannotComplete },
@@ -47,7 +47,7 @@ import Testing
     }
     // A press that was answered: the normal wait, and "could not be put" as before.
     waits = []
-    await #expect(throws: PagesBridgeError.axElementNotFound("a closed equation dialog (Pages may not accept this LaTeX)")) {
+    await #expect(throws: PagesBridgeError.axElementNotFound(.closedEquationDialog)) {
         try await PagesEquationDialog.pressInsert(press: {}, dialogClosed: { waits.append($0); return false }, timeout: 3)
     }
     #expect(waits == [3])

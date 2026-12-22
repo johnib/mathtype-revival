@@ -68,7 +68,7 @@ private let cmdDSymbols: [(String, NSEvent, Unicode.Scalar)] = [
 ]
 
 @MainActor
-@Test func symbolShortcutsInsertTheirSymbol() {
+@Test(.noVisibleWindows) func symbolShortcutsInsertTheirSymbol() {
     for (prefixName, prefix, table) in [("⌘K", cmdK, cmdKSymbols), ("⌘⇧K", cmdShiftK, cmdShiftKSymbols), ("⌘D", cmdD, cmdDSymbols)] {
         for (name, key, expected) in table {
             let (c, v) = editor()
@@ -81,14 +81,14 @@ private let cmdDSymbols: [(String, NSEvent, Unicode.Scalar)] = [
 
 /// Every symbol binding is in the hand-written tables above (so none goes untested).
 @MainActor
-@Test func everySymbolBindingIsInTheHandTables() {
+@Test(.noVisibleWindows) func everySymbolBindingIsInTheHandTables() {
     let hand = cmdKSymbols.count + cmdShiftKSymbols.count + cmdDSymbols.count + 1 // + Cmd+K, Return (↵)
     let bound = KeyBindingTable.standard.bindings.filter { if case .symbol = $0.command { return true }; return false }
     #expect(bound.count == hand)
 }
 
 @MainActor
-@Test func cmdKReturnIsCarriageReturnArrow() {
+@Test(.noVisibleWindows) func cmdKReturnIsCarriageReturnArrow() {
     var m = KeySequenceMatcher()
     _ = m.feed(KeyInput(keyCode: KeyCodes.letters["k"]!, modifiers: .command, characters: "k", charactersIgnoringModifiers: "k"))
     let r = m.feed(KeyInput(keyCode: KeyCodes.returnKey, modifiers: [], characters: "\r", charactersIgnoringModifiers: "\r"))
@@ -97,7 +97,7 @@ private let cmdDSymbols: [(String, NSEvent, Unicode.Scalar)] = [
 
 /// The issue's steps: Cmd+K, I then Cmd+K, comma give ∞ then ≤, and the key after the prefix is not lost.
 @MainActor
-@Test func cmdKInfinityThenLessOrEqual() {
+@Test(.noVisibleWindows) func cmdKInfinityThenLessOrEqual() {
     let (c, v) = editor()
     press(v, cmdK, Keys.letter("i"), cmdK, Keys.punct(","), Keys.letter("x"))
     #expect(chars(v).map(\.scalar) == ["∞", "≤", "x"])
@@ -107,7 +107,7 @@ private let cmdDSymbols: [(String, NSEvent, Unicode.Scalar)] = [
 /// A shortcut symbol gets the style its palette item has (ℝ is Extra Math, ∞ Symbol), so
 /// shortcut and palette insert the same character.
 @MainActor
-@Test func symbolShortcutsUseThePaletteStyle() {
+@Test(.noVisibleWindows) func symbolShortcutsUseThePaletteStyle() {
     let paletteStyles = Dictionary(
         PaletteCatalog.symbolPalettes.flatMap(\.items).compactMap { item -> (Unicode.Scalar, [Style?])? in
             if case .insert(let s, let style) = item.action { return (s, [style]) }
@@ -126,7 +126,7 @@ private let cmdDSymbols: [(String, NSEvent, Unicode.Scalar)] = [
 // MARK: #117: one-shot styles
 
 @MainActor
-@Test func cmdBMakesTheNextCharacterVectorMatrix() {
+@Test(.noVisibleWindows) func cmdBMakesTheNextCharacterVectorMatrix() {
     let (c, v) = editor()
     press(v, Keys.letter("b", .command), Keys.letter("u"), Keys.letter("v"))
     #expect(chars(v).map(\.scalar) == ["u", "v"])
@@ -135,7 +135,7 @@ private let cmdDSymbols: [(String, NSEvent, Unicode.Scalar)] = [
 }
 
 @MainActor
-@Test func cmdUAndCmdOptionUAreUserStyleOneShots() {
+@Test(.noVisibleWindows) func cmdUAndCmdOptionUAreUserStyleOneShots() {
     let (c, v) = editor()
     press(v, Keys.letter("u", .command), Keys.letter("a"), Keys.letter("u", [.command, .option]), Keys.letter("b"),
           Keys.letter("c"))
@@ -144,7 +144,7 @@ private let cmdDSymbols: [(String, NSEvent, Unicode.Scalar)] = [
 }
 
 @MainActor
-@Test func escapeCancelsAOneShot() {
+@Test(.noVisibleWindows) func escapeCancelsAOneShot() {
     let (c, v) = editor()
     press(v, Keys.letter("b", .command), Keys.escape(), Keys.letter("u"))
     #expect(chars(v).map(\.style) == [nil])

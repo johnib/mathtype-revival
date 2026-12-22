@@ -9,7 +9,8 @@ import Testing
 @Test func logCallsDoNotInterpolateUserContent() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
-    let dirs = ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics"]
+    let dirs = ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics",
+                "Sources/Telemetry"]
     // Names whose value is user content, as they appear inside \( ... ) in a log call. Another
     // app's bundle ID is not ours to log (#309): the front app is logged as pages, self or
     // other (`FrontApp`). Pages' own (`Pages.bundleID`) does not match.
@@ -17,7 +18,7 @@ import Testing
                      "rich", "plain", "title", "documentName", "name", "keys", "body", "clipboard",
                      "bundleIdentifier"]
     let calls = ["Diag.log(", "log?(", "note(", "trace?(", ".notice(", ".info(", ".debug(", ".error(",
-                 ".fault(", "NSLog(", "print("]
+                 ".fault(", "NSLog(", "print(", "Telemetry.record("]
     var bad: [String] = []
     var seen = 0
     for dir in dirs {
@@ -52,7 +53,7 @@ import Testing
     let others = ["note(", "log?(", "trace?(", "Logger(", "NSLog(", "os_log(", "print(",
                   "FileHandle.standardError"]
     var bad: [String] = []
-    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival"] {
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Telemetry"] {
         let url = root.appendingPathComponent(dir)
         guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { continue }
         for case let file as URL in files where file.pathExtension == "swift" {
@@ -66,6 +67,26 @@ import Testing
         }
     }
     #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
+}
+
+/// #312: the local diagnostics file gets only what `Diag.log` (its message, checked above)
+/// and the flows (closed names, IDs, codes) give it: nothing else in the sources writes to it.
+@Test func onlyTheLogAndTheFlowsWriteTheDiagnosticsFile() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    var writers: [String] = []
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics"] {
+        guard let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir),
+                                                         includingPropertiesForKeys: nil) else { continue }
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for line in text.components(separatedBy: "\n")
+            where line.contains("file?.record(") || line.contains("currentFile?.record(") || line.contains("File.record(") {
+                writers.append(file.lastPathComponent)
+            }
+        }
+    }
+    #expect(Set(writers) == ["Diag.swift", "Flow.swift"], "\(writers)")
 }
 
 /// #206: a failed commit logs its error (`note("commit failed: \(error)")`, public), so no error
@@ -97,10 +118,12 @@ import Testing
             // Only a construction with arguments: `.case(` right after the name.
             guard call[..<open].allSatisfy({ $0.isLetter || $0.isNumber }) else { continue }
             seen += 1
-            // A count of it is fine.
+            // A count of it is fine. So is a case of one of our closed enums written as
+            // `.name` (`AXStep`, `FinishStage`, #310): a name, never a value (`x.text` stays).
             let code = codeOutsideLiterals(line[line.index(after: open)...])
                 .replacingOccurrences(of: #"[A-Za-z_][\w.]*(\([^()]*\))?\.count\b"#, with: "",
                                       options: .regularExpression)
+                .replacingOccurrences(of: #"(?<![\w)\]])\.[A-Za-z_]\w*"#, with: "", options: .regularExpression)
             for hit in forbidden where code.lowercased().contains(hit.lowercased()) {
                 let site = "\(file.lastPathComponent): \(call)"
                 if allowed.contains(where: { code.contains($0) || site.contains($0) }) { continue }
@@ -146,4 +169,30 @@ private func codeOutsideLiterals(_ s: Substring) -> String {
     let logged = "commit failed: \(e)"
     #expect(logged.contains("16"))
     #expect(!logged.contains("secret"))
+}
+
+/// #317: a telemetry event never carries an error's text: no `\(error)` and no
+/// `String(describing:` in a `Telemetry.record(` call (values are closed types; this catches
+/// a conversion that would slip one in).
+@Test func telemetryRecordCallsCarryNoErrorText() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    var bad: [String] = []
+    var seen = 0
+    for dir in ["Sources/PagesBridge", "Sources/EditorUI", "Sources/MathTypeRevival", "Sources/Diagnostics",
+                "Sources/Telemetry"] {
+        guard let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir),
+                                                         includingPropertiesForKeys: nil) else { continue }
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (i, line) in lines.enumerated() where line.contains("Telemetry.record(") && !line.contains("func record") {
+                seen += 1
+                if line.contains("\\(error") || line.contains("String(describing:") {
+                    bad.append("\(file.lastPathComponent):\(i + 1): \(line.trimmingCharacters(in: .whitespaces))")
+                }
+            }
+        }
+    }
+    #expect(seen > 0, "the scan found the record calls")
+    #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
 }
