@@ -99,6 +99,56 @@ private func workspace() throws -> (dir: URL, json: URL, equation: Equation) {
     }
 }
 
+/// Runs `command` in bash, with `mtr` as a command in it and `$1`... as the arguments.
+private func bash(_ command: String, _ arguments: String...) throws -> (status: Int32, out: String, err: String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/bash")
+    process.arguments = ["-c", "mtr() { \"$0\" \"$@\"; }; " + command, mtrPath.path] + arguments
+    let out = Pipe(), err = Pipe()
+    process.standardOutput = out
+    process.standardError = err
+    try process.run()
+    let outData = out.fileHandleForReading.readDataToEndOfFile(), errData = err.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (process.terminationStatus, String(decoding: outData, as: UTF8.self), String(decoding: errData, as: UTF8.self))
+}
+
+/// #551: each command reads a real pipe: by the name of the standard input, as `-`, and from a process substitution.
+@Test(arguments: ["cat \"$1\" | mtr COMMAND /dev/stdin OUTPUT", "cat \"$1\" | mtr COMMAND - OUTPUT", "mtr COMMAND <(cat \"$1\") OUTPUT",
+                  "mtr COMMAND - OUTPUT < \"$1\""])
+func eachCommandReadsAPipe(_ template: String) throws {
+    func line(_ command: String, _ output: String = "") -> String {
+        template.replacingOccurrences(of: "COMMAND", with: command).replacingOccurrences(of: "OUTPUT", with: output)
+    }
+    let w = try workspace()
+    defer { try? FileManager.default.removeItem(at: w.dir) }
+    // More than a pipe holds at one time (64 KB).
+    let json = try EquationCodec.encode(w.equation) + Data(repeating: 0x20, count: 300_000)
+    try json.write(to: w.json)
+    let pdf = w.dir.appendingPathComponent("eq.pdf")
+    let render = try bash(line("render", "\"$2\""), w.json.path, pdf.path)
+    #expect(render.status == 0 && render.out.hasPrefix("wrote \(pdf.path) "), "\(render.err)")
+    #expect(try PDFReader.read(Data(contentsOf: pdf))?.equation == w.equation)
+    for input in [w.json.path, pdf.path] {
+        #expect(try bash(line("latex"), input).out == LaTeXWriter.latex(w.equation) + "\n")
+        #expect(try bash(line("mathml"), input).out == MathMLWriter.mathML(w.equation) + "\n")
+    }
+    #expect(try EquationCodec.decode(Data(bash(line("dump"), pdf.path).out.utf8)) == w.equation)
+}
+
+@Test func anInputThatCannotBeReadIsNamed() throws {
+    let w = try workspace()
+    defer { try? FileManager.default.removeItem(at: w.dir) }
+    for path in [w.dir.path, w.dir.appendingPathComponent("missing").path] {
+        for r in [try mtr("latex", path), try mtr("dump", path), try mtr("render", path, w.dir.appendingPathComponent("o.pdf").path)] {
+            #expect(r.status == 1 && r.err.hasSuffix("mtr: cannot read \(path)\n"), "\(r.err)")
+        }
+    }
+    // Nothing in the pipe, and no standard input at all.
+    #expect(try bash("printf '' | mtr latex -").status == 1)
+    #expect(try bash("mtr latex - <&-").err.hasSuffix("mtr: cannot read -\n"))
+}
+
 /// Exit codes (docs/mtr.md): 0 done, 1 an input or output failed, 64 a usage error.
 @Test func exitCodes() throws {
     let w = try workspace()

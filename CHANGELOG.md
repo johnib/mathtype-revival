@@ -118,6 +118,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   U.S.
 - Report a Bug does not say that a report will be sent later when it could not be saved, for example with a full disk.
   The form comes back with your text and says so.
+- `mtr` reads an equation from a pipe, such as `mtr latex <(cat eq.json)`, and `-` is the standard input.
 
 ## [0.2.1] - 2026-12-22
 
