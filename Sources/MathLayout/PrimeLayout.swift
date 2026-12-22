@@ -19,6 +19,7 @@ extension Slot {
     /// The insertion points of this slot, from those of the slot with the primes on their letters, where item `k` begins
     /// with item `first[k]` of this one. `primesAt`: where the primes of its items are. Each prime has the same part of it.
     func gaps(first: [Int], caretX: [Double], primesAt: [Int: ClosedRange<Double>]) -> [Double] {
+        let items = withCurlyPrimes().items
         var out: [Double] = []
         for k in first.indices.dropLast() {
             out.append(caretX[k])
