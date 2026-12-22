@@ -71,14 +71,15 @@ public enum LaTeXWriter {
                     i += 1
                     continue
                 }
-                let slots = $inheritedColor.withValue(inner) { t.slots.map { latex($0, pages: pages) } }
+                let binomial = pages ? nil : binomial(t)
+                let slots = $inheritedColor.withValue(inner) { (binomial ?? t.slots).map { latex($0, pages: pages) } }
                 if t.kind.isScript {
                     // A script needs a base: none at the start or after another script.
                     let prev = i == 0 ? nil : slot.items[i - 1].template
                     if i == 0 || prev?.kind.isScript == true { out.append("{}") }
                 }
                 let pagesForm = pages ? PagesLaTeX.template(t, slots) : nil
-                var form = pagesForm ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined()
+                var form = pagesForm ?? (binomial == nil ? nil : "\\binom{\(slots[0])}{\(slots[1])}") ?? templates[t.kind]?(slots) ?? "{}" + slots.map { "{\($0)}" }.joined()
                 if case .limit(let p) = t.kind, let next = slot.items.dropFirst(i + 1).first(where: { $0.char?.scalar != MathSpace.zero }),
                    next.template?.kind.isScript ?? next.char.map({ "^'".contains(token(for: $0.scalar).first ?? " ") }) ?? false {
                     form = overUnder(p, slots) // \lim\limits_{x} would take the script that follows
@@ -148,6 +149,13 @@ public enum LaTeXWriter {
             }
         }
         return out.value
+    }
+
+    /// The two lines of a binomial, or nil: parentheses with only two centered lines in them (#622).
+    private static func binomial(_ t: Template) -> [Slot]? {
+        guard t.kind == .parentheses, t.slots[0].items.count == 1, let lines = t.slots[0].items[0].template, lines.kind == .pile,
+              lines.slots.count == 2, lines.alignment() == .center, lines.verticalAlignment == .center, lines.color == t.color else { return nil }
+        return lines.slots
     }
 
     /// A run of Function-style characters: `\sin`, or `\mathrm{...}` for a name TeX does not know or a
@@ -433,7 +441,7 @@ public enum LaTeXWriter {
 
     /// Every control word the writer can emit (for the tests' "known commands only" check).
     public static var knownCommands: Set<String> {
-        var s: Set<String> = ["frac", "tfrac", "sqrt", "left", "right", "text", "mathbf", "boldsymbol", "mathrm", "circ",
+        var s: Set<String> = ["frac", "tfrac", "binom", "sqrt", "left", "right", "text", "mathbf", "boldsymbol", "mathrm", "circ",
                               "textbackslash", "textasciicircum", "textasciitilde", "textdagger", "hat",
                               "scriptscriptstyle", "overline", "overset", "langle", "rangle", "middle",
                               "color", "mathbin", "mathrel", "mathop", "operatorname"]

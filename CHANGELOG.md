@@ -169,6 +169,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   takes one prime at a time.
 - A curly ’ after a letter, as in f’(x) from Pages or a web page, is the same prime, pasted, typed or in TeX, and ” is
   two. In the Text style, and at the end of a quotation, it stays as it is.
+- TeX entry reads `\binom{n}{k}`, `\dbinom` and `\tbinom` as n over k in parentheses, and Copy as LaTeX writes `\binom`. The
+  command went into the equation as its text.
 - An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
   subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
