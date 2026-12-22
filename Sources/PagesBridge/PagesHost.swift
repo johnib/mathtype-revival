@@ -1017,14 +1017,19 @@ public final class PagesHost: EquationHost {
         switch target {
         case .caret: return false
         case .lastInsert: return try await selectTheLastInsert()
-        case .object where selectionUnchanged && onlyAnObjectIsSelected():
-            try await deleteTheClickedPicture()
-            return true
         case .object, .selection:
             guard try await steadyLook(expecting: .selection) == .selection else {
                 Diag.log(.commit, .info, "the picture is no longer selected (a caret): insert at the caret")
                 insertAtTheCaret()
                 return false
+            }
+            // Only now, with the selection seen: right after the editor gives the keyboard back, Pages'
+            // menu items are all off for a moment. One look then said "no object", and the Cmd+C on the
+            // picture took over a second more.
+            if target == .object, selectionUnchanged, onlyAnObjectIsSelected() {
+                Diag.log(.commit, .info, "the clicked picture is still selected, as the menus show: no Cmd+C")
+                try await deleteTheClickedPicture()
+                return true
             }
             // Cmd+C first: Backspace must only delete our picture (#97). Without an answer nothing
             // is pasted: a paste over the selected picture makes a floating copy.
