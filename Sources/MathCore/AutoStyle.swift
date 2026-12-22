@@ -27,9 +27,10 @@ public enum AutoStyle {
     }
 
     /// A name the Functions Recognized dialog takes: 1 to 15 letters, accented or not, no
-    /// punctuation, digits or operators (MathType 7 docs, DL7).
+    /// punctuation, digits or operators (MathType 7 docs, DL7). Latin letters: the Math style reads no
+    /// others as a name (`resolved()`), so γδ was in the list and did nothing (#505).
     public static func isValidFunctionName(_ s: String) -> Bool {
-        (1...15).contains(s.count) && s.allSatisfy(\.isLetter)
+        (1...15).contains(s.count) && s.unicodeScalars.count == s.count && s.unicodeScalars.allSatisfy(isFunctionLetter)
     }
 
     /// The minus sign. Typed "-" in the Math style becomes this (#82): in the Math style MathType

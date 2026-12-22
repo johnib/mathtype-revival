@@ -289,13 +289,13 @@ public final class EditorSettings {
         var st = Self.factoryStyles
         for (k, v) in file.styles { if let s = Style(rawValue: k), !v.family.isEmpty { st[s] = v } }
         var sz = Self.factorySizes
-        if let f = file.sizes.full, f.isFinite, f > 0, f < 1000 { sz.fullPoints = f }
+        if let f = file.sizes.full, SizeDefinition.fullRange.contains(f) { sz.fullPoints = f }
         for (k, v) in file.sizes.percent ?? [:] {
-            if let r = SizeRole(rawValue: k), v.isFinite, v > 0, v < 10_000 { sz.percent[r] = v }
+            if let r = SizeRole(rawValue: k), SizeDefinition.percentRange.contains(v) { sz.percent[r] = v }
         }
-        if let i = file.sizes.increment, i.isFinite, i > 0, i < 1000 { sz.increment = i }
+        if let i = file.sizes.increment, SizeDefinition.incrementRange.contains(i) { sz.increment = i }
         var sp = Self.factorySpacing
-        for (k, v) in file.spacing { if let d = SpacingDimension(rawValue: k), v.isFinite, v >= 0, v < 10_000 { sp[d] = v } }
+        for (k, v) in file.spacing { if let d = SpacingDimension(rawValue: k), Equation.spacingRange.contains(v) { sp[d] = v } }
         styles = st
         sizes = sz
         spacing = sp

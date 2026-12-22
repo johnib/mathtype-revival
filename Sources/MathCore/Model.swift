@@ -228,6 +228,8 @@ public struct Equation: Equatable, Sendable {
     /// 6: the equation's own style, size and spacing definitions (`styles`, `sizes`, `spacing`,
     /// #429, #436).
     public static let currentFormatVersion = 6
+    /// The limits of a Define Spacing value and of Line Spacing, in percent.
+    public static let spacingRange = 0.0...10_000
 
     public var formatVersion: Int
     public var root: Slot
@@ -312,7 +314,7 @@ extension Equation: Codable {
         }
         if let sz = try? c.decodeIfPresent(SizeDefinition.self, forKey: .sizes), sz.isValid { sizes = sz }
         if let sp = try? c.decodeIfPresent([String: Double].self, forKey: .spacing), sp.count <= 64,
-           sp.allSatisfy({ $0.key.count <= 32 && $0.value.isFinite && (0...10_000).contains($0.value) }) {
+           sp.allSatisfy({ $0.key.count <= 32 && Self.spacingRange.contains($0.value) }) {
             spacing = sp
         }
     }
@@ -341,10 +343,16 @@ public struct SizeDefinition: Hashable, Codable, Sendable {
         self.increment = increment
     }
 
-    /// Sizes a reader keeps; anything else drops the table.
+    /// The limits of Define Sizes, of a payload and of a preferences file: Full in points, the other sizes
+    /// in percent, the Smaller / Larger step in points (#505).
+    public static let fullRange = 1.0...1000
+    public static let percentRange = 1.0...1000
+    public static let incrementRange = 0.1...100
+
+    /// Sizes a reader keeps; anything else drops the table. The dialog took a smaller step before.
     public var isValid: Bool {
-        (1...1000).contains(full) && increment.isFinite && (0...100).contains(increment) && percent.count <= 32
-            && percent.allSatisfy { $0.key.count <= 32 && $0.value.isFinite && (1...1000).contains($0.value) }
+        Self.fullRange.contains(full) && (0...Self.incrementRange.upperBound).contains(increment) && percent.count <= 32
+            && percent.allSatisfy { $0.key.count <= 32 && Self.percentRange.contains($0.value) }
     }
 }
 

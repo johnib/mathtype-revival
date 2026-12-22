@@ -18,6 +18,8 @@ public final class LineSpacingDialog {
     public let unitPopup: NSPopUpButton
     public let defaultButton: NSButton
     let fullPoints: Double
+    private var check: AlertCheck!
+    static let range = 1...Equation.spacingRange.upperBound
 
     public init(percent: Double, fullPoints: Double) {
         self.fullPoints = fullPoints
@@ -26,7 +28,7 @@ public final class LineSpacingDialog {
         alert.informativeText = "Spacing of the current line, baseline to baseline from the line above."
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
-        valueField = NSTextField(string: DefineDialog.format(percent))
+        valueField = NSTextField(string: FieldValue.text(percent))
         valueField.widthAnchor.constraint(equalToConstant: 70).isActive = true
         valueField.setAccessibilityIdentifier("lineSpacing.value")
         unitPopup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -42,19 +44,39 @@ public final class LineSpacingDialog {
         alert.window.initialFirstResponder = valueField
         defaultButton.target = self
         defaultButton.action = #selector(resetToDefault(_:))
+        check = AlertCheck(alert) { [weak self] in self?.problem }
     }
 
     @objc public func resetToDefault(_ sender: Any?) {
         unitPopup.selectItem(withTitle: "%")
-        valueField.stringValue = DefineDialog.format(Self.defaultPercent)
+        valueField.stringValue = FieldValue.text(Self.defaultPercent)
     }
 
-    /// The value in percent of Full, or nil if it is not a number above 0.
+    /// The value in percent of Full, or nil when it is not a number or out of the limits. A unit typed
+    /// after the number counts, not the one in the popup.
     public var percent: Double? {
-        guard let v = DefineDialog.number(valueField), v > 0 else { return nil }
-        let i = unitPopup.indexOfSelectedItem
-        guard Self.units.indices.contains(i), let points = Self.units[i].points else { return v }
+        guard let (v, typed) = FieldValue.read(valueField.stringValue, units: Self.units.map(\.title)) else { return nil }
+        let percent = percent(v, in: typed ?? unitPopup.titleOfSelectedItem)
+        // 1200 pt can come out as 10000.000000000002 %.
+        return Self.range.contains((percent * 1e6).rounded() / 1e6) ? percent : nil
+    }
+
+    private func percent(_ v: Double, in unit: String?) -> Double {
+        guard let points = Self.units.first(where: { $0.title == unit })?.points else { return v }
         return v * points / fullPoints * 100
+    }
+
+    private var problem: FieldProblem? {
+        guard percent == nil else { return nil }
+        let unit = unitPopup.titleOfSelectedItem ?? "%"
+        // The limits in the unit of the popup, to 2 digits inside them.
+        func limit(_ percent: Double, _ rule: FloatingPointRoundingRule) -> Double {
+            let v = percent / self.percent(1, in: unit)
+            let step = pow(10, floor(log10(v)) - 1)
+            return ((v / step * 1e6).rounded() / 1e6).rounded(rule) * step
+        }
+        let rule = NumberRule(name: "Line spacing", range: limit(Self.range.lowerBound, .up)...limit(Self.range.upperBound, .down), unit: unit)
+        return FieldProblem(field: valueField, message: rule.message)
     }
 
     public static func run(percent: Double, fullPoints: Double) -> Double? {
