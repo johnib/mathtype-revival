@@ -861,6 +861,175 @@ func aDeadKeyDuringTheRefillWorksWithTheNextKey(nextAfter position: Int) async t
 }
 }
 
+// MARK: A dead key at the end of the open
+
+/// The keys that come out of a hold of the open.
+@MainActor
+private final class OpenKeys {
+    let hold = KeyboardHold.forOpen(isPages: { _ in true })
+    let open: OpenKeyHold
+    var got: [CGEvent] = []
+    var beeps = 0
+    let pages: pid_t = 42
+    private let input: FakeInput
+
+    init(_ input: FakeInput, layout: Data) {
+        self.input = input
+        open = OpenKeyHold(hold)
+        hold.frontmost = { getpid() }
+        hold.keyboardApp = { getpid() }
+        hold.beep = { [unowned self] in beeps += 1 }
+        hold.gap = 0
+        open.editorHasKeyboard = { true }
+        input.onPost = { [unowned self] in send($0) }
+        open.begin()
+        hold.setAllowedTargets([getpid(), pages])
+        hold.use(layout: layout)
+    }
+
+    private func send(_ e: CGEvent) {
+        if let tap = input.taps.last, tap.isUp, !tap.passes(e.type, e) { return }
+        if e.type == .keyDown { got.append(e) }
+    }
+
+    func press(_ code: Int, _ text: String, _ flags: CGEventFlags = [], to target: pid_t = getpid()) {
+        guard let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: CGKeyCode(code), keyDown: true)
+        else {
+            Issue.record("no event")
+            return
+        }
+        e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
+        e.flags = flags
+        e.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(target))
+        send(e)
+    }
+    func pressDeadKey() { press(kVK_ANSI_E, "", .maskAlternate) }
+
+    /// Each key: its text, or "dead" for a dead key that the app gets as the key itself.
+    var texts: [String] {
+        got.map {
+            if $0.flags.contains(.maskAlternate) { return "dead" }
+            return ($0.flags.contains(.maskCommand) ? "Cmd+" : "") + (HeldKey(text: $0).text ?? "")
+        }
+    }
+}
+
+/// `body` runs with a hold of the open that has the `keys`; then the editor is there and the hold ends.
+/// `pauses`: what the user does in the pause number n of the wait after it.
+@MainActor
+private func withTheEndOfTheOpen(_ keys: (OpenKeys) -> Void, waits: Bool = true, pauses: [Int: (OpenKeys) -> Void] = [:],
+                                 _ body: (OpenKeys, LateClock) async throws -> Void) async throws {
+    var dead: UInt32 = 0
+    guard let layout = HeldKey.currentLayout(), // none in CI
+          HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: .maskAlternate, layout: layout, deadKeys: true, state: &dead) == "",
+          HeldKey.translate(CGKeyCode(kVK_ANSI_E), flags: [], layout: layout) == "e" else { return } // not US
+    let input = FakeInput()
+    try await LiveSystem.$testInput.withValue(input) {
+        let k = OpenKeys(input, layout: layout)
+        defer { k.open.end(typing: false) }
+        keys(k)
+        #expect(k.got.isEmpty)
+        let clock = LateClock(late: .zero) { pauses[$0]?(k) }
+        try await FreeTime.$clock.withValue(clock) {
+            k.open.end(waitsAfterADeadKey: waits)
+            await k.open.waiting?.value
+            try await body(k, clock)
+        }
+        #expect(!k.open.isHolding)
+        #expect(!k.hold.isHolding)
+        #expect(input.taps.allSatisfy { !$0.isUp })
+    }
+}
+
+/// #477: Cmd+E, Option+E, and E 100 to 160 ms later gave "e" with Fast Insert off (seen on screen). The hold ended
+/// between the two while our app was still on its way to the front, and the editor did not put them together.
+/// Now the hold makes the letter itself. Space gives the accent alone, a letter with no accent both.
+@MainActor
+@Test(arguments: [(kVK_ANSI_E, "e", "\u{E9}"), (kVK_Space, " ", "\u{B4}"), (kVK_ANSI_X, "x", "\u{B4}x")])
+func theLetterAfterADeadKeyAtTheEndOfTheOpen(_ next: (code: Int, text: String, result: String)) async throws {
+    for before in ["", "a"] {
+        try await withTheEndOfTheOpen({ k in
+            if before != "" { k.press(kVK_ANSI_A, "a") }
+            k.pressDeadKey()
+        }, pauses: [3: { $0.press(next.code, next.text) }]) { k, clock in
+            #expect(k.texts.joined() == before + next.result)
+            #expect(clock.pauses == 3) // it goes on at once
+        }
+    }
+}
+
+/// No key comes: the dead key goes to the editor after the limit, and the hold ends.
+@MainActor
+@Test func aDeadKeyAloneGoesOnAfterTheLimit() async throws {
+    try await withTheEndOfTheOpen({ $0.press(kVK_ANSI_A, "a"); $0.pressDeadKey() }) { k, clock in
+        #expect(k.texts == ["a", "dead"])
+        #expect(clock.passed >= .milliseconds(500) && clock.passed < .milliseconds(600))
+        k.press(kVK_ANSI_E, "e")
+        #expect(k.texts == ["a", "dead", "e"])
+        #expect(k.beeps == 0)
+    }
+}
+
+/// With Fast Insert our app does not come to the front, and the editor puts the two keys together: no wait. None
+/// too when the dead key has its letter.
+@MainActor
+@Test func thereIsNoWaitWithoutNeed() async throws {
+    try await withTheEndOfTheOpen({ $0.pressDeadKey() }, waits: false) { k, clock in
+        #expect(k.texts == ["dead"])
+        #expect(clock.pauses == 0)
+    }
+    try await withTheEndOfTheOpen({ k in
+        k.press(kVK_ANSI_A, "a")
+        k.pressDeadKey()
+        k.press(kVK_ANSI_E, "e")
+        k.press(kVK_ANSI_B, "b")
+    }) { k, clock in
+        #expect(k.texts == ["a", "\u{E9}", "b"])
+        #expect(clock.pauses == 0)
+    }
+}
+
+/// The user clicks in Pages and types there. That letter goes to Pages at once and with no accent, and the dead key
+/// goes to no app.
+@MainActor
+@Test func aClickInPagesAfterADeadKey() async throws {
+    try await withTheEndOfTheOpen({ $0.pressDeadKey() }, pauses: [2: { k in
+        k.open.editorHasKeyboard = { false }
+        k.hold.keyboardApp = { k.pages }
+        k.press(kVK_ANSI_E, "e", to: k.pages)
+        #expect(k.texts == ["e"])
+    }]) { k, _ in
+        #expect(k.texts == ["e"])
+        #expect(k.beeps == 1)
+    }
+}
+
+/// Cmd+W or another shortcut for the editor, or an arrow, does not wait for the limit, and comes after the dead key.
+@MainActor
+@Test func aShortcutAfterADeadKeyGoesOnAtOnce() async throws {
+    try await withTheEndOfTheOpen({ $0.pressDeadKey() }, pauses: [2: { $0.press(kVK_ANSI_W, "w", .maskCommand) }]) { k, clock in
+        #expect(k.texts == ["dead", "Cmd+w"])
+        #expect(clock.pauses == 2)
+    }
+    try await withTheEndOfTheOpen({ $0.pressDeadKey() }, pauses: [2: { $0.press(kVK_LeftArrow, "\u{F702}") }]) { k, clock in
+        #expect(k.got.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [Int64(kVK_ANSI_E), Int64(kVK_LeftArrow)])
+        #expect(clock.pauses == 2)
+    }
+}
+
+/// During the wait the editor gets the keyboard one more time, or a new open begins and fails: the hold ends.
+@MainActor
+@Test func aSecondEndDuringTheWait() async throws {
+    try await withTheEndOfTheOpen({ $0.pressDeadKey() }, pauses: [2: { $0.open.end(waitsAfterADeadKey: true) }]) { k, clock in
+        #expect(k.texts == ["dead"])
+        #expect(clock.passed < .milliseconds(600)) // not from the start again
+    }
+    try await withTheEndOfTheOpen({ $0.pressDeadKey() }, pauses: [2: { $0.open.begin(); $0.open.end(typing: false) }]) { k, clock in
+        #expect(k.texts == [])
+        #expect(clock.pauses <= 3)
+    }
+}
+
 /// Where the held keys `abc` go.
 enum Refill {
     /// After Cmd+E: into the new editor.

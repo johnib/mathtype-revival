@@ -290,7 +290,8 @@ jobs:
           BRANCH="release/cask-v$VERSION"
           git fetch origin main
           git switch -c "$BRANCH" origin/main
-          cp "$RUNNER_TEMP/mathtype-revival.rb" Casks/mathtype-revival.rb
+          # Only the version and the sha256 change here: main can have newer texts than the tag.
+          scripts/cask.sh "$TAG" "build/MathTypeRevival-$VERSION.zip"
           if git diff --quiet; then
             echo "main already has this cask"
             exit 0

@@ -25,6 +25,10 @@ public protocol KeyboardHolding {
     func release(toEditor: Bool)
     /// The held keys go nowhere, with a beep: there is no safe place for them.
     func releaseWithoutTyping()
+    /// The last key typed so far is a dead key (Option+E): the hold makes the letter when the next key comes.
+    var waitsForTheNextKey: Bool { get }
+    /// From now on until the release, only a key for our own app is kept, not one for Pages.
+    func keepOnlyOurKeys()
     /// From now on a press of a start key starts the hold itself, before our app handles it.
     /// `editorIsKey` false: our window asked for the keyboard, and it is not known if it gets it. Then
     /// only a press that macOS sends to our app counts.
@@ -38,6 +42,8 @@ public extension KeyboardHolding {
     func hold() { hold(keepAppKeys: false) }
     func release(toEditor: Bool) { release() }
     func releaseWithoutTyping() { release() }
+    var waitsForTheNextKey: Bool { false }
+    func keepOnlyOurKeys() {}
     func arm() { arm(editorIsKey: true) }
     func arm(editorIsKey: Bool) {}
     func disarm() {}
@@ -200,7 +206,8 @@ public final class KeyboardHold: @unchecked Sendable {
     /// Armed for a window that may not have the keyboard: see `arm`.
     private var armedForOurAppOnly = false
     /// The app that macOS sent the start key to, until our app gets the key or a commit takes the hold; then 0.
-    /// 0 too: not known. While it is set, a key for another app goes past the held keys.
+    /// 0 too: not known. While it is set, a key for another app goes past the held keys. Also our app, while
+    /// the open waits for the key after a dead key (`keepOnlyOurKeys`).
     private var startTarget: pid_t = 0
     /// The start key that is still down. The tap stays up for it, also after the hold: after a Cmd+W held
     /// longer than the close, the repeats went to Pages and closed the document window.
@@ -463,6 +470,8 @@ public final class KeyboardHold: @unchecked Sendable {
     init(lock: NSLock) { self.lock = lock }
 
     var isHolding: Bool { lock.withLock { holding } }
+    public var waitsForTheNextKey: Bool { lock.withLock { holding && deadKeyPending } }
+    public func keepOnlyOurKeys() { lock.withLock { startTarget = getpid() } }
     public var kept: [HeldKey] { lock.withLock { keptKeys } }
 
     @MainActor
@@ -844,6 +853,11 @@ public final class KeyboardHold: @unchecked Sendable {
             // Cmd+S again and again: one more Update after this one does it.
             if startsACommit, let last = keptKeys.last, last.isShortcut, last.keyCode == code { return true }
             if !event.flags.intersection([.maskCommand, .maskControl]).isEmpty {
+                // Typed again too: it comes after the dead key, which gets no letter.
+                if keepsShortcuts {
+                    keepDeadKey()
+                    appHasDeadKey = false
+                }
                 keptKeys.append(HeldKey(event, layout: layout))
                 return true
             }
@@ -865,6 +879,8 @@ public final class KeyboardHold: @unchecked Sendable {
                 deadKey = HeldKey(text: nil, keyCode: code, flags: event.flags.rawValue)
                 return true
             }
+            // An arrow or Return makes no letter: both keys as typed.
+            if afterDeadKey, text.map(HeldKey.isPrintable) != true { keptKeys.append(deadKey) }
             var key = HeldKey(event, layout: layout)
             if let text, HeldKey.isPrintable(text),
                afterDeadKey || HeldKey.ownText(of: event, layout: layout) == nil { key.text = text }

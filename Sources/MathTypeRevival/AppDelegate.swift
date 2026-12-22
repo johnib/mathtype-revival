@@ -384,7 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @discardableResult
     private func releaseOpenHold() -> Int {
         let keptCount = openHold.kept.count
-        openKeys.end()
+        openKeys.end(waitsAfterADeadKey: editor?.keepsHostInFront == false)
         if keptCount > 0 { Diag.log(.open, .info, "keys typed during the open: \(keptCount), typed again") }
         return keptCount
     }
