@@ -558,7 +558,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // "Equation in <document>" when opened from Pages (#41). Read in the background:
         // Pages answers slowly right after it loses the front, and the open must not wait
         // for it (#135, #136). The read started at Cmd+E, while Pages was still in front.
-        let pages = front.flatMap { $0.bundleIdentifier == Pages.bundleID ? $0 : nil }
+        // Not for New Equation: its equation goes on the clipboard, also with Pages in front (#631).
+        let pages = front.flatMap { $0.bundleIdentifier == Pages.bundleID && controller.host is PagesHost ? $0 : nil }
         if let pages {
             // A read from this Cmd+E is in flight or done; else (status menu) read now.
             if documentName?.pid != pages.processIdentifier
@@ -584,13 +585,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         documentName = (pid, nil)
         let start = ContinuousClock.now
         documentNameStart = start
-        DocumentName.load(pid: pid) { [weak self] name in
+        system.readDocumentName(pid) { [weak self] name in
             span?.end()
             guard let self, read == self.documentNameRead else { return }
             documentName = (pid, name)
             Diag.log(.open, .info, String(format: "document name read in %.0f ms: %@",
                         (ContinuousClock.now - start) / .milliseconds(1), name == nil ? "none" : "found"))
-            if let editor, editor.isThere, returnApp?.processIdentifier == pid {
+            if let editor, editor.isThere, editor.host is PagesHost, returnApp?.processIdentifier == pid {
                 editor.setDocumentName(name)
             }
         }

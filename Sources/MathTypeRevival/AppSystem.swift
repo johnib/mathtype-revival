@@ -43,6 +43,8 @@ struct AppSystem {
     /// The user's clipboard is only in this app, and what gives it back.
     var hasTheClipboard: () -> Bool = { ClipboardAtQuit.isNeeded }
     var giveClipboardBack: () async -> Void = { await ClipboardAtQuit.giveBack() }
+    /// Reads the name of the front document of Pages in the background.
+    var readDocumentName: (pid_t, _ then: @escaping @MainActor @Sendable (String?) -> Void) -> Void = { DocumentName.load(pid: $0, done: $1) }
     /// The answer after `terminateLater`.
     var answerQuit: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
 }
