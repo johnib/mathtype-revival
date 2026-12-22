@@ -536,11 +536,14 @@ public final class PagesHost: EquationHost {
     /// takes nothing from plain text, and nothing when the paragraph has a character. No menu item and no
     /// Accessibility value tells an empty paragraph, so each paste at a caret has the mark.
     ///
-    /// Two characters that are never visible: a U+200B and a U+200C (zero width non-joiner). A U+200B alone can
-    /// be the one of an equation before the caret. Pages throws U+2060 (word joiner) and U+FEFF away in a
-    /// paste, and a soft hyphen shows at the end of a line. After a U+200B, a U+200C is a character of its
-    /// own for Shift+Left; after a letter it would not be (all checked on screen).
-    static let mark: [Unicode.Scalar] = ["\u{200B}", "\u{200C}"]
+    /// Two U+200B, which are never visible: one alone can be that of an equation before the caret. Two can be there
+    /// too, after an equation that was put in between another one and its U+200B, or after a stop. The equation
+    /// can then go over those: no character of the user.
+    ///
+    /// Checked on screen: Pages throws U+2060 (word joiner), U+FEFF and U+200E away in a paste, and a soft hyphen
+    /// shows at the end of a line. With a U+200C in the mark, Shift+Left goes over a whole word when the mark is
+    /// next to a word of another direction, for example a Hebrew one in a left-to-right line (#625).
+    static let mark: [Unicode.Scalar] = ["\u{200B}", "\u{200B}"]
     /// This commit deleted a clicked picture, and its U+200B may be after the caret (#141).
     private var oldZeroWidthSpaceMayFollow = false
     /// A stop left the mark in the text. It stays there when the next commit does not find it selected or
@@ -1237,13 +1240,7 @@ public final class PagesHost: EquationHost {
             let rich = [PagesHost.flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
                 .compactMap { d in NSAttributedString(rtfd: d, documentAttributes: nil).map { Self.withoutLabel($0, of: d, characters: most) } }.first
             text = rich?.string ?? pb.string(forType: .string) ?? ""
-            // What the app itself puts in counts as nothing. A U+200C with no U+200B before it is the user's.
-            var rest: [Unicode.Scalar] = []
-            var last: Unicode.Scalar?
-            for c in text.unicodeScalars {
-                if c != PagesHost.mark[0], !(c == PagesHost.mark[1] && last == PagesHost.mark[0]) { rest.append(c) }
-                last = c
-            }
+            let rest = text.unicodeScalars.filter { $0 != "\u{200B}" } // the app itself puts it in
             // The rich text (flat RTFD) has U+FFFC for each picture; the plain text is not reliable
             // (Pages writes a picture as a space, and drops it at the ends of a selection).
             hasMore = !isObject && (rest.count > 1 || (rich != nil && rest.count == 1 && rest.first != "\u{FFFC}"))

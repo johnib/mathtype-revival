@@ -83,8 +83,9 @@ When rich text goes into a paragraph with no character, Pages takes the paragrap
 style "Default", Helvetica 12, for the paragraph and all that the user types there (#554). A font in
 the RTFD does not change that, and Paste and Match Style throws the picture away. Plain text changes nothing,
 and rich text changes nothing when the paragraph has a character. No menu item and no Accessibility value
-tells an empty paragraph. So each paste at a caret goes over a mark, `PagesHost.mark`: a U+200B and a
-U+200C, pasted as plain text. Nobody sees them, and no text of the user has the two in this order.
+tells an empty paragraph. So each paste at a caret goes over a mark, `PagesHost.mark`: two U+200B, pasted
+as plain text. Nobody sees them. They have the direction of the text around them, so Shift+Left selects
+exactly them also next to a word of another direction (#625).
 
 - Cmd+C must show the mark and nothing else. Only then the equation goes over it.
 - After the delete of a clicked equation, the same Cmd+C shows if its U+200B follows. There is always

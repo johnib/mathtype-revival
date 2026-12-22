@@ -14,7 +14,8 @@ import Testing
 /// when it is handled, not when it is sent.
 @MainActor
 final class SlowPages: KeySending, SelectionReading {
-    enum Item: Equatable { case text(Character), picture(String), zeroWidthSpace, nonJoiner }
+    /// `markEnd`: the second U+200B of the app's mark. For Pages and the app it is a U+200B as any other.
+    enum Item: Equatable { case text(Character), picture(String), zeroWidthSpace, markEnd, nonJoiner }
     enum State {
         case working
         /// The main thread is busy: no answer to Accessibility, the keys wait.
@@ -133,7 +134,7 @@ final class SlowPages: KeySending, SelectionReading {
     var itemsWithoutTheMark: [Item] { Self.withoutTheMark(items) }
     static func withoutTheMark(_ items: [Item]) -> [Item] {
         var out = items
-        while let i = out.firstIndex(of: .nonJoiner) { out.removeSubrange(i - 1...i) }
+        while let i = out.firstIndex(of: .markEnd) { out.removeSubrange(i - 1...i) }
         return out
     }
 
@@ -226,6 +227,7 @@ final class SlowPages: KeySending, SelectionReading {
                 pdfs[LaTeXWriter.latex(e)] = d
             } else if let s = pasteboard.string(forType: .string) {
                 new = s.unicodeScalars.map { $0 == "\u{200B}" ? .zeroWidthSpace : $0 == "\u{200C}" ? .nonJoiner : .text(Character($0)) }
+                if new == [.zeroWidthSpace, .zeroWidthSpace] { new = [.zeroWidthSpace, .markEnd] }
             }
             items.replaceSubrange(selected, with: new)
             caret(selected.lowerBound + new.count)
@@ -237,7 +239,7 @@ final class SlowPages: KeySending, SelectionReading {
                 switch item {
                 case .text(let c): return c
                 case .picture(let s): pdf = pdfs[s]; return "\u{FFFC}"
-                case .zeroWidthSpace: return "\u{200B}"
+                case .zeroWidthSpace, .markEnd: return "\u{200B}"
                 case .nonJoiner: return "\u{200C}"
                 }
             })
@@ -259,6 +261,12 @@ final class SlowPages: KeySending, SelectionReading {
         case .shiftLeft:
             movesStart = true
             selected = back(selected.lowerBound)..<selected.upperBound
+            // #625: with a U+200C in it, a selection next to a word of the other direction jumps over the word.
+            let isInTheWord = selected.upperBound < items.count && isHebrew(items[selected.upperBound])
+            while !isInTheWord, items[selected].contains(.nonJoiner), selected.lowerBound > 0,
+                  isHebrew(items[selected.lowerBound - 1]) {
+                selected = selected.lowerBound - 1..<selected.upperBound
+            }
         case .shiftRight:
             movesStart = false
             selected = selected.lowerBound..<forth(selected.upperBound)
@@ -275,6 +283,9 @@ final class SlowPages: KeySending, SelectionReading {
     private var movesStart = false
     private var pdfs: [String: Data] = [:]
     private func caret(_ i: Int) { selected = i..<i }
+    private func isHebrew(_ item: Item) -> Bool {
+        if case .text(let c) = item { ("\u{5D0}"..."\u{5EA}").contains(c) } else { false }
+    }
     /// A U+200C with no U+200B before it is one step with the character before it.
     var joins = false
     private func back(_ i: Int) -> Int {
@@ -1190,7 +1201,7 @@ func theNextCloseLeavesOneEquationAtItsPlace(_ drop: (key: Int, before: String, 
     defer { f.pasteboard.releaseGlobally() }
     await f.commitWithADrop(from: drop.key, try pdf("x"))
     #expect(f.pages.itemsWithoutTheMark == f.document(drop.before, drop.key <= 4 ? nil : "x", drop.after))
-    #expect(f.pages.items.contains(.nonJoiner) == (1...4 ~= drop.key))
+    #expect(f.pages.items.contains(.markEnd) == (1...4 ~= drop.key))
     try await f.host.commit(pdf("y"))
     #expect(f.pages.items == f.document(drop.before, "y", drop.after))
     #expect(f.clipboard == "OLD")
@@ -1207,7 +1218,7 @@ func anEmptyCloseAfterADropTakesOnlyTheEquationOut(_ drop: (key: Int, before: St
     #expect(f.pages.pictures.isEmpty)
     #expect(f.pages.text == drop.before + drop.after)
     // The mark goes only when it is still selected.
-    #expect(f.pages.items.contains(.nonJoiner) == [1, 2].contains(drop.key))
+    #expect(f.pages.items.contains(.markEnd) == [1, 2].contains(drop.key))
     #expect(f.clipboard == "OLD")
 }
 
@@ -2807,7 +2818,7 @@ private func whatTheMessageSaysIsWhatTheNextCloseDoes(_ stop: Stop, _ target: Pa
                     #expect(second.info.contains(Advice.clickInTheTextIfItIsNotThere.text), place)
                 }
                 try await f.host.commit(pdf("z"))
-                let isSeen: (SlowPages.Item) -> Bool = { $0 != .zeroWidthSpace && $0 != .nonJoiner }
+                let isSeen: (SlowPages.Item) -> Bool = { $0 != .zeroWidthSpace && $0 != .markEnd }
                 #expect(f.pages.items.filter(isSeen) == [before[0], .picture("z")] + before.dropFirst().filter(isSeen), place)
             }
         } while left?.isEmpty == false
@@ -3203,7 +3214,7 @@ func aShiftOfTheTextBeforeGoesFromTheMark(hasAShift: Bool) async throws {
     f.host.shifter = spy
     try await f.host.commit(pdf("x"))
     #expect(f.pages.items == f.document("ab", "x", "cd"))
-    #expect(spy.on == (hasAShift ? [[.zeroWidthSpace, .nonJoiner]] : []) + [[.picture("x")]])
+    #expect(spy.on == (hasAShift ? [[.zeroWidthSpace, .markEnd]] : []) + [[.picture("x")]])
 }
 
 /// Pages throws the Cmd+V of the mark away, and takes the next keys. The U+200B before the caret is the one of
@@ -3261,7 +3272,7 @@ private func theNextCloseWithNoClick(_ s: Situation, keysAreLost: Bool) async th
         if s.target == .selection, !s.zeroWidthSpace {
             // The look at what follows a picture with no U+200B can move the caret away from it: it stays then.
             #expect(f.pages.text == "abcd" && f.pages.pictures.contains("z"), "key \(n)")
-            #expect(!f.pages.items.contains(.nonJoiner), "key \(n)")
+            #expect(!f.pages.items.contains(.markEnd), "key \(n)")
         } else {
             // Not each key of the look after a delete came: the caret can be after the character that follows.
             let isOver = s.target == .object && ["ab.~c|d", "ab.~<c>d", "ab.<~c>d"].contains(stopped)
@@ -3283,7 +3294,7 @@ private func theNextCloseWithNoClick(_ s: Situation, keysAreLost: Bool) async th
         return PagesHost.Copied.withoutLabel(.init(string: text, attributes: [.paragraphStyle: style]), of: Data(rtf.utf8),
                                              characters: selected).string
     }
-    let equation = "\u{FFFC}\u{200B}", mark = "\u{200B}\u{200C}"
+    let equation = "\u{FFFC}\u{200B}", mark = "\u{200B}\u{200B}"
     // The user's selection: the marker of the list.
     for (format, marker) in [("{disc}", "\u{2022}"), ("{decimal}.", "1."), ("{decimal}.", "12."), ("{upper-alpha}.", "C."),
                              ("{upper-roman}.", "XIV."), ("{hyphen}", "\u{2043}"), ("", "")] {
@@ -3323,7 +3334,7 @@ private func theNextCloseWithNoClick(_ s: Situation, keysAreLost: Bool) async th
 }
 
 /// A stop, then something that the user does, then the next close. In a line: `|` the caret, `<>` the selection,
-/// `.` a U+200B, `~` a U+200C, `[x]` an equation.
+/// `.` a U+200B, `~` the second U+200B of a mark, `'` a U+200C, `[x]` an equation.
 @Suite(.noVisibleWindows) struct AfterAStopTests {}
 
 extension Fixture {
@@ -3337,7 +3348,8 @@ extension Fixture {
             case .text(let c): out.append(c)
             case .picture(let p): out += "[\(p)]"
             case .zeroWidthSpace: out += "."
-            case .nonJoiner: out += "~"
+            case .markEnd: out += "~"
+            case .nonJoiner: out += "'"
             }
         }
         if s.upperBound == pages.items.count { out += s.isEmpty ? "|" : ">" }
@@ -3517,7 +3529,7 @@ func aMarkThatStayedChangesNothing(_ mark: (isBefore: Bool, remove: Bool), _ tar
     let (isBefore, remove) = mark
     let f = try await Fixture.editing(target, before: "ab", after: "cd", zeroWidthSpace: true)
     defer { f.pasteboard.releaseGlobally() }
-    f.pages.items.insert(contentsOf: [.zeroWidthSpace, .nonJoiner], at: isBefore ? 2 : 4)
+    f.pages.items.insert(contentsOf: [.zeroWidthSpace, .markEnd], at: isBefore ? 2 : 4)
     // The user cannot see that the selection has the mark in it.
     if target == .object { f.pages.clickPicture(isBefore ? 4 : 2) } else { f.pages.drag(2..<6) }
     f.host = try #require(try await f.open())
@@ -3830,11 +3842,11 @@ extension Fixture {
 /// A U+200C of the user, which the app did not put in, is text: Pages can delete it together with the character
 /// before the equation. A whole mark counts as nothing.
 @MainActor
-@Test(arguments: [("~", false), (".~", true), ("..~", true), (".~~", false), ("~.", false)])
+@Test(arguments: [("'", false), (".~", true), ("..~", true), (".'", false), ("'.", false)])
 func aNonJoinerOfTheUserIsText(_ after: String, isOurs: Bool) async throws {
     let f = try await Fixture.editing(.selection, before: "abc", after: "")
     defer { f.pasteboard.releaseGlobally() }
-    f.pages.items += after.map { $0 == "." ? .zeroWidthSpace : .nonJoiner }
+    f.pages.items += after.map { $0 == "." ? .zeroWidthSpace : $0 == "~" ? .markEnd : .nonJoiner }
     f.pages.selected = 3..<f.pages.items.count
     if isOurs {
         f.host = try #require(try await f.open())
@@ -3881,7 +3893,7 @@ private func randomDocument(_ seed: UInt64) async throws {
         switch Int.random(in: 0..<10, using: &g) {
         case 0..<4: f.pages.items.append(.text(letters.isEmpty ? " " : letters.removeFirst()))
         case 4: f.pages.items.append(.text("\n"))
-        case 5, 6: f.pages.items += [.zeroWidthSpace, .nonJoiner]
+        case 5, 6: f.pages.items += [.zeroWidthSpace, .markEnd]
         case 7 where chance(3): f.pages.items.append(.nonJoiner)
         default: if let n = names.popLast() { f.pages.put(n, try pdf(n), at: f.pages.items.count, zeroWidthSpace: !chance(4)) }
         }
@@ -3894,7 +3906,7 @@ private func randomDocument(_ seed: UInt64) async throws {
         if chance(2) {
             f.pages.clickPicture(i)
         } else {
-            let isInvisible: (Int) -> Bool = { [f] in [.zeroWidthSpace, .nonJoiner].contains(f.pages.items[$0]) }
+            let isInvisible: (Int) -> Bool = { [f] in [.zeroWidthSpace, .markEnd, .nonJoiner].contains(f.pages.items[$0]) }
             var range = i..<i + 1
             while range.lowerBound > 0, isInvisible(range.lowerBound - 1), chance(2) { range = range.lowerBound - 1..<range.upperBound }
             while range.upperBound < f.pages.items.count, isInvisible(range.upperBound), !chance(4) { range = range.lowerBound..<range.upperBound + 1 }
@@ -3961,7 +3973,7 @@ func aDoubleClickInACellOpensTheEquation(_ cell: (before: String, invisible: Str
     let f = try await Fixture.editing(.selection, before: cell.before, after: cell.after)
     defer { f.pasteboard.releaseGlobally() }
     let i = cell.before.count + 1
-    f.pages.items.insert(contentsOf: cell.invisible.map { $0 == "." ? .zeroWidthSpace : .nonJoiner }, at: i)
+    f.pages.items.insert(contentsOf: cell.invisible.map { $0 == "." ? .zeroWidthSpace : .markEnd }, at: i)
     for first in i..<i + cell.invisible.count where f.pages.items[first] == .zeroWidthSpace {
         f.pages.selected = first..<i + cell.invisible.count
         let host = try #require(try await f.open(), "\(f.line)")
@@ -4048,10 +4060,40 @@ extension Fixture {
             case _ where name != nil: name!.append(c)
             case "<": start = f.pages.items.count
             case ">": end = f.pages.items.count
-            default: f.pages.items.append(c == "." ? .zeroWidthSpace : c == "~" ? .nonJoiner : .text(c))
+            default: f.pages.items.append(c == "." ? .zeroWidthSpace : c == "~" ? .markEnd : .text(c))
             }
         }
         f.pages.selected = start..<end
         return f
     }
+}
+
+/// #625: the mark is selected exactly, also directly after a word of the other direction. With a U+200C in the
+/// mark, Shift+Left went over the whole word in Pages, and the insert stopped with MTR-301.
+@Suite(.noVisibleWindows) struct MixedDirectionTests {}
+
+extension MixedDirectionTests {
+@MainActor
+@Test(arguments: [("שלום", ""), ("של", "ום"), ("שלום", " abc"), ("שלום", "abc"), ("abc", "שלום"), ("שלום 12", ""), ("abc", "")])
+func anInsertNextToHebrew(_ before: String, _ after: String) async throws {
+    let f = Fixture(before: before, after: after)
+    defer { f.pasteboard.releaseGlobally() }
+    #expect(try await f.close("x") == nil)
+    #expect(f.line == before + "[x].|" + after)
+    let edit = try await Fixture.editing(.object, before: before, after: after, zeroWidthSpace: true)
+    defer { edit.pasteboard.releaseGlobally() }
+    #expect(try await edit.close("y") == nil)
+    #expect(edit.line == before + "[y].|" + after)
+}
+
+/// The mark is two U+200B: directly after the U+200B of another equation, exactly the two new ones are the mark. A
+/// U+200C of the user next to the caret stays.
+@MainActor
+@Test(arguments: ["ab[p].|", "ab[p].|cd", "ab[p].|.cd", "ab[p]|.", "می'|خواهم", "می|'خواهم", "ab..~|cd"])
+func anInsertNextToOtherInvisibleCharacters(_ line: String) async throws {
+    let f = try Fixture.showing(line.replacingOccurrences(of: "|", with: "<>"))
+    defer { f.pasteboard.releaseGlobally() }
+    #expect(try await f.close("x") == nil)
+    #expect(f.line == line.replacingOccurrences(of: "|", with: "[x].|"))
+}
 }
