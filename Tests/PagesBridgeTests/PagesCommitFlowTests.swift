@@ -57,9 +57,8 @@ private let objectType = NSPasteboard.PasteboardType(PagesSelection.objectTypePr
 
 /// What Pages writes for Cmd+C on a clicked picture: the original PDF in a resource type.
 @MainActor
-private func pagesObjectCopy(_ pdf: Data, to pb: NSPasteboard) {
-    pb.clearContents()
-    pb.setData(pdf, forType: objectType)
+func pagesObjectCopy(_ pdf: Data, to pb: NSPasteboard) {
+    SteppedPasteboard.copy(to: pb, [{ pb.setData(pdf, forType: objectType) }])
 }
 
 private let tspType = NSPasteboard.PasteboardType("com.apple.iWork.TSPData.12")
@@ -69,12 +68,11 @@ let pagesType = NSPasteboard.PasteboardType("com.apple.iWork.TSPNativeData")
 
 /// What Pages writes for Cmd+C on a text selection: our original PDF (if a picture of ours
 /// is in it) as TSPData, the rich text (U+FFFC for each picture) as flat RTFD, and plain
-/// text where a picture is a space.
+/// text where a picture is a space. `atOnce`: a copy that the user made before.
 @MainActor
-func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard) {
-    let item = NSPasteboardItem()
-    item.setData(Data(), forType: pagesType)
-    if let pdf { item.setData(pdf, forType: tspType) }
+func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard, atOnce: Bool = false) {
+    var rest: [(NSPasteboard.PasteboardType, Data)] = []
+    if let pdf { rest.append((tspType, pdf)) }
     // Each U+FFFC as a real attachment, as in Pages' rich text (a bare U+FFFC does not
     // survive the RTFD round trip).
     let s = NSMutableAttributedString()
@@ -88,21 +86,20 @@ func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard) {
         }
     }
     if let d = s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:]) {
-        item.setData(d, forType: PagesHost.flatRTFD)
+        rest.append((PagesHost.flatRTFD, d))
     }
-    item.setString(plain, forType: .string)
-    pb.clearContents()
-    pb.writeObjects([item])
+    rest.append((.string, Data(plain.utf8)))
+    SteppedPasteboard.copy(to: pb, [{ pb.setData(Data(), forType: pagesType) },
+                                    { for (type, data) in rest { pb.setData(data, forType: type) } }])
+    if atOnce { SteppedPasteboard.finish(pb) }
 }
 
 /// What Pages writes for objects that are not one picture in the text: our PDFs as TSPData, and no text.
 @MainActor
 func pagesCopyOfObjectsNotInTheText(_ pdfs: [Data], to pb: NSPasteboard) {
-    let item = NSPasteboardItem()
-    item.setData(Data(), forType: pagesType)
-    for (i, pdf) in pdfs.enumerated() { item.setData(pdf, forType: .init("com.apple.iWork.TSPData.\(20 + i)")) }
-    pb.clearContents()
-    pb.writeObjects([item])
+    SteppedPasteboard.copy(to: pb, [{ pb.setData(Data(), forType: pagesType) }, {
+        for (i, pdf) in pdfs.enumerated() { pb.setData(pdf, forType: .init("com.apple.iWork.TSPData.\(20 + i)")) }
+    }])
 }
 
 /// A fake Pages document: Cmd+V puts the clipboard's picture before the caret; Cmd+C after
@@ -450,6 +447,7 @@ func editAgainRefusesObjectsThatAreNotOneEquationInTheText(_ equations: [String]
     let pb = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
     defer { pb.releaseGlobally() }
     pagesCopyOfObjectsNotInTheText([try pdf("a").data], to: pb)
+    SteppedPasteboard.finish(pb)
     #expect(PagesSelection.equationPDF(on: pb)?.contents.equation == Equation(root: Slot(text: "a")))
     let text = CommitAlert.refusedOpen(PagesBridgeError.selectionNotInTheText).info
     #expect(text.contains("copy it, click in the text where it goes, press Cmd+E and paste it into the editor"))
@@ -2496,10 +2494,7 @@ private func selectionState(selection: any SelectionReading, rich: String? = "\u
     keys.onSend = { key in
         guard key == .copy, let rich else { return }
         if object {
-            let item = NSPasteboardItem()
-            item.setData(data ?? Data(), forType: NSPasteboard.PasteboardType(PagesSelection.objectTypePrefix + "0123"))
-            pb.clearContents()
-            pb.writeObjects([item])
+            pagesObjectCopy(data ?? Data(), to: pb)
         } else {
             pagesCopy(rich: rich, plain: plain, pdf: data, to: pb)
         }

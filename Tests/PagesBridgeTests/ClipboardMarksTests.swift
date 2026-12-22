@@ -25,7 +25,7 @@ private func board() -> NSPasteboard {
 
 /// Whether what is on the pasteboard stays on this Mac. macOS does not tell (no type shows it), so this
 /// follows the calls: each one below clears the pasteboard, with or without the option.
-private final class HostOnlySpy: NSPasteboard {
+private final class HostOnlySpy: SteppedPasteboard {
     private nonisolated(unsafe) static var key = 0
     // No stored property: the class is set on an object that is there already.
     private(set) var isHostOnly: Bool {

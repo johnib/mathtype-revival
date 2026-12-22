@@ -133,6 +133,7 @@ private final class SlowPages: KeySending, SelectionReading {
     var onHandled: ((KeySender.Key) -> Void)?
 
     private func handle(_ key: KeySender.Key) {
+        SteppedPasteboard.finish(pasteboard) // Pages handles one key after the other
         defer { onHandled?(key) }
         if keysUntilTheMenusChange > 0 { keysUntilTheMenusChange -= 1 }
         if nothingSelected {
@@ -149,8 +150,7 @@ private final class SlowPages: KeySending, SelectionReading {
                 copies += 1
                 guard case .picture(let s) = items[selected.lowerBound], let pdf = pdfs[s] else { return }
                 if secondObjectSelected { return pagesCopyOfObjectsNotInTheText([pdf], to: pasteboard) }
-                pasteboard.clearContents()
-                pasteboard.setData(pdf, forType: .init(PagesSelection.objectTypePrefix + "0123"))
+                pagesObjectCopy(pdf, to: pasteboard)
                 return
             case .paste: return // Pages ignores a paste over an object
             case .shiftLeft, .shiftRight:
@@ -252,6 +252,7 @@ private final class Fixture {
         host.dialogs = FakeDialogs()
         host.textCaret = menus
         host.pasteboard = pasteboard
+        host.pauseForTheRestOfACopy = { [pasteboard] in SteppedPasteboard.finish(pasteboard) }
         host.isTrusted = { true }
         let pages = pages // not self: the wait for Pages can be longer than the test
         host.isRunning = { _ in pages.isRunning }
@@ -573,6 +574,7 @@ func aWriteAfterPagesAnswerDoesNotMakeASecondEquation(ms: Int) async throws {
     defer { f.pasteboard.releaseGlobally() }
     f.pages.onHandled = { [pasteboard = f.pasteboard] key in
         guard key == .copy else { return }
+        SteppedPasteboard.finish(pasteboard)
         PasteboardSnapshot(pasteboard).restore(to: pasteboard)
         pasteboard.addTypes([.init("com.example.manager")], owner: nil)
     }
@@ -681,6 +683,14 @@ extension Fixture {
     fileprivate func pagesLosesTheFront(afterKeys n: Int) {
         let last = pages.sent.count + n
         host.pagesIsFront = { [pages] in pages.sent.count < last }
+    }
+
+    /// Cmd+E on what is selected.
+    fileprivate func open() async throws -> PagesHost? {
+        try await PagesHost.editSelection(in: .current, keys: pages, pasteboard: pasteboard, selection: menus,
+                                          textCaret: menus, isTrusted: true, copyTimeout: 30,
+                                          pauseForTheRest: { [pasteboard] in SteppedPasteboard.finish(pasteboard) },
+                                          pagesAnswers: { _ in true })
     }
 
     fileprivate func pagesIsBack() { host.pagesIsFront = { true } }
@@ -1670,7 +1680,7 @@ extension PagesCopyIsShortTests {
 private func theUsersClipboardIsBackAfterEachLook(_ s: Situation, usersCopyIsFromPages: Bool) async throws {
     let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
     defer { f.pasteboard.releaseGlobally() }
-    if usersCopyIsFromPages { pagesCopy(rich: "OLD", plain: "OLD", pdf: nil, to: f.pasteboard) }
+    if usersCopyIsFromPages { pagesCopy(rich: "OLD", plain: "OLD", pdf: nil, to: f.pasteboard, atOnce: true) }
     f.pages.copies = 0
     let count = f.pasteboard.changeCount
     var looked = true // no look yet: the user's clipboard is there
@@ -1691,6 +1701,123 @@ private func theUsersClipboardIsBackAfterEachLook(_ s: Situation, usersCopyIsFro
     #expect(f.pages.items == f.document("ab", "y", "cd"))
     #expect(f.clipboard == "OLD")
     #expect(f.pasteboard.changeCount - count == 1 + 2 * f.pages.copies)
+}
+
+/// Pages clears the clipboard first and writes its copy some ms later, under the same change count. The app
+/// can look at each moment of that, more than once. The empty clipboard is not a new copy of the user's:
+/// it was saved, given back at the end, and the user's content was lost (#486).
+@MainActor
+@Test(arguments: Situation.all, 0...4)
+private func aCopyInStepsNeverCountsAsTheUsers(_ s: Situation, looks: Int) async throws {
+    try await SteppedPasteboard.$looks.withValue(looks) {
+        let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+        defer { f.pasteboard.releaseGlobally() }
+        if s.target == .object || s.target == .selection {
+            let host = try #require(try await f.open())
+            #expect(f.clipboard == "OLD")
+            #expect(host.original == Equation(root: Slot(text: "x")))
+        }
+        try await f.host.commit(pdf("y"))
+        #expect(f.clipboard == "OLD")
+        #expect(f.pages.items == f.document("ab", "y", "cd"))
+        // An empty close too.
+        try await f.host.removeEquation()
+        #expect(f.clipboard == "OLD")
+        #expect(f.pages.items == f.document("ab", nil, "cd"))
+    }
+}
+
+/// The same when a commit stops on any key: the user's content is there after it, or after the wait for
+/// Pages.
+@MainActor
+@Test(arguments: Situation.all, [1, 2, 4])
+private func aCopyInStepsAndAStopKeepTheUsersClipboard(_ s: Situation, looks: Int) async throws {
+    try await SteppedPasteboard.$looks.withValue(looks) {
+        for n in 1... {
+            let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+            defer { f.pasteboard.releaseGlobally() }
+            let first = f.pages.sent.count
+            var stopped = false
+            f.pages.onHandled = { [pages = f.pages] _ in
+                if pages.sent.count == first + n, !stopped { stopped = true; pages.mousePresses += 1 }
+            }
+            try? await f.host.commit(pdf("y"))
+            await f.clipboardWait()
+            #expect(f.clipboard == "OLD", "after key \(n)")
+            guard stopped else { break } // the commit has fewer keys
+        }
+    }
+}
+
+/// The clipboard was empty before the commit: it is empty after it.
+@MainActor
+@Test(arguments: Situation.all, [0, 1, 3])
+private func anEmptyClipboardStaysEmpty(_ s: Situation, looks: Int) async throws {
+    try await SteppedPasteboard.$looks.withValue(looks) {
+        let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+        defer { f.pasteboard.releaseGlobally() }
+        f.pasteboard.clearContents()
+        try await f.host.commit(pdf("y"))
+        #expect(f.pages.items == f.document("ab", "y", "cd"))
+        #expect((f.pasteboard.types ?? []).isEmpty)
+    }
+}
+
+/// The user's own copy comes in steps too: the app keeps the clipboard when it is still empty. What is
+/// there before the app writes is the user's.
+@MainActor
+@Test func aCopyOfTheUserThatIsNotWholeYet() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pasteboard.clearContents()
+    f.host.activator = { [pasteboard = f.pasteboard] in pasteboard.setString("OLD", forType: .string) }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+    #expect(f.clipboard == "OLD")
+}
+
+/// Another program clears the clipboard during the commit, at any key: the user's content comes back.
+@MainActor
+@Test func aClearByAnotherProgramIsNotTheUsersCopy() async throws {
+    for n in 1... {
+        let f = try await Fixture.at(.lastInsert)
+        defer { f.pasteboard.releaseGlobally() }
+        f.host.lateCopyTimeout = 30
+        let first = f.pages.sent.count
+        var cleared = false
+        f.pages.onHandled = { [pages = f.pages, pasteboard = f.pasteboard] key in
+            if pages.sent.count == first + n, !cleared { cleared = true; pasteboard.clearContents() }
+        }
+        try? await f.host.commit(pdf("y"))
+        #expect(f.clipboard == "OLD", "after key \(n)")
+        guard cleared else { break }
+    }
+}
+
+/// The loan alone. Pages' copy starts with a type that says nothing of Pages, so it looks like a new copy
+/// for a moment. The change count shows later that it was Pages' all the time.
+@MainActor
+@Test(arguments: [false, true])
+func whatPagesWroteIsNeverKept(readsIt: Bool) throws {
+    let pb = Fixture().pasteboard
+    defer { pb.releaseGlobally() }
+    let loan = ClipboardLoan.on(pb)
+    loan.borrow()
+    loan.sent(.copy, to: .init(isRunning: { true }, answers: { true }))
+    pb.clearContents()
+    loan.keepNewCopy()
+    pb.setString("Pages", forType: .string)
+    loan.keepNewCopy()
+    pb.setData(Data(), forType: pagesType)
+    if readsIt {
+        loan.pagesCopied()
+        loan.copyIsRead()
+        #expect(pb.string(forType: .string) == "OLD")
+    }
+    loan.keysHandled()
+    loan.giveBack()
+    #expect(pb.string(forType: .string) == "OLD")
+    #expect(!loan.isOut)
 }
 
 /// Another program acts on Pages' copy, at any of the looks: what it writes is not the user's new copy.
