@@ -435,7 +435,7 @@ func aLatePasteDoesNotTouchWhatTheUserDid(_ action: String) async throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let main = try String(contentsOf: root.appending(path: "Sources/MathTypeRevival/main.swift"), encoding: .utf8)
     let fetch = try #require(main.range(of: "exit(ClipboardFetch.readAll("))
-    for start in ["LiveSystem.turnOn", "NSApplication.shared", "AppDelegate()"] {
+    for start in ["LiveSystem.turnOn", "NSApplication.shared", "AppDelegate(settings"] {
         #expect(fetch.upperBound < (try #require(main.range(of: start))).lowerBound)
     }
 }

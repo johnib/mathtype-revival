@@ -125,7 +125,7 @@ public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSourc
     public private(set) var addButton: NSButton!
     public private(set) var removeButton: NSButton!
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         super.init(title: "Functions Recognized", settings: settings, contentHeight: 260, width: 440, hasFields: true)
         factoryButton.title = "Reset"
         applyButton.isHidden = true
@@ -215,7 +215,7 @@ public final class CutCopyPreferencesDialog: DefineDialog {
     public let includeNameBox = NSButton(checkboxWithTitle: "Include translator name in translation", target: nil, action: nil)
     public let includeDataBox = NSButton(checkboxWithTitle: "Include equation data in translation", target: nil, action: nil)
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         super.init(title: "Cut and Copy Preferences", settings: settings, contentHeight: 140, width: 460)
         applyButton.isHidden = true
         let content = panel.contentView!
@@ -276,7 +276,7 @@ public final class WorkspacePreferencesDialog: DefineDialog {
     public let toolbarSizePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     public let texEntryBox = NSButton(checkboxWithTitle: "Allow TeX language entry from the keyboard", target: nil, action: nil)
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         super.init(title: "Workspace Preferences", settings: settings, contentHeight: 280, width: 440)
         toolbarSizePopup.addItems(withTitles: ToolbarSize.allCases.map(\.title))
         rulerUnitsPopup.addItems(withTitles: RulerUnit.allCases.map(\.title))
@@ -367,7 +367,7 @@ public final class RecentPreferencesMenu: NSObject, NSMenuDelegate {
     /// The menu's items before the recent files (kept as they are).
     var fixedCount: Int?
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         self.settings = settings
     }
 

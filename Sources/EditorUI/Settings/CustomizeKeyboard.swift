@@ -141,7 +141,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     private var shown: [KeyboardCommands.Entry] = []
     public private(set) var selectedCommand: EditorCommand?
 
-    public init(settings: EditorSettings = .shared) {
+    public init(settings: EditorSettings) {
         super.init(title: "Customize Keyboard", settings: settings, contentHeight: 300, width: 560)
         okButton.title = "Close"
         cancelButton.isHidden = true

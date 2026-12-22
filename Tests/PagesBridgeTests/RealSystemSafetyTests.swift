@@ -81,7 +81,7 @@ func plainObjectsInATestTouchNothingReal() throws {
     // The app does turn it on, before the delegate makes its key hold.
     let main = try String(contentsOf: root.appending(path: "Sources/MathTypeRevival/main.swift"), encoding: .utf8)
     let on = try #require(main.range(of: "    LiveSystem.turnOn()"))
-    let delegate = try #require(main.range(of: "AppDelegate()"))
+    let delegate = try #require(main.range(of: "AppDelegate(settings: .shared)"))
     #expect(on.lowerBound < delegate.lowerBound)
     // The manual test against Pages does it only when it is asked for.
     let live = try String(contentsOf: root.appending(path: "Tests/PagesBridgeTests/LivePagesFallbackTests.swift"), encoding: .utf8)
@@ -170,7 +170,7 @@ private func key(_ code: Int, _ text: String, _ flags: CGEventFlags = []) throws
     let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     /// What makes or writes settings, and what a line with it must have.
     let isAPath = #"suiteName: (OwnDefaults\.suite\(|\w+\.appending\(path: "settings"\)\.path\))"#
-    let writes = #"UserDefaults\(suiteName:|UserDefaults\.standard\b|\bsetPersistentDomain\(|CFPreferencesSet\w+\("#
+    let writes = #"EditorSettings\.shared|settings: \.shared|defaults: \.standard|UserDefaults\(suiteName:|UserDefaults\.standard\b|\bsetPersistentDomain\(|CFPreferencesSet\w+\("#
     var scanned = 0, wrong: [String] = []
     for case let file as URL in try #require(FileManager.default.enumerator(at: tests, includingPropertiesForKeys: nil))
     where file.pathExtension == "swift" && file.lastPathComponent != "RealSystemSafetyTests.swift" {
@@ -184,4 +184,12 @@ private func key(_ code: Int, _ text: String, _ flags: CGEventFlags = []) throws
     }
     #expect(scanned > 100, "the scan found the files")
     #expect(wrong.isEmpty, "use testDefaults:\n\(wrong.joined(separator: "\n"))")
+
+    // No test gets the settings of the user without a word: they are the default of no parameter.
+    let sources = tests.deletingLastPathComponent().appending(path: "Sources")
+    for case let file as URL in try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+    where file.pathExtension == "swift" {
+        let text = try String(contentsOf: file, encoding: .utf8)
+        #expect(text.range(of: #"EditorSettings = (\.|EditorSettings\.)shared"#, options: .regularExpression) == nil, "\(file.lastPathComponent)")
+    }
 }

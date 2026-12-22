@@ -15,7 +15,12 @@ struct NoVisibleWindows: SuiteTrait, TestTrait, TestScoping {
     func provideScope(for test: Test, testCase: Test.Case?,
                       performing function: @Sendable () async throws -> Void) async throws {
         await MainActor.run { NoVisibleWindows.install() }
-        try await function()
+        // Settings of its own for each editor (`ownSettings`).
+        if OwnDefaults.current == nil {
+            try await OwnDefaults().provideScope(for: test, testCase: testCase, performing: function)
+        } else {
+            try await function()
+        }
         let visible = await MainActor.run { NoVisibleWindows.visibleWindows() }
         #expect(visible.isEmpty, "windows on the screen after \(test.name): \(visible)")
     }

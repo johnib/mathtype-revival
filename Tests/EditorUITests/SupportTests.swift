@@ -81,8 +81,9 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
 @Test(.noVisibleWindows) func theReportBuildsOffTheMainThread() {
     let done = DispatchSemaphore(value: 0)
     let facts = inputs()
+    let settings = testDefaults("diagnostics")
     Task.detached {
-        _ = await DiagnosticsReport.collect(defaults: .standard, extra: facts)
+        _ = await DiagnosticsReport.collect(defaults: settings, extra: facts)
         done.signal()
     }
     #expect(done.wait(timeout: .now() + 30) == .success, "the report waited for the main thread")

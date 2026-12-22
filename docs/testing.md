@@ -23,6 +23,8 @@ swift test --filter Golden
   a window server.
 - They do not put windows on the screen. Each editor test uses an off-screen presenter and fails
   if a window of the test process is visible when it ends (`NoVisibleWindows.swift`).
+- Each test has settings of its own (`testDefaults`, `ownSettings`). No test reads or writes those of the user, or leaves
+  a file in `~/Library/Preferences` (`noTestLeavesSettingsOnTheMac`).
 - They do not touch your keyboard, your hot keys or your clipboard, so you can use the Mac while
   they run. The app turns the real ones on at launch (`LiveSystem.turnOn`); in a test run they are
   off, and there is nothing to set up. A test that needs a keyboard gives its own `FakeInput`. A

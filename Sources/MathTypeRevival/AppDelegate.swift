@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let system: AppSystem
     private let settings: EditorSettings
 
-    init(system: AppSystem = AppSystem(), settings: EditorSettings = .shared) {
+    init(system: AppSystem = AppSystem(), settings: EditorSettings) {
         self.system = system
         self.settings = settings
         super.init()
@@ -219,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // app runs for days: an hourly check records each new UTC day.
         Lifecycle.shared.launch(version: BuildInfo.current.version, launchMs: Self.millisecondsSinceProcessStart(),
                                 axGranted: system.hasAccessibility(), hotkeyOK: gate.lastError == nil,
-                                fastInsert: Self.fastInsert)
+                                fastInsert: fastInsert)
         activeDayTimer = Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true) { _ in Lifecycle.shared.activeDay() }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
                                                queue: .main) { [system] _ in
@@ -239,13 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil,
                                                queue: .main) { [weak self] note in
             let window = note.object as? NSWindow
-            MainActor.assumeIsolated {
-                if let self, window === self.editor?.window {
-                    self.hotKey?.suspended = false
-                    // The user may click in Pages now: its selection can change (#170).
-                    if window?.isVisible == true { self.editorKeptKeyboard = false }
-                }
-            }
+            MainActor.assumeIsolated { self?.windowDidResignKey(window) }
         }
 
         // Test hook: `MathTypeRevival -MTROpenEditorAtLaunch YES` opens the editor at once,
@@ -368,9 +362,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         // An editor of New Equation, and no permission: it cannot get a place in Pages yet.
         let staysOut = !giveTheOpenEditorAPlace(in: front)
-        if !staysOut, let editor, system.isShown(editor) || editor.isParked {
-            Diag.log(.open, .info, editor.isParked ? "parked editor: bring it back" : "editor already open: bring it to the front")
-            flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
+        if !staysOut, let editor, editor.isThere {
+            Diag.log(.open, .info, editor.isShown ? "editor already open: bring it to the front" : "parked or minimized editor: bring it back")
+            flow.set(.openMode, .token(editor.isShown ? OpenMode.alreadyOpen : .resumeParked))
             openKeys.cancel()
             lookForTheInsertionPoint(in: front, for: editor.host)
             openEditor(returnTo: front, host: editor.host)
@@ -399,7 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             defer { self.openKeys.opened() }
             // A Close and Return may still be pasting into Pages: let it finish first.
             await self.editor?.commitTask?.value
-            if let editor = self.editor, self.system.isShown(editor) || editor.isParked {
+            if let editor = self.editor, editor.isThere {
                 // That commit failed and the editor came back (#75).
                 flow.set(.openMode, .token(OpenMode.resumeParked))
                 self.openEditor(returnTo: front, host: editor.host)
@@ -452,8 +446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// nothing in the editor it closes, and the Cmd+E is like each other one.
     /// False: the app may not put anything into Pages.
     private func giveTheOpenEditorAPlace(in front: NSRunningApplication?) -> Bool {
-        guard let front, front.bundleIdentifier == Pages.bundleID, let editor, editor.host is StandaloneHost,
-              system.isShown(editor) || editor.isParked else { return true }
+        guard let front, front.bundleIdentifier == Pages.bundleID, let editor, editor.host is StandaloneHost, editor.isThere else { return true }
         guard system.hasAccessibility() else { return false }
         if !editor.equationView.hasContent {
             returnApp = nil // Pages has the front already
@@ -512,8 +505,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let front = system.front()
         let flow = Flow.begin(.open)
         flow.setOpen(source: source, appActive: NSApp.isActive)
-        if let editor, system.isShown(editor) || editor.isParked {
-            flow.set(.openMode, .token(editor.isParked ? OpenMode.resumeParked : .alreadyOpen))
+        if let editor, editor.isThere {
+            flow.set(.openMode, .token(editor.isShown ? OpenMode.alreadyOpen : .resumeParked))
             openEditor(returnTo: nil, host: editor.host)
             flow.end()
             return
@@ -532,7 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             controller = editor
         } else {
             let pagesInFront = front?.bundleIdentifier == Pages.bundleID
-            controller = EditorWindowController(host: host, settings: settings, keepsHostInFront: Self.fastInsert && pagesInFront)
+            controller = EditorWindowController(host: host, settings: settings, keepsHostInFront: fastInsert && pagesInFront)
             // A new editor on the selection just read; a reopened one may have lost the
             // keyboard to Pages before.
             editorKeptKeyboard = true
@@ -544,7 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 (controller?.host as? PagesHost)?.app.processIdentifier
             })
             earlier.removeAll { $0.commitTask == nil && !$0.isOpen }
-            if let editor, editor.commitTask != nil { earlier.append(editor) }
+            if let editor, editor.commitTask != nil || editor.isOpen { earlier.append(editor) }
             editor = controller
         }
         if controller.keepsHostInFront {
@@ -558,7 +551,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // The bundle has no icon file, so the Dock shows a blank icon unless we set one
             // after each switch to .regular; a value set at launch is not used (#10).
             NSApp.applicationIconImage = appIcon
-            system.takeFront { [weak controller] in controller?.window?.isVisible == true }
+            system.takeFront { [weak controller] in controller?.isThere == true }
         }
         controller.showWindow(nil)
         if let window = controller.window { Presentation.presenter.show(window) }
@@ -597,7 +590,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             documentName = (pid, name)
             Diag.log(.open, .info, String(format: "document name read in %.0f ms: %@",
                         (ContinuousClock.now - start) / .milliseconds(1), name == nil ? "none" : "found"))
-            if let editor, editor.window?.isVisible == true, returnApp?.processIdentifier == pid {
+            if let editor, editor.isThere, returnApp?.processIdentifier == pid {
                 editor.setDocumentName(name)
             }
         }
@@ -607,12 +600,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     static let fastInsertKey = "MTRFastInsert"
     /// Fast insert (#144), off by default: the editor opens as a panel over Pages, Pages
     /// stays the active app (its menu bar shows), and Close and Return is about 2.5 s faster.
-    static var fastInsert: Bool { UserDefaults.standard.bool(forKey: fastInsertKey) }
+    private var fastInsert: Bool { system.defaults.bool(forKey: Self.fastInsertKey) }
 
     @objc func toggleFastInsert(_ sender: Any?) {
-        UserDefaults.standard.set(!Self.fastInsert, forKey: Self.fastInsertKey)
-        FeatureUse.prefsChanged(.fastInsert, value: Self.fastInsert) // #322
-        Diag.log(.app, .notice, "fast insert \(Self.fastInsert ? "on" : "off") (from the next open)")
+        system.defaults.set(!fastInsert, forKey: Self.fastInsertKey)
+        FeatureUse.prefsChanged(.fastInsert, value: fastInsert) // #322
+        Diag.log(.app, .notice, "fast insert \(fastInsert ? "on" : "off") (from the next open)")
     }
 
     // MARK: Diagnostics (#328)
@@ -662,7 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             pagesVersion: pages, pagesLanguage: pages == nil ? nil : pagesLanguage,
             pagesRunning: !NSRunningApplication.runningApplications(withBundleIdentifier: Pages.bundleID).isEmpty,
             accessibility: system.hasAccessibility(), hotKey: hot,
-            lastErrorReference: lastErrorReference, fastInsert: Self.fastInsert)
+            lastErrorReference: lastErrorReference, fastInsert: fastInsert)
     }
 
     // MARK: First run (#293)
@@ -734,7 +727,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func askConsentIfCalm() {
         guard let controller = TelemetryController.shared else { return }
         guard ConsentPrompt.isCalm(shouldNotify: controller.shouldNotify, accessibilityGranted: system.hasAccessibility(),
-                                   editorOpen: editor?.window?.isVisible == true || editor?.isParked == true,
+                                   editorOpen: editor?.isThere == true,
                                    commitRunning: editor?.commitTask != nil, modalOpen: NSApp.modalWindow != nil,
                                    alreadyShown: consentShown) else { return }
         consentShown = true
@@ -779,11 +772,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return true
         }
         if item.action == #selector(toggleFastInsert(_:)) {
-            item.state = Self.fastInsert ? .on : .off
+            item.state = fastInsert ? .on : .off
             return true
         }
         if item.action == #selector(insertAsPagesEquation(_:)) {
-            guard let editor, editor.window?.isVisible == true, editor.commitTask == nil else { return false }
+            guard let editor, editor.isShown, editor.commitTask == nil else { return false }
             return editor.host is PagesHost && editor.equationView.hasContent
         }
         return true
@@ -811,7 +804,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// Closes the editor without a commit (its equation is cleared), then inserts the fixed
     /// test equation at the Pages caret.
     @objc func insertTestEquation(_ sender: Any?) {
-        if let editor, let window = editor.window, window.isVisible {
+        if let editor, editor.isShown {
             editor.equationView.load(.init())
             editor.closeWithoutCommit()
         }
@@ -873,21 +866,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func showCommitAlert(_ error: Error, editor c: EditorWindowController?, alert span: Span?) {
         if let e = error as? PagesBridgeError { lastErrorReference = e.code.reference }
-        if let c, system.isShown(c), NSApp.activationPolicy() != .regular {
+        if let c, c.isThere, NSApp.activationPolicy() != .regular {
             // A failed Close and Return: the editor is back with the equation (#75). Menu bar
             // and Dock icon as at open; the next close returns to Pages again.
             system.setPolicy(.regular)
             NSApp.applicationIconImage = appIcon
             if let pages = (c.host as? PagesHost)?.app, !pages.isTerminated { returnApp = pages }
         }
+        // The user has minimized it during an Update: the message is about its equation.
+        if let c, c.isThere, !c.isParked, !c.isShown { c.showWindow(nil) }
         let pages = (c?.host as? PagesHost)?.app
         // Not from an app that the user switches to now (#195).
         system.takeFront { [system] in system.userIsHere((pages ?? Pages.running)?.processIdentifier) }
         if case PagesBridgeError.noAccessibilityPermission = error {
-            showAccessibilityAlert(trace: span?.traceID, alert: span, from: c.map(system.isShown) == true ? nil : pages)
+            showAccessibilityAlert(trace: span?.traceID, alert: span, from: c?.isShown == true ? nil : pages)
             return
         }
-        let isOpen = c.map(system.isShown) == true
+        let isOpen = c?.isShown == true
         let spec = CommitAlert.make(for: error, editorOpen: isOpen, next: (c?.host as? PagesHost)?.nextClose,
                                     emptied: !isOpen && c?.equationView.state.equation.root.items.isEmpty == true,
                                     dialog: (c?.host as? PagesHost)?.seenDialog, trace: span?.traceID)
@@ -939,7 +934,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// the editor keep working while it is up.
     private func present(_ alert: NSAlert, on c: EditorWindowController? = nil,
                          then done: @escaping @MainActor (NSApplication.ModalResponse) -> Void = { _ in }) {
-        if let c, let window = c.window, system.isShown(c) { return system.showSheet(alert, window, done) }
+        if let c, let window = c.window, c.isShown { return system.showSheet(alert, window, done) }
         system.activate()
         // From a run loop block, in order (#417): present is often called inside a main-queue job
         // (a commit's task, the first-run block), where runModal held up all main-actor work.
@@ -979,6 +974,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 system.giveFront(front, false)
             }
         }
+    }
+
+    func windowDidResignKey(_ window: NSWindow?) {
+        guard let editor, window === editor.window else { return }
+        hotKey?.suspended = false
+        // The user may click in Pages now: its selection can change (#170). Not `isShown`: Cmd+H hides the editor
+        // before this comes.
+        if editor.isOpen { editorKeptKeyboard = false }
     }
 
     private func windowDidBecomeKey(_ window: NSWindow?) {
@@ -1023,7 +1026,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // A close right after the open (a held Cmd+W, #176) can lose the race with the
             // open's activation: we would stay in front with no window, keys going nowhere.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                guard let self, system.front() == .current, !(editor.map(system.isShown) ?? false), !app.isTerminated else { return }
+                guard let self, system.front() == .current, editor?.isShown != true, !app.isTerminated else { return }
                 Diag.log(.app, .notice, "still in front with no editor: return again",
                          fields: ["to": .token(FrontApp.of(bundleID: app.bundleIdentifier, pages: Pages.bundleID))])
                 system.giveFront(app, false)
