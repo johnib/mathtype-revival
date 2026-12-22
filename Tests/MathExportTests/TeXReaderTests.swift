@@ -305,6 +305,26 @@ private func latex(_ s: Slot) -> String { LaTeXWriter.latex(Equation(root: s)) }
     #expect(lines.alignments == [.left, .center] && lines.slots[2].linearText == "c")
 }
 
+/// #595: cases has a second column only when a row has an &. One column is lines, as Return makes them in a brace.
+@Test func casesWithOneColumnHasNoSecondOne() throws {
+    let one = read("\\begin{cases} x>0 \\\\ y>0 \\end{cases}")
+    let brace = try #require(one.items.first?.template), lines = try #require(brace.slots[0].items.first?.template)
+    #expect(one.items.count == 1 && brace.kind == .fence(open: "{", close: nil) && brace.slots[0].items.count == 1)
+    #expect(lines.kind == .pile && lines.alignment() == .left && lines.slots.map(\.linearText) == ["x>0", "y>0"])
+    #expect(rows("\\begin{cases} x \\end{cases}") == [["x"]])
+    // With an &, also in one row only, or with nothing after it: two columns at the left.
+    for (tex, cells) in [("x&x>0\\\\0&y", [["x", "x>0"], ["0", "y"]]), ("x\\\\0&y", [["x", ""], ["0", "y"]]), ("x&\\\\y&", [["x", ""], ["y", ""]])] {
+        let slot = read("\\begin{cases}\(tex)\\end{cases}")
+        #expect(rows("\\begin{cases}\(tex)\\end{cases}") == cells)
+        #expect(slot.items[0].template?.slots[0].items[0].template?.alignments == [.left, .left])
+    }
+    // Copy as LaTeX and back.
+    for tex in ["x>0\\\\y>0", "x&x>0\\\\0&y", "x&\\\\y&"] {
+        let slot = read("\\begin{cases}\(tex)\\end{cases}")
+        #expect(read(LaTeXWriter.latex(Equation(root: slot))) == slot, "\(tex)")
+    }
+}
+
 /// The lines of an environment, each with its cells.
 private func rows(_ tex: String) -> [[String]] {
     func table(_ s: Slot) -> Template? {
@@ -325,7 +345,7 @@ private func rows(_ tex: String) -> [[String]] {
 
 /// #541: in the environments of amsmath a `[` after a space or a new line is content of the row.
 @Test func aRowOfAmsmathCanStartWithABracket() {
-    #expect(rows("\\begin{cases} x>0 \\\\\n[0,1] \\end{cases}") == [["x>0", ""], ["[0,1]", ""]])
+    #expect(rows("\\begin{cases} x>0 \\\\\n[0,1] \\end{cases}") == [["x>0"], ["[0,1]"]])
     #expect(rows("\\begin{pmatrix} a & b \\\\ [c] & d \\end{pmatrix}") == [["a", "b"], ["[c]", "d"]])
     for name in ["aligned", "align*", "split", "gathered", "matrix", "bmatrix", "smallmatrix"] {
         let start = "\\begin{\(name)}a", end = "b\\end{\(name)}"

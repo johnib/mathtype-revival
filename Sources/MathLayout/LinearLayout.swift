@@ -65,13 +65,18 @@ public struct SlotFrame: Equatable, Sendable {
     public var caretX: [Double]
     /// The dotted box of an empty slot (absolute), or nil if the slot has items.
     public var emptyBox: CGRect?
-    /// The slot holds only lines, a pile. The insertion point goes into one of them, not beside them (#561).
-    var isPile = false
+    /// The items that are lines, a pile. A click at them goes into one of the lines, not beside them (#561, #593).
+    var piles: [Int] = []
     /// The lines of right-to-left text (#512): their items, and from x to x (absolute) of each one.
     var lines: [Range<Int>: [ClosedRange<Double>]] = [:]
 
     public var rect: CGRect {
         CGRect(x: origin.x, y: origin.y - descent, width: width, height: ascent + descent)
+    }
+
+    /// The pile at `x`. One that is first or last in the slot also has all the space at that side of it.
+    func pile(at x: Double) -> Int? {
+        piles.first { ($0 == 0 || caretX[$0] <= x) && ($0 == caretX.count - 2 || x <= caretX[$0 + 1]) }
     }
 
     /// Where the items `items` are, from x to x (absolute), from left to right: one piece, or more when
@@ -129,15 +134,16 @@ public struct RowLayout: @unchecked Sendable {
     public func hitTest(x: Double) -> Int { Self.nearest(caretX, x) }
 
     /// The insertion point for a point in layout coordinates: the smallest slot
-    /// that contains the point (else the nearest slot), and its nearest gap. In a slot that holds only
-    /// lines it is in the line at the height of the point; only beside all lines of the top slot it is not.
+    /// that contains the point (else the nearest slot), and its nearest gap. At lines it is in the
+    /// line nearest to the height of the point; the gap beside them is only for a point at the item next to them.
     public func hitTest(_ p: CGPoint) -> Cursor {
         let containing = slots.filter { $0.rect.insetBy(dx: -0.5, dy: -0.5).contains(p) }
         let frame = containing.min { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }
             ?? slots.min { Self.distance(p, $0.rect) < Self.distance(p, $1.rect) }
         guard var frame else { return Cursor(index: 0) }
-        while frame.isPile, !frame.path.isRoot || frame.rect.insetBy(dx: -0.5, dy: -0.5).contains(p),
-              let line = slots.filter({ $0.path.parent?.path == frame.path }).min(by: { Self.height(p, $0.rect) < Self.height(p, $1.rect) }) {
+        while let pile = frame.pile(at: Double(p.x)),
+              let line = slots.filter({ $0.path.parent?.path == frame.path && $0.path.parent?.item == pile })
+                .min(by: { Self.height(p, $0.rect) < Self.height(p, $1.rect) }) {
             frame = line
         }
         return Cursor(path: frame.path, index: Self.nearest(frame.caretX, Double(p.x)))
@@ -392,7 +398,7 @@ public struct LinearLayout: Sendable {
         piece.width = x
         piece.slots = [SlotFrame(path: path, size: slot.size, origin: .zero, width: x, ascent: piece.ascent,
                                  descent: piece.descent, caretX: caretX, emptyBox: emptyBox,
-                                 isPile: slot.items.count == 1 && slot.items[0].template?.kind == .pile, lines: spans)]
+                                 piles: slot.items.indices.filter { slot.items[$0].template?.kind == .pile }, lines: spans)]
         piece.merge(children)
         return piece
     }

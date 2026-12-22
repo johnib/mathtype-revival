@@ -2,6 +2,7 @@
 import AppKit
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 import MathCore
 @testable import EditorUI
 
@@ -109,4 +110,60 @@ private func fresh(_ name: String = #function) -> EditorSettings {
     let before = NoVisibleWindows.presenter.alerts.count
     c.loadRecentPreferences(item)
     #expect(NoVisibleWindows.presenter.alerts.count == before)
+}
+
+/// A save panel in which the user types `typed`. As the real one, it adds the extension of its file type.
+@MainActor
+private final class TypedName: SavePanel {
+    var nameFieldStringValue = ""
+    var allowedContentTypes: [UTType] = []
+    let typed: URL?
+    init(_ typed: URL?) { self.typed = typed }
+
+    func runModal() -> NSApplication.ModalResponse { typed == nil ? .cancel : .OK }
+    var url: URL? {
+        guard let typed, let type = allowedContentTypes.first?.preferredFilenameExtension, typed.pathExtension != type else { return typed }
+        return typed.appendingPathExtension(type)
+    }
+}
+
+/// #594: a name with no extension gets `.mtrprefs`.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func saveToFileAddsTheExtension() throws {
+    let settings = fresh(), c = EditorWindowController(settings: settings)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("recent-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for name in ["My sizes", "Sizes 1.5", "all.mtrprefs"] {
+        let panel = TypedName(dir.appendingPathComponent(name))
+        c.savePreferencesPrompt = { EditorWindowController.askWhereToSavePreferences(with: panel) }
+        c.savePreferencesToFile(nil)
+        #expect(panel.nameFieldStringValue == "Equation Preferences.mtrprefs")
+    }
+    let saved = ["My sizes.mtrprefs", "Sizes 1.5.mtrprefs", "all.mtrprefs"]
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == saved.sorted())
+    #expect(settings.recentPreferenceFiles.map { ($0 as NSString).lastPathComponent } == saved.reversed())
+    #expect(EditorWindowController.askWhereToSavePreferences(with: TypedName(nil)) == nil, "Cancel")
+}
+
+/// A file with no extension, from an older version, still opens, also from the menu.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aPreferenceFileWithNoExtensionOpens() throws {
+    let settings = fresh(), c = EditorWindowController(settings: settings)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("prefs-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let old = settings.sizes
+    var sizes = old
+    sizes.fullPoints = 21
+    settings.setSizes(sizes)
+    try settings.preferencesFileData().write(to: url)
+    settings.setSizes(old)
+    c.openPreferencesPrompt = { url }
+    c.loadPreferencesFromFile(nil)
+    #expect(settings.sizes.fullPoints == 21)
+    settings.setSizes(old)
+    let menu = NSMenu()
+    RecentPreferencesMenu(settings: settings).menuNeedsUpdate(menu)
+    c.loadRecentPreferences(try #require(menu.items.first { $0.title == url.lastPathComponent }))
+    #expect(settings.sizes.fullPoints == 21)
 }

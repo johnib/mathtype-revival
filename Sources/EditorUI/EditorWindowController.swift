@@ -4,6 +4,7 @@ import Diagnostics
 import MathCore
 import MathLayout
 import MathExport
+import UniformTypeIdentifiers
 
 /// The editor window: the equation view and the status bar.
 ///
@@ -530,13 +531,17 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     @objc public func savePreferencesForNewEquations(_ sender: Any?) { settings.saveForNewEquations() }
 
     /// Asks where to save a preferences file (nil: cancelled). Tests replace it.
-    public var savePreferencesPrompt: () -> URL? = {
-        let panel = NSSavePanel()
+    public var savePreferencesPrompt: () -> URL? = { EditorWindowController.askWhereToSavePreferences(with: NSSavePanel()) }
+
+    /// The file type makes the panel add the extension to a name without it, before it asks to replace a file (#594).
+    static func askWhereToSavePreferences(with panel: some SavePanel) -> URL? {
         panel.nameFieldStringValue = "Equation Preferences." + EditorSettings.preferencesFileExtension
+        panel.allowedContentTypes = [UTType(filenameExtension: EditorSettings.preferencesFileExtension)].compactMap { $0 }
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    /// Asks for a preferences file to load (nil: cancelled). Tests replace it.
+    /// Asks for a preferences file to load (nil: cancelled). Tests replace it. It takes each file, with no file type:
+    /// version 0.2.1 could save one with no extension (#594).
     public var openPreferencesPrompt: () -> URL? = {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
@@ -1043,3 +1048,14 @@ extension EditorWindowController {
         }
     }
 }
+
+/// What the app uses of `NSSavePanel`. A test gives another one: the real panel shows on the screen.
+@MainActor
+protocol SavePanel: AnyObject {
+    var nameFieldStringValue: String { get set }
+    var allowedContentTypes: [UTType] { get set }
+    var url: URL? { get }
+    func runModal() -> NSApplication.ModalResponse
+}
+
+extension NSSavePanel: SavePanel {}

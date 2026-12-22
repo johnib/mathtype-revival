@@ -1086,12 +1086,12 @@ public enum TeXReader {
             if bottom { rows.removeLast() } // \\ at the end, or \\ \hline
             let isAlign = name.hasPrefix("align") || name == "split" // amsmath: pairs of a right and a left column
             if isAlign { columns = Array(repeating: .equals, count: max(1, (rows.map(\.count).max() ?? 1) + 1) / 2) }
-            if name == "cases" { columns = [.left, .left] }
+            let widest = rows.map(\.count).max() ?? 1
+            if name == "cases" { columns = Array(repeating: .left, count: widest > 1 ? 2 : 1) } // one column: lines (#595)
 
             // One l, c or r per column of the equation: r@{}l is one column that is split.
             func width(_ c: Int) -> Int { c < columns.count && columns[c].splits ? 2 : 1 }
             var logical = max(columns.count, 1)
-            let widest = rows.map(\.count).max() ?? 1
             while (0..<logical).reduce(0, { $0 + width($1) }) < widest { logical += 1 }
             // A larger matrix is refused at the insert.
             logical = min(logical, EquationCodec.Limits.maxMatrixSide + 1)

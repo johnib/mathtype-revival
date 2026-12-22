@@ -142,8 +142,16 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A click in the equation during TeX entry puts the typed TeX in first, where you typed it. It went to the place of the
   click.
 - Report a Bug comes back with your text when a report is not accepted. The text was lost.
-- The insertion point has no place beside the lines that Return makes in a slot: Up, Down, Tab, a paste, a new
-  template around the lines and a click go to the nearest line. The next letter went beside the lines, at half height.
+- The insertion point has no place beside the lines that Return makes in a slot of a template: Up, Down, Tab, a paste,
+  a new template around the lines and a click go to a line. The next letter went beside the lines, at half height.
+- A click beside, above or below the lines of the main line goes to the nearest line, and so do a drag and Shift+click.
+  The next letter went to the right of all the lines, at half height. The arrow keys still go there.
+- Save to File in Equation Preferences adds `.mtrprefs` to a name that does not have it. A file that was saved without
+  it still opens.
+- TeX entry gives `cases` a second column only when a row has an `&`. Without one, an empty column made the equation
+  too wide.
+- The status bar shows the size of what is in a selected template: 24 for a fraction with a size of 24. It showed the
+  size around it.
 - An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
   subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
