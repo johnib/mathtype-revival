@@ -3,7 +3,8 @@ import Diagnostics
 import AppKit
 import MathExport
 
-/// Edit > Copy as LaTeX and Copy as MathML: the equation as plain text on the clipboard.
+/// Edit > Copy as LaTeX and Copy as MathML: the selection, else the whole equation, as plain text on
+/// the clipboard.
 @MainActor
 public enum CopyAsText {
     public static let latexTitle = "Copy as LaTeX"
@@ -30,7 +31,7 @@ public enum CopyAsText {
 extension EditorWindowController {
     @objc public func copyAsLaTeX(_ sender: Any?) {
         guard equationView.completeTeXEntry() else { return }
-        let eq = equationView.state.equation
+        let eq = equationView.state.selectedEquation ?? equationView.state.equation
         guard !eq.root.items.isEmpty else { NSSound.beep(); return }
         CopyAsText.write(LaTeXWriter.latex(eq, functions: settings.functionNames), to: host.copyPasteboard)
         FeatureUse.exportCopied(.latex)
@@ -38,7 +39,7 @@ extension EditorWindowController {
 
     @objc public func copyAsMathML(_ sender: Any?) {
         guard equationView.completeTeXEntry() else { return }
-        let eq = equationView.state.equation
+        let eq = equationView.state.selectedEquation ?? equationView.state.equation
         guard !eq.root.items.isEmpty else { NSSound.beep(); return }
         CopyAsText.write(MathMLWriter.mathML(eq, functions: settings.functionNames), to: host.copyPasteboard)
         FeatureUse.exportCopied(.mathml)

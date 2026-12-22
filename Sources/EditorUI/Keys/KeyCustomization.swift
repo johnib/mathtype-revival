@@ -124,7 +124,7 @@ public enum KeyboardCommands {
         case .style, .styledCharacter, .greekCharacter: "Styles"
         case .smaller, .larger: "Sizes"
         case .thinSpace, .thickSpace, .zeroSpace, .onePointSpace, .emSpace: "Spaces"
-        case .nextSlot, .previousSlot, .nudge, .align, .verticalAlign, .rotateFenceAlignment: "Moving and editing"
+        case .nextSlot, .previousSlot, .selectSlot, .skipLeft, .skipRight, .nudge, .align, .verticalAlign, .rotateFenceAlignment: "Moving and editing"
         case .focusToolbar, .bringTabToFront: "Toolbar"
         default: "Templates"
         }
@@ -162,6 +162,9 @@ public enum KeyboardCommands {
         case .larger: return "Larger"
         case .nextSlot: return "Next slot"
         case .previousSlot: return "Previous slot"
+        case .selectSlot: return "Select slot"
+        case .skipLeft: return "Skip left"
+        case .skipRight: return "Skip right"
         case .thinSpace: return "Thin space"
         case .thickSpace: return "Thick space"
         case .zeroSpace: return "Zero space"

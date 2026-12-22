@@ -215,7 +215,7 @@ Preferences menu; choose one to load it (with Shift: for this equation only).
 With Workspace Preferences > "Allow TeX language entry from the keyboard" on, a typed backslash
 starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}`, `\alpha`), see it in
 the status bar, and press Return to put it in the equation (Escape drops it). With this option on,
-pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
+pasted text with TeX markup is read as TeX too (see Cut, Copy and Paste).
 
 A close (Cmd+W), an Update (Cmd+S), a copy or Select All puts the open TeX entry in first. If the TeX is not
 complete, or has a command that the app does not know, the editor stays open and the status bar says what to
@@ -259,10 +259,20 @@ point (a swatch and its name). The color is kept in the PDF picture, in Copy as 
 (`{\color[RGB]{255,0,0}x}`, needs the xcolor package) and in Copy as MathML (`mathcolor`); the
 Pages equation dialog gets no color.
 
-## Cut, Paste and Select All
+## Select
 
-Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts the selection on
-the clipboard as an equation and removes it. Edit > Paste (Cmd+V) puts in, at the insertion point:
+Drag the mouse over a part of the equation, or hold Shift and press the arrow keys. A selection is in one slot:
+when it goes into a template, or out of one, it takes the whole template. Shift+click extends the selection to
+the click. A double-click, or Shift+Cmd+S, selects the slot. Edit > Select All (Cmd+A) selects the whole equation.
+
+Style, Size, Color, Cut, Copy and the nudge keys work on the selection. A template that you insert goes
+around it. The app cannot select a part of a template, such as the sign of a sum, and cannot move a selection
+with the mouse.
+
+## Cut, Copy and Paste
+
+Edit > Copy (Cmd+C) puts the selection on the clipboard as an equation, or the whole equation when nothing is
+selected. Edit > Cut (Cmd+X) also removes the selection. Edit > Paste (Cmd+V) puts in, at the insertion point:
 
 - an equation copied from the editor, an equation picture copied from Pages, or LaTeX or MathML
   copied with "Include equation data" (Cut and Copy Preferences): the equation itself. In an empty editor
@@ -282,7 +292,8 @@ When the status bar says "Not pasted", press Cmd+V again.
 ## Copy as LaTeX or MathML
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
-`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. ℝ ℤ ℂ ℚ ℕ are written as
+`x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. With a selection, both take only the
+selection. ℝ ℤ ℂ ℚ ℕ are written as
 `\mathbb{R}` ... (needs the amssymb package). Every toolbar symbol is written as a command, not raw
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
 XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column that is not centered, and a
@@ -314,7 +325,7 @@ Cmd+E.
 | Cmd+S | Update: put the equation in, keep editing |
 | Cmd+1, Cmd+2, Cmd+4, Cmd+8 | Zoom 100%, 200%, 400%, 800% |
 | Cmd+Z; Cmd+Y (or Shift+Cmd+Z) | Undo; Redo |
-| Cmd+C | Copy the equation as a picture |
+| Cmd+C | Copy the selection as a picture, or the whole equation when nothing is selected |
 | Cmd+F | Fraction |
 | Cmd+T, then Shift+F | Reduced fraction |
 | Cmd+/ | Diagonal fraction |
@@ -333,6 +344,11 @@ Cmd+E.
 | Cmd+D, then a capital | Blackboard bold: Shift+R ℝ, Shift+Z ℤ, Shift+C ℂ, Shift+Q ℚ, Shift+N ℕ |
 | Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. In the top slot: into the next (previous) template, and from the end around to the first slot (Shift+Tab: the last). |
 | Arrow keys | Move the caret. Left and Right go through a template's slots in screen order (a root's index before its radicand, a sum's limits before the summand) and leave the template after the last one. |
+| Shift+arrow keys | Select. Shift+Home and Shift+End: to the start or the end of the slot. |
+| Shift+Cmd+S, or a double-click | Select the slot |
+| Shift+Cmd+Left, Shift+Cmd+Right | Move over a template, not into it |
+| Option+Left, Option+Right | Move over a run of letters, a number or one other item (with Shift: select it) |
+| Option+Delete, Cmd+Delete | Delete the word before the caret; all before it in the slot |
 | Shift+Cmd+E | Text style |
 | Shift+Cmd+F | Function style |
 | Shift+Cmd+= | Math style (automatic) |

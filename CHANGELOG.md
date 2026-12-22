@@ -23,6 +23,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- Select with the mouse: a drag, Shift+click, and a double-click for the slot. Shift+Cmd+S selects the slot,
+  Shift+Cmd+Left and Right go over a template, and the keys of macOS with Shift, Option+arrow, Option+Delete and
+  Cmd+Delete work. Copy, Copy as LaTeX and Copy as MathML take the selection when there is one.
 - Paste into an empty editor keeps the sizes, styles and spacing of the copied equation. An equation from a newer
   version of the app gives a message, not its data as text.
 - An equation keeps the sizes, styles and spacing that it was made with. When you had changed them for new
