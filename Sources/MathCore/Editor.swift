@@ -91,6 +91,8 @@ public struct EditorState: Equatable, Sendable {
         var equation: Equation
         var cursor: Cursor
         var anchor: Int?
+        /// The look to go back to with it. Nil: the step did not change the look (#525).
+        var look: EquationLook?
     }
 
     private var undoStack: [Snapshot] = []
@@ -183,10 +185,33 @@ public struct EditorState: Equatable, Sendable {
         anchor = s.anchor
     }
 
+    /// The whole equation becomes `new`, as one undo step that also changed the look, which was `look` (a paste into an
+    /// empty editor, #515, #525). The caller sets the new look.
+    @discardableResult
+    public mutating func replace(with new: Equation, look: EquationLook) -> Bool {
+        let before = equation
+        guard edit({ eq, c, anchor in
+            eq.root.items = new.root.items
+            eq.isInline = new.isInline
+            c = Cursor(index: eq.root.items.count)
+            anchor = nil
+            return true
+        }) else { return false }
+        if equation != before { undoStack[undoStack.count - 1].look = look }
+        return true
+    }
+
     @discardableResult
     public mutating func undo() -> Bool {
+        var look = EquationLook()
+        return undo(look: &look)
+    }
+
+    /// `look`: the look now. It changes when the step had changed it (#525).
+    @discardableResult
+    public mutating func undo(look: inout EquationLook) -> Bool {
         guard let s = undoStack.popLast() else { return false }
-        redoStack.append(snapshot)
+        redoStack.append(leaving(for: s, look: &look))
         restore(s)
         typingOverride = nil
         coalescingTyping = false
@@ -195,12 +220,28 @@ public struct EditorState: Equatable, Sendable {
 
     @discardableResult
     public mutating func redo() -> Bool {
+        var look = EquationLook()
+        return redo(look: &look)
+    }
+
+    @discardableResult
+    public mutating func redo(look: inout EquationLook) -> Bool {
         guard let s = redoStack.popLast() else { return false }
-        undoStack.append(snapshot)
+        undoStack.append(leaving(for: s, look: &look))
         restore(s)
         typingOverride = nil
         coalescingTyping = false
         return true
+    }
+
+    /// The snapshot of now, for the way back from `s`. With a look in `s`, that one is the look from now on.
+    private func leaving(for s: Snapshot, look: inout EquationLook) -> Snapshot {
+        var now = snapshot
+        if let old = s.look {
+            now.look = look
+            look = old
+        }
+        return now
     }
 
     private mutating func perform(_ command: EditCommand) -> Bool {

@@ -127,7 +127,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         window.delegate = self
         host.editorTakesKeyboardBack = { [weak self] in self?.takeKeyboardBack(if: $0) ?? false }
         equationView.withDefinitions = { [weak self] in self?.withDefinitions($0) ?? $0 }
-        equationView.onDefinitions = { [weak self] in self?.applyDefinitions(of: $0) }
+        equationView.onLook = { [weak self] in self?.applyLook($0) }
         equationView.onCopy = { [weak self] pdf, equation in
             guard let self else { return }
             let pasteboard = self.host.copyPasteboard
@@ -140,7 +140,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() {
-            applyDefinitions(of: eq) // before the layout
+            applyLook(EquationLook(eq)) // before the layout
             equationView.load(eq)
         }
         // Edit Color Menu > Set as default: a new equation types in that color (#234).
@@ -685,11 +685,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         return eq
     }
 
-    /// The styles, sizes and spacing that `equation` brings, for this equation only (#429, #436).
-    private func applyDefinitions(of equation: Equation) {
-        guard equation.styles != nil || equation.sizes != nil || equation.spacing != nil else { return }
-        if let own = equation.styles { settings.applyEquationStyles(own) }
-        settings.applyEquationSizes(equation.sizes, spacing: equation.spacing)
+    /// The styles, sizes and spacing that an equation brings, for this equation only (#429, #436).
+    private func applyLook(_ look: EquationLook) {
+        guard look != EquationLook() else { return }
+        if let own = look.styles { settings.applyEquationStyles(own) }
+        settings.applyEquationSizes(look.sizes, spacing: look.spacing)
         equationView.layoutEngine = settings.layout
     }
 

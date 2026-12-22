@@ -319,6 +319,24 @@ public struct Equation: Equatable, Sendable {
     }
 }
 
+/// How an equation is drawn, beside its characters: its own styles, sizes and spacing (#429, #436). The editor keeps them
+/// outside `EditorState`; the undo history keeps them for a step that changed them (#525).
+public struct EquationLook: Equatable, Sendable {
+    public var styles: [String: StyleDefinition]?
+    public var sizes: SizeDefinition?
+    public var spacing: [String: Double]?
+
+    public init(styles: [String: StyleDefinition]? = nil, sizes: SizeDefinition? = nil, spacing: [String: Double]? = nil) {
+        self.styles = styles
+        self.sizes = sizes
+        self.spacing = spacing
+    }
+
+    public init(_ equation: Equation) {
+        self.init(styles: equation.styles, sizes: equation.sizes, spacing: equation.spacing)
+    }
+}
+
 extension Equation: Codable {
     private enum CodingKeys: String, CodingKey { case formatVersion, root, inline, styles, sizes, spacing }
 
