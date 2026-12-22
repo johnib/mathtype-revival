@@ -212,14 +212,22 @@ public final class MatrixDialog {
 public final class MatrixLinesView: NSView {
     public private(set) var rows: Int
     public private(set) var columns: Int
-    public private(set) var columnLines: [MatrixLine]
-    public private(set) var rowLines: [MatrixLine]
+    /// Also the lines past the size now: a user who types 12 in Rows goes through 1 (#564).
+    private var keptColumnLines: [MatrixLine]
+    private var keptRowLines: [MatrixLine]
+    /// The line of each boundary that the preview shows.
+    public var columnLines: [MatrixLine] { Self.shown(keptColumnLines, columns - 1) }
+    public var rowLines: [MatrixLine] { Self.shown(keptRowLines, rows - 1) }
+
+    private static func shown(_ kept: [MatrixLine], _ count: Int) -> [MatrixLine] {
+        (0..<count).map { $0 < kept.count ? kept[$0] : .none }
+    }
 
     public init(rows: Int, columns: Int, columnLines: [MatrixLine] = [], rowLines: [MatrixLine] = []) {
         self.rows = max(rows, 1)
         self.columns = max(columns, 1)
-        self.columnLines = (0..<(self.columns - 1)).map { $0 < columnLines.count ? columnLines[$0] : .none }
-        self.rowLines = (0..<(self.rows - 1)).map { $0 < rowLines.count ? rowLines[$0] : .none }
+        keptColumnLines = columnLines
+        keptRowLines = rowLines
         super.init(frame: NSRect(x: 0, y: 0, width: 120, height: 80))
         translatesAutoresizingMaskIntoConstraints = false
         setAccessibilityRole(.group)
@@ -230,18 +238,16 @@ public final class MatrixLinesView: NSView {
 
     public override var isFlipped: Bool { true }
 
-    /// A new size keeps the lines of the boundaries that are still there.
+    /// A new size: a line of a boundary that is gone comes back with the boundary.
     public func resize(rows r: Int, columns c: Int) {
         rows = max(r, 1)
         columns = max(c, 1)
-        columnLines = (0..<(columns - 1)).map { $0 < columnLines.count ? columnLines[$0] : .none }
-        rowLines = (0..<(rows - 1)).map { $0 < rowLines.count ? rowLines[$0] : .none }
         needsDisplay = true
     }
 
     @objc public func clearAllLines(_ sender: Any?) {
-        columnLines = columnLines.map { _ in .none }
-        rowLines = rowLines.map { _ in .none }
+        keptColumnLines = []
+        keptRowLines = []
         needsDisplay = true
     }
 
@@ -265,7 +271,11 @@ public final class MatrixLinesView: NSView {
     @discardableResult
     public func click(at p: NSPoint) -> Bool {
         guard let b = boundary(at: p) else { return false }
-        if b.column { columnLines[b.index] = columnLines[b.index].next } else { rowLines[b.index] = rowLines[b.index].next }
+        func cycle(_ kept: inout [MatrixLine]) {
+            while kept.count <= b.index { kept.append(.none) }
+            kept[b.index] = kept[b.index].next
+        }
+        if b.column { cycle(&keptColumnLines) } else { cycle(&keptRowLines) }
         needsDisplay = true
         return true
     }

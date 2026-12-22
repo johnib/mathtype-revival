@@ -142,6 +142,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A click in the equation during TeX entry puts the typed TeX in first, where you typed it. It went to the place of the
   click.
 - Report a Bug comes back with your text when a report is not accepted. The text was lost.
+- Change Matrix keeps the partition lines when you type a size with two digits, such as 12.
 
 ## [0.2.1] - 2026-12-22
 
