@@ -81,3 +81,24 @@ private func text(_ s: String) -> String { read(s).linearText }
     #expect(TeXReader.looksLikeTeX("\\frac{a}{b}") && TeXReader.looksLikeTeX("x^2"))
     #expect(!TeXReader.looksLikeTeX("x+1") && !TeXReader.looksLikeTeX("hello"))
 }
+
+// #499: what the reader would drop or keep as plain text.
+
+@Test(arguments: ["\\frac{a}{b}", "\\frac12", "\\frac{}{}", "\\sqrt[3]{x}", "\\left(\\frac{a}{b}\\right.", "\\sum_{i=1}^{n} i",
+                  "\\sum", "x_a^b", "\\alpha+2", "\\int\\limits_0^1 x", "\\left|x\\right|", "\\quad"])
+func completeTeXHasNoProblem(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == nil)
+}
+
+@Test(arguments: ["\\", "x\\", "\\frac{a", "\\frac{a}", "\\frac", "{\\frac a}", "x^", "x^{2", "\\sqrt", "\\sqrt[3", "\\sqrt[3]",
+                  "\\left(x", "\\left", "\\left(x\\right", "x\\right)", "a}", "x^a^b", "\\sum_a_b x", "\\sum_"])
+func incompleteTeXIsAProblem(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == .notComplete)
+}
+
+@Test func anUnknownTeXCommandIsAProblem() {
+    #expect(TeXReader.problem(in: "\\foo{x}") == .unknownCommand("\\foo"))
+    #expect(TeXReader.problem(in: "\\frac{\\foo}{\\bat}") == .unknownCommand("\\foo"), "the first one")
+    #expect(TeXReader.problem(in: "\\left\\foo x\\right)") == .unknownCommand("\\foo"), "as a delimiter it is dropped")
+    #expect(TeXReader.problem(in: "\\foo{x") == .notComplete, "complete it first")
+}

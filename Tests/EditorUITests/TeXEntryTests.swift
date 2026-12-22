@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import Testing
 import MathCore
+import MathExport
 @testable import EditorUI
 
 // #249: Workspace Preferences > Allow TeX language entry from the keyboard.
@@ -99,4 +100,96 @@ private func type(_ v: EquationView, _ s: String) {
     type(v, "\\frac{a}{b}")
     v.doCommand(by: #selector(NSResponder.insertNewline(_:)))
     #expect(v.state.cursor.path == .root && v.state.cursor.index == 1)
+}
+
+// #499: a TeX entry that is still open when the equation leaves the editor.
+
+@MainActor
+private final class TeXHost: EquationHost {
+    var committed: [Equation] = []
+    var removed = 0
+    var returnTitle: String { "Close and Return to Test" }
+    let copyPasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+    func load() -> Equation? { nil }
+    func commit(_ pdf: EquationPDF) async throws { committed.append(try #require(PDFReader.read(pdf.data)).equation) }
+    func removeEquation() async throws { removed += 1 }
+}
+
+/// An open editor that takes TeX, with `typed` in it.
+@MainActor
+private func editorTakingTeX(_ typed: String, name: String = #function) -> (EditorWindowController, TeXHost) {
+    let settings = fresh(name)
+    var w = settings.workspacePreferences
+    w.allowTeXEntry = true
+    settings.setWorkspacePreferences(w)
+    let host = TeXHost()
+    let c = EditorWindowController(host: host, settings: settings)
+    c.showWindow(nil)
+    type(c.equationView, typed)
+    return (c, host)
+}
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: [("\\frac{a}{b}", "(a)/(b)"), ("x=\\alpha", "x=α")])
+func closeTakesACompleteTeXEntry(_ typed: String, _ expected: String) async {
+    let (c, host) = editorTakingTeX(typed)
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+    #expect(host.committed.map(\.linearText) == [expected])
+    #expect(host.removed == 0, "the picture was taken out of the document")
+    #expect(!c.isOpen)
+}
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func updateTakesACompleteTeXEntry() async {
+    let (c, host) = editorTakingTeX("\\frac{a}{b}")
+    let update = NSMenuItem(title: "Update", action: #selector(EditorWindowController.updateHost(_:)), keyEquivalent: "s")
+    #expect(c.validateMenuItem(update), "the TeX entry is something to put in")
+    c.updateHost(nil)
+    await c.commitTask?.value
+    #expect(host.committed.map(\.linearText) == ["(a)/(b)"])
+    #expect(c.isOpen && c.equationView.texEntry == nil)
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+}
+
+/// TeX that would not come back as typed keeps the editor open: nothing goes to the document, nothing is
+/// lost, and the status bar says why and what to do.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: [("\\frac{a", "not complete"), ("\\foo", "\\foo is not known")])
+func closeWithTeXThatCannotBeReadKeepsTheEditorOpen(_ typed: String, _ says: String) async {
+    let (c, host) = editorTakingTeX("x" + typed)
+    for _ in 0..<2 { // the second close is the same: no TeX is dropped because the user presses again
+        c.window?.performClose(nil)
+        await c.commitTask?.value
+        #expect(c.isOpen && c.equationView.texEntry == typed)
+        #expect(c.statusLabel.stringValue.contains(says) && c.statusLabel.stringValue.contains("Esc"))
+        #expect(c.statusLabel.stringValue.hasSuffix(typed), "the TeX is still to be seen")
+    }
+    c.updateHost(nil)
+    await c.commitTask?.value
+    #expect(host.committed.isEmpty && host.removed == 0)
+    // The next key ends the message.
+    type(c.equationView, "a")
+    #expect(c.statusLabel.stringValue.contains("TeX: \(typed)a") && !c.statusLabel.stringValue.contains("Esc"))
+    c.equationView.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    c.window?.performClose(nil)
+    await c.commitTask?.value
+    #expect(host.committed.map(\.linearText) == ["x"] && !c.isOpen)
+}
+
+/// An equation that has no room for the TeX: the entry stays.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aTeXEntryThatDoesNotFitIsNotDropped() {
+    let (c, _) = editorTakingTeX("")
+    let v = c.equationView
+    while v.perform(EditCommand.insertTemplate(.squareRoot)) {}
+    type(v, "\\sqrt{a}")
+    v.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    #expect(v.texEntry == "\\sqrt{a}")
+    c.window?.performClose(nil)
+    #expect(c.isOpen && c.statusLabel.stringValue.contains("no room"))
+    v.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    v.load(.init())
+    c.window?.performClose(nil)
 }

@@ -94,3 +94,23 @@ extension NativeInsertFlowTests {
     }
 }
 }
+
+extension NativeInsertFlowTests {
+
+/// #499: a TeX entry that is still open goes with the equation; one that cannot be read stops the insert.
+@MainActor
+@Test func nativeInsertTakesAnOpenTeXEntry() async throws {
+    let (c, pb, closes) = editorWithEquation()
+    defer { pb.releaseGlobally() }
+    c.equationView.workspacePreferences.allowTeXEntry = true
+    func type(_ s: String) { c.equationView.insertText(s, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+    let fake = FakeInserter()
+    type("\\frac{a}")
+    try await NativeInsertFlow.run(c, inserter: fake)
+    #expect(fake.inserted.isEmpty && c.isOpen && closes() == 0 && c.equationView.texEntry == "\\frac{a}")
+    type("{b}")
+    try await NativeInsertFlow.run(c, inserter: fake)
+    #expect(fake.inserted.map(\.linearText) == ["x+1(a)/(b)"])
+    #expect(!c.isOpen)
+}
+}

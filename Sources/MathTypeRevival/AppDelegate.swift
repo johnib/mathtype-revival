@@ -662,7 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         if item.action == #selector(insertAsPagesEquation(_:)) {
             guard let editor, editor.window?.isVisible == true, editor.commitTask == nil else { return false }
-            return editor.host is PagesHost && !editor.equationView.state.equation.root.items.isEmpty
+            return editor.host is PagesHost && editor.equationView.hasContent
         }
         return true
     }
