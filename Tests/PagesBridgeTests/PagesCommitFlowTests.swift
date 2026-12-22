@@ -90,7 +90,7 @@ private func pagesRichText(_ rich: String, _ pdf: Data?, _ attributes: [NSAttrib
     // Each U+FFFC as a real attachment, as in Pages' rich text (a bare U+FFFC does not
     // survive the RTFD round trip).
     let s = NSMutableAttributedString()
-    for ch in rich {
+    for ch in rich.unicodeScalars { // a U+200C is one Character with the picture before it
         if ch == "\u{FFFC}" {
             let w = FileWrapper(regularFileWithContents: pdf ?? Data("%PDF-".utf8))
             w.preferredFilename = "p.pdf"

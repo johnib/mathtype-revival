@@ -1237,7 +1237,13 @@ public final class PagesHost: EquationHost {
             let rich = [PagesHost.flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
                 .compactMap { d in NSAttributedString(rtfd: d, documentAttributes: nil).map { Self.withoutLabel($0, of: d, characters: most) } }.first
             text = rich?.string ?? pb.string(forType: .string) ?? ""
-            let rest = text.unicodeScalars.filter { !PagesHost.mark.contains($0) }
+            // What the app itself puts in counts as nothing. A U+200C with no U+200B before it is the user's.
+            var rest: [Unicode.Scalar] = []
+            var last: Unicode.Scalar?
+            for c in text.unicodeScalars {
+                if c != PagesHost.mark[0], !(c == PagesHost.mark[1] && last == PagesHost.mark[0]) { rest.append(c) }
+                last = c
+            }
             // The rich text (flat RTFD) has U+FFFC for each picture; the plain text is not reliable
             // (Pages writes a picture as a space, and drops it at the ends of a selection).
             hasMore = !isObject && (rest.count > 1 || (rich != nil && rest.count == 1 && rest.first != "\u{FFFC}"))

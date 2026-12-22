@@ -497,7 +497,7 @@ too, and ” is two.
 - When you use the mouse or go to another app in the moment before the equation goes in, the app
   stops with a message (MTR-305, MTR-308), and these two invisible characters can stay in the text. The
   next close of the editor takes them out if the insertion point is directly after them, and Edit > Undo
-  in Pages does it too. They change nothing that you see.
+  in Pages does it too. They normally change nothing that you see, but a line can break there.
 - In a right-to-left paragraph (Hebrew, Arabic), a Latin letter typed right after an equation
   is drawn over the equation; Hebrew text typed there is placed correctly. The text itself is in
   the right order. Pages draws it so when a zero-width space follows a picture, the same with a
