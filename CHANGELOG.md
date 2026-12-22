@@ -146,6 +146,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   a new template around the lines and a click go to a line. The next letter went beside the lines, at half height.
 - A click beside, above or below the lines of the main line goes to the nearest line, and so do a drag and Shift+click.
   The next letter went to the right of all the lines, at half height. The arrow keys still go there.
+- Save to File in Equation Preferences adds `.mtrprefs` to a name that does not have it. A file that was saved without
+  it still opens.
 - An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
   subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.

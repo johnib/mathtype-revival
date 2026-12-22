@@ -209,7 +209,7 @@ from 1 to 1000 pt or %, a spacing from 0 to 10000 %.
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
 or saves the current ones as the preferences for new equations. Load from File… and Save to File…
 read and write the styles, sizes and spacing as a `.mtrprefs` file (this app's format, not MathType's
-.eqp); a loaded file is also kept for new equations.
+.eqp); a loaded file is also kept for new equations. Save to File… adds `.mtrprefs` to a name without it.
 
 Preferences > Functions Recognized… lists the names the Math style sets upright (sin, cos, log…):
 Add a name (1 to 15 Latin letters) or Remove one; Reset gives the factory list. A change is for
