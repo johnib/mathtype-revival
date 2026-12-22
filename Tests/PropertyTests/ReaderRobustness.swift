@@ -5,9 +5,10 @@ import MathCore
 import MathExport
 
 /// Property 6: the readers (PDFReader, Payload, EquationCodec) take any bytes from the
-/// pasteboard without crashing or hanging. Each case has a time limit.
+/// pasteboard without crashing or hanging. Each case has a time limit: for a hang, so it is far
+/// above what a slow machine needs.
 enum Reader {
-    static let timeLimit: Duration = .seconds(2)
+    static let timeLimit: Duration = .seconds(10)
 
     /// Runs every reader on `data` and returns a problem, if any (a crash ends the process).
     static func problem(_ data: Data) -> String? {

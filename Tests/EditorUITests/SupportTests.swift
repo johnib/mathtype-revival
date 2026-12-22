@@ -72,12 +72,17 @@ private func inputs(lastError: String? = "MTR-401") -> DiagnosticsReport.Inputs 
     for v in ["secret-prefs", "mysecretfunction", "secretkeys"] { #expect(!text.contains(v)) }
 }
 
-/// #328: the text builds off the main thread in less than 2 s.
-@Test(.noVisibleWindows) func theReportBuildsQuickly() async {
-    let start = ContinuousClock.now
-    let text = await DiagnosticsReport.collect(defaults: .standard, extra: inputs())
-    #expect(ContinuousClock.now - start < .seconds(2))
-    #expect(!text.isEmpty)
+/// #328: the text builds off the main thread: it is done while this test holds the main thread.
+/// (`readingTwoFullFilesIsQuick` is about the time.)
+@MainActor
+@Test(.noVisibleWindows) func theReportBuildsOffTheMainThread() {
+    let done = DispatchSemaphore(value: 0)
+    let facts = inputs()
+    Task.detached {
+        _ = await DiagnosticsReport.collect(defaults: .standard, extra: facts)
+        done.signal()
+    }
+    #expect(done.wait(timeout: .now() + 30) == .success, "the report waited for the main thread")
 }
 
 final class FakeSupportEnv: SupportEnvironment {
