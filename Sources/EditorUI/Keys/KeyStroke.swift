@@ -5,12 +5,13 @@ import Carbon.HIToolbox
 /// One key press: modifiers plus a key.
 ///
 /// Two kinds of key:
-/// - `.code`: a physical key (letters, digits, Space, Tab, arrows). Matches on
-///   the virtual key code, so it works on any keyboard layout (Hebrew, AZERTY...).
+/// - `.code`: a letter, or a physical key (digits, Space, Tab, arrows). The code of a
+///   letter is its place on a US keyboard; the key that has this letter on the layout
+///   in use matches (`KeyLayout`, #501). The others match on the virtual key code.
 ///   Shift is part of the match: Cmd+E and Cmd+Shift+E are different strokes.
 /// - `.character`: punctuation. Matches on the character the key produces with
-///   Shift applied (`charactersIgnoringModifiers`), so Cmd+Shift+[ on a US
-///   keyboard is the stroke Cmd+"{". Shift is not compared for these strokes.
+///   Shift applied (`KeyLayout.characters`), so Cmd+Shift+[ on a US keyboard is
+///   the stroke Cmd+"{". Shift is not compared for these strokes.
 public struct KeyStroke: Hashable, Sendable, CustomStringConvertible {
     public enum Key: Hashable, Sendable {
         case code(UInt16)
@@ -108,7 +109,7 @@ public enum KeyCodes {
         return n
     }()
 
-    /// The Latin letter on a key, for layouts whose characters are not Latin.
+    /// The letter on a key of a US keyboard.
     public static func letter(for code: UInt16) -> Character? {
         letters.first { $0.value == code }?.key
     }

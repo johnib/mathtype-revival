@@ -25,6 +25,10 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 - A close or an Update with an open TeX entry does not lose the typed TeX: it goes into the equation. If it is not
   complete or has an unknown command, the editor stays open and the status bar says why.
+- The shortcuts of the editor follow the keyboard layout. On a Hebrew layout Cmd+Q quits (it put in a
+  fraction), and Cmd+S, Cmd+X and Cmd+C work on Dvorak, Colemak and Turkish layouts.
+- Cmd+[, Cmd+{, Cmd+T then |, and the other shortcuts with a sign have a key on each layout, also where the
+  sign needs Option, such as German, French and Spanish.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
