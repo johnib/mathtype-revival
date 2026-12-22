@@ -76,13 +76,28 @@ sends the kept reports.
   point (MTR-206), and its message waits until you come back to Pages.
 - When another program, such as a clipboard manager, writes to the clipboard during an insert, the
   app asks Pages again and does not add a second equation. If that program writes each time, the
-  app stops with a message (MTR-307) and changes nothing.
-- When Pages is blocked during an insert, it never pastes your old clipboard text when it answers
+  app stops with a message (MTR-307).
+- When Pages is blocked during an insert, it does not paste your old clipboard text when it answers
   again. Your clipboard comes back after Pages has handled the paste. The same for Insert as
-  Pages Equation: its LaTeX goes into Pages' equation dialog, never your old text.
+  Pages Equation: its LaTeX goes into Pages' equation dialog. One exception: you quit the app
+  while Pages is blocked for more than 5 seconds.
 - The app looks at the selection in Pages again before it replaces an equation. It could delete your
   own text when you clicked elsewhere in Pages while the editor was open on an equation
   selected as text, or when Pages stalled or lost the front and you closed the editor again.
+- A click in Pages during an insert stops the insert with a message (MTR-308 or MTR-403). Before,
+  the app could delete a letter of yours, or set the baseline of your text and not of the equation.
+- After an insert that Pages did not answer, the next close sends nothing until Pages has handled the
+  first one. If it does not find the first equation then, it says so (MTR-404) and does not add a
+  second one.
+- Keys that you type during an insert that fails do not replace your selected text or the equation.
+- Your clipboard comes back also when you click or switch to another app while Pages is blocked,
+  and when you quit the app in that time. A copy that you make in that time stays.
+- An equation alone in the document can be changed or removed. The app deleted the old one and
+  stopped with MTR-301 before.
+- After File > Update you can click the new equation: the next close replaces it. The same for an
+  equation that you opened from a text selection and then clicked.
+- When you click elsewhere in Pages while the editor is open, the close takes less than a second to see
+  that, not 8 seconds.
 - Keys that you type during an insert do not go to another app when you switch to it just then.
 - Insert as Pages Equation, right after an insert that Pages did not answer (MTR-302), keeps your
   clipboard.

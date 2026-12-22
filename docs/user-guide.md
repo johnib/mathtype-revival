@@ -72,12 +72,26 @@ again.
 The equation goes in at the caret, on the text baseline. The caret is after it, so you can go on
 typing. An empty equation puts nothing in. Your clipboard is kept.
 
-If Pages does not answer (MTR-401), it can still paste later. The equation then stays on the
-clipboard until Pages has handled the paste, or until you copy something or quit Pages.
+Do not click in Pages before the equation is in. If you do, the app stops, because it cannot know
+where the insertion point is (MTR-308, or MTR-403 when the equation is in: it can sit too high then).
+Look at the text, then close the editor again.
 
-To replace or remove an equation, the app copies the selection in Pages and looks at it. If a
-clipboard manager changes the clipboard each time, the app stops with MTR-307 and changes nothing
-in the document. Turn that program off for Pages, then close the editor again.
+If Pages does not answer (MTR-401), it can still paste later. The equation then stays on the
+clipboard until Pages has handled the paste, or until you copy something or quit Pages. If you quit
+MathType Revival in that time, it waits for Pages for 5 seconds, then it puts your clipboard back. If
+Pages is still blocked after that, it can paste your old clipboard when it answers again.
+
+If the app does not find the equation again after such a stop, it says so (MTR-404) and puts nothing
+in. Look for the equation in the document. If it is there, click it, then close the editor again to
+replace it. If it is not there, click where it goes, then close the editor again.
+
+To replace or remove an equation, the app copies the selection in Pages and looks at it. With Fast
+Insert, for an equation that you clicked, it looks only at Pages' menus. If a clipboard manager
+changes the clipboard each time, the app stops with MTR-307. Turn that program off for Pages, then
+close the editor again.
+
+The app keeps the keys that you type while the equation goes in, and types them after it. If the
+app stops with a message, it drops these keys with a beep when it does not know a safe place for them.
 
 To delete an equation from the editor, empty it (Cmd+A, Delete) and close: the equation that
 File > Update put in, or the one you opened to edit, is taken out of Pages.
