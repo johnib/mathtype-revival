@@ -193,3 +193,55 @@ func closeWithTeXThatCannotBeReadKeepsTheEditorOpen(_ typed: String, _ says: Str
     v.load(.init())
     c.window?.performClose(nil)
 }
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func copyTakesAnOpenTeXEntry() throws {
+    func copied(_ typed: String, _ copy: (EditorWindowController) -> Void) -> (NSPasteboard, EditorWindowController) {
+        let (c, host) = editorTakingTeX(typed)
+        copy(c)
+        return (host.copyPasteboard, c)
+    }
+    let (picture, c) = copied("x=\\alpha") { $0.equationView.copy(nil) }
+    #expect(PDFReader.read(try #require(picture.data(forType: .pdf)))?.equation.linearText == "x=α")
+    #expect(c.equationView.texEntry == nil)
+    #expect(copied("x=\\alpha") { $0.copyAsLaTeX(nil) }.0.string(forType: .string)?.contains("\\alpha") == true)
+    #expect(copied("x=\\alpha") { $0.copyAsMathML(nil) }.0.string(forType: .string)?.contains("α") == true)
+    // TeX that cannot be read stays, and nothing is copied.
+    let (nothing, open) = copied("x=\\frac{a") { $0.equationView.copy(nil); $0.copyAsLaTeX(nil); $0.copyAsMathML(nil) }
+    #expect(nothing.types?.isEmpty != false && open.equationView.texEntry == "\\frac{a")
+    // Only a TeX entry: the menu items are on.
+    let (only, _) = editorTakingTeX("\\alpha")
+    let latex = NSMenuItem(title: "", action: #selector(EditorWindowController.copyAsLaTeX(_:)), keyEquivalent: "")
+    let copy = NSMenuItem(title: "", action: #selector(EquationView.copy(_:)), keyEquivalent: "")
+    #expect(only.validateMenuItem(latex) && only.equationView.validateMenuItem(copy))
+}
+
+/// Cmd+V, Cmd+Z and Cmd+A work on the TeX entry, not on the equation behind it.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func pasteUndoAndSelectAllWorkOnTheOpenTeXEntry() throws {
+    let (c, host) = editorTakingTeX("x=\\frac{a}")
+    let v = c.equationView, pb = host.copyPasteboard
+    pb.clearContents()
+    pb.setString("{\\beta\nc}", forType: .string)
+    v.paste(nil)
+    #expect(v.texEntry == "\\frac{a}{\\beta c}" && v.state.equation.linearText == "x=")
+    v.undo(nil)
+    #expect(v.texEntry == nil && v.state.equation.linearText == "x=", "the entry goes, the equation stays")
+    let redo = NSMenuItem(title: "", action: #selector(EquationView.redo(_:)), keyEquivalent: "")
+    #expect(v.validateMenuItem(redo))
+    v.redo(nil)
+    #expect(v.texEntry == "\\frac{a}{\\beta c}")
+    // An equation cannot go into TeX: the TeX goes in first, then the equation.
+    EquationClipboard.write(try PDFWriter.make(Equation(root: Slot(text: "z"))), to: pb)
+    v.paste(nil)
+    #expect(v.texEntry == nil && v.state.equation.linearText == "x=(a)/(βc)z")
+    type(v, "+\\pi")
+    #expect(!v.validateMenuItem(NSMenuItem(title: "", action: #selector(EquationView.cut(_:)), keyEquivalent: "")))
+    v.selectAll(nil)
+    #expect(v.texEntry == nil && v.state.selection == 0..<6)
+    // After another change there is no TeX to bring back.
+    type(v, "\\pi")
+    v.undo(nil)
+    type(v, "q")
+    #expect(!v.validateMenuItem(redo))
+}

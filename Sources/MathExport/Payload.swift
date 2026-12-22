@@ -27,6 +27,9 @@ public enum Payload {
         return try? EquationCodec.decode(data)
     }
 
+    /// `text` is a payload or holds one, whether this version can read it or not.
+    public static func isPayload(_ text: String) -> Bool { text.hasPrefix(prefix) || text.contains(textPrefix) }
+
     /// Returns nil when the string is not one of our payloads.
     public static func decode(_ string: String) -> Equation? {
         // utf8.count is cheap; it keeps a huge string from being copied before the codec rejects it (#73).
