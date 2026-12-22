@@ -68,10 +68,17 @@ line (`OTLPExporter.sensitiveHeaders`); add any new secret header there. No key 
 a test scans the tracked files for `hcaik_…` and `x-honeycomb-team=<value>`.
 
 **The exporter:** at most 500 items in memory (the oldest are dropped and counted as
-`mtr.telemetry.dropped`); a disk queue of 1 MB at most, deleted after 7 days; a send every 300 s,
+`mtr.telemetry.dropped`); a disk queue of 1 MB at most; each item is deleted after 7 days; a send every 300 s,
 at 100 items, after a wake and at quit (2 s at most); retries after a transport error, 429 or 5xx
 from 60 s, doubling up to 6 h, with jitter (`Retry-After` wins); 401 or 403 stops sending and
 clears the queue until the app version changes (deleting the key is the remote off switch).
+
+**One ID, one time (#508):** the queue file has the install ID in its name, and an exporter deletes the
+queues of other IDs. Reset ID and Turn Off close the exporter: what waits is deleted, and what comes from
+a flow that began before is dropped. Items leave the queue (on disk too) before their request and come
+back only when that request failed. The spans and the events are two requests, and each has its own
+answer. So a quit during a request can lose its items, but does not send them again. One case is left: when
+the connection breaks after the server took the request, the items go out again, as OTLP allows.
 
 ## The key at build time (#326)
 

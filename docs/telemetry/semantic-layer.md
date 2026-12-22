@@ -163,7 +163,7 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 |---|---|---|---|
 | `service.name` | string | The service: mathtype-revival (until the product name, #274). | build |
 | `service.version` | version | App version. | build |
-| `service.instance.id` | uuid | Random ID, new at each launch. | random-id |
+| `service.instance.id` | uuid | Random ID, new at each launch and with each new install ID. | random-id |
 | `deployment.environment.name` | token | release or dev. | build |
 | `os.type` | token | darwin. | build |
 | `os.version` | version | macOS version. | build |
