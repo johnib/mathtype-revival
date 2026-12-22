@@ -122,6 +122,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
         equationView.onChange = { [weak self] view in
             self?.updateStatus()
+            self?.syncRulerOrigin()
             view.postAccessibilityChanges()
         }
         equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
@@ -437,6 +438,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         settings.setZoom(zoom)
         equationView.zoom = settings.zoom
         ruler?.zoom = settings.zoom
+        syncRulerOrigin()
         updateStatus()
     }
 

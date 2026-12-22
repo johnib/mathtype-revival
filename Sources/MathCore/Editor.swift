@@ -130,6 +130,7 @@ public struct EditorState: Equatable, Sendable {
         }
         let saved = self
         guard perform(command) else { return false }
+        settle()
         // An edit past a decode limit is refused, so the equation can always be edited again (#73).
         if equation != before.equation, !EquationCodec.fits(equation) {
             self = saved
@@ -160,6 +161,7 @@ public struct EditorState: Equatable, Sendable {
         equation = eq
         cursor = c
         anchor = a
+        settle()
         if equation != before.equation {
             undoStack.append(before)
             redoStack.removeAll()
@@ -419,6 +421,7 @@ public struct EditorState: Equatable, Sendable {
         typingOverride = nil
         coalescingTyping = false
         cursor.index = min(max(index, 0), currentSlot.items.count)
+        settle()
     }
 
     /// Moves the insertion point to a slot and gap (a click). Returns false if the path does not exist.
@@ -429,6 +432,7 @@ public struct EditorState: Equatable, Sendable {
         typingOverride = nil
         coalescingTyping = false
         cursor = Cursor(path: c.path, index: min(max(c.index, 0), slot.items.count))
+        settle()
         return true
     }
 
@@ -456,6 +460,7 @@ public struct EditorState: Equatable, Sendable {
         coalescingTyping = false
         anchor = low == high ? nil : forward ? low : high
         cursor = Cursor(path: path, index: forward ? high : low)
+        settle()
         return true
     }
 
@@ -513,7 +518,11 @@ public struct EditorState: Equatable, Sendable {
         while let p = path.parent {
             if let t = equation.slot(at: p.path)?.items[p.item].template,
                let target = t.kind.verticalNeighbor(of: p.slot, up: up, count: t.slots.count) {
-                let dest = p.path.appending(item: p.item, slot: target)
+                var dest = p.path.appending(item: p.item, slot: target)
+                // Into a slot with lines: the nearest line (#561).
+                while let lines = slotPile(at: dest) {
+                    dest = dest.appending(item: 0, slot: up ? lines.slots.count - 1 : 0)
+                }
                 let count = equation.slot(at: dest)?.items.count ?? 0
                 return Cursor(path: dest, index: min(max(index(dest), 0), count))
             }
@@ -838,29 +847,35 @@ public struct EditorState: Equatable, Sendable {
     /// A pile made by Return fills its slot (#424): the slot of a template holds only the
     /// pile. As in MathType 6 the slot *is* the pile, so the caret has no stop beside it:
     /// leaving its first or last line leaves the slot, and arrows go straight into its lines.
-    func isSlotPile(at path: SlotPath, item: Int) -> Bool {
-        guard path.parent != nil, item == 0, let slot = equation.slot(at: path), slot.items.count == 1,
-              case .template(let t) = slot.items[0], t.kind == .pile else { return false }
-        return true
+    /// The pile that fills the slot at `path`, or nil. The top slot keeps its stops beside the lines.
+    private func slotPile(at path: SlotPath) -> Template? {
+        guard path.parent != nil, let slot = equation.slot(at: path), slot.items.count == 1,
+              case .template(let t) = slot.items[0], t.kind == .pile else { return nil }
+        return t
     }
 
-    /// `c` moved into the pile that fills its slot: the start of the first line (index 0) or
-    /// the end of the last line (index 1). Any other cursor as it is.
-    func intoSlotPile(_ c: Cursor) -> Cursor {
-        guard isSlotPile(at: c.path, item: 0), case .template(let t)? = equation.slot(at: c.path)?.items[0] else { return c }
-        let line = c.index == 0 ? 0 : t.slots.count - 1
-        return Cursor(path: c.path.appending(item: 0, slot: line), index: c.index == 0 ? 0 : t.slots[line].items.count)
+    /// The end of each command and of each other change of the insertion point (#561): beside the lines that fill a
+    /// slot, it goes to the start of the first line (index 0) or to the end of the last line. A selection can take
+    /// all the lines, so its ends stay beside them.
+    private mutating func settle() {
+        guard selection == nil else { return }
+        while let pile = slotPile(at: cursor.path) {
+            let line = cursor.index == 0 ? 0 : pile.slots.count - 1
+            cursor = Cursor(path: cursor.path.appending(item: 0, slot: line),
+                            index: cursor.index == 0 ? 0 : pile.slots[line].items.count)
+            anchor = nil
+        }
     }
 
     /// One step of Left / Right through all insertion points, depth-first, each template's
     /// slots in `TemplateKind.arrowOrder` (left to right on screen).
-    func step(from c: Cursor, forward: Bool) -> Cursor? {
+    private func step(from c: Cursor, forward: Bool) -> Cursor? {
         guard let next = rawStep(from: c, forward: forward) else { return nil }
         // Out of a pile that fills its slot: on out of that slot too (#424).
-        if let p = c.path.parent, next.path == p.path, isSlotPile(at: p.path, item: p.item) {
+        if let p = c.path.parent, next.path == p.path, slotPile(at: p.path) != nil {
             return step(from: next, forward: forward)
         }
-        return intoSlotPile(next)
+        return next
     }
 
     /// One step over an item, a template as a whole; at a slot edge as `step`.
@@ -951,12 +966,10 @@ public struct EditorState: Equatable, Sendable {
         if let p = cursor.path.parent, let t = equation.template(holding: cursor.path) {
             let k = p.slot + (forward ? 1 : -1)
             if t.slots.indices.contains(k) {
-                // The end of the next slot (of its last line when it is a pile, #424).
-                return intoSlotPile(Cursor(path: p.path.appending(item: p.item, slot: k),
-                                           index: t.slots[k].items.count))
+                return Cursor(path: p.path.appending(item: p.item, slot: k), index: t.slots[k].items.count)
             }
             // Out of a pile that fills its slot: the Tab rule again from that slot (#424).
-            if isSlotPile(at: p.path, item: p.item) {
+            if slotPile(at: p.path) != nil {
                 return tabTarget(from: Cursor(path: p.path, index: forward ? 1 : 0), forward: forward)
             }
             target = Cursor(path: p.path, index: forward ? p.item + 1 : p.item)

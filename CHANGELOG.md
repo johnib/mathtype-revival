@@ -142,6 +142,23 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - A click in the equation during TeX entry puts the typed TeX in first, where you typed it. It went to the place of the
   click.
 - Report a Bug comes back with your text when a report is not accepted. The text was lost.
+- The insertion point has no place beside the lines that Return makes in a slot: Up, Down, Tab, a paste, a new
+  template around the lines and a click go to the nearest line. The next letter went beside the lines, at half height.
+- An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
+  subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
+  old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
+- Size > Full, and each other size with a name, also resets the characters in a fraction, a script or another template
+  after Size > Other or Larger. They kept the size from before.
+- Text with a separate accent, as in file names and some PDFs, goes in with one character for the letter and its accent:
+  café has four. The accent came after the letter.
+- An accent from the popup that shows when you hold a key replaces the letter. It went in after it.
+- The bars of two letters next to each other do not run together: an over-bar or under-bar is as long as its letter is
+  wide. M̅ and then N̅ looked like the bar of the product MN. An old equation gets the shorter bar when you open it and
+  put it in again.
+- The editor shows a part of an equation that you moved to the left, and the tail of a large f. They were outside the
+  view, and no scroll got there. The picture in Pages was right.
+- A click in the equation ends the first key of a two-key shortcut: Cmd+T, a click and n types an n. It gave an nth
+  root.
 - Change Matrix keeps the partition lines when you type a size with two digits, such as 12.
 - An open dialog, such as Define Sizes, closes with its editor, as with Cancel. It stayed open and changed the next
   equation.

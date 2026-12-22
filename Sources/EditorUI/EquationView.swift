@@ -94,10 +94,14 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     // MARK: Geometry
 
-    /// Baseline origin of the equation in view coordinates (y up, top-left anchored).
+    /// Baseline origin of the equation in view coordinates (y up, top-left anchored). As in the picture for Pages, the
+    /// ink at the left of it has its place: the tail of an f, and what the user moved to the left (#572).
     public var baselineOrigin: CGPoint {
-        CGPoint(x: margin.x, y: bounds.height - margin.y - CGFloat(row.ascent) * zoom)
+        CGPoint(x: margin.x + inkAtTheLeft * zoom, y: bounds.height - margin.y - CGFloat(row.ascent) * zoom)
     }
+
+    /// How far the ink goes to the left of the origin, in layout points.
+    private var inkAtTheLeft: CGFloat { max(0, -row.inkBounds.minX) }
 
     /// The frame of the slot that holds the insertion point.
     public var currentFrame: SlotFrame {
@@ -222,7 +226,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// The size the equation needs at the zoom, with the margins on each side.
     public var contentSize: CGSize {
         let ink = row.inkBounds
-        let width = max(CGFloat(row.width), ink.isNull ? 0 : ink.maxX) * zoom
+        let width = (inkAtTheLeft + max(CGFloat(row.width), ink.isNull ? 0 : ink.maxX)) * zoom
         let ascent = max(CGFloat(row.ascent), ink.isNull ? 0 : ink.maxY)
         let descent = max(CGFloat(row.descent), ink.isNull ? 0 : -ink.minY)
         return CGSize(width: (width + 2 * margin.x).rounded(.up),
@@ -369,6 +373,11 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// the slot (M5 "Selecting Entire Slots"). An open TeX entry goes in first; if it cannot, the click does nothing (#556).
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        // It ends an open first key of a two-key shortcut: the next key is a letter (#575).
+        if keys.pendingPrefixDescription != nil {
+            keys.reset()
+            onChange?(self)
+        }
         let point = convert(event.locationInWindow, from: nil)
         // In the equation as the user sees it: before the TeX goes in.
         var position = position(at: point), caret = clicked(point)
@@ -863,10 +872,19 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     // MARK: NSTextInputClient
 
+    /// The range that an input method said it replaces, and the state at that time.
+    private var composition: (range: NSRange, state: EditorState, texEntry: String?)?
+    private var rangeOfComposition: NSRange? {
+        composition.flatMap { $0.state == state && $0.texEntry == texEntry ? $0.range : nil }
+    }
+
     public func insertText(_ string: Any, replacementRange: NSRange) {
-        let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        let text = ((string as? NSAttributedString)?.string ?? (string as? String) ?? "").withComposedAccents
+        let range = replacementRange.location == NSNotFound ? rangeOfComposition : replacementRange
+        composition = nil
         if let tex = texEntry {
-            texEntry = tex + text
+            let inTeX = range.flatMap { $0.length <= tex.utf16.count ? Range($0, in: tex) : nil }
+            texEntry = inTeX.map { tex.replacingCharacters(in: $0, with: text) } ?? tex + text
             return
         }
         if workspacePreferences.allowTeXEntry, text.hasPrefix("\\") {
@@ -874,6 +892,12 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             return
         }
         var s = state
+        if let range, range != selectedRange(), let gaps = gaps(in: range) {
+            // The accent popup replaces the letter that the user holds (#569).
+            let path = s.cursor.path
+            s.select(from: Cursor(path: path, index: gaps.lowerBound), to: Cursor(path: path, index: gaps.upperBound))
+            if text.isEmpty, !gaps.isEmpty, s.apply(.deleteBackward) { state = s }
+        }
         if s.insert(text: text) { state = s }
     }
 
@@ -916,16 +940,32 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         if let command = map[selector] { perform(command) } else { super.doCommand(by: selector) }
     }
 
-    public func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {}
-    public func unmarkText() {}
-    public func selectedRange() -> NSRange { NSRange(location: state.cursor.index, length: 0) }
+    /// The view does not show the text of an input method before it is complete. But it can come with a range that it
+    /// replaces, and then `insertText` comes with none: the accent popup with the arrow keys (#569).
+    public func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        let length = (string as? NSAttributedString)?.length ?? (string as? NSString)?.length ?? 0
+        if length == 0 { composition = nil } else if replacementRange.location != NSNotFound { composition = (replacementRange, state, texEntry) }
+    }
+    public func unmarkText() { composition = nil }
+    public func selectedRange() -> NSRange {
+        if let texEntry { return NSRange(location: texEntry.utf16.count, length: 0) }
+        let gaps = state.selection ?? state.cursor.index..<state.cursor.index, offsets = inputOffsets
+        return NSRange(location: offsets[gaps.lowerBound], length: offsets[gaps.upperBound] - offsets[gaps.lowerBound])
+    }
     public func markedRange() -> NSRange { NSRange(location: NSNotFound, length: 0) }
     public func hasMarkedText() -> Bool { false }
-    public func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+    public func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        let text = inputText as NSString
+        guard range.location != NSNotFound, range.location < text.length || range.length == 0 && range.location == text.length else { return nil }
+        let there = NSRange(location: range.location, length: min(range.length, text.length - range.location))
+        actualRange?.pointee = there
+        return NSAttributedString(string: text.substring(with: there))
+    }
     public func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
     public func characterIndex(for point: NSPoint) -> Int {
         guard let window else { return NSNotFound }
-        return index(at: convert(window.convertPoint(fromScreen: point), from: nil))
+        let hit = position(at: convert(window.convertPoint(fromScreen: point), from: nil))
+        return texEntry == nil && hit.path == state.cursor.path ? inputOffsets[hit.index] : NSNotFound
     }
     public func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
         window?.convertToScreen(convert(caretRect, to: nil)) ?? .zero

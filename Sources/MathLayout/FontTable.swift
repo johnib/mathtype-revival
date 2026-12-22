@@ -170,6 +170,8 @@ public struct Spacing: Equatable, Sendable {
     public var fenceOverhang: Double = 8
     /// Space between a fence and its content.
     public var fenceGap: Double = 4
+    /// Least space between the ink of an italic letter that leaves its box (f, j, V, θ) and a prime or a template next to it.
+    public var inkGap: Double = 4
 
     // M4 templates, % of the template's slot size unless noted.
     /// Smallest big operator glyph height. The glyph is the smallest MATH variant of at
@@ -194,6 +196,8 @@ public struct Spacing: Equatable, Sendable {
     public var embellishmentGap: Double = 12.5
     /// A stretchy mark on a character (bar, arrow) is at least this % of the character's ink width.
     public var embellishmentStretch: Double = 75
+    /// Shortest bar over or under a character; for a narrower one the bar is as wide as its ink.
+    public var shortestBar: Double = 25
     /// Box lines (Define Spacing 26, BoxStrokeThick 5%).
     public var boxStrokeThickness: Double = 5
     /// Space between the content and the box lines.

@@ -154,9 +154,9 @@ public extension EditorWindowController {
         equationScrollView.frame = NSRect(x: 0, y: h, width: b.width, height: max(0, top - h))
     }
 
-    /// The ruler's 0 at the equation's left margin, as scrolled.
+    /// The ruler's 0 at the start of the equation, as scrolled.
     func syncRulerOrigin() {
-        ruler?.originX = equationView.margin.x - equationScrollView.contentView.bounds.minX
+        ruler?.originX = equationView.baselineOrigin.x - equationScrollView.contentView.bounds.minX
     }
 
     /// The ruler, once installed.
