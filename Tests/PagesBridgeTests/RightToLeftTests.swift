@@ -133,9 +133,11 @@ private func commit(into p: Paragraph, target: PagesHost.Target? = nil, selected
     try await host.commit(try PDFWriter.make(Equation(root: Slot(text: "y"))))
 }
 
-/// #530: an insert is the same with each keyboard layout. With a Hebrew one it stopped with MTR-403.
+/// #530, #529: an insert is the same with each keyboard layout. With a Hebrew one it stopped with MTR-403, and
+/// with Dvorak Pages got Cmd+J and Cmd+K.
 @MainActor
-@Test(arguments: ["US", "ABC", "Hebrew", "Hebrew-PC", "Hebrew-QWERTY", "Russian", "Greek", "Arabic"])
+@Test(arguments: ["US", "ABC", "Hebrew", "Hebrew-PC", "Hebrew-QWERTY", "Russian", "Greek", "Arabic",
+                  "Dvorak", "DVORAK-QWERTYCMD", "Dvorak-Left", "Colemak", "French", "Turkish"])
 func anInsertWorksOnTheLayout(_ name: String) async throws {
     let layout = try #require(MacLayouts.all[name])
     for rightToLeft in [false, true] {

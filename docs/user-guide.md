@@ -376,7 +376,8 @@ Cmd+E.
 
 The shortcuts follow the keyboard layout, as the menus of macOS do:
 
-- The letter counts, not the place of the key: on Dvorak, Cmd+F is the key that types f.
+- The letter counts, not the place of the key: on Dvorak, Cmd+F is the key that types f. The same for
+  Cmd+E in Pages.
 - On a layout with no Latin letters (Hebrew, Russian, Greek), use the Latin letter or sign of the key, for
   the second key too: Cmd+T, then the N key.
 - If a character needs Option, hold Option too. On a German keyboard, `[` is Option+5, so Cmd+Option+5 gives

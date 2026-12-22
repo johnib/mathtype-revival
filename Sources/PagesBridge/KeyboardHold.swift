@@ -103,16 +103,36 @@ public struct HeldKey: Equatable, Sendable {
         return String(utf16CodeUnits: chars, count: n)
     }
 
-    /// The event's own string when its key does not type that on `layout`: a program gave the event
-    /// its text, with any key code (a text expander, and our own keys typed again). Else nil: the
-    /// string of a real key follows the session's modifier state, which has our Shift while we send
-    /// Shift+Left ("a" came out as "A"), so the key and the event's own modifiers count.
+    /// The text that a program gave the event, with any key code (a text expander, and our own keys typed again).
+    /// nil: the key and the event's own modifiers count.
+    ///
+    /// The string of a real key is no proof. It follows the modifier state of the session: with our Shift+Left
+    /// under way "a" came as "A", and after a Cmd+W the first letter of a Hebrew layout came as the "a" that its
+    /// key has with Cmd. So when the key has that character with other modifiers, the string counts only if a
+    /// program has set it.
+    ///
+    /// Not known: a program that passes on a press of the keyboard with a string of its own. When that is another
+    /// character of the same key, the key counts.
     static func ownText(of e: CGEvent, layout: Data) -> String? {
         let s = string(of: e)
         let code = CGKeyCode(e.getIntegerValueField(.keyboardEventKeycode))
-        let typed = [e.flags.union(.maskShift), e.flags.subtracting(.maskShift)]
-            .map { translate(code, flags: $0, layout: layout) }
-        return isPrintable(s) && !typed.contains(s) ? s : nil
+        guard isPrintable(s), translate(code, flags: e.flags, layout: layout) != s else { return nil }
+        let modifiers: [CGEventFlags] = [.maskShift, .maskAlternate, .maskCommand, .maskControl]
+        let isOfTheKey = (0..<16).contains { n in
+            let flags = CGEventFlags(modifiers.enumerated().filter { n & 1 << $0.offset != 0 }.map(\.element))
+            return translate(code, flags: flags.union(e.flags.intersection(.maskAlphaShift)), layout: layout) == s
+        }
+        return isOfTheKey && !hasStringOfAProgram(e) ? nil : s
+    }
+
+    /// A program sent the event, and with a string that it has set. macOS puts a string in each key event; to set
+    /// the same one again changes only an event with that one.
+    private static func hasStringOfAProgram(_ e: CGEvent) -> Bool {
+        guard e.getIntegerValueField(.eventSourceUnixProcessID) != 0, let again = e.copy() else { return false }
+        let s = Array(string(of: e).utf16)
+        again.keyboardSetUnicodeString(stringLength: s.count, unicodeString: s)
+        guard let a = e.data as Data?, let b = again.data as Data? else { return false }
+        return a == b
     }
 
     /// A Cmd or Control shortcut.
@@ -124,7 +144,7 @@ public struct HeldKey: Equatable, Sendable {
         let mods = [(CGEventFlags.maskCommand, cmdKey), (.maskShift, shiftKey), (.maskAlternate, optionKey),
                     (.maskControl, controlKey), (.maskSecondaryFn, KeyboardHold.carbonFn)]
             .reduce(0) { f.contains($1.0) ? $0 | $1.1 : $0 }
-        return (Int(keyCode) == kVK_ANSI_Q && f.contains(.maskCommand)) || system.contains([Int(keyCode), mods])
+        return (keyCode == KeyLayout.lastSeen.commandKey(CGKeyCode(kVK_ANSI_Q)) && f.contains(.maskCommand)) || system.contains([Int(keyCode), mods])
     }
 
     /// Text, not a control key (Return, Delete) or a function key (arrows: U+F700...).
@@ -146,6 +166,8 @@ public struct HeldKey: Equatable, Sendable {
         if flags.contains(.maskShift) { mods |= UInt32(shiftKey >> 8) }
         if flags.contains(.maskAlphaShift) { mods |= UInt32(alphaLock >> 8) }
         if flags.contains(.maskAlternate) { mods |= UInt32(optionKey >> 8) }
+        if flags.contains(.maskCommand) { mods |= UInt32(cmdKey >> 8) }
+        if flags.contains(.maskControl) { mods |= UInt32(controlKey >> 8) }
         var length = 0
         var chars = [UniChar](repeating: 0, count: 8)
         let options = deadKeys ? OptionBits(0) : OptionBits(kUCKeyTranslateNoDeadKeysBit)
@@ -238,8 +260,8 @@ public final class KeyboardHold: @unchecked Sendable {
     private let lastKeyPassed = DispatchSemaphore(value: 0)
     /// The refill is for our editor.
     private var refillsEditor = false
-    /// macOS says at the tap that these keys go to an app they are for: `keyboardApp` is not needed.
-    private var refillTargetIsKnown = false
+    /// The app that gets these keys, as macOS says at the tap: `keyboardApp` is not needed. nil: not known.
+    private var refillTarget: pid_t?
     /// A key typed again was on its way to another app: the tap drops it and all after it.
     private var refillIsLost = false
     /// How many the tap has dropped so.
@@ -290,9 +312,13 @@ public final class KeyboardHold: @unchecked Sendable {
     }
 
     @MainActor
-    func frontIsAllowed() -> Bool {
-        guard let allowedFront else { return true }
-        return keyboardApp().map(allowedFront) ?? false
+    func frontIsAllowed() -> Bool { allowedFrontApp() != nil }
+
+    /// The app with the keyboard, when the held keys may go to it. 0: any app may have them.
+    @MainActor
+    private func allowedFrontApp() -> pid_t? {
+        guard let allowedFront else { return 0 }
+        return keyboardApp().flatMap { allowedFront($0) ? $0 : nil }
     }
 
     /// Our app has the keyboard now, asked live (tests replace it): with Fast Insert the front
@@ -300,7 +326,8 @@ public final class KeyboardHold: @unchecked Sendable {
     public var editorHasKeyboard: @MainActor () -> Bool = { KeyboardFocus.pid() == getpid() }
 
     private enum RefillStep {
-        case type(HeldKey, targetIsKnown: Bool)
+        /// `target`: the app that gets the keys now, nil when macOS has not told it.
+        case type(HeldKey, target: pid_t?)
         case waitForLastKey, over, lost
     }
 
@@ -311,7 +338,7 @@ public final class KeyboardHold: @unchecked Sendable {
             if refillIsLost { return .lost }
             if keptKeys.isEmpty { keepDeadKey() }
             dropKept(isDropped)
-            if !keptKeys.isEmpty { return .type(keptKeys.removeFirst(), targetIsKnown: refillTargetIsKnown) }
+            if !keptKeys.isEmpty { return .type(keptKeys.removeFirst(), target: refillTarget) }
             if lastPosted != nil { return .waitForLastKey }
             holding = false
             return .over
@@ -328,7 +355,7 @@ public final class KeyboardHold: @unchecked Sendable {
     private func refill(toEditor: Bool, isDropped: (HeldKey) -> Bool) -> (keys: Int, questions: Int) {
         lock.withLock {
             refillsEditor = toEditor
-            refillTargetIsKnown = false
+            refillTarget = nil
             refillIsLost = false
             lostKeys = 0
             firstPosted = nil
@@ -337,6 +364,7 @@ public final class KeyboardHold: @unchecked Sendable {
         var count = 0
         var questions = 0
         var asked: ContinuousClock.Instant?
+        var answer: pid_t?
         while true {
             let inHurry = now() - start > Self.hurryAfter
             if now() - start > Self.refillLimit { lock.withLock { takesNoMore = true } }
@@ -344,14 +372,13 @@ public final class KeyboardHold: @unchecked Sendable {
             case .over: return (count, questions)
             case .waitForLastKey: waitForLastKey()
             case .lost: return (count + dropTheRest(isDropped, more: 0), questions)
-            case .type(let key, let targetIsKnown):
+            case .type(let key, let target):
                 count += 1
-                let isAnswered = targetIsKnown || inHurry && asked.map { now() - $0 < Self.hurryAnswer } == true
+                let isAnswered = target != nil || inHurry && asked.map { now() - $0 < Self.hurryAnswer } == true
                 if !isAnswered {
                     questions += 1
-                    guard toEditor ? editorHasKeyboard() : frontIsAllowed() else {
-                        return (count + dropTheRest(isDropped, more: 1), questions)
-                    }
+                    answer = toEditor ? editorHasKeyboard() ? getpid() : nil : allowedFrontApp()
+                    guard answer != nil else { return (count + dropTheRest(isDropped, more: 1), questions) }
                     asked = now()
                 }
                 if let replay {
@@ -363,7 +390,7 @@ public final class KeyboardHold: @unchecked Sendable {
                     replay([key] + more)
                     continue
                 }
-                let events = Self.events(for: key)
+                let events = Self.events(for: key, layout: (target ?? answer) == getpid() ? lock.withLock { layout } : nil)
                 // Cmd+S or Cmd+W in the editor: the rest waits for its commit. The hold goes on as if the
                 // tap had started it at this key.
                 if toEditor, let down = events.first, isStartKey(down) {
@@ -432,7 +459,7 @@ public final class KeyboardHold: @unchecked Sendable {
         let (passes, isLast) = lock.withLock { () -> (Bool, Bool) in
             guard mark != OwnEvents.userData, let firstPosted, mark >= firstPosted else { return (true, false) }
             // For the editor only our own app is the answer: next to it, Pages can be the front app.
-            refillTargetIsKnown = refillsEditor ? target == getpid() : target > 0
+            refillTarget = target > 0 && (!refillsEditor || target == getpid()) ? target : nil
             if target > 0, allowedTargets?.contains(target) == false { refillIsLost = true }
             if refillIsLost, event.type == .keyDown { lostKeys += 1 }
             let isLast = mark == lastPosted
@@ -740,7 +767,7 @@ public final class KeyboardHold: @unchecked Sendable {
         }
         // The hot key's key-up always passes: with it dropped, the next Cmd+E did not fire the
         // hot key (seen on screen, #207). A key-up alone types nothing.
-        if type == .keyUp, event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E { return .pass }
+        if type == .keyUp, Self.isKey(kVK_ANSI_E, event) { return .pass }
         return holdDecision(type: type, ours: OwnEvents.isOurs(event), hotKey: passesHotKey && Self.isHotKey(event))
     }
 
@@ -798,7 +825,13 @@ public final class KeyboardHold: @unchecked Sendable {
     /// The app's hot key, Cmd+E (AppDelegate registers it): it is not held.
     static func isHotKey(_ event: CGEvent) -> Bool {
         let mods = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
-        return event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_E && mods == .maskCommand
+        return isKey(kVK_ANSI_E, event) && mods == .maskCommand
+    }
+
+    /// The key of `event` gives, with Cmd, the letter that `code` has on a U.S. keyboard: the rule by which the
+    /// app registers its hot key and sends its keys (`KeyLayout.commandKey`).
+    private static func isKey(_ code: Int, _ event: CGEvent) -> Bool {
+        event.getIntegerValueField(.keyboardEventKeycode) == Int64(KeyLayout.lastSeen.commandKey(CGKeyCode(code)))
     }
 
     /// The Fn flag in Carbon modifiers: the arrow keys and the F keys have it.
@@ -817,12 +850,12 @@ public final class KeyboardHold: @unchecked Sendable {
         })
     }
 
-    /// Cmd+S and Cmd+W, for a commit's hold: by the character (as the menu finds them) or by the key
-    /// (a layout with no Latin letters). One too many does no harm: its hold ends at once.
+    /// Cmd+S and Cmd+W, for a commit's hold: by the key in the layout in use, or by the character, should the
+    /// layout have changed just now. One too many does no harm: its hold ends at once.
     static func isCommitKey(_ event: CGEvent) -> Bool {
         let mods = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
         guard mods == .maskCommand else { return false }
-        if [kVK_ANSI_S, kVK_ANSI_W].contains(Int(event.getIntegerValueField(.keyboardEventKeycode))) { return true }
+        if isKey(kVK_ANSI_S, event) || isKey(kVK_ANSI_W, event) { return true }
         var n = 0
         var c: UniChar = 0
         event.keyboardGetUnicodeString(maxStringLength: 1, actualStringLength: &n, unicodeString: &c)
@@ -1013,18 +1046,22 @@ public final class KeyboardHold: @unchecked Sendable {
 
     /// Text as Unicode strings with no modifiers (exact characters, whatever the modifier
     /// state is now); other keys as the same key and modifiers.
-    private static func events(for k: HeldKey) -> [CGEvent] {
+    ///
+    /// `layout`: the key goes to our editor, which finds a shortcut by its key (Cmd+T, then N: #537). So a key
+    /// that types this text on the layout goes as itself, and has the text too. Not the text of a dead key
+    /// with its letter, or of a program: those have no key of their own.
+    private static func events(for k: HeldKey, layout: Data? = nil) -> [CGEvent] {
         let src = CGEventSource(stateID: .privateState)
+        let flags = CGEventFlags(rawValue: k.flags)
+        let isItsKey = k.text == nil || layout.map { HeldKey.translate(k.keyCode, flags: flags, layout: $0) == k.text } == true
         return [true, false].compactMap { isDown in
-            let code: CGKeyCode = k.text == nil ? k.keyCode : 0
+            let code: CGKeyCode = isItsKey ? k.keyCode : 0
             let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: isDown)
             if let text = k.text {
                 let u = Array(text.utf16)
                 e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
-                e?.flags = []
-            } else {
-                e?.flags = CGEventFlags(rawValue: k.flags)
             }
+            e?.flags = isItsKey ? flags : []
             return e
         }
     }

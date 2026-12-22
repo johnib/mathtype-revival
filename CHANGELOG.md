@@ -27,6 +27,12 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   was made with.
 - With a Hebrew, Arabic, Russian or Greek keyboard layout on, an equation goes into Pages as fast as with a Latin one
   and sits on the baseline. It took 9 s and stopped with MTR-403, and the equation stayed selected in Pages.
+- An insert works with a Dvorak, Colemak or Turkish keyboard layout on, and Cmd+E in Pages is the key that types e
+  there, also after a change of the layout. On a French one, a Cmd+A that you press during an Update goes to the
+  editor, and a Cmd+Q does not quit the app after it.
+- A capital letter that a text expander types during an insert stays a capital letter.
+- A two-key shortcut (Cmd+T, then N) works directly after Cmd+E in Pages and during an Update. Its second key was
+  lost.
 - Undo of a paste into an empty editor also takes back the sizes, styles and spacing of the pasted equation.
 - Change Matrix keeps the alignment of each column and row when you do not choose another one, and changes nothing
   when you change nothing. One use of the Matrix dialog is one Undo step.

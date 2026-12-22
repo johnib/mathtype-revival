@@ -731,6 +731,7 @@ private struct FailingShifter: BaselineShifting {
     let src = CGEventSource(stateID: .privateState)
     let a = try #require(CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_A), keyDown: true))
     a.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("A".utf16))
+    a.setIntegerValueField(.eventSourceUnixProcessID, value: 0) // from the keyboard, not from a program
     a.flags = []
     let lower = HeldKey.translate(CGKeyCode(kVK_ANSI_A), flags: [], layout: layout)
     #expect(HeldKey(a, layout: layout).text == lower)

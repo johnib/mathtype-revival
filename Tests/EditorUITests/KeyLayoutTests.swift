@@ -253,6 +253,53 @@ enum Layouts {
         }
     }
 
+    /// #529: the key with a letter of the menus, for the keys that the app sends and for its hot key.
+    @Test func theCommandKeyIsTheKeyWithThatLetter() throws {
+        let c = UInt16(kVK_ANSI_C), v = UInt16(kVK_ANSI_V), e = UInt16(kVK_ANSI_E)
+        func keys(_ name: String) throws -> [Int] { try [c, v, e].map { Int(try Layouts.named(name).commandKey($0)) } }
+        #expect(try keys("US") == [kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_E])
+        #expect(try keys("Hebrew-PC") == [kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_E])
+        #expect(try keys("Dvorak") == [kVK_ANSI_I, kVK_ANSI_Period, kVK_ANSI_D])
+        #expect(try keys("DVORAK-QWERTYCMD") == [kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_E], "QWERTY with Cmd")
+        #expect(try keys("Colemak") == [kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_K])
+        for (name, layout) in Layouts.all {
+            for (letter, us) in KeyCodes.letters {
+                let key = layout.commandKey(us), has = layout.keys.values.contains { $0.command.lowercased() == String(letter) }
+                #expect(has ? layout.keys[key]!.command.lowercased() == String(letter) : key == us, "\(name) \(letter)")
+            }
+            for code in [KeyCodes.leftArrow, KeyCodes.f5, KeyCodes.returnKey] { #expect(layout.commandKey(code) == code) }
+        }
+    }
+
+    /// The layout changes while the app runs. The hot key is on its new key before the event tap knows of it.
+    @Test func aChangeOfTheLayoutIsSeen() throws {
+        @MainActor final class Mac {
+            var data: Data?
+            var follower: LayoutFollower?
+            var changes: [(now: UInt16?, tap: UInt16?)] = []
+        }
+        let mac = Mac()
+        mac.data = try Layouts.named("US").data
+        let e = UInt16(kVK_ANSI_E), d = UInt16(kVK_ANSI_D)
+        let follower = LayoutFollower(read: { mac.data }, onChange: {
+            mac.changes.append((mac.follower?.look().commandKey(e), mac.follower?.last?.commandKey(e)))
+        })
+        mac.follower = follower
+        #expect(follower.last == nil)
+        #expect(follower.look().commandKey(e) == e)
+        #expect(mac.changes.isEmpty, "the first look is no change")
+        mac.data = try Layouts.named("Dvorak").data
+        #expect(follower.last?.commandKey(e) == e)
+        #expect(follower.look().commandKey(e) == d)
+        #expect(follower.last?.commandKey(e) == d)
+        _ = follower.look()
+        #expect(mac.changes.count == 1)
+        #expect(mac.changes.first?.now == d && mac.changes.first?.tap == e)
+        mac.data = nil // macOS has no layout data: as on a U.S. keyboard
+        #expect(follower.look().commandKey(e) == e)
+        #expect(follower.last?.commandKey(e) == e)
+    }
+
     /// The table for U.S. in the code is the layout of macOS.
     @Test func theBuiltInTableIsTheUSLayout() throws {
         let us = try Layouts.named("US")

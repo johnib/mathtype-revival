@@ -185,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             guard let self else { return }
             if ours { self.openHold.arm() } else { self.openHold.disarm() }
         }
+        gate.commitIsOver = { [weak self] in await self?.editor?.commitTask?.value }
         // Cmd+E cannot be set up (another app holds it): say so once (#293).
         gate.onError = { [weak self] error in
             let code = (error as? PagesBridgeError)?.code ?? .hotKeyRegistration
