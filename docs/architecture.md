@@ -69,6 +69,10 @@ that editor a `PagesHost` for a new equation that leaves what is selected (`chan
    editor opens with that equation. The read accepts only what step 4 can replace: a clicked picture, or
    a text selection with that one picture (`Copied.isEquation`). For two selected objects, or a floating
    picture, Pages copies the PDF and no text: Cmd+E then opens no editor and says why (MTR-304).
+   In a table cell a double-click on an equation selects only the U+200B after it (#610). When the copy has only
+   invisible characters of the app, it looks at what is before them with Shift+Left and Cmd+C: an equation is
+   opened, anything else gets its selection back, and the close goes after it. Undo of an insert directly after
+   another equation can select the mark again: Cmd+E then opens that equation. Any other Cmd+E sends one Cmd+C, as before.
 4. On close, the commit reads the selection again with Cmd+C and replaces the picture only when it
    is still the selection: the user can click in Pages while the editor is open. One exception:
    with Fast Insert, when the editor had the keyboard all the time and Pages' menus show that an
@@ -80,8 +84,9 @@ When rich text goes into a paragraph with no character, Pages takes the paragrap
 style "Default", Helvetica 12, for the paragraph and all that the user types there (#554). A font in
 the RTFD does not change that, and Paste and Match Style throws the picture away. Plain text changes nothing,
 and rich text changes nothing when the paragraph has a character. No menu item and no Accessibility value
-tells an empty paragraph. So each paste at a caret goes over a mark, `PagesHost.mark`: a U+200B and a
-U+200C, pasted as plain text. Nobody sees them, and no text of the user has the two in this order.
+tells an empty paragraph. So each paste at a caret goes over a mark, `PagesHost.mark`: two U+200B, pasted
+as plain text. Nobody sees them. They have the direction of the text around them, so Shift+Left selects
+exactly them also next to a word of another direction (#625).
 
 - Cmd+C must show the mark and nothing else. Only then the equation goes over it.
 - After the delete of a clicked equation, the same Cmd+C shows if its U+200B follows. There is always
@@ -92,6 +97,8 @@ U+200C, pasted as plain text. Nobody sees them, and no text of the user has the 
   and the old one goes too when it is directly before it. There is no search: the equation goes where the
   caret is.
 - So a mark can stay in the text in rare cases. Nobody sees it, and it counts as nothing in a selection.
+- Two U+200B can also be there from before. When Pages loses the Cmd+V of the mark directly after them, the
+  equation goes over those two: no character of the user.
 - A paste over a selection has no mark: the selection is in the paragraph.
 
 ## The rule for the keys

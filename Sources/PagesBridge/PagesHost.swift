@@ -536,11 +536,14 @@ public final class PagesHost: EquationHost {
     /// takes nothing from plain text, and nothing when the paragraph has a character. No menu item and no
     /// Accessibility value tells an empty paragraph, so each paste at a caret has the mark.
     ///
-    /// Two characters that are never visible: a U+200B and a U+200C (zero width non-joiner). A U+200B alone can
-    /// be the one of an equation before the caret. Pages throws U+2060 (word joiner) and U+FEFF away in a
-    /// paste, and a soft hyphen shows at the end of a line. After a U+200B, a U+200C is a character of its
-    /// own for Shift+Left; after a letter it would not be (all checked on screen).
-    static let mark: [Unicode.Scalar] = ["\u{200B}", "\u{200C}"]
+    /// Two U+200B, which are never visible: one alone can be that of an equation before the caret. Two can be there
+    /// too, after an equation that was put in between another one and its U+200B, or after a stop. The equation
+    /// can then go over those: no character of the user.
+    ///
+    /// Checked on screen: Pages throws U+2060 (word joiner), U+FEFF and U+200E away in a paste, and a soft hyphen
+    /// shows at the end of a line. With a U+200C in the mark, Shift+Left goes over a whole word when the mark is
+    /// next to a word of another direction, for example a Hebrew one in a left-to-right line (#625).
+    static let mark: [Unicode.Scalar] = ["\u{200B}", "\u{200B}"]
     /// This commit deleted a clicked picture, and its U+200B may be after the caret (#141).
     private var oldZeroWidthSpaceMayFollow = false
     /// A stop left the mark in the text. It stays there when the next commit does not find it selected or
@@ -564,7 +567,9 @@ public final class PagesHost: EquationHost {
         try sendToPages(.paste, isTheMark: true)
         var copied: Copied?
         if oldZeroWidthSpaceMayFollow {
-            // The character after the mark too, or, at the end of the text, the one before it.
+            // The character after the mark too, or, at the end of the text, the one before it. One case is wrong and
+            // does no harm to the text: the old equation had no U+200B, stood at the end of the text and directly
+            // after another equation. Then the third U+200B is that of the other one, and it goes.
             copied = try await select((.right, 1), (.shiftLeft, 3))
             if let text = copied?.scalars, text != Self.mark, text != Self.markAndItsNext {
                 // A character of the user is selected with it.
@@ -640,8 +645,9 @@ public final class PagesHost: EquationHost {
     private func lookForTheMarkOfAStop() async throws -> Bool {
         guard markMayBeThere, try look() == .selection else { return false }
         let copied = try await copySelection(clicked: onlyAnObjectIsSelected()).value()
-        guard copied.scalars == Self.mark || copied.scalars == Self.markAndItsNext else {
-            if target == .lastInsert, copied.scalars.starts(with: Self.mark), copied.text.count == 3 {
+        // Three U+200B after a paste can also be that of the equation and a mark: a double-click in a cell.
+        guard copied.scalars == Self.mark || (copied.scalars == Self.markAndItsNext && !mustFindTheEquation) else {
+            if target == .lastInsert, copied.scalars.starts(with: Self.mark), copied.text.count == 3, !copied.isInvisible {
                 // The look after the delete of a clicked picture: the app's own Right went over that character.
                 try sendToPages(.right)
                 try sendToPages(.left)
@@ -1237,13 +1243,7 @@ public final class PagesHost: EquationHost {
             let rich = [PagesHost.flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
                 .compactMap { d in NSAttributedString(rtfd: d, documentAttributes: nil).map { Self.withoutLabel($0, of: d, characters: most) } }.first
             text = rich?.string ?? pb.string(forType: .string) ?? ""
-            // What the app itself puts in counts as nothing. A U+200C with no U+200B before it is the user's.
-            var rest: [Unicode.Scalar] = []
-            var last: Unicode.Scalar?
-            for c in text.unicodeScalars {
-                if c != PagesHost.mark[0], !(c == PagesHost.mark[1] && last == PagesHost.mark[0]) { rest.append(c) }
-                last = c
-            }
+            let rest = text.unicodeScalars.filter { $0 != "\u{200B}" } // the app itself puts it in
             // The rich text (flat RTFD) has U+FFFC for each picture; the plain text is not reliable
             // (Pages writes a picture as a space, and drops it at the ends of a selection).
             hasMore = !isObject && (rest.count > 1 || (rich != nil && rest.count == 1 && rest.first != "\u{FFFC}"))
@@ -1292,6 +1292,8 @@ public final class PagesHost: EquationHost {
         func isOnly(_ wanted: Equation?) -> Bool {
             isEquation(wanted) && !isObject && scalars == ["\u{FFFC}", "\u{200B}"]
         }
+        /// Characters that the app puts in, and nothing else.
+        var isInvisible: Bool { !isObject && !hasMore && !text.isEmpty && !scalars.contains("\u{FFFC}") }
         /// A picture or a U+200B: maybe ours.
         var hasOurCharacters: Bool { scalars.contains("\u{FFFC}") || scalars.contains("\u{200B}") }
     }
@@ -1731,7 +1733,8 @@ public final class PagesHost: EquationHost {
             return try await PagesCopy.settle(on: pb, since: start, pid: app.processIdentifier, selection: selection,
                                               limit: copyTimeout)
         }, answered: { clipboard.pagesCopied() }, isRead: { clipboard.copyIsRead() }, pauseForTheRest: pauseForTheRest)
-        let clicked = selected == true && textCaret.hasTextFocus(pid: app.processIdentifier) == false
+        let hasTextFocus = selected == true ? textCaret.hasTextFocus(pid: app.processIdentifier) : nil
+        let clicked = hasTextFocus == false
         var answer: PagesCopy.Answer<Copied>
         do {
             answer = try await copy.ask({ Copied($0) }, isWhole: { $0.isWhole(clicked: clicked) })
@@ -1740,7 +1743,17 @@ public final class PagesHost: EquationHost {
         }
         switch answer {
         case .read(let copied):
-            guard let equation = copied.equation else { return nil }
+            guard let equation = copied.equation else {
+                guard hasTextFocus == true, copied.isInvisible else { return nil }
+                do {
+                    return try await equation(before: copied, keys: keys, copy: copy, clipboard: clipboard).map {
+                        PagesHost(app: app, editing: $0.equation, target: .selection, selectedLength: $0.characters)
+                    } ?? unknownSelection() // keys went out, and no Cmd+C has shown what they left selected
+                } catch {
+                    try? keys.send(KeySender.Key.right.inTextOrder)
+                    return unknownSelection()
+                }
+            }
             if copied.hasMore { throw PagesBridgeError.selectionNotOnlyEquation }
             // As the close asks before it deletes: else it could never replace this one (#476).
             guard copied.isEquation(equation) else { throw PagesBridgeError.selectionNotInTheText }
@@ -1757,6 +1770,42 @@ public final class PagesHost: EquationHost {
             // Something is selected, not known what: the commit must not replace it (#178).
             return unknownSelection()
         }
+    }
+
+    /// Only invisible characters of ours are selected. In a table cell a double-click on an equation selects its
+    /// U+200B, and Pages draws the highlight over the picture too (#610). When our equation is directly before
+    /// them, it is selected with them now. Else the selection is as it was, and nil. nil is no proof of that: Pages
+    /// can lose a key, and the user can click.
+    /// Keys go out only for such a selection, so any other Cmd+E takes no longer.
+    private static func equation(before selected: Copied, keys: any KeySending, copy: PagesCopy,
+                                 clipboard: ClipboardLoan) async throws -> Copied? {
+        func send(_ key: KeySender.Key) throws { try keys.send(key.inTextOrder) }
+        func selectAgain() throws {
+            try send(.right)
+            for _ in selected.scalars { try send(.shiftLeft) }
+        }
+        try selectAgain() // from its end, so that the next Shift+Left goes over what is before it
+        var last = selected
+        // The mark of a stop can be between the equation and what is selected.
+        for _ in 0...mark.count {
+            try send(.shiftLeft)
+            try clipboard.keepNewCopy()
+            let most = last.characters + 1
+            let copied = try await copy.ask({ Copied($0, characters: most) }, isWhole: { $0.isWhole(clicked: false) }).value()
+            guard copied.scalars.count == most, copied.scalars.suffix(last.scalars.count) == last.scalars[...] else {
+                // The start of the text, or the user clicked and it is not known what is selected.
+                if copied.scalars == last.scalars { try selectAgain() } else { try send(.right) }
+                return nil
+            }
+            if copied.isEquation(copied.equation) {
+                Diag.log(.open, .info, "invisible characters selected: the equation before them is selected too")
+                return copied
+            }
+            last = copied
+            guard copied.isInvisible else { break }
+        }
+        try selectAgain()
+        return nil
     }
 
     static let flatRTFD = NSPasteboard.PasteboardType("com.apple.flat-rtfd")

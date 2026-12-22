@@ -87,7 +87,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .valueMismatch(let e, let a): "field reads \(a), expected \(e)"
         case .equationTextNotTaken(let e, let a):
             "Pages' equation field did not take the LaTeX (it reads \(a) characters, expected \(e))"
-        case .selectionNotOnlyEquation: "the selection has more than the equation in it. Select only the equation in Pages, then press Cmd+E"
+        case .selectionNotOnlyEquation: "the selection is not just one equation in the text. Select only the equation in Pages, then press Cmd+E. In a table, double-click the cell, then double-click the equation, then press Cmd+E"
         case .selectionNotInTheText:
             "more than one object is selected in Pages, or the equation floats on the page. The app can replace only one equation in the text. Click only that one, then press Cmd+E. For an equation that floats: copy it, click in the text where it goes, press Cmd+E and paste it into the editor. Then delete the one that floats"
         case .pagesLostFront(let pasted):

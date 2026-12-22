@@ -95,10 +95,10 @@ The equation is then still in the editor. The message says what to do for your c
 | Message | What happened | What to do |
 |---|---|---|
 | MTR-204 | Pages shows a dialog. Nothing was pasted. | Close the dialog first. Then as for MTR-301. |
-| MTR-206 | Pages has no insertion point in the text. Nothing was pasted. | As for MTR-301. |
+| MTR-206 | Pages has no insertion point in the text. Nothing was pasted. | As for MTR-301. In a table, double-click the cell first: Tab selects the cell and a click the table, not the text. |
 | MTR-301, MTR-302 | Pages did not answer in time. Nothing was pasted. | New equation: click in the text where it goes, then close the editor. Equation that you opened: click it in Pages, then close the editor. |
 | MTR-303 | The equation to replace is not selected in Pages, or not alone. The old one stays. | Click the old equation, then close the editor to replace it. Or click in the text where the new one goes, then close the editor; the old one stays then. |
-| MTR-304 | Cmd+E opened no editor: the selection is not one equation in the text. | Click only the equation, then press Cmd+E. For an equation that floats, see [below](#edit-an-equation-again). |
+| MTR-304 | Cmd+E opened no editor: the selection is not one equation in the text. | Click only the equation, then press Cmd+E. In a table, double-click the cell, then double-click the equation. For an equation that floats, see [below](#edit-an-equation-again). |
 | MTR-305 | You went to another app before the paste. | As for MTR-301. |
 | MTR-307 | Another program, such as a clipboard manager, changed the clipboard each time that the app looked at the selection, or directly before a paste. | If text of that program is in the document now, choose Edit > Undo in Pages. Turn that program off for Pages. Then as for MTR-301. |
 | MTR-308 | You used the mouse. The message says if this was before or after the paste. | Before the paste: as for MTR-301. After it: as for MTR-401. |
@@ -145,7 +145,8 @@ the editor's shortcuts still work. Off by default; the change applies from the n
 
 ## Edit an equation again
 
-1. Click the equation in Pages once (or select only it with Shift+arrow).
+1. Click the equation in Pages once (or select only it with Shift+arrow). In a table a click does
+   not select it: double-click the cell for an insertion point, then double-click the equation. Pages highlights it.
 2. Press Cmd+E. The editor opens with that equation.
 3. Change it and press Cmd+W. The new equation replaces the old one.
 
