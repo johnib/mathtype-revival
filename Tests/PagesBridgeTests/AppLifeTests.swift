@@ -55,6 +55,7 @@ final class AppForTest {
             self?.selectionReads += 1
             return self?.selection
         }
+        system.noteTheLostHotKey = {}
         // Not the real ones: they are for all the tests that run now.
         system.hasTheClipboard = { [weak self] in self?.hasTheClipboard == true }
         system.giveClipboardBack = { [weak self] in
@@ -427,6 +428,58 @@ func commandEReplacesAnEmptyEditorOfNewEquation(selected: Bool) async throws {
     await app.close(editor)
     #expect(app.pasteboard.data(forType: .pdf).flatMap { PDFReader.read($0)?.equation.linearText } == "x")
     #expect(await app.quit() == true)
+}
+
+}
+
+// MARK: Another app has Cmd+E (#614)
+
+extension AppForTest {
+    /// Cmd+E in Pages: the event tap sees it. `comes`: the hot key comes too.
+    func pressCommandE(comes: Bool) async throws {
+        front = pages
+        let hold = delegate.openHold
+        hold.unclaimedAfter = 0.05
+        hold.frontmost = { getpid() } // the real front app is not asked
+        hold.keyboardApp = { getpid() }
+        hold.arm()
+        let e = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 14, keyDown: true))
+        e.flags = .maskCommand
+        #expect(hold.handle(.keyDown, e) != nil, "it goes on to its hot key")
+        #expect(hold.isHolding)
+        if comes { delegate.hotKeyPressed() }
+        for _ in 0..<500 where hold.isHolding { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!hold.isHolding)
+        await delegate.openTask?.value
+    }
+}
+
+extension AppLifeTests {
+
+@MainActor
+@Test func aCommandEThatAnotherAppHasGivesAMessage() async throws {
+    let app = AppForTest()
+    try await app.pressCommandE(comes: false)
+    #expect(app.alerts.isEmpty)
+    for _ in 0..<3 { try await app.pressCommandE(comes: false) }
+    for _ in 0..<500 where app.alerts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(app.alerts.map(\.messageText) == ["Cmd+E is not available"])
+    #expect(app.alerts.first?.informativeText.contains("MTR-102") == true)
+    #expect(app.fronts == ["app", "Pages"])
+    app.delegate.openHold.disarm()
+}
+
+/// The hot key comes: no message, also when one press got lost before and one after it.
+@MainActor
+@Test func aCommandEThatComesGivesNoMessage() async throws {
+    let app = AppForTest()
+    app.hasAccessibility = false // the press opens no editor
+    try await app.pressCommandE(comes: false)
+    try await app.pressCommandE(comes: true)
+    try await app.pressCommandE(comes: false)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!app.alerts.map(\.messageText).contains("Cmd+E is not available"))
+    app.delegate.openHold.disarm()
 }
 
 }

@@ -237,6 +237,8 @@ public final class KeyboardHold: @unchecked Sendable {
     /// key did not come (turned off just then), the keys go on to the front app. Only time the
     /// main thread was free counts: the handler runs there too, after a commit's AX wait (#240).
     public var unclaimedAfter: TimeInterval = 1
+    /// Such a hold ended: the tap has seen the start key, and nobody in the app got it (#614).
+    @MainActor public var onUnclaimed: () -> Void = {}
     /// The clock for that count (tests move it to stand for a blocked main thread).
     @MainActor var now: () -> ContinuousClock.Instant = { .now }
     private var keepAppKeys = false
@@ -739,6 +741,7 @@ public final class KeyboardHold: @unchecked Sendable {
         if free >= unclaimedAfter {
             Diag.log(.keyhold, .notice, "key hold: hold not taken by the handler of its key")
             release(toEditor: editorHasKeyboard())
+            onUnclaimed()
             return
         }
         let step = min(0.1, unclaimedAfter / 2)

@@ -81,10 +81,10 @@ public enum FirstRun {
             + "or MathML. Install Pages from the App Store to use Cmd+E."
     }
 
-    /// Cmd+E could not be set up (another app holds Cmd+E while Pages is in front).
+    /// Cmd+E does not come to the app while Pages is in front, or could not be set up.
     public static func hotKeyFailureMessage(reference: String) -> String {
-        "Cmd+E could not be set up for Pages: another app may use the same shortcut. Quit that app "
-            + "or change its shortcut, then switch to Pages again. New Equation in the menu-bar icon "
-            + "still works. (\(reference))"
+        "Another app or a shortcut of macOS uses Cmd+E. Quit that app or change its shortcut (for macOS: System "
+            + "Settings > Keyboard > Keyboard Shortcuts), then go to Pages and press Cmd+E again. New Equation in the "
+            + "menu-bar icon still works: its close puts the equation on the clipboard. (\(reference))"
     }
 }

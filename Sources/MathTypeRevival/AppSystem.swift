@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 import AppKit
+import Diagnostics
 import EditorUI
 import PagesBridge
 
@@ -19,6 +20,8 @@ struct AppSystem {
     var giveFront: (_ to: NSRunningApplication, _ allWindows: Bool) -> Void = { Activation.yieldAndActivate($0, allWindows: $1) }
     /// Pages or this app is in front: an alert takes the front from no other app.
     var userIsHere: (_ pages: pid_t?) -> Bool = { EditorFocus.userIsHere(pages: $0) }
+    /// For the telemetry, once a day.
+    var noteTheLostHotKey: () -> Void = { Lifecycle.shared.error(.hotKeyRegistration, source: .hotkey) }
     var runModal: (NSAlert) -> Response = { $0.runModal() }
     var showSheet: (NSAlert, NSWindow, _ then: @escaping @MainActor (Response) -> Void) -> Void = { alert, window, done in
         window.makeKeyAndOrderFront(nil)

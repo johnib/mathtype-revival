@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     init(system: AppSystem = AppSystem(), settings: EditorSettings = .shared) {
         self.system = system
         self.settings = settings
+        super.init()
+        openHold.onUnclaimed = { [weak self] in self?.hotKeyDidNotCome() }
     }
 
     /// From the process start to now, for `mtr.launch.ms` (#318).
@@ -319,8 +321,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// How many presses of Cmd+E in Pages did not come to the app since the last one that did.
+    private var lostHotKeys = 0
+
+    /// Another app or a shortcut of macOS has Cmd+E: the event tap saw a press in Pages, and the hot key did not come
+    /// (#614). macOS gives no error for that when the app registers its key. Said one time, at the second press: with
+    /// a menu open, one press can get lost too.
+    private func hotKeyDidNotCome() {
+        guard let front = system.front(), front.bundleIdentifier == Pages.bundleID, hotKey?.hotKey.isRegistered != false else { return }
+        lostHotKeys += 1
+        guard lostHotKeys == 2 else { return }
+        system.noteTheLostHotKey()
+        lastErrorReference = DiagCode.hotKeyRegistration.reference
+        showHotKeyFailure(reference: DiagCode.hotKeyRegistration.reference, from: front)
+    }
+
     /// Cmd+E in Pages: edit the selected equation, or a new one.
     func hotKeyPressed() {
+        lostHotKeys = 0
         let front = system.front()
         Diag.log(.hotkey, .notice, "hot key Cmd+E",
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
@@ -447,7 +465,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// The editor had the keyboard from its open to its close (no resign key).
     private var editorKeptKeyboard = false
 
-    private let openHold = KeyboardHold.forOpen()
+    let openHold = KeyboardHold.forOpen()
     /// Ends the hold when the open is done, not on a fixed timer (#204).
     private lazy var openKeys = OpenKeyHold(openHold)
 
@@ -720,12 +738,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         d.show()
     }
 
-    private func showHotKeyFailure(reference: String) {
+    /// `front`: the app that gets the front back.
+    private func showHotKeyFailure(reference: String, from front: NSRunningApplication? = nil) {
         let alert = AppAlert.make()
         alert.messageText = "Cmd+E is not available"
         alert.informativeText = FirstRun.hotKeyFailureMessage(reference: reference)
         alert.addButton(withTitle: "OK")
-        present(alert, on: editor)
+        present(alert, on: editor) { [system] _ in
+            if let front, !front.isTerminated { system.giveFront(front, false) }
+        }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
