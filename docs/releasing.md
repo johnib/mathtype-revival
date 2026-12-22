@@ -56,7 +56,8 @@ tags can use this environment.
    workflow then checks that the designated requirement of the app contains the pinned
    certificate.
 4. It creates the GitHub release `v<x.y.z>`. The notes are the `CHANGELOG.md` section of the
-   version and the dSYM UUID lines. The assets are the zip, the dSYM zip and `SHA256SUMS`.
+   version, the trademark notice of `NOTICE` and the dSYM UUID lines (`scripts/release-notes.sh`).
+   The assets are the zip, the dSYM zip and `SHA256SUMS`.
 5. It runs `scripts/cask.sh v<x.y.z> <zip>`, which writes `version` and `sha256` into
    `Casks/mathtype-revival.rb`. It pushes this cask to `johnib/homebrew-tap` (`main`) over SSH
    with the deploy key `TAP_DEPLOY_KEY`. The commit is "mathtype-revival <x.y.z>".

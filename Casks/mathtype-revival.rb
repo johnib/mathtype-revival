@@ -54,5 +54,8 @@ cask "mathtype-revival" do
     The app sends anonymous usage, error and crash reports. To turn this off, open
     Privacy... in the menu of its menu bar icon.
     Details: #{homepage}/blob/main/PRIVACY.md
+
+    MathType is a trademark of WIRIS. This project is not connected with, or endorsed by,
+    WIRIS or Design Science. It uses no code, fonts or artwork from MathType.
   EOS
 end
