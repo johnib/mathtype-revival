@@ -1714,6 +1714,26 @@ final class FakeCaret: TextCaretReading {
     #expect(h2.keepLocal(t, ourWindowIsKey: false) === t)
 }
 
+/// A failed close: the held keys go nowhere, with a beep, and a late one stays with our app. The
+/// editor is back then, and nothing goes into Pages behind it.
+@MainActor
+@Test func aFailedCloseDropsTheHeldKeys() throws {
+    let hold = KeyboardHold()
+    var beeps = 0
+    hold.beep = { beeps += 1 }
+    hold.keyboardApp = { getpid() }
+    hold.replay = { _ in Issue.record("typed") }
+    let t = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, characters: "t",
+                                          charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17))
+    hold.hold(keepAppKeys: true)
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) == nil)
+    hold.releaseWithoutTyping()
+    #expect(beeps == 1)
+    #expect(hold.lastCounts?.kept == 0)
+    #expect(hold.keepLocal(t, ourWindowIsKey: false) === t)
+}
+
 /// #186: the held keys (and late keys) were typed with a global post, whatever app was in
 /// front. Switched to another app during a commit, the user's keys went there. They go out
 /// only while Pages (or our editor) is in front; else they are kept out, with a beep.

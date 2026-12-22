@@ -22,6 +22,8 @@ public protocol KeyboardHolding {
     /// `toEditor`: the held keys are for our open editor, which has the keyboard again (File >
     /// Update). They go only to it, shortcuts too.
     func release(toEditor: Bool)
+    /// The held keys go nowhere, with a beep: there is no safe place for them.
+    func releaseWithoutTyping()
     /// From now on a press of a start key starts the hold itself, before our app handles it.
     func arm()
     func disarm()
@@ -32,6 +34,7 @@ public protocol KeyboardHolding {
 public extension KeyboardHolding {
     func hold() { hold(keepAppKeys: false) }
     func release(toEditor: Bool) { release() }
+    func releaseWithoutTyping() { release() }
     func arm() {}
     func disarm() {}
     /// The counts of the last hold that ended: keys typed again and shortcuts dropped
@@ -405,6 +408,7 @@ public final class KeyboardHold: @unchecked Sendable {
                 timeouts += 1
                 tap?.enable()
             }
+            DispatchQueue.main.async { Diag.log(.keyhold, .error, "key hold: macOS turned the event tap off; on again") }
             return Unmanaged.passUnretained(event)
         }
         // Armed: the start key goes on to its handler and starts the hold; until then every event
@@ -626,7 +630,13 @@ public final class KeyboardHold: @unchecked Sendable {
     public func release() { release(toEditor: false) }
 
     @MainActor
-    public func release(toEditor: Bool) {
+    public func release(toEditor: Bool) { release(toEditor: toEditor, typing: true) }
+
+    @MainActor
+    public func releaseWithoutTyping() { release(toEditor: false, typing: false) }
+
+    @MainActor
+    private func release(toEditor: Bool, typing: Bool) {
         // An earlier hold is still running: its release types the keys (#203).
         let outer = lock.withLock { () -> Bool in
             guard depth > 1 else { depth = 0; return false }
@@ -638,7 +648,7 @@ public final class KeyboardHold: @unchecked Sendable {
         if !lock.withLock({ armed }) { stopWatchingFront() }
         // A close's hold: keep the monitor a little longer for keys our app gets late (#181).
         if let m = localMonitor {
-            if lock.withLock({ keepAppKeys }) {
+            if typing, lock.withLock({ keepAppKeys }) {
                 lock.withLock { forwarding = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                     MainActor.assumeIsolated {
@@ -670,6 +680,12 @@ public final class KeyboardHold: @unchecked Sendable {
             return r
         }
         if !keepTap { stopTap() }
+        guard typing else {
+            lock.withLock { counts = (0, dropped) }
+            Diag.log(.keyhold, .notice, "key hold: off, \(keys.count) keys dropped after a failure, \(dropped) shortcuts dropped")
+            if !keys.isEmpty || dropped > 0 { beep() }
+            return
+        }
         lock.withLock { counts = (keys.count, dropped) }
         // Counts only: the keys themselves are the user's text.
         Diag.log(.keyhold, .info, "key hold: off, \(keys.count) keys typed again, \(dropped) shortcuts dropped")
