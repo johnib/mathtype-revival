@@ -116,7 +116,8 @@ public struct KeyCustomization: Codable, Equatable, Sendable {
 extension KeyBindingTable {
     /// This table with `k` applied: removed keys out, assigned keys in (in place of a binding with
     /// the same keys). Commands are found by name among this table's commands. An assigned first key that types a
-    /// character is left out: older versions took it, and then it could not be typed (#567).
+    /// character is left out: older versions took it, and then it could not be typed (#567). So is a shortcut with a
+    /// key that the menu always gets: it cannot work (#635).
     public func customized(with k: KeyCustomization) -> KeyBindingTable {
         guard !k.isEmpty else { return self }
         var byID: [String: EditorCommand] = [:]
@@ -127,7 +128,7 @@ extension KeyBindingTable {
             return KeyBinding(strokes, command)
         }
         let removed = Set(k.removed.compactMap(binding))
-        let added = k.assigned.compactMap(binding).filter { !$0.sequence[0].typesCharacter }
+        let added = k.assigned.compactMap(binding).filter { !$0.sequence[0].typesCharacter && !$0.sequence.contains(where: \.isMenuCommand) }
         let taken = Set(added.map(\.sequence))
         var t = self
         t.bindings = bindings.filter { !removed.contains($0) && !taken.contains($0.sequence) } + added
