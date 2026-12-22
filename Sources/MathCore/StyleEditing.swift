@@ -323,12 +323,14 @@ extension EditorState {
     public mutating func stepSize(by delta: Int) -> Bool {
         guard let r = selection else {
             var a = typingAttributes
-            a.sizeSteps += delta
+            a.sizeSteps = Self.step(a.sizeSteps, by: delta)
             typingOverride = a
             return true
         }
-        return editSelection(r) { var c = $0; c.sizeSteps += delta; return c }
+        return editSelection(r) { var c = $0; c.sizeSteps = Self.step(c.sizeSteps, by: delta); return c }
     }
+
+    private static func step(_ steps: Int, by delta: Int) -> Int { (steps + delta).clamped(to: SizeTable.stepRange) }
 
     /// Size > Reset Smaller/Larger.
     @discardableResult

@@ -5,7 +5,7 @@ import MathCore
 
 // #249: a small TeX reader for TeX entry from the keyboard and pasted TeX.
 
-private func read(_ s: String) -> Slot { Slot(items: TeXReader.items(s)) }
+private func read(_ s: String) -> Slot { Slot(items: TeXReader.items(s)!) }
 private func text(_ s: String) -> String { read(s).linearText }
 
 @Test func lettersDigitsAndOperatorsAreCharacters() {
@@ -74,12 +74,36 @@ private func text(_ s: String) -> String { read(s).linearText }
     let s = read("\\foo x")
     #expect(s.linearText == "\\foox")
     #expect(s.items.prefix(4).allSatisfy { $0.char?.style == .text })
-    #expect(TeXReader.items("\\frac{a}").count > 0, "a missing argument is an empty slot, not a failure")
+    #expect(TeXReader.items("\\frac{a}")?.isEmpty == false, "a missing argument is an empty slot, not a failure")
 }
 
 @Test func looksLikeTeX() {
     #expect(TeXReader.looksLikeTeX("\\frac{a}{b}") && TeXReader.looksLikeTeX("x^2"))
     #expect(!TeXReader.looksLikeTeX("x+1") && !TeXReader.looksLikeTeX("hello"))
+}
+
+// #510: the parser calls itself for each level. On the main thread, as in the app: the 512 KB stack of
+// another thread takes about 75 levels in a debug build.
+
+@MainActor
+@Test(arguments: ["{", "\\sqrt{", "\\sqrt", "\\sum", "\\frac", "x^{", "x_", "^", "\\left(", "\\sqrt[", "\\sum_{", "\\sum^"])
+func teXThatIsTooDeepIsRefused(_ level: String) {
+    // x_x_x_ and ^^^ are scripts of one row, not levels.
+    let isDeep = level != "x_" && level != "^"
+    #expect((TeXReader.items(String(repeating: level, count: 100_000)) == nil) == isDeep)
+}
+
+/// What an equation can hold is read, with braces that are not necessary.
+@MainActor
+@Test func teXAtTheDepthLimitOfAnEquationIsRead() {
+    let n = EquationCodec.Limits.maxDepth
+    for (open, close) in [("\\sqrt{", "}"), ("\\sqrt{{", "}}"), ("\\frac{{", "}}{b}"), ("x^{{", "}}"), ("\\left({", "}\\right)")] {
+        let tex = String(repeating: open, count: n) + "x" + String(repeating: close, count: n)
+        let items = TeXReader.items(tex)
+        #expect(items.map { EquationCodec.fits(Equation(root: Slot(items: $0))) } == true, "\(open)")
+    }
+    // A wide text has no limit here.
+    #expect(TeXReader.items(String(repeating: "{x}", count: 5_000))?.count == 5_000)
 }
 
 // #499: what the reader would drop or keep as plain text.

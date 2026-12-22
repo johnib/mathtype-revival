@@ -87,6 +87,8 @@ x² + 1/2:
   above leaves them out). So an equation keeps its look when the preferences for new equations change (#498).
 - For a table that is not there, the editor uses the preferences for new equations. 0.2.0 and 0.2.1 wrote a
   table only when it was not the same as those preferences. Older versions wrote none.
+- A reader takes a number of a character or a line that is over its limit as the limit: `pointSize`
+  1000, `sizeSteps` ±10000, `lineSpacing` 0–10000. No size is drawn larger than 10000 pt.
 - Keys that a reader does not know are ignored, so later additions stay readable by older
   readers as far as possible.
 

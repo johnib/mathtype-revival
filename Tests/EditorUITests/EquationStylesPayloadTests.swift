@@ -230,3 +230,51 @@ func pasteOfAnEquationThatCannotBeReadSaysSo(_ form: String) throws {
     v.paste(nil)
     #expect(v.state.equation.linearText == "a" && !c.statusLabel.stringValue.contains("newer"))
 }
+
+/// #525: one Undo takes back all of a paste into an empty editor, its look too, and Redo brings both back.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func undoOfAPasteIntoAnEmptyEditorTakesTheLookBack() throws {
+    let settings = EditorSettings(defaults: testDefaults("undo525"))
+    let host = LoadHost(nil)
+    defer { host.copyPasteboard.releaseGlobally() }
+    let c = EditorWindowController(host: host, settings: settings)
+    let v = c.equationView
+    func type(_ s: String) { v.insertText(s, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+    func setFull(_ points: Double) {
+        var sizes = settings.sizes
+        sizes.fullPoints = points
+        settings.setSizes(sizes, forNewEquations: false)
+    }
+    setFull(24)
+    EquationClipboard.write(try PDFWriter.make(c.withDefinitions(Equation(root: Slot(text: "x")))), to: host.copyPasteboard)
+    // This equation has a look of its own, and an edit before the paste.
+    setFull(14)
+    type("a")
+    v.selectAll(nil)
+    v.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+    v.paste(nil)
+    type("y")
+    #expect(settings.sizes.fullPoints == 24 && v.state.equation.linearText == "xy")
+    v.undo(nil)
+    #expect(settings.sizes.fullPoints == 24, "the typing after it is not the paste")
+    v.undo(nil)
+    #expect(settings.sizes.fullPoints == 14 && v.layoutEngine.sizes.fullPoints == 14 && v.state.equation.root.items.isEmpty)
+    v.undo(nil)
+    #expect(settings.sizes.fullPoints == 14 && v.state.equation.linearText == "a")
+    v.redo(nil)
+    v.redo(nil)
+    #expect(settings.sizes.fullPoints == 24 && v.state.equation.linearText == "x")
+    // A look that the user changed after the paste comes back with Redo.
+    setFull(30)
+    v.undo(nil)
+    #expect(settings.sizes.fullPoints == 14)
+    v.redo(nil)
+    #expect(settings.sizes.fullPoints == 30)
+    // Other text in place of the paste: its undo has nothing to do with the look.
+    v.undo(nil)
+    type("b")
+    setFull(18)
+    v.undo(nil)
+    #expect(settings.sizes.fullPoints == 18 && v.state.equation.root.items.isEmpty)
+    #expect(EditorSettings(defaults: settings.defaults).sizes.fullPoints == 12, "new equations keep their sizes")
+}

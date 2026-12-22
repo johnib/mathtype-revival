@@ -140,9 +140,10 @@ extension Slot {
             while end < items.count, let d = items[end].char, d.style == nil,
                   AutoStyle.isFunctionLetter(d.scalar) { end += 1 }
             let run = items[i..<end].map { Character($0.char!.scalar) }
+            let longest = AutoStyle.recognized.map(\.count).max() ?? 0
             var k = 0
             while k < run.count {
-                let rest = String(run[k...])
+                let rest = String(run[k...].prefix(longest))
                 if let name = AutoStyle.recognized.first(where: { rest.hasPrefix($0) }) {
                     for j in 0..<name.count { out[i + k + j].style = .function }
                     out[i + k + name.count - 1].endsFunction = true
