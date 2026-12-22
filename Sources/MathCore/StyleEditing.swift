@@ -279,7 +279,8 @@ extension EditorState {
     }
 
     /// Size menu: resizes the selection, or sets the size of the next typed characters.
-    /// A size role also resizes templates in the selection (their slots follow the template rules).
+    /// A size role also resizes templates in the selection: their slots follow the template rules, and
+    /// the characters in them get the size of their slot.
     @discardableResult
     public mutating func applySize(_ choice: SizeChoice) -> Bool {
         guard let r = selection else {
@@ -305,7 +306,11 @@ extension EditorState {
                         case .role(let role):
                             // A pile can have any number of lines (#106).
                             let sizes = t.kind.slotSizes(in: role, count: t.slots.count)
-                            for k in t.slots.indices { t.slots[k].resize(to: sizes[k]) }
+                            // The size of the slot counts again, and not an own size of a character in it (#563).
+                            for k in t.slots.indices {
+                                t.slots[k].resize(to: sizes[k])
+                                t.slots[k] = t.slots[k].mapChars { var x = $0; x.size = nil; x.pointSize = nil; x.sizeSteps = 0; return x }
+                            }
                         case .other(let p):
                             t.slots = t.slots.map { $0.mapChars { var x = $0; x.pointSize = p; x.sizeSteps = 0; return x } }
                         }

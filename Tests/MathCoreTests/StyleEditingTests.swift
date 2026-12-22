@@ -121,6 +121,35 @@ private func chars(_ s: EditorState) -> [Char] { s.currentSlot.items.compactMap(
     #expect(s.equation.root.items[1].template?.slots[0].size == .subSub)
 }
 
+/// #563: Size > Full after Other 24, Larger or a size of one letter: the letters in a fraction and in a script too.
+@Test func aNamedSizeResetsTheCharactersInTemplates() {
+    var small = Char("c", size: .sub)
+    small.sizeSteps = 2
+    let fraction = Template(.fraction, [Slot(text: "b"), Slot(items: [.char(small), .template(Template(.superscript, [Slot(text: "2")]))])])
+    let plain = Equation(root: Slot(items: Slot(text: "a").items + [.template(fraction)]))
+    /// The point size of each character, in the order of reading.
+    func points(_ slot: Slot) -> [Double] {
+        slot.items.flatMap { item in
+            switch item {
+            case .char(let c): [SizeTable().points(for: c, in: slot.size)]
+            case .template(let t): t.slots.flatMap(points)
+            }
+        }
+    }
+    let changes: [(inout EditorState) -> Void] = [
+        { _ in }, { $0.applySize(.other(24)) }, { $0.stepSize(by: 3) }, { $0.applySize(.role(.subSub)) },
+    ]
+    for (n, change) in changes.enumerated() {
+        var s = EditorState(equation: plain)
+        s.selectAll()
+        change(&s)
+        s.applySize(.role(.full))
+        #expect(points(s.equation.root) == [12, 12, 12, 6.96], "change \(n)")
+        s.applySize(.role(.sub))
+        #expect(points(s.equation.root) == [6.96, 6.96, 6.96, 5.04], "change \(n)")
+    }
+}
+
 @Test func sizeWithoutSelectionAppliesToTheNextTypedCharacters() {
     var s = typed("a")
     s.applySize(.role(.user1))

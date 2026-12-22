@@ -147,6 +147,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - An italic f has free space to its prime (f′), to a root, a bar, a box or a fraction after it, and to a fraction or a
   subscript before it. They touched. The same for j, slanted capitals and small Greek letters where they touched. An
   old equation with one of these gets the new space when you open it and put it in again: it is up to 2 pt wider there.
+- Size > Full, and each other size with a name, also resets the characters in a fraction, a script or another template
+  after Size > Other or Larger. They kept the size from before.
 
 ## [0.2.1] - 2026-12-22
 
