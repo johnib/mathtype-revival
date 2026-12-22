@@ -52,11 +52,12 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Adds what goes with an exported equation but is not in the editor state: its own style,
     /// size and spacing definitions (#437). The window controller sets it.
     public var withDefinitions: (Equation) -> Equation = { $0 }
-    /// The other way: a pasted equation brought its own look, or an undo took it away (#515, #525). The window
-    /// controller sets it.
+    /// The other way: a pasted equation is the whole equation now, with its own definitions (#515). The window
+    /// controller sets this and the next two.
+    var onPasted: ((Equation) -> Void)?
+    /// The look now, and an undo or a redo that brings another one back (#525).
+    var look: () -> EquationLook = { EquationLook() }
     var onLook: ((EquationLook) -> Void)?
-    /// The look now.
-    var look: EquationLook { EquationLook(withDefinitions(state.equation)) }
     /// A shortcut ran, an undo happened (#322: counted, never which keys).
     public var onShortcut: (() -> Void)?
     public var onUndo: (() -> Void)?
@@ -655,9 +656,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// An undo or a redo, with the look if the step changed it.
     private func step(_ body: (inout EditorState, inout EquationLook) -> Bool) -> Bool {
-        var s = state, look = look
+        let before = look()
+        var s = state, look = before
         guard body(&s, &look) else { return false }
-        if look != self.look { onLook?(look) }
+        if look != before { onLook?(look) }
         state = s
         return true
     }

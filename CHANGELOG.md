@@ -23,6 +23,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- A change in Functions Recognized does not change the look of old equations: each equation keeps the names that it
+  was made with.
 - Undo of a paste into an empty editor also takes back the sizes, styles and spacing of the pasted equation.
 - Change Matrix keeps the alignment of each column and row when you do not choose another one, and changes nothing
   when you change nothing. One use of the Matrix dialog is one Undo step.

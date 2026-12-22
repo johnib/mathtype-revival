@@ -85,6 +85,10 @@ x² + 1/2:
   table with values out of range (Full 1–1000 pt, percents 1–1000, spacing 0–10000) and keeps the equation.
 - The editor writes these three tables for each equation, with all their entries (about 1.5 KB; the example
   above leaves them out). So an equation keeps its look when the preferences for new equations change (#498).
+- `functions` (optional, version 6) is the function names that the Math style recognized in this equation, such as
+  `["sin", "log"]`; `[]` when there are none. These letters are upright; other Math-style letters are italic. So a
+  change in Preferences > Functions Recognized does not change an old equation (#526). A reader drops a list
+  with over 256 names or a name that is not 1 to 15 Latin letters. Without it, a reader uses its own list.
 - For a table that is not there, the editor uses the preferences for new equations. 0.2.0 and 0.2.1 wrote a
   table only when it was not the same as those preferences. Older versions wrote none.
 - Keys that a reader does not know are ignored, so later additions stay readable by older
@@ -109,7 +113,7 @@ What an older app does with an equation of the current version:
 
 | App | Result |
 |---|---|
-| 0.2.0, 0.2.1 | Opens it with its own styles, sizes and spacing. When it writes the equation again, it leaves out a table that is the same as its own preferences for new equations. |
+| 0.2.0, 0.2.1 | Opens it with its own styles, sizes and spacing. It ignores `functions` and uses its own list of names. When it writes the equation again, it leaves out a table that is the same as its own preferences for new equations. |
 | 0.1.0 | Does not open it (it knows version 4). |
 
 The full list of keys is the code: `Sources/MathCore/Model.swift` and `Template.swift`.

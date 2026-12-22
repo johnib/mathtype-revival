@@ -147,8 +147,8 @@ extension EquationView {
     /// The whole equation becomes `equation`, as one undo step; its styles, sizes and spacing go to the settings.
     private func replace(with equation: Equation) {
         var s = state
-        guard s.replace(with: equation, look: look) else { NSSound.beep(); return }
-        onLook?(EquationLook(equation))
+        guard s.replace(with: equation, look: look()) else { NSSound.beep(); return }
+        onPasted?(equation)
         state = s
     }
 
