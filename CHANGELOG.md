@@ -35,6 +35,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   next close does not add a second equation without a message.
 - When an insert stops after it deleted the old equation, you can bring that one back with Edit > Undo
   in Pages, click it, and close the editor again: the new equation replaces it.
+- On a busy Mac an insert does not stop with a message that Pages is busy, or that another app came to
+  the front, when only the app itself was slow.
 - When you hold Cmd+W a little too long, it closes only the editor, not the Pages window too.
 - Letters that you type fast after Cmd+E, Cmd+S or Cmd+W keep their order. Before, a letter could go
   past the ones before it ("abcd" came out as "adbc").

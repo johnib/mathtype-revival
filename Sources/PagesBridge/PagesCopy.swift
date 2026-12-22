@@ -59,10 +59,11 @@ struct PagesCopy {
 
     /// True: Pages' copy came. False: no answer in time, or another program's data is there.
     private func waitForPages(since start: Int) async throws -> Bool {
-        let end = ContinuousClock.now + .seconds(timeout)
+        var time = FreeTime()
+        let end = time.now + .seconds(timeout)
         while pasteboard.changeCount == start {
-            guard ContinuousClock.now < end else { return false }
-            try await Task.sleep(for: .milliseconds(20))
+            guard time.now < end else { return false }
+            try await time.pause(.milliseconds(20))
         }
         guard PagesSelection.isFromPages(pasteboard) else { return false }
         // Pages may write the types in steps; give it a moment.
@@ -82,22 +83,23 @@ struct PagesCopy {
     /// Throws `noCopyAnswer` when Pages stays busy past `limit`.
     static func settle(on pasteboard: NSPasteboard, since start: Int, pid: pid_t, selection: any SelectionReading,
                        limit: TimeInterval) async throws -> Bool {
-        let end = ContinuousClock.now + .seconds(limit)
+        var time = FreeTime()
+        let end = time.now + .seconds(limit)
         var quietSince: ContinuousClock.Instant?
-        while ContinuousClock.now < end {
+        while true {
             if pasteboard.changeCount != start, PagesSelection.isFromPages(pasteboard) {
                 try await Task.sleep(for: .milliseconds(50)) // Pages may write the types in steps
                 return true
             }
             if selection.hasSelection(pid: pid) != nil || !selection.canRead {
                 // Pages answers again: give a write in progress a moment, then it is none.
-                if let q = quietSince, ContinuousClock.now - q > .milliseconds(200) { return false }
-                quietSince = quietSince ?? .now
+                if let q = quietSince, time.now - q > .milliseconds(200) { return false }
+                quietSince = quietSince ?? time.now
             } else {
                 quietSince = nil
             }
-            try await Task.sleep(for: .milliseconds(20))
+            guard time.now < end else { throw PagesBridgeError.noCopyAnswer }
+            try await time.pause(.milliseconds(20))
         }
-        throw PagesBridgeError.noCopyAnswer
     }
 }

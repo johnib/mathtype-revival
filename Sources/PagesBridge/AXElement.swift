@@ -79,11 +79,12 @@ public struct AXElement: @unchecked Sendable {
     /// Polls `f` until it returns a value (UI updates after AXPress are async).
     public static func wait<T>(_ step: AXStep, timeout: TimeInterval, interval: TimeInterval = 0.02,
                                _ f: () -> T?) throws -> T {
-        let end = Date().addingTimeInterval(timeout)
-        repeat {
+        var time = FreeTime()
+        let end = time.now + .seconds(timeout)
+        while true {
             if let v = f() { return v }
-            Thread.sleep(forTimeInterval: interval)
-        } while Date() < end
-        throw PagesBridgeError.axTimeout(step)
+            guard time.now < end else { throw PagesBridgeError.axTimeout(step) }
+            time.block(.seconds(interval))
+        }
     }
 }

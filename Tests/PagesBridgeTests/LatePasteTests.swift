@@ -109,8 +109,12 @@ private final class SlowPages: KeySending, SelectionReading {
     var reads = 0
     func hasSelection(pid: pid_t) -> Bool? { reads += 1; return state == .blocked ? nil : !selected.isEmpty }
 
+    /// Pages handles its keys one by one, each when a test says so.
+    var oneByOne = false
+    func handleOneKey() { if !waiting.isEmpty { handle(waiting.removeFirst()) } }
+
     private func handleKeys() {
-        guard state == .working else { return }
+        guard state == .working, !oneByOne else { return }
         while !waiting.isEmpty { handle(waiting.removeFirst()) }
     }
 
@@ -1340,6 +1344,152 @@ extension Fixture {
             return f
         }
     }
+}
+
+/// A busy Mac: our app gets to its looks 0.9 s late each time, or not at all.
+@Suite(.noVisibleWindows) struct BusyMacTests {}
+
+/// A clock with no real time. Each pause ends late, and `onPause` is what happens in it. The pause itself
+/// is in time: it is the main thread that is busy then, and gets to our app after that.
+final class LateClock: WaitClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private let start = ContinuousClock.now
+    private(set) var passed: Duration = .zero
+    private(set) var pauses = 0
+    private let late: Duration
+    private let onPause: @MainActor (Int) -> Void
+
+    init(late: Duration = .milliseconds(900), onPause: @escaping @MainActor (Int) -> Void = { _ in }) {
+        self.late = late
+        self.onPause = onPause
+    }
+
+    var now: ContinuousClock.Instant { lock.withLock { start + passed } }
+
+    private func goOn(_ time: Duration) -> Int {
+        lock.withLock {
+            passed += time
+            pauses += 1
+            return pauses
+        }
+    }
+
+    func sleep(for time: Duration) async throws {
+        try Task.checkCancellation()
+        await onPause(goOn(time))
+        DispatchQueue.main.async { [self] in lock.withLock { passed += late } }
+    }
+
+    func block(for time: Duration) { _ = goOn(time + late) }
+}
+
+extension BusyMacTests {
+
+/// Pages is fine: it handles a key in each third pause of the commit. All limits are the real ones.
+@MainActor
+@Test(arguments: Situation.all)
+private func aCommitOnABusyMacWorks(_ s: Situation) async throws {
+    let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+    defer { f.pasteboard.releaseGlobally() }
+    let usual = PagesHost(app: .current)
+    f.host.keysTimeout = usual.keysTimeout
+    f.host.objectCopyTimeout = usual.objectCopyTimeout
+    f.host.lateCopyTimeout = usual.lateCopyTimeout
+    f.pages.oneByOne = true
+    try await FreeTime.$clock.withValue(LateClock { [pages = f.pages] in if $0 % 3 == 0 { pages.handleOneKey() } }) {
+        try await f.host.commit(pdf("y"))
+    }
+    f.pages.oneByOne = false
+    try f.pages.send(.letterZ) // the keys that still wait, then this one
+    #expect(f.pages.items == f.document("ab", "y", "zcd"))
+}
+
+/// Pages gives no answer for 20 looks, then it works.
+@MainActor
+@Test func pagesThatAnswersLateOnABusyMacIsWaitedFor() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 8
+    f.pages.state = .blocked
+    try await FreeTime.$clock.withValue(LateClock { [pages = f.pages] in if $0 == 20 { pages.state = .working } }) {
+        try await f.host.commit(pdf("x"))
+    }
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+}
+
+/// Pages does not come back: the wait ends, after its limit and a bounded late time.
+@MainActor
+@Test func aWaitEndsAlsoOnABusyMac() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.keysTimeout = 8
+    f.pages.state = .blocked
+    let clock = LateClock()
+    await #expect(throws: PagesBridgeError.keysNotHandled) {
+        try await FreeTime.$clock.withValue(clock) { try await f.host.commit(pdf("x")) }
+    }
+    #expect(f.pages.sent.isEmpty)
+    #expect(clock.passed <= .seconds(8 + 1) + FreeTime.mostLate)
+}
+
+/// The keys of the last commit: Pages answers after 20 looks, and has handled them.
+@MainActor
+@Test func theKeysOfTheLastCommitAreWaitedForOnABusyMac() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    let loan = ClipboardLoan.on(f.pasteboard)
+    var answers = false
+    loan.sent(.paste, to: .init(isRunning: { true }, answers: { answers }))
+    let handled = try await FreeTime.$clock.withValue(LateClock { if $0 == 20 { answers = true } }) {
+        try await loan.waitForTheKeys(8)
+    }
+    #expect(handled)
+}
+
+/// Pages must answer for a while: the late time between two looks is not that while.
+@MainActor
+@Test func twoLateLooksAreNotAQuietPages() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    let loan = ClipboardLoan.on(f.pasteboard)
+    loan.quiet = .milliseconds(500)
+    var asked = 0
+    loan.sent(.paste, to: .init(isRunning: { true }, answers: { asked += 1; return true }))
+    _ = try await FreeTime.$clock.withValue(LateClock()) { try await loan.waitForTheKeys(8) }
+    #expect(asked > 20) // 500 ms, a look each 20 ms
+}
+
+/// The waits for a Cmd+C. The answer comes in the pause after which the time is over.
+@MainActor
+@Test func anAnswerInTheLastPauseCounts() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    final class Busy: SelectionReading { func hasSelection(pid: pid_t) -> Bool? { nil } }
+    let start = f.pasteboard.changeCount
+    let clock = LateClock { [pasteboard = f.pasteboard] in
+        if $0 == 1 { pagesCopy(rich: "a", plain: "a", pdf: nil, to: pasteboard) }
+    }
+    let answered = try await FreeTime.$clock.withValue(clock) {
+        try await PagesCopy.settle(on: f.pasteboard, since: start, pid: 1, selection: Busy(), limit: 0.01)
+    }
+    #expect(answered)
+}
+
+/// The steps in Pages' menus wait on the thread itself.
+@Test func anAccessibilityStepLooksAgainOnABusyMac() throws {
+    try FreeTime.$clock.withValue(LateClock()) {
+        var looks = 0
+        let found = try AXElement.wait(.baselineMenu, timeout: 1) { looks += 1; return looks > 20 ? looks : nil }
+        #expect(found == 21)
+        // The last look comes after the last pause.
+        looks = 0
+        let last = try AXElement.wait(.baselineMenu, timeout: 0.01) { looks += 1; return looks > 1 ? looks : nil }
+        #expect(last == 2)
+        #expect(throws: PagesBridgeError.axTimeout(.baselineMenu)) {
+            try AXElement.wait(.baselineMenu, timeout: 1) { () -> Int? in nil }
+        }
+    }
+}
 }
 
 /// Clicks and drags in Pages between two keys of the commit.

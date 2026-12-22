@@ -272,8 +272,9 @@ public final class PagesHost: EquationHost {
     /// The window server moves the keyboard between the editor and Pages a moment after we ask
     /// for it.
     private func waitForKeyboard(_ timeout: TimeInterval, _ there: () -> Bool) async {
-        let end = ContinuousClock.now + .seconds(timeout)
-        while !there(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        var time = FreeTime()
+        let end = time.now + .seconds(timeout)
+        while !there(), time.now < end { try? await time.pause(.milliseconds(10)) }
     }
 
     private func commitWithKeysHeld(_ pdf: EquationPDF, flow: Span) async throws {
@@ -538,14 +539,15 @@ public final class PagesHost: EquationHost {
     /// Cmd+V over the selection of two late Shift+Left replaced the user's text (seen on screen).
     /// Nothing is sent before both are over.
     func waitUntilPagesIsReady() async throws {
-        let end = ContinuousClock.now + .seconds(keysTimeout)
+        var time = FreeTime()
+        let end = time.now + .seconds(keysTimeout)
         while true {
             while mouse().isDown {
-                guard ContinuousClock.now < end else {
+                guard time.now < end else {
                     Diag.log(.commit, .error, "a mouse button is down: nothing sent")
                     throw clipboard.pasteMayComeLate ? PagesBridgeError.insertNotConfirmed : .mouseUsed(pasted: false)
                 }
-                try await Task.sleep(for: .milliseconds(20))
+                try await time.pause(.milliseconds(20))
             }
             guard try await clipboard.waitForTheKeys(keysTimeout) else {
                 Diag.log(.commit, .error, "Pages has not handled the last keys: nothing sent")
@@ -805,7 +807,8 @@ public final class PagesHost: EquationHost {
     /// A caret or a selection. What the commit does not expect counts only when Pages repeats it.
     private func steadyLook(expecting: Look, limit: TimeInterval? = nil) async throws -> Look {
         guard selection.canRead else { return expecting }
-        let end = ContinuousClock.now + .seconds(limit ?? keysTimeout)
+        var time = FreeTime()
+        let end = time.now + .seconds(limit ?? keysTimeout)
         var last: Look?
         var times = 0
         while true {
@@ -813,12 +816,12 @@ public final class PagesHost: EquationHost {
             times = now == last ? times + 1 : 1
             last = now
             if now == .selection || (now == .caret && (expecting == .caret || times > 3)) { return now }
-            guard ContinuousClock.now < end else {
+            guard time.now < end else {
                 if now == .caret { return now }
                 Diag.log(.commit, .error, "Pages shows no caret and no selection in time")
                 throw now == .noText ? PagesBridgeError.noTextCaret : .keysNotHandled
             }
-            try await Task.sleep(for: .milliseconds(now == .noAnswer ? 20 : 50))
+            try await time.pause(.milliseconds(now == .noAnswer ? 20 : 50))
         }
     }
 
@@ -828,16 +831,17 @@ public final class PagesHost: EquationHost {
     func waitForSelection(_ want: Bool) async throws -> Bool? {
         guard selection.canRead else { return nil }
         let wanted = want ? Look.selection : .caret
-        let end = ContinuousClock.now + .seconds(keysTimeout)
+        var time = FreeTime()
+        let end = time.now + .seconds(keysTimeout)
         while true {
             // No answer now (Pages busy, #188): keep asking; Pages has not handled the keys yet.
             let now = try look()
             if now == wanted { return true }
-            guard ContinuousClock.now < end else {
+            guard time.now < end else {
                 Diag.log(.commit, .error, "Pages did not handle the keys in time (\(now), expected \(wanted))")
                 return false
             }
-            try await Task.sleep(for: .milliseconds(10))
+            try await time.pause(.milliseconds(10))
         }
     }
 
@@ -845,24 +849,25 @@ public final class PagesHost: EquationHost {
     /// (the start or the end of the text). Throws while Pages is busy: that says nothing.
     private func selectionComes() async throws -> Bool {
         guard selection.canRead else { return true }
-        let end = ContinuousClock.now + .seconds(keysTimeout)
+        var time = FreeTime()
+        let end = time.now + .seconds(keysTimeout)
         let quiet = Duration.seconds(min(Self.nothingToSelect, keysTimeout))
         var caretSince: ContinuousClock.Instant?
         while true {
             let now = try look()
             if now == .selection { return true }
             if now == .caret {
-                let since = caretSince ?? .now
+                let since = caretSince ?? time.now
                 caretSince = since
-                if ContinuousClock.now - since >= quiet { return false }
+                if time.now - since >= quiet { return false }
             } else {
                 caretSince = nil
-                guard ContinuousClock.now < end else {
+                guard time.now < end else {
                     Diag.log(.commit, .error, "Pages did not handle the keys in time (\(now))")
                     throw PagesBridgeError.keysNotHandled
                 }
             }
-            try await Task.sleep(for: .milliseconds(10))
+            try await time.pause(.milliseconds(10))
         }
     }
 
@@ -1174,10 +1179,11 @@ public final class PagesHost: EquationHost {
     public func activatePages() async throws {
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
         Activation.yieldAndActivate(app)
-        let end = ContinuousClock.now + .seconds(activationTimeout)
+        var time = FreeTime()
+        let end = time.now + .seconds(activationTimeout)
         while NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
-            guard ContinuousClock.now < end else { throw PagesBridgeError.pagesNotFrontmost }
-            try await Task.sleep(for: .milliseconds(20))
+            guard time.now < end else { throw PagesBridgeError.pagesNotFrontmost }
+            try await time.pause(.milliseconds(20))
         }
     }
 
@@ -1230,10 +1236,11 @@ public final class PagesHost: EquationHost {
         // (0.3 s missed a picture + U+200B selection, #143).
         // A read with no answer (Pages busy, each read gives up after 0.5 s) is read again
         // for a moment (#169).
-        let end = ContinuousClock.now + .seconds(selectionTimeout)
+        var time = FreeTime()
+        let end = time.now + .seconds(selectionTimeout)
         var selected = selection.hasSelection(pid: app.processIdentifier)
-        while selected == nil, selection.canRead, ContinuousClock.now < end {
-            try await Task.sleep(for: .milliseconds(20))
+        while selected == nil, selection.canRead, time.now < end {
+            try await time.pause(.milliseconds(20))
             selected = selection.hasSelection(pid: app.processIdentifier)
         }
         if selected == false { return nil }
