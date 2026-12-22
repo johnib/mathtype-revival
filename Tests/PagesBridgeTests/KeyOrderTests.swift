@@ -35,7 +35,7 @@ private final class FakeKeyboard {
         self.input = input
         hold.frontmost = { getpid() }
         hold.keyboardApp = { getpid() }
-        hold.allowedFront = { $0 == getpid() }
+        hold.allowedFront = nil // any: a real app switch on this Mac must not change the test
         hold.beep = {}
         host.keys = pages
         host.shifter = RecordingShifter(selection)
