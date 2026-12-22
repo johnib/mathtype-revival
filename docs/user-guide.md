@@ -101,7 +101,8 @@ File > Update (Cmd+S) puts the equation into Pages and keeps the editor open. Th
 Cmd+W replaces that equation. Do not move the caret in Pages between the two.
 
 Pages gets the keyboard while the equation goes in, and the editor gets it back after that. The
-app keeps the keys you type in that time and puts them into the editor.
+app keeps the keys you type in that time and puts them into the editor. If you switch to another app
+in that time, that app keeps the keyboard; click the editor to go on.
 
 ## Zoom
 

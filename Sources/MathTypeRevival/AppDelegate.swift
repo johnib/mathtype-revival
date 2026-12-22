@@ -389,20 +389,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // keyboard to Pages before.
             editorKeptKeyboard = true
             controller.onClose = { [weak self] c in self?.editorWillClose(c) }
-            controller.activateApp = { Activation.activateSelf() }
-            controller.onUpdated = { c in
-                // File > Update gave the focus to Pages; take it back to keep editing.
-                if !c.keepsHostInFront { Activation.activateSelf() }
-                c.window?.makeKeyAndOrderFront(nil)
-            }
             controller.onCommitError = { [weak self] c, error in
                 self?.commitFailed(error, editor: c, flow: c.failedFlow)
             }
-            controller.mayTakeKeyboard = { [weak controller] in
-                let pages = (controller?.host as? PagesHost)?.app.processIdentifier
-                return CommitAlert.showNow(front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                                           pages: pages, me: getpid())
-            }
+            EditorFocus.connect(controller, pages: { [weak controller] in
+                (controller?.host as? PagesHost)?.app.processIdentifier
+            })
             editor = controller
         }
         if controller.keepsHostInFront {

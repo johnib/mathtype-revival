@@ -119,7 +119,7 @@ public final class PagesHost: EquationHost {
     public var ourAppHasKeyboard: @MainActor () -> Bool = { KeyboardFocus.pid() == getpid() }
     /// How long to wait for the keyboard to go from the Fast Insert panel to Pages.
     public var keyboardTimeout: TimeInterval = 1.0
-    public var editorTakesKeyboardBack: (@MainActor () -> Bool)?
+    public var editorTakesKeyboardBack: (@MainActor (_ hostHasFront: @MainActor () -> Bool) -> Bool)?
     /// The commit's moves (written as arrows in this file: Left is back, Right is forward in
     /// the text) go to Pages in text order, Control+B / Control+F, so they also select the
     /// picture in a right-to-left paragraph (#376). False: the arrow keys themselves.
@@ -216,12 +216,18 @@ public final class PagesHost: EquationHost {
     }
 
     /// After a File > Update the editor takes the keyboard back; true: the held keys are for it.
-    /// Not with another app in front: that app keeps the keyboard (#195).
+    /// Not with another app in front: that app keeps the keyboard (#195), and the held keys go to
+    /// no app. An app that comes to the front just after this: `EditorFocus`.
     private func giveKeyboardBack() async -> Bool {
-        guard let editorTakesKeyboardBack, pagesIsFront(), editorTakesKeyboardBack() else { return false }
+        guard let editorTakesKeyboardBack else { return false }
+        var taken = false
+        let forEditor = editorTakesKeyboardBack {
+            taken = pagesIsFront()
+            return taken
+        }
         // Fast Insert off: our app has to become the active one, which takes longer.
-        await waitForKeyboard(activationTimeout) { ourAppHasKeyboard() }
-        return true
+        if taken { await waitForKeyboard(activationTimeout) { ourAppHasKeyboard() } }
+        return forEditor
     }
 
     /// The window server moves the keyboard between the editor and Pages a moment after we ask

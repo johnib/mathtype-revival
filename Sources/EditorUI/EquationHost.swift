@@ -26,9 +26,11 @@ public protocol EquationHost: AnyObject {
     /// commit is done belongs to the other app.
     func willCommit(closing: Bool)
     /// File > Update: the host's app has the keyboard for the commit. The host calls this after
-    /// the commit, before it types the keys it held. The editor takes the keyboard back and
-    /// answers true: those keys are for the editor. False: no Update, or the editor is closed.
-    var editorTakesKeyboardBack: (@MainActor () -> Bool)? { get set }
+    /// the commit, before it types the keys it held. The editor asks `hostHasFront` and takes the
+    /// keyboard back directly after a yes; with another app in front it leaves it there. It
+    /// answers true in both cases: the held keys are for the editor and for no other app. False:
+    /// no Update, or the editor is closed.
+    var editorTakesKeyboardBack: (@MainActor (_ hostHasFront: @MainActor () -> Bool) -> Bool)? { get set }
     /// Name of the document the equation goes to, for the window title (nil: none).
     var documentName: String? { get }
 }
@@ -38,7 +40,7 @@ public extension EquationHost {
     var documentName: String? { nil }
     func removeEquation() async throws {}
     func willCommit(closing: Bool) {}
-    var editorTakesKeyboardBack: (@MainActor () -> Bool)? { get { nil } set {} }
+    var editorTakesKeyboardBack: (@MainActor (_ hostHasFront: @MainActor () -> Bool) -> Bool)? { get { nil } set {} }
 }
 
 /// No document: commit puts the picture on the pasteboard, like Edit > Copy.

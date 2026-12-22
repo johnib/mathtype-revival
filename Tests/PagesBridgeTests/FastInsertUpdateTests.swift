@@ -55,7 +55,7 @@ private final class FastInsertFake {
         host.objectCopyTimeout = 0.3
         editor = EditorWindowController(host: host, keepsHostInFront: fastInsert)
         if !fastInsert { host.activator = { [unowned self] in ourAppIsActive = false } }
-        editor.activateApp = { [unowned self] in ourAppIsActive = true }
+        editor.willTakeKeyboardBack = { [unowned self] in ourAppIsActive = true }
         editor.mayTakeKeyboard = { [unowned self] in !thirdAppInFront }
         editor.onUpdated = { [unowned self] _ in updated += 1 }
         editor.onCommitError = { [unowned self] _, e in errors.append(e) }
@@ -241,7 +241,7 @@ func keysTypedDuringAnUpdateDoNotMakeASecondEquation(fastInsert: Bool) async thr
     hold.replay = { [unowned f] in typed += $0.map { ($0.text, f.keys.sent.count) } }
     f.host.keyboardHold = hold
     var activated = 0
-    f.editor.activateApp = { activated += 1 }
+    f.editor.willTakeKeyboardBack = { activated += 1 }
     f.type("x")
     f.editor.updateHost(nil)
     await Task.yield()
