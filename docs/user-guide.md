@@ -72,6 +72,14 @@ again.
 The equation goes in at the caret, on the text baseline. The caret is after it, so you can go on
 typing. An empty equation puts nothing in. Your clipboard is kept.
 
+When Pages has no insertion point in the text at Cmd+E, the editor opens with a hint in the status bar.
+You can type the equation first, but click in the text in Pages before you close the editor. Without an
+insertion point the close puts nothing in (MTR-206). The hint goes away when you go to Pages.
+
+When Pages shows a dialog, the app stops with MTR-301 (nothing is in) or MTR-402 (the dialog came during
+the insert). Answer the dialog in Pages first. Pages can ask such a question at the first change of a
+document, for example when it cannot save it. With some answers Pages takes the equation out again.
+
 Do not click in Pages before the equation is in. If you do, the app stops, because it cannot know
 where the insertion point is (MTR-308, or MTR-403 when the equation is in: it can sit too high then).
 Look at the text, then close the editor again. A click in the editor itself does not stop an Update.

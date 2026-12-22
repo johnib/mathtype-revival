@@ -37,7 +37,7 @@ Pages has the front, user presses Cmd+E
   |  HotKey (Carbon RegisterEventHotKey; registered only while Pages is in front)
   v
 PagesHost reads the selection (Cmd+C), PagesSelection looks for our PDF on the pasteboard
-  |  nothing found -> empty editor
+  |  nothing found -> empty editor, with a hint when Pages has no insertion point (InsertionPoint)
   v
 EditorUI: the user builds the equation (MathCore edits, MathLayout draws)
   |  Cmd+W (Close and Return) or Cmd+S (Update)

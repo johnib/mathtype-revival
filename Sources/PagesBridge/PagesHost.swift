@@ -149,6 +149,8 @@ public final class PagesHost: EquationHost {
     private var pastedPDF: Data?
     /// Tells when Pages shows a sheet or a dialog: keys would go into it, not the text (#180).
     public var dialogs: any DialogReading = PagesDialogReader()
+    /// The dialog that stopped this commit, for its message (#480).
+    public private(set) var seenDialog: PagesDialog?
     /// Whether Pages has a text insertion point (#449; tests replace it).
     public var textCaret: any TextCaretReading = MenuTextCaretReader()
     /// How long to wait for Pages to answer a Cmd+C.
@@ -371,7 +373,7 @@ public final class PagesHost: EquationHost {
         // A sheet that came up during the paste took the keys: the paste may not be in, and
         // the next keys would go into the sheet too (#180).
         if dialogs.showsDialog(pid: app.processIdentifier) == true {
-            Diag.log(.commit, .error, "Pages showed a dialog during the paste")
+            noteTheDialog("Pages showed a dialog during the paste")
             pasteNotConfirmed(pdf)
             throw PagesBridgeError.pagesShowedDialogDuringInsert
         }
@@ -532,6 +534,7 @@ public final class PagesHost: EquationHost {
         pasteSent = false
         deleteStarted = false
         mouseAtStart = nil
+        seenDialog = nil
     }
 
     /// The first step in Pages. A mouse button that is down: the caret still moves. Keys of the last
@@ -648,8 +651,14 @@ public final class PagesHost: EquationHost {
     /// nothing is sent and the equation stays in the editor.
     func refuseIfPagesShowsADialog() throws {
         guard dialogs.showsDialog(pid: app.processIdentifier) == true else { return }
-        Diag.log(.commit, .error, "Pages shows a dialog: nothing pasted")
+        noteTheDialog("Pages shows a dialog: nothing pasted")
         throw PagesBridgeError.pagesShowsDialog
+    }
+
+    private func noteTheDialog(_ message: String) {
+        let dialog = dialogs.openDialog(pid: app.processIdentifier)
+        seenDialog = dialog
+        Diag.log(.commit, .error, message, fields: ["dialog": .token(dialog)])
     }
 
     /// The open could not read the selection (#178), or the commit before this one stopped: read it

@@ -12,6 +12,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - The menu of the menu bar icon shows the version, and also the commit for a build that is not a
   release. Click the line to copy it. About and Copy Diagnostics show the same text.
 
+### Fixed
+
+- When Pages has no insertion point at Cmd+E, the editor says so at once in its status bar, not only at the
+  close (MTR-206). The message about a dialog in Pages (MTR-301, MTR-402) says which dialog it is.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed

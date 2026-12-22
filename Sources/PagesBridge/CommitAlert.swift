@@ -12,18 +12,24 @@ public struct CommitAlert: Equatable, Sendable {
 
     public static let showPagesDialogTitle = "Show the Dialog in Pages"
 
+    /// `dialog`: what Pages showed, for an error about a dialog (`PagesHost.seenDialog`).
     /// `trace`: the failed flow's trace; the alert ends with "Error MTR-### · Reference
     /// <first 8 hex of it>" (#321), so a user's report leads to the trace and to the local
     /// diagnostics file.
-    public static func make(for error: Error, editorOpen: Bool, trace: TraceID? = nil) -> CommitAlert {
-        var a = makeText(for: error, editorOpen: editorOpen)
+    public static func make(for error: Error, editorOpen: Bool, dialog: PagesDialog? = nil,
+                            trace: TraceID? = nil) -> CommitAlert {
+        var a = makeText(for: error, editorOpen: editorOpen, dialog: dialog)
         a.info += "\n\n" + ErrorReference.line(code: (error as? DiagnosableError)?.code ?? .unknown, trace: trace)
         return a
     }
 
-    private static func makeText(for error: Error, editorOpen: Bool) -> CommitAlert {
+    private static func makeText(for error: Error, editorOpen: Bool, dialog: PagesDialog?) -> CommitAlert {
         var a = CommitAlert(message: "The equation could not be put into the document.",
                             info: String(describing: error), buttons: ["OK"], firstButtonShowsPages: false)
+        if let code = (error as? PagesBridgeError)?.code, code == .pagesShowsDialog || code == .pagesShowedDialogDuringInsert,
+           let sentence = dialog?.sentence(pasted: code == .pagesShowedDialogDuringInsert) {
+            a.info += "\n\n" + sentence
+        }
         if case PagesBridgeError.insertedButNotFinished = error {
             a.message = "The equation is in the document, but not finished."
         }
