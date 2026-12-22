@@ -511,6 +511,10 @@ public enum TeXReader {
                    t.kind == .subSuperscript || t.kind == (next == .char("^") ? .superscript : .subscript) { isIncomplete = true }
                 scripts(&out)
             case .char("'"): prime(&out)
+            // Curly ones, as in a formula from a web page (#604).
+            case .char("\u{2019}") where !out.parts.isEmpty, .char("\u{2B9}") where !out.parts.isEmpty, .char("\u{2BC}") where !out.parts.isEmpty:
+                prime(&out)
+            case .char("\u{201D}") where !out.parts.isEmpty: prime(&out); addPrime(&out)
             case .char("{"): braces(&out)
             default:
                 let start = i

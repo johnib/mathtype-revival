@@ -360,7 +360,10 @@ extension EditorState {
     @discardableResult
     public mutating func insert(items: [Item], inTypingColor: Bool = false) -> Bool {
         guard !items.isEmpty else { return false }
-        let items = inTypingColor ? Slot(items: items).inTypingColor(typingAttributes.color).items : items
+        var items = inTypingColor ? Slot(items: items).inTypingColor(typingAttributes.color).items : items
+        // New text has the primes that typing gives (#604), and with the Text or a User style on, apostrophes.
+        let typesPrimes = typingAttributes.style.typesPrimes
+        if inTypingColor, !typesPrimes { items = items.map(Self.withApostropheOfText) }
         let sel = selection
         return edit { eq, c, anchor in
             var piece = Slot(items: items)
@@ -372,11 +375,24 @@ extension EditorState {
                     at = sel.lowerBound
                 }
                 slot.items.insert(contentsOf: piece.items, at: at)
+                c.index = at + piece.items.count
+                guard inTypingColor, typesPrimes else { return }
+                // The first one can go on the letter before the new text.
+                let end = c.index, start = max(at - 1, 0), whole = slot.withCurlyPrimes()
+                guard let new = Slot(items: Array(whole.items[start..<end])).withPrimesAsMarks()?.slot.items else { return }
+                slot.items.replaceSubrange(start..<end, with: new)
+                c.index = start + new.count
             }
-            c.index = at + piece.items.count
             anchor = nil
             return true
         }
+    }
+
+    /// A ' or a curly one with no style of its own, in the Text style.
+    private static func withApostropheOfText(_ item: Item) -> Item {
+        guard case .char(var c) = item, c.style == nil, c.scalar == "'" || Char.curlyPrimes[c.scalar] != nil else { return item }
+        c.style = .text
+        return .char(c)
     }
 
     /// Changes every character in the selected items (nested ones too) as one undo step.

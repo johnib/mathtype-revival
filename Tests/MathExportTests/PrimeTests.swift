@@ -41,6 +41,14 @@ func eachWayToMakeAPrimeLooksTheSame(_ letters: String, _ keys: String, _ mark: 
         let primes = String(repeating: "\u{2032}", count: keys.count)
         var ways = ["typed": typed(letters + keys + rest), "old '": Equation(root: Slot(items: chars(letters + keys + rest))),
                     "old \u{2032}": Equation(root: Slot(items: chars(letters + primes + rest)))]
+        // #604: the curly ones, typed, from an old equation, and in TeX.
+        for curly in ["\u{2019}", "\u{2B9}", "\u{2BC}"] + (keys.count == 2 ? ["\u{201D}"] : []) {
+            let marks = curly == "\u{201D}" ? curly : String(repeating: curly, count: keys.count)
+            ways["typed " + curly] = typed(letters + marks + rest)
+            ways["old " + curly] = Equation(root: Slot(items: chars(letters + marks + rest)))
+            if letters != "\u{3B8}" { ways["TeX " + curly] = read((letters == "sin" ? "\\sin" : letters) + marks + (rest == "x" ? " x" : rest)) }
+            #expect(ways["typed " + curly] == palette)
+        }
         ways["one character"] = Equation(root: Slot(items: chars(letters + String(Character(mark.scalar!)) + rest)))
         if letters != "\u{3B8}" { ways["TeX"] = read((letters == "sin" ? "\\sin" : letters) + keys + (rest == "x" ? " x" : rest)) }
         for (name, way) in ways {
@@ -133,4 +141,37 @@ func eachWayToMakeAPrimeLooksTheSame(_ letters: String, _ keys: String, _ mark: 
     // The slots of a template after a prime keep their paths, and a click finds them.
     #expect(old.slots.map(\.path) == [.root, SlotPath([.init(item: 8, slot: 0)]), SlotPath([.init(item: 8, slot: 1)])])
     for i in old.caretX.indices { #expect(old.hitTest(x: old.caretX[i]) == i) }
+}
+
+/// #604: an old ' in each style that types a prime now looks as the mark, also after a template.
+@Test(.timeLimit(.minutes(1)), arguments: [Style.variable, .function, .lcGreek, .ucGreek, .vectorMatrix])
+func anOldApostropheInEachStyle(_ style: Style) throws {
+    let letters = style == .lcGreek ? "\u{3B1}" : style == .ucGreek ? "\u{3A9}" : style == .function ? "sin" : "f"
+    for own in ["'", "\u{2019}"] {
+        var new = Equation(root: Slot(items: chars(letters, style)))
+        if case .char(var c)? = new.root.items.last { c.embellishments = [.prime]; new.root.items[letters.count - 1] = .char(c) }
+        let old = Equation(root: Slot(items: chars(letters + own, style)))
+        let rest = chars("(x)", style)
+        let a = Equation(root: Slot(items: old.root.items + rest)), b = Equation(root: Slot(items: new.root.items + rest))
+        #expect(try png(a) == png(b) && LaTeXWriter.latex(a) == LaTeXWriter.latex(b) && MathMLWriter.mathML(a) == MathMLWriter.mathML(b), "\(style) \(own)")
+        let sub = Item.template(Template(.subscript, [Slot(text: "1", size: .sub)]))
+        let after = [own, "\u{2032}"].map { Equation(root: Slot(items: chars("g") + [sub] + chars($0, $0 == own ? style : nil))) }
+        #expect(try png(after[0]) == png(after[1]) && LaTeXWriter.latex(after[0]) == "g_{1}'", "\(style) \(own) after a template")
+    }
+}
+
+/// #604: a curly one that is a quotation mark, or has no letter before it, stays, and so does each one in Text and User style.
+@Test func aCurlyApostropheThatIsNoPrime() throws {
+    for text in ["\u{201C}ab\u{201D}", "\u{2018}ab\u{2019}", "\u{2019}x", "a=\u{2019}", "a+\u{201D}", "(\u{2019}x)"] {
+        #expect(typed(text).root.items == chars(text), "\(text)")
+        #expect(Slot(items: chars(text)).withPrimesOnLetters() == nil, "\(text)")
+    }
+    #expect(typed("\u{2018}f\u{2019}\u{2019}").linearText == "\u{2018}f\u{2019}\u{2032}", "after the end of the quotation")
+    for style in [Style.text, .user1, .user2] {
+        for text in ["f\u{2019}", "f\u{201D}", "f\u{2BC}"] {
+            #expect(typed(text, .style(style)).root.items == chars(text, style))
+            #expect(Slot(items: chars(text, style)).withPrimesOnLetters() == nil)
+        }
+    }
+    #expect(read("\\text{don\u{2019}t}").root.items == chars("don\u{2019}t", .text))
 }
