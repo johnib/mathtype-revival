@@ -418,7 +418,7 @@ Every item below is a best guess, not verified on 6.7h. The code uses these valu
 | 35 | TeX entry and big operators (#305) | A sum, integral or product takes the next atom with its own scripts as its operand (`\sum x^2` is the sum of x²); TeX that ends with one leaves the insertion point at the end of its operand | TeX has no operand; MathType's template puts the insertion point in its slot |
 | 36 | Toolbar focus details (#354) | Left/Right move in the part and wrap at its ends; Up/Down go to the part above or below that shows; Return on a palette button opens its grid with the keyboard on the first cell, where the arrows move by cell and row (stopping at the edges), Return inserts and Esc closes the grid; a hidden part (or an empty tab) takes no keyboard and beeps; a key the toolbar does not use goes back to the equation (a typed letter is typed there, Cmd+F5..F10 keep the keyboard in the toolbar); the focused item's name shows in the status bar (`PaletteToolbarView` keyboard focus). macOS takes Cmd+F5 for VoiceOver while that system shortcut is on | M5 p.35 and TB7 give the keys and "arrows move, Return inserts, Esc returns" only |
 
-### Screenshots to take on the 6.7h machine
+### Screenshots to take on a Mac with MathType 6.7h
 - [ ] Each tab of the tabbed bar (click Sets, Trig, Geometry; also Derivs and Matrices with the window wide enough to show all cells). Items 1-3.
 - [ ] A new equation with Cmd+G, F then Cmd+G, J, at 400% zoom. Item 4.
 - [ ] Preferences > Customize Keyboard: the Integral templates, Underbar and overbar templates, Labeled arrow and Products groups, with the shortcut list visible. Items 5-7.

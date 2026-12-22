@@ -89,7 +89,7 @@ Sources:
 - https://docs.wiris.com/en_US/menus
 - https://help.apple.com/pages/mac/5.6/en.lproj/tanc121c3e2e.html
 
-## Reference machine
+## Reference Mac
 The reference for "exact" is a Mac with MathType 6.7h that still runs with Pages.
 Get from it: screenshots of each palette, tab, menu and dialog, plus the Help files and the 6.7h shortcut list.
 Not done: access to one.
