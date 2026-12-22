@@ -168,8 +168,7 @@ public struct PagesEquationDialog: NativeEquationDialog {
         if before == latex { return }
         Diag.log(.native, .info, "AX value not taken; pasting the LaTeX")
         let clipboard = ClipboardLoan.on(pasteboard)
-        pasteboard.clearContents()
-        pasteboard.setString(latex, forType: .string)
+        ClipboardMarks.write([(.string, Data(latex.utf8))], to: pasteboard, temporary: true)
         clipboard.wroteEquation()
         try send(KeySender.Key(kVK_ANSI_A, .maskCommand), to: pid)
         // With the dialog closed by the user, the Cmd+A was for the document: no paste over it.
@@ -291,7 +290,7 @@ extension PagesHost {
         try await keepAnUnknownSelection()
         // As in `commit` (#175): the late answer to a Cmd+C of ours would replace the LaTeX on the
         // clipboard, and look like a new copy of the user's, so their old clipboard was lost.
-        try await settleCopies()
+        if try await settleCopies() { clipboard.copyIsRead() }
         clipboard.keysHandled()
         clipboard.keepNewCopy() // the dialog writes the LaTeX to the pasteboard
         do {

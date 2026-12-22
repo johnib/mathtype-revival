@@ -16,6 +16,12 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
+  marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
+- Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
+  your other devices.
+- The copy that Pages makes when the app looks at the selection leaves the clipboard after some
+  milliseconds, not at the end of the insert. A clipboard manager rarely sees it.
 - After the close on a clicked equation that floats on the page, Pages has no insertion point. The
   message says so (MTR-206), not that Pages did not answer in time. An empty close removes such an
   equation with no message.

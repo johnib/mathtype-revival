@@ -1592,18 +1592,19 @@ func anEmptyCloseAlsoPausesAfterItsLastKey(_ target: PagesHost.Target) async thr
 }
 
 /// The rich text of selected text, with our equation when there is a picture in it, is all there is to
-/// know: no wait for more. For a clicked picture the app waits a moment for the rest, as Pages may
-/// write in steps.
+/// know: no wait for more. The same for our clicked picture when the menus show that no text is selected.
+/// Without the menus the app waits a moment for the rest, as Pages may write in steps.
 @MainActor
-@Test(arguments: Situation.all)
-private func onlyAWholeAnswerIsTakenAtOnce(_ s: Situation) async throws {
+@Test(arguments: Situation.all, [false, true])
+private func onlyAWholeAnswerIsTakenAtOnce(_ s: Situation, menusTell: Bool) async throws {
     let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
     defer { f.pasteboard.releaseGlobally() }
     var pauses = 0
     f.host.pauseForTheRestOfACopy = { pauses += 1 }
+    if !menusTell { f.host.textCaret = NoTextCaretReader() }
     try await f.host.commit(pdf("y"))
     #expect(f.pages.items == f.document("ab", "y", "cd"))
-    #expect(pauses == (s.target == .object ? 1 : 0))
+    #expect(pauses == (s.target == .object && !menusTell ? 1 : 0))
 }
 
 /// The dialog comes up after the look that follows the Cmd+V. The commit sees it while it waits, not
@@ -1649,6 +1650,117 @@ private func onlyAWholeAnswerIsTakenAtOnce(_ s: Situation) async throws {
     #expect(f.pages.text == "abcd")
     #expect(f.pages.pictures.contains("x"))
 }
+}
+
+/// Pages' own copy, the answer to a Cmd+C of ours, has no mark (#479): a clipboard manager records it
+/// when it looks in that time. So it leaves the clipboard as soon as the app has read it, not at the end
+/// of the commit.
+@Suite(.noVisibleWindows) struct PagesCopyIsShortTests {}
+
+extension PagesCopyIsShortTests {
+
+/// At each key and each Baseline Shift step after a look, the user's clipboard is back. For each copy by
+/// Pages there is one more write, not more, and the equation is written once.
+@MainActor
+@Test(arguments: Situation.all, [false, true])
+private func theUsersClipboardIsBackAfterEachLook(_ s: Situation, usersCopyIsFromPages: Bool) async throws {
+    let f = try await Fixture.at(s.target, zeroWidthSpace: s.zeroWidthSpace)
+    defer { f.pasteboard.releaseGlobally() }
+    if usersCopyIsFromPages { pagesCopy(rich: "OLD", plain: "OLD", pdf: nil, to: f.pasteboard) }
+    f.pages.copies = 0
+    let count = f.pasteboard.changeCount
+    var looked = true // no look yet: the user's clipboard is there
+    var wrong: [String] = []
+    f.pages.onHandled = { [unowned f] key in
+        switch key {
+        case .copy: looked = true
+        case .paste: looked = false // our equation, until the next look
+        default: if looked, f.clipboard != "OLD" { wrong.append("key \(f.pages.sent.count): \(f.clipboard ?? "nil")") }
+        }
+    }
+    let shifts = SpyShift(f.pages)
+    shifts.after = { [unowned f] in if f.clipboard != "OLD" { wrong.append("shift \($0)") } }
+    f.host.shifter = shifts
+    try await f.host.commit(pdf("y"))
+    #expect(wrong == [])
+    #expect(shifts.on.count == 2)
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+    #expect(f.clipboard == "OLD")
+    #expect(f.pasteboard.changeCount - count == 1 + 2 * f.pages.copies)
+}
+
+/// Another program acts on Pages' copy, at any of the looks: what it writes is not the user's new copy.
+@MainActor
+@Test(arguments: [1, 2, 3])
+func aWriteAfterALaterLookIsNotTheUsersCopy(look: Int) async throws {
+    let f = try await Fixture.at(.object, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.lateCopyTimeout = 30
+    f.pages.copies = 0
+    f.pages.onHandled = { [unowned f] in
+        if $0 == .copy, f.pages.copies == look { f.pages.copies = 100; write("another program", to: f.pasteboard) }
+    }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.copies > 100)
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+    #expect(f.clipboard == "OLD")
+}
+
+/// The user copies something between two looks: that is their clipboard from then on.
+@MainActor
+@Test(arguments: [KeySender.Key.backspace, .left])
+func aCopyBetweenTwoLooksStays(after key: KeySender.Key) async throws {
+    let f = try await Fixture.at(.lastInsert)
+    defer { f.pasteboard.releaseGlobally() }
+    var copied = false
+    f.pages.onHandled = { [unowned f] in
+        if $0 == key, !copied { copied = true; write("NEW", to: f.pasteboard) }
+    }
+    try await f.host.commit(pdf("y"))
+    #expect(copied)
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+    #expect(f.clipboard == "NEW")
+}
+
+/// A commit that stops before it uses the clipboard writes nothing to it.
+@MainActor
+@Test func aCommitThatDoesNothingLeavesTheClipboardAlone() async throws {
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    let count = f.pasteboard.changeCount
+    f.host.dialogs = AlwaysADialog()
+    await #expect(throws: PagesBridgeError.pagesShowsDialog) { try await f.host.commit(pdf("x")) }
+    #expect(f.pasteboard.changeCount == count)
+    #expect(f.clipboard == "OLD")
+}
+
+/// Cmd+E on an equation: no wait for more when the copy, or for a clicked picture the menus, say all.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection], [false, true])
+func theOpenDoesNotKeepPagesCopy(_ target: PagesHost.Target, menusTell: Bool) async throws {
+    let f = try await Fixture.at(target)
+    defer { f.pasteboard.releaseGlobally() }
+    let count = f.pasteboard.changeCount
+    var pauses = 0
+    let host = try await PagesHost.editSelection(
+        in: .current, keys: f.pages, pasteboard: f.pasteboard, selection: f.menus,
+        textCaret: menusTell ? f.menus : NoTextCaretReader(), isTrusted: true, copyTimeout: 30,
+        pauseForTheRest: { pauses += 1 }, pagesAnswers: { _ in true })
+    #expect(host?.original == Equation(root: Slot(text: "x")))
+    #expect(host?.target == target)
+    #expect(pauses == (target == .object && !menusTell ? 1 : 0))
+    #expect(f.pasteboard.changeCount - count == 2)
+    #expect(f.clipboard == "OLD")
+}
+}
+
+private struct NoTextCaretReader: TextCaretReading {
+    func hasTextFocus(pid: pid_t) -> Bool? { nil }
+}
+
+@MainActor
+private final class AlwaysADialog: DialogReading {
+    func showsDialog(pid: pid_t) -> Bool? { true }
 }
 
 /// The delete of a clicked equation. Pages' menus can show the object for about a second after it, so

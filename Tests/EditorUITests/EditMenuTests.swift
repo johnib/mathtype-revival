@@ -70,6 +70,26 @@ private struct Editor {
     #expect(e.view.state.canUndo)
 }
 
+/// A copy by the user stays in the history of a clipboard manager: no mark of nspasteboard.org (#479).
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: ["Copy", "Cut", "Copy as LaTeX", "Copy as MathML", "Close"])
+func aCopyByTheUserIsNotMarked(_ command: String) throws {
+    let saved = NSApplication.shared.mainMenu
+    defer { NSApplication.shared.mainMenu = saved }
+    let e = try Editor("\(#function) \(command)")
+    defer { e.board.releaseGlobally() }
+    e.type("ab")
+    if command == "Close" { // no document: the close is a copy
+        StandaloneHost(pasteboard: e.board).commit(try PDFWriter.make(e.view.state.equation))
+    } else {
+        e.pick("Select All")
+        #expect(e.pick(command))
+    }
+    let types = (e.board.types ?? []).map(\.rawValue)
+    #expect(types.contains("com.adobe.pdf") || types.contains("public.utf8-plain-text"))
+    #expect(!types.contains { $0.hasPrefix("org.nspasteboard.") })
+}
+
 @MainActor
 @Test(.noVisibleWindows, .ownDefaults) func pasteInsertsOurEquationAtTheCaret() throws {
     let saved = NSApplication.shared.mainMenu

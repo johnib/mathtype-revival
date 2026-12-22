@@ -91,9 +91,9 @@ public enum EquationClipboard {
         return s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:])
     }
 
-    public static func write(_ pdf: EquationPDF, to pasteboard: NSPasteboard) {
-        pasteboard.clearContents()
-        if let rtfd = rtfd(for: pdf) { pasteboard.setData(rtfd, forType: .rtfd) }
-        pasteboard.setData(pdf.data, forType: .pdf)
+    /// `temporary`: for a paste by the app, not a copy by the user (`ClipboardMarks`).
+    public static func write(_ pdf: EquationPDF, to pasteboard: NSPasteboard, temporary: Bool = false) {
+        let rich = rtfd(for: pdf).map { [(type: NSPasteboard.PasteboardType.rtfd, data: $0)] } ?? []
+        ClipboardMarks.write(rich + [(.pdf, pdf.data)], to: pasteboard, temporary: temporary)
     }
 }

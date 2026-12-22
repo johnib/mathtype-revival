@@ -373,7 +373,7 @@ public final class PagesHost: EquationHost {
         try await settleCopies()
         try refuseIfPagesShowsADialog()
         clipboard.keepNewCopy()
-        EquationClipboard.write(pdf, to: pasteboard)
+        EquationClipboard.write(pdf, to: pasteboard, temporary: true)
         clipboard.wroteEquation()
         pastedPDF = pdf.data
         try sendToPages(.paste)
@@ -945,9 +945,8 @@ public final class PagesHost: EquationHost {
         var text: String
         var hasMore: Bool
         var characters: Int
-        /// The rich text and, for a picture in it, our equation: all that Pages says of selected text. Not
-        /// for a clicked picture.
-        var isWhole: Bool
+        /// The rich text and, for a picture in it, our equation: all that Pages says of selected text.
+        private var isWholeText: Bool
         var scalars: [Unicode.Scalar] { Array(text.unicodeScalars) }
 
         @MainActor
@@ -959,9 +958,14 @@ public final class PagesHost: EquationHost {
             hasMore = !isObject && PagesHost.hasMoreThanThePicture(pb)
             characters = PagesHost.selectedCharacters(pb)
             let types = pb.types ?? []
-            isWhole = !isObject && (types.contains(PagesHost.flatRTFD) || types.contains(.rtfd)) && !text.isEmpty
+            isWholeText = !isObject && (types.contains(PagesHost.flatRTFD) || types.contains(.rtfd)) && !text.isEmpty
                 && (equation != nil || !text.unicodeScalars.contains("\u{FFFC}"))
         }
+
+        /// All there is to know, though Pages may still write. `clicked`: the menus show that an object is
+        /// selected, not text. Then our equation is all. The copy alone does not say that: a type for the
+        /// text around the equation can still be missing.
+        func isWhole(clicked: Bool) -> Bool { isWholeText || (clicked && isObject && equation != nil) }
 
         /// `wanted` and nothing else, clicked or selected as text.
         func isEquation(_ wanted: Equation?) -> Bool {
@@ -977,10 +981,13 @@ public final class PagesHost: EquationHost {
 
     /// Cmd+C on what is selected. Pages can take over a second to answer right after it comes to the
     /// front (#132).
+    /// `clicked`: the menus show that an object is selected, not text.
     private func copySelection(
+        clicked: Bool = false,
         nothingToCopy: @escaping @MainActor (ContinuousClock.Instant) throws -> Bool = { _ in false }
     ) async throws -> PagesCopy.Answer<Copied> {
-        try await copy(timeout: objectCopyTimeout, read: { Copied($0) }, isWhole: \.isWhole, nothingToCopy: nothingToCopy)
+        try await copy(timeout: objectCopyTimeout, read: { Copied($0) }, isWhole: { $0.isWhole(clicked: clicked) },
+                       nothingToCopy: nothingToCopy)
     }
 
     /// The same for a selection that our Shift+Left made: with no clear answer, Right leaves it.
@@ -1119,7 +1126,7 @@ public final class PagesHost: EquationHost {
             // Cmd+C first: Backspace must only delete our picture (#97). Without an answer nothing
             // is pasted: a paste over the selected picture makes a floating copy.
             let start = ContinuousClock.now
-            let copied = try await copySelection().value()
+            let copied = try await copySelection(clicked: onlyAnObjectIsSelected()).value()
             Diag.log(.commit, .info, "selected picture check: Cmd+C answered in \(Self.ms(since: start)) ms")
             guard copied.isEquation(original) else {
                 Diag.log(.commit, .error, "the selection in Pages changed: nothing deleted")
@@ -1217,7 +1224,7 @@ public final class PagesHost: EquationHost {
                      nothingToCopy: @escaping @MainActor (ContinuousClock.Instant) throws -> Bool = { _ in false }
     ) async throws -> PagesCopy.Answer<Value> {
         // The late answer to a Cmd+C of the last commit is not the answer to this one.
-        try await settleCopies()
+        if try await settleCopies() { clipboard.copyIsRead() }
         return try await PagesCopy(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout,
                                    settle: { [self] start in
                                        unansweredCopy = start
@@ -1225,6 +1232,7 @@ public final class PagesHost: EquationHost {
                                        return try await settleCopies()
                                    },
                                    answered: { [clipboard] in clipboard.pagesCopied() },
+                                   isRead: { [clipboard] in clipboard.copyIsRead() },
                                    pauseForTheRest: pauseForTheRestOfACopy,
                                    nothingToCopy: nothingToCopy).ask(read, isWhole: isWhole)
     }
@@ -1285,17 +1293,21 @@ public final class PagesHost: EquationHost {
     public static func editSelection(in app: NSRunningApplication, keys: any KeySending = KeySender(),
                                      pasteboard pb: NSPasteboard = UserClipboard.pasteboard,
                                      selection: any SelectionReading = MenuSelectionReader(),
+                                     textCaret: any TextCaretReading = MenuTextCaretReader(),
                                      isTrusted: Bool = AccessibilityPermission.isGranted,
                                      copyTimeout: TimeInterval = 3.0,
                                      selectionTimeout: TimeInterval = 0.6,
+                                     pauseForTheRest: (@MainActor () async throws -> Void)? = nil,
                                      pagesAnswers: (@Sendable (pid_t) async -> Bool)? = nil) async throws -> PagesHost? {
         // What the read found goes on its span, `mtr.edit_again.read` (#319): a token, never
         // the selection itself.
         let span = Flow.current
         do {
             let host = try await readSelection(in: app, keys: keys, pasteboard: pb, selection: selection,
+                                               textCaret: textCaret,
                                                isTrusted: isTrusted, copyTimeout: copyTimeout,
                                                selectionTimeout: selectionTimeout,
+                                               pauseForTheRest: pauseForTheRest ?? PagesCopy.pauseForTheRest,
                                                pagesAnswers: pagesAnswers ?? { await AXElement.appAnswers($0) })
             span?.set(.selectionState, .token(host.map { h in
                 h.selectionUnknown ? SelectionState.unknownBusy : h.target == .object ? .object : .text
@@ -1311,8 +1323,9 @@ public final class PagesHost: EquationHost {
     }
 
     private static func readSelection(in app: NSRunningApplication, keys: any KeySending, pasteboard pb: NSPasteboard,
-                                      selection: any SelectionReading, isTrusted: Bool, copyTimeout: TimeInterval,
-                                      selectionTimeout: TimeInterval,
+                                      selection: any SelectionReading, textCaret: any TextCaretReading,
+                                      isTrusted: Bool, copyTimeout: TimeInterval, selectionTimeout: TimeInterval,
+                                      pauseForTheRest: @escaping @MainActor () async throws -> Void,
                                       pagesAnswers: @escaping @Sendable (pid_t) async -> Bool) async throws -> PagesHost? {
         guard isTrusted else { throw PagesBridgeError.noAccessibilityPermission }
         // Edit > Copy off: a plain caret, a new equation at once (no Cmd+C, no wait). With a
@@ -1350,20 +1363,20 @@ public final class PagesHost: EquationHost {
             guard pb.changeCount != start else { return false }
             return try await PagesCopy.settle(on: pb, since: start, pid: app.processIdentifier, selection: selection,
                                               limit: copyTimeout)
-        }, answered: { clipboard.pagesCopied() })
-        var answer: PagesCopy.Answer<(picture: PagesSelection.Found?, hasMore: Bool, characters: Int)>
+        }, answered: { clipboard.pagesCopied() }, isRead: { clipboard.copyIsRead() }, pauseForTheRest: pauseForTheRest)
+        let clicked = selected == true && textCaret.hasTextFocus(pid: app.processIdentifier) == false
+        var answer: PagesCopy.Answer<Copied>
         do {
-            answer = try await copy.ask { (PagesSelection.equationPDF(on: $0), hasMoreThanThePicture($0), selectedCharacters($0)) }
+            answer = try await copy.ask({ Copied($0) }, isWhole: { $0.isWhole(clicked: clicked) })
         } catch PagesBridgeError.noCopyAnswer {
             answer = .unclear
         }
         switch answer {
         case .read(let copied):
-            guard let found = copied.picture else { return nil }
-            if !found.isObjectSelection, copied.hasMore { throw PagesBridgeError.selectionNotOnlyEquation }
-            return PagesHost(app: app, editing: found.contents.equation,
-                             target: found.isObjectSelection ? .object : .selection,
-                             selectedLength: found.isObjectSelection ? 1 : copied.characters)
+            guard let equation = copied.equation else { return nil }
+            if copied.hasMore { throw PagesBridgeError.selectionNotOnlyEquation }
+            return PagesHost(app: app, editing: equation, target: copied.isObject ? .object : .selection,
+                             selectedLength: copied.isObject ? 1 : copied.characters)
         case .none where selected == true:
             // Something is selected, and Pages is late with its answer: not "only a caret".
             return unknownSelection()
