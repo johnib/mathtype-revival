@@ -529,29 +529,38 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             }
         case .matrixDialog:
             guard let spec = matrixPrompt(MatrixSpec(rows: 2, columns: 2)) else { return false }
-            guard perform(.insertTemplate(.matrix(rows: spec.rows, columns: spec.columns))) else { return false }
-            setMatrixFormat(spec)
-            return true
+            return performAsOneStep { s in
+                guard s.apply(.insertTemplate(.matrix(rows: spec.rows, columns: spec.columns))) else { return false }
+                Self.setMatrixFormat(spec, in: &s)
+                return true
+            }
         case .vectorDialog(let row):
             guard let n = vectorLengthPrompt(row, 3) else { return false }
             return perform(.insertTemplate(row ? .matrix(rows: 1, columns: n) : .matrix(rows: n, columns: 1)))
         case .changeMatrix:
             guard let current = state.currentMatrixSize else { NSSound.beep(); return false }
             guard let t = currentMatrix, let spec = matrixPrompt(MatrixSpec(t)) else { return false }
-            var changed = false
-            if (spec.rows, spec.columns) != (current.rows, current.columns) {
-                changed = perform(EditCommand.resizeMatrix(rows: spec.rows, columns: spec.columns))
+            guard spec != MatrixSpec(t) else { return false } // OK with no change
+            return performAsOneStep { s in
+                if (spec.rows, spec.columns) != (current.rows, current.columns),
+                   !s.apply(.resizeMatrix(rows: spec.rows, columns: spec.columns)) { return false }
+                Self.setMatrixFormat(spec, in: &s)
+                return true
             }
-            // Mixed column (or row) alignments become the one the dialog shows.
-            if setMatrixFormat(spec) { changed = true }
-            return changed
         default:
             return false
         }
     }
 
+    private func performAsOneStep(_ body: (inout EditorState) -> Bool) -> Bool {
+        var s = state
+        guard s.asOneStep(body) else { NSSound.beep(); return false }
+        state = s
+        return true
+    }
+
     /// The innermost matrix around the insertion point and where it is.
-    private func matrixLocation(in eq: Equation, cursor: Cursor) -> (path: SlotPath, item: Int, template: Template)? {
+    private static func matrixLocation(in eq: Equation, cursor: Cursor) -> (path: SlotPath, item: Int, template: Template)? {
         var path = cursor.path
         while let p = path.parent {
             if let t = eq.slot(at: p.path)?.items[p.item].template, case .matrix = t.kind { return (p.path, p.item, t) }
@@ -561,30 +570,25 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     /// The innermost matrix around the insertion point.
-    var currentMatrix: Template? { matrixLocation(in: state.equation, cursor: state.cursor)?.template }
+    var currentMatrix: Template? { Self.matrixLocation(in: state.equation, cursor: state.cursor)?.template }
 
-    /// Sets the innermost matrix from the Matrix dialog, as one undo step: every column to the
-    /// column alignment, every row to the row alignment, equal widths / heights, partition lines.
-    @discardableResult
-    func setMatrixFormat(_ spec: MatrixSpec) -> Bool {
-        var s = state
-        let ok = s.edit { eq, cursor, _ in
+    /// Sets the innermost matrix from the Matrix dialog: every column to the column alignment, every row to the row
+    /// alignment (if they are not mixed), equal widths / heights, partition lines.
+    private static func setMatrixFormat(_ spec: MatrixSpec, in s: inout EditorState) {
+        s.edit { eq, cursor, _ in
             guard let m = matrixLocation(in: eq, cursor: cursor),
                   case .matrix(let rows, let cols) = m.template.kind else { return false }
             var t = m.template
-            let a = spec.columnAlignment, r = spec.rowAlignment
-            t.alignments = a == Template.defaultColumnAlignment ? [] : Array(repeating: a, count: cols)
-            t.rowAlignments = r == .baseline ? [] : Array(repeating: r, count: rows)
+            if let a = spec.columnAlignment {
+                t.alignments = a == Template.defaultColumnAlignment ? [] : Array(repeating: a, count: cols)
+            }
+            if let r = spec.rowAlignment { t.rowAlignments = r == .baseline ? [] : Array(repeating: r, count: rows) }
             t.equalColumnWidths = spec.equalColumnWidths
             t.equalRowHeights = spec.equalRowHeights
             t.columnLines = Template.normalized(spec.columnLines, count: cols - 1)
             t.rowLines = Template.normalized(spec.rowLines, count: rows - 1)
-            guard t != m.template else { return false }
             return eq.modifySlot(at: m.path) { $0.items[m.item] = .template(t) }
         }
-        guard ok else { return false }
-        state = s
-        return true
     }
 
     // MARK: Format menu

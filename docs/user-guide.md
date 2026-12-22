@@ -241,6 +241,8 @@ the column alignment (Left, Center, Right, At =, At .), the row alignment (Top, 
 Equal column widths and Equal row heights. A click between two cells in its preview adds a partition
 line there; more clicks make it dashed, dotted, then none. "Clear all lines" removes them all. The
 line width is Define Spacing > Matrix line thickness.
+In Change Matrix, "Mixed" says that the columns (or the rows) do not have the same alignment. Leave it, and each
+keeps its own. One use of the dialog is one Undo step.
 
 Format > Align At = lines up the lines of a pile (or the cells of a matrix column) at their first
 relation symbol (=, <, ≤…, not one inside a template); Align At . at their first decimal point. A
