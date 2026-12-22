@@ -172,3 +172,35 @@ func theBarsOfTwoLettersDoNotRunTogether(_ mark: Embellishment, _ kind: BarKind)
     #expect(bar.runs.map(\.x) == plain.runs.map(\.x) && bar.width == plain.width)
     #expect(engine.layout(Slot(items: letters("MN", .overBar))).width == plain.width)
 }
+
+/// The space is 0.48 pt at 12 pt. A pixel of the picture is 0.1 pt, and one on each side can be lost.
+private let leastOfArrows = 0.25
+
+/// #586: the arrows and harpoons over or under two letters do not look like one long arrow.
+@Test(.timeLimit(.minutes(1)), arguments: Embellishment.allCases.filter { $0.stretches && $0 != .overBar && $0 != .underBar })
+func theArrowsOfTwoLettersDoNotRunTogether(_ mark: Embellishment) {
+    let all = "XYMNvxifθλ".map(String.init)
+    for a in all {
+        for b in all {
+            let gap = spaceBetweenBars(letters(a, mark), letters(b, mark))
+            #expect(gap > leastOfArrows, "\(mark) \(a)\(b): \(gap)") // infinity: at different heights
+        }
+    }
+    // An arrow next to a bar.
+    #expect(spaceBetweenBars(letters("f", mark), letters("f", mark.placement == .over ? .overBar : .underBar)) > leastOfArrows)
+    // About as long as a letter that is not narrow.
+    for s in all.dropLast(4) {
+        let r = engine.layout(Slot(items: letters(s, mark)))
+        #expect(Double(r.glyphs[0].bounds.width) < 1.35 * Double(runWidth(r)), "\(mark) on \(s)")
+    }
+}
+
+/// The same for the arrow templates.
+@Test(.timeLimit(.minutes(1)), arguments: [AccentKind.overRightArrow, .overDoubleArrow, .underLeftArrow, .overRightHarpoon])
+func theArrowTemplatesDoNotRunTogether(_ kind: AccentKind) {
+    for (a, b) in [("X", "Y"), ("i", "j"), ("AB", "CD"), ("f", "f")] {
+        #expect(spaceBetweenBars([t(.accent(kind), a)], [t(.accent(kind), b)]) > leastOfArrows, "\(kind) \(a) \(b)")
+    }
+}
+
+private func runWidth(_ r: RowLayout) -> CGFloat { CTLineGetBoundsWithOptions(r.runs[0].line, .useGlyphPathBounds).width }
