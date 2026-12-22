@@ -71,7 +71,7 @@ private func makeView() -> EquationView {
     c.equationView.copy(nil)
     let pdfData = try #require(pb.data(forType: .pdf))
     let back = try #require(PDFReader.read(pdfData))
-    #expect(back.equation == c.equationView.state.equation)
+    #expect(back.equation == c.withDefinitions(c.equationView.state.equation))
     #expect(pb.data(forType: .rtfd) != nil)
 }
 
