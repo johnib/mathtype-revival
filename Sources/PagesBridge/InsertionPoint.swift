@@ -6,7 +6,7 @@ import Foundation
 /// stops with MTR-206, after the user has made the equation. The editor opens all the same, with a
 /// hint: the user can click in the text later.
 public enum InsertionPoint {
-    public static let missing = "No insertion point in Pages: click in the text where the equation goes."
+    public static let missing = "No insertion point in Pages: click in the text, or double-click the table cell."
 
     /// A new equation. An equation that was opened from the document goes to its own place.
     @MainActor

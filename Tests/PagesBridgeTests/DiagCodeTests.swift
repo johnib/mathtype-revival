@@ -91,7 +91,7 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
     (.equationTextNotTaken(expectedLength: 16, actualLength: 3), .equationTextNotTaken, .nothingInserted, false,
      "Pages' equation field did not take the LaTeX (it reads 3 characters, expected 16)"),
     (.selectionNotOnlyEquation, .selectionNotOnlyEquation, .refused, true,
-     "the selection has more than the equation in it. Select only the equation in Pages, then press Cmd+E"),
+     "the selection is not just one equation in the text. Select only the equation in Pages, then press Cmd+E. In a table, double-click the cell, then double-click the equation, then press Cmd+E"),
     (.selectionNotInTheText, .selectionNotOnlyEquation, .refused, true,
      "more than one object is selected in Pages, or the equation floats on the page. The app can replace only one equation in the text. Click only that one, then press Cmd+E. For an equation that floats: copy it, click in the text where it goes, press Cmd+E and paste it into the editor. Then delete the one that floats"),
     (.noTextCaret, .noTextCaret, .refused, true,
@@ -212,4 +212,25 @@ func noErrorTextSaysWhatTheNextCloseDoes(_ e: PagesBridgeError) {
     #expect(AXStep.allCases.allSatisfy { $0.rawValue.allSatisfy { $0.isLowercase || $0 == "_" } })
     #expect(AXStep.formatInspector.label == "Format inspector (toolbar or View > Inspector > Format)")
     #expect(AXStep.closedEquationDialog.label == "a closed equation dialog (Pages may not accept this LaTeX)")
+}
+
+/// #611: the text of an error begins an alert there: a capital letter, and a full stop at the end.
+@Test(arguments: table.map(\.0))
+func anAlertBeginsWithAWholeSentence(_ e: PagesBridgeError) throws {
+    for alert in [CommitAlert.make(for: e, editorOpen: true), CommitAlert.refusedOpen(e)] {
+        let first = try #require(alert.info.components(separatedBy: "\n\n").first)
+        #expect(first.first?.isUppercase == true, "\(first)")
+        #expect(first.hasSuffix(".") && !first.hasSuffix(".."), "\(first)")
+    }
+}
+
+/// #611: with a table cell selected, and not its text, both messages say what to do in a table.
+@Test func theMessagesSayWhatToDoInATable() {
+    let refused = CommitAlert.refusedOpen(.selectionNotOnlyEquation).info
+    #expect(!refused.contains("more than the equation"), "not true for a cell with only an equation")
+    #expect(refused.contains("In a table, double-click the cell, then double-click the equation, then press Cmd+E."))
+    let close = CommitAlert.make(for: PagesBridgeError.noTextCaret, editorOpen: true, next: .putsItIn).info
+    #expect(close.contains("In a table, double-click the cell first."))
+    #expect(!CommitAlert.make(for: PagesBridgeError.keysNotHandled, editorOpen: true, next: .putsItIn).info.contains("table"))
+    #expect(InsertionPoint.missing.contains("double-click the table cell"))
 }

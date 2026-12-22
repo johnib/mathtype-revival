@@ -43,6 +43,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   Each close said that Pages has no insertion point.
 - In a table cell, Cmd+E after a double-click on an equation opens that equation. It opened an empty editor, and the
   close put a second equation beside the old one.
+- With a table cell selected, and not its text, the messages say what to do: double-click the cell or the equation. For
+  a cell with only an equation, MTR-304 said that more than the equation was selected. Each message begins with a
+  capital letter and ends with a full stop.
 - An edit of an equation directly before another equation, selected as text, replaces it. It stopped with MTR-303.
 - A change in Functions Recognized does not change the look of old equations: each equation keeps the names that it
   was made with.

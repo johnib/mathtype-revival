@@ -35,7 +35,7 @@ public struct CommitAlert: Equatable, Sendable {
     public static func make(for error: Error, editorOpen: Bool, next: NextClose? = nil, emptied: Bool = false,
                             dialog: PagesDialog? = nil, trace: TraceID? = nil) -> CommitAlert {
         var a = CommitAlert(message: "The equation could not be put into the document.",
-                            info: String(describing: error), buttons: ["OK"], firstButtonShowsPages: false)
+                            info: sentences(error), buttons: ["OK"], firstButtonShowsPages: false)
         if let code = (error as? PagesBridgeError)?.code, code == .pagesShowsDialog || code == .pagesShowedDialogDuringInsert,
            let sentence = dialog?.sentence(pasted: code == .pagesShowedDialogDuringInsert) {
             a.info += "\n\n" + sentence
@@ -70,6 +70,7 @@ public struct CommitAlert: Equatable, Sendable {
         guard let e = error as? PagesBridgeError else { return ["Change it, then close the editor to try again."] }
         if e.outcome == .insertedNotFinished { return ["In Pages, click the equation, then close the editor to replace it."] }
         let click = "In Pages, click in the text where it goes, then close the editor to put it in."
+            + (e == .noTextCaret ? " In a table, double-click the cell first." : "")
         // It floated on the page: with Undo and a click on it the same would happen again.
         if e == .stoppedAfterTheDelete(cause: .noTextCaret) { return [click] }
         let replace = "If the equation is in the document, click it there, then close the editor to replace it."
@@ -90,8 +91,14 @@ public struct CommitAlert: Equatable, Sendable {
     /// For a Cmd+E that opens no editor.
     public static func refusedOpen(_ error: PagesBridgeError, trace: TraceID? = nil) -> CommitAlert {
         CommitAlert(message: "The editor cannot open this selection.",
-                    info: error.description + "\n\n" + ErrorReference.line(code: error.code, trace: trace),
+                    info: sentences(error) + "\n\n" + ErrorReference.line(code: error.code, trace: trace),
                     buttons: ["OK"], firstButtonShowsPages: false)
+    }
+
+    /// The text of `error` can also stand in the middle of a sentence: here with a capital letter and a full stop.
+    private static func sentences(_ error: Error) -> String {
+        let text = String(describing: error)
+        return text.prefix(1).uppercased() + text.dropFirst() + (text.hasSuffix(".") ? "" : ".")
     }
 
     /// Show the alert now only while Pages or our app is in front. With another app in front
