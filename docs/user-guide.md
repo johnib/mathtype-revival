@@ -95,7 +95,7 @@ The equation is then still in the editor. The message says what to do for your c
 | MTR-303 | The equation to replace is not selected in Pages, or not alone. The old one stays. | Click in the text where the new one goes, then close the editor. Delete the old one if you do not need it. |
 | MTR-304 | Cmd+E opened no editor: the selection is not one equation in the text. | Click only the equation, then press Cmd+E. For an equation that floats, see [below](#edit-an-equation-again). |
 | MTR-305 | You went to another app before the paste. | As for MTR-301. |
-| MTR-307 | Another program, such as a clipboard manager, changed the clipboard each time that the app looked at the selection. | Turn that program off for Pages. Then as for MTR-301. |
+| MTR-307 | Another program, such as a clipboard manager, changed the clipboard each time that the app looked at the selection, or directly before a paste. | If text of that program is in the document now, choose Edit > Undo in Pages. Turn that program off for Pages. Then as for MTR-301. |
 | MTR-308 | You used the mouse. The message says if this was before or after the paste. | Before the paste: as for MTR-301. After it: as for MTR-401. |
 | MTR-306, MTR-401, MTR-402 | The app stopped after the paste. The equation may not be in the document. | Look at the text. If the equation is there, click it, then close the editor. If it is not there, click where it goes, then close the editor two times: the first close looks for the equation again (MTR-404), the second one puts it in. |
 | MTR-403 | The equation is in the document, but not finished. It can sit too high. | Click it in Pages, then close the editor to replace it. |
@@ -474,12 +474,13 @@ the editor draws it as a minus and the exports write it as one.
   moves up), the second removes the equation, the third removes two invisible characters. The app
   puts these in first and the equation over them: in an empty line Pages would else take the
   paragraph style from the pasted equation. After raised or shifted text there is one more step
-  ("Undo Default Script"): the app clears that shift for the equation. Pages records each as its own
-  edit, and the app cannot group them.
+  ("Undo Default Script"): the app clears that shift for the equation. To undo a close on an equation
+  that you clicked takes four steps, and three for one that you selected as text. Pages records each as
+  its own edit, and the app cannot group them.
 - When you use the mouse or go to another app in the moment before the equation goes in, the app
   stops with a message (MTR-305, MTR-308), and these two invisible characters can stay in the text. The
-  next close of the editor takes them out if the insertion point is still there, and Edit > Undo in Pages
-  does it too.
+  next close of the editor takes them out if the insertion point is directly after them, and Edit > Undo
+  in Pages does it too. They change nothing that you see.
 - In a right-to-left paragraph (Hebrew, Arabic), a Latin letter typed right after an equation
   is drawn over the equation; Hebrew text typed there is placed correctly. The text itself is in
   the right order. Pages draws it so when a zero-width space follows a picture, the same with a

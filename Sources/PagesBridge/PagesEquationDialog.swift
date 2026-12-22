@@ -285,6 +285,7 @@ extension PagesHost {
         try await clipboard.waitForTheOtherDevice()
         clipboard.borrow()
         defer { clipboard.giveBack() }
+        _ = try await deleteTheMarkOfAStop()
         try await selectTarget()
         try await deleteSelection()
         // A selection the open could not read is kept, as in `commit` (#178, #205): the

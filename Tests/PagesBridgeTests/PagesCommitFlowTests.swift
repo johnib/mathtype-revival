@@ -270,6 +270,8 @@ private let lookAfter: [KeySender.Key] = [.shiftRight, .copy, .left]
 /// show what is after it, while the picture is still there. (Looking after the deletion went wrong at
 /// the end of the document: the caret was back before the letter in front of the picture.)
 private let lookFirst: [KeySender.Key] = [.copy, .right, .right, .shiftLeft, .shiftLeft, .copy]
+/// Then the picture alone, and a look at it: nothing else is deleted or replaced.
+private let theOldOneAlone: [KeySender.Key] = [.right, .shiftLeft, .copy]
 /// Deletes the selected picture and its U+200B from the caret after them (#109).
 private let deleteBoth: [KeySender.Key] = [.right, .backspace, .backspace]
 
@@ -599,12 +601,12 @@ func editAgainRefusesObjectsThatAreNotOneEquationInTheText(_ equations: [String]
         if target == .object {
             f.copies("p", "n", old: try pdf("a").data)
         } else {
-            f.copies("\u{FFFC}", "\u{FFFC}n", old: try pdf("a").data)
+            f.copies("\u{FFFC}", "\u{FFFC}n", "\u{FFFC}", old: try pdf("a").data)
         }
         try await f.host.removeEquation()
         // The selection is looked at first (#97).
         #expect(f.keys.sent == (target == .object ? [.copy, .backspace] + lookAfter
-                                : lookFirst + [.left, .right, .backspace]), "\(target)")
+                                : lookFirst + [.left] + theOldOneAlone + [.right, .backspace]), "\(target)")
         #expect(f.host.target == .caret)
     }
     let f = Fake()
@@ -712,9 +714,9 @@ private struct FailingShifter: BaselineShifting {
 @Test func removalAndNativeInsertHoldTheUsersKeys() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("\u{FFFC}", "\u{FFFC}x", old: try pdf("a").data) // a letter after it
+    f.copies("\u{FFFC}", "\u{FFFC}x", "\u{FFFC}", old: try pdf("a").data) // a letter after it
     try await f.host.removeEquation()
-    #expect(f.hold.events == ["hold@0", "release@\(lookFirst.count + 3)"])
+    #expect(f.hold.events == ["hold@0", "release@\(lookFirst.count + 6)"])
     f.hold.events = []
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
@@ -1676,9 +1678,9 @@ final class LateAnswer {
 @Test func editAgainWithNothingAfterThePictureSendsNoLeft() async throws {
     let f = Fake(target: .selection)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("\u{FFFC}", "n\u{FFFC}", old: try pdf("a").data)
+    f.copies("\u{FFFC}", "n\u{FFFC}", "\u{FFFC}", old: try pdf("a").data)
     try await f.host.removeEquation()
-    #expect(f.keys.sent == lookFirst + [.right, .backspace])
+    #expect(f.keys.sent == lookFirst + theOldOneAlone + [.right, .backspace])
 }
 
 /// #181 on screen: a key typed in the same instant as Cmd+W reached our own app before the

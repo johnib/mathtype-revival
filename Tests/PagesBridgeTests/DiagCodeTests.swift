@@ -116,6 +116,8 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
      "the clipboard has a copy from another device that is not on this Mac yet; nothing was changed. Wait a moment, or copy something on this Mac, then try again"),
     (.clipboardChanged, .clipboardChanged, .nothingInserted, false,
      "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document"),
+    (.otherTextPasted, .clipboardChanged, .nothingInserted, false,
+     "another program changed the clipboard directly before the paste, and Pages can have pasted that. Look at the text in Pages; Edit > Undo there takes it out"),
     (.mouseUsed(pasted: false), .mouseUsed, .nothingInserted, true,
      "the mouse was used before the equation was in; nothing was pasted"),
     (.mouseUsed(pasted: true), .mouseUsed, .resultUnknown, true,

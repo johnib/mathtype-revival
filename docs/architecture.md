@@ -84,7 +84,11 @@ U+200C, pasted as plain text. Nobody sees them, and no text of the user has the 
 - After the delete of a clicked equation, the same Cmd+C shows if its U+200B follows. There is always
   something to copy, also in an empty document (#555).
 - When a step fails while the mark is in, the app takes it out. After a click of the user or a switch
-  to another app no key may go out: then the next commit looks for the mark and takes it out.
+  to another app no key may go out. The next commit goes over that mark when it is still selected, exactly
+  as the stop left it: then the equation of the stop is not in. Else it pastes its own mark at the caret,
+  and the old one goes too when it is directly before it. There is no search: the equation goes where the
+  caret is.
+- So a mark can stay in the text in rare cases. Nobody sees it, and it counts as nothing in a selection.
 - A paste over a selection has no mark: the selection is in the paragraph.
 
 ## The rule for the keys
