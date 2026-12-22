@@ -116,6 +116,10 @@ after that, it can paste your old clipboard when it answers again.
 To replace or remove an equation, the app copies the selection in Pages and looks at it. With Fast
 Insert, for an equation that you clicked, it looks only at Pages' menus.
 
+If the clipboard has a copy from your iPhone or another device, the app first waits until its content is on
+this Mac, up to 3 seconds. An insert before that would lose it. If it takes longer, the app stops with
+MTR-309, and the copy goes on. Try again a moment later, or copy something on this Mac.
+
 Tip: if you use a clipboard manager, turn on its option to ignore temporary content (in Paste:
 "Ignore transient content"). Then it does not keep the equations that the app inserts.
 

@@ -1805,9 +1805,9 @@ func whatPagesWroteIsNeverKept(readsIt: Bool) throws {
     loan.borrow()
     loan.sent(.copy, to: .init(isRunning: { true }, answers: { true }))
     pb.clearContents()
-    loan.keepNewCopy()
+    try loan.keepNewCopy()
     pb.setString("Pages", forType: .string)
-    loan.keepNewCopy()
+    try loan.keepNewCopy()
     pb.setData(Data(), forType: pagesType)
     if readsIt {
         loan.pagesCopied()

@@ -352,6 +352,7 @@ public final class PagesHost: EquationHost {
         flow.set(.axGranted, .bool(trusted))
         guard trusted else { throw PagesBridgeError.noAccessibilityPermission }
         flow.step(.front)
+        try await clipboard.waitForTheOtherDevice()
         clipboard.borrow()
         defer { clipboard.giveBack() }
         try await bringPagesToFront()
@@ -386,7 +387,7 @@ public final class PagesHost: EquationHost {
         // picture on the pasteboard just before the paste (#175).
         try await settleCopies()
         try refuseIfPagesShowsADialog()
-        clipboard.keepNewCopy()
+        try clipboard.keepNewCopy()
         EquationClipboard.write(pdf, to: pasteboard, temporary: true)
         clipboard.wroteEquation()
         pastedPDF = pdf.data
@@ -601,7 +602,7 @@ public final class PagesHost: EquationHost {
     /// the commit has seen of the caret and the selection is not true any more.
     func sendToPages(_ key: KeySender.Key) throws {
         try stopIfTheUserActed()
-        if key == .copy { clipboard.keepNewCopy() }
+        if key == .copy { try clipboard.keepNewCopy() }
         let posted = movesInTextOrder ? key.inTextOrder : key
         // To Pages' process only, never to the front app (#191). With no pause: Pages handles the keys in
         // order, and each step that needs one of them handled waits until Pages shows it.
@@ -1091,6 +1092,7 @@ public final class PagesHost: EquationHost {
         try usePagesThatRuns()
         guard target != .caret else { return } // a new Pages: our picture is not known there
         guard isTrusted() else { throw PagesBridgeError.noAccessibilityPermission }
+        try await clipboard.waitForTheOtherDevice()
         clipboard.borrow()
         defer { clipboard.giveBack() }
         try await bringPagesToFront()
@@ -1249,7 +1251,7 @@ public final class PagesHost: EquationHost {
         return try await PagesCopy(keys: FrontGuardedKeys(host: self), pasteboard: pasteboard, timeout: timeout,
                                    settle: { [self] start in
                                        unansweredCopy = start
-                                       clipboard.keepNewCopy() // the user's, while Pages is busy
+                                       try clipboard.keepNewCopy() // the user's, while Pages is busy
                                        return try await settleCopies()
                                    },
                                    answered: { [clipboard] in clipboard.pagesCopied() },
@@ -1371,6 +1373,7 @@ public final class PagesHost: EquationHost {
         // caret is never answered, and waiting for it made these opens 1.6-2.7 s (#169).
         if selected == nil, selection.canRead { return unknownSelection() }
         let clipboard = ClipboardLoan.on(pb)
+        try await clipboard.waitForTheOtherDevice()
         clipboard.borrow()
         defer { clipboard.giveBack() }
 

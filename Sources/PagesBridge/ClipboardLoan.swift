@@ -182,6 +182,55 @@ final class ClipboardLoan {
 
     // MARK: The clipboard
 
+    /// Starts the read of a copy from another device. nil (a test run): it is read as any other copy.
+    static var liveFetch: (@MainActor (NSPasteboard.Name) -> ClipboardFetch?)?
+    lazy var fetch = Self.liveFetch
+    /// The longest wait for the other device. The user's keys are held in this time.
+    var fetchLimit: TimeInterval = 3
+    /// The change count of a copy from another device that is on this Mac now.
+    private var fetched: Int?
+    /// A read that goes on. After a commit that did not wait for it to the end, the next one takes it up.
+    private var fetching: (count: Int, fetch: ClipboardFetch)?
+
+    /// A copy from another device that is not on this Mac yet: a read would wait for it.
+    private var isElsewhere: Bool {
+        fetch != nil && pasteboard.changeCount != fetched && (pasteboard.types ?? []).contains(ClipboardMarks.fromAnotherDevice)
+    }
+
+    /// Before `borrow`. The content of a copy from another device must be here before the app writes to the
+    /// clipboard: that write ends the offer of the other device. The app does not stand still in the wait.
+    /// Throws when it takes too long: nothing was sent and the clipboard is as it was. The user can also copy
+    /// something else: that ends the wait.
+    func waitForTheOtherDevice() async throws {
+        var time = FreeTime()
+        let start = time.now
+        while isElsewhere {
+            let count = pasteboard.changeCount
+            if fetching?.count != count {
+                fetching?.fetch.stop()
+                fetching = fetch?(pasteboard.name).map { (count, $0) }
+            }
+            guard let now = fetching else { return fetched = count } // no process: read as any other copy
+            while now.fetch.state() == .running, pasteboard.changeCount == count {
+                guard time.now - start < .seconds(fetchLimit) else {
+                    Diag.log(.commit, .error, "the clipboard is from another device and not here in time: nothing sent")
+                    throw PagesBridgeError.clipboardNotHere
+                }
+                try await time.pause(.milliseconds(20))
+            }
+            guard pasteboard.changeCount == count else { continue }
+            fetching = nil
+            guard now.fetch.state() == .done else {
+                Diag.log(.commit, .error, "the clipboard is from another device and does not come: nothing sent")
+                throw PagesBridgeError.clipboardNotHere
+            }
+            fetched = count
+            Diag.log(.commit, .info, "the clipboard came from another device in \(PagesHost.ms(since: start)) ms")
+        }
+        fetching?.fetch.stop() // for a copy that is gone
+        fetching = nil
+    }
+
     /// Keeps the user's clipboard. Still not given back from before: that one, not our equation.
     func borrow() {
         waiting?.cancel()
@@ -204,10 +253,12 @@ final class ClipboardLoan {
 
     /// Before the app writes to the pasteboard, or Pages does for it: what the user copied since
     /// `borrow` is their clipboard now.
-    func keepNewCopy() {
+    /// Throws when that is a copy from another device that is not here yet: it stays, and the commit stops.
+    func keepNewCopy() throws {
         dropWhatPagesWrote()
         guard let old = saved else { return }
         if isNewCopy {
+            if isElsewhere { throw PagesBridgeError.clipboardNotHere }
             keepTheClipboard()
             if copyWasSent { replaced = (old, ours) }
         } else if isBack, old.items.isEmpty, pasteboard.changeCount == ours, !isEmpty {
@@ -248,6 +299,7 @@ final class ClipboardLoan {
     /// on it.
     private var isNewCopy: Bool {
         guard pasteboard.changeCount != ours, !isEmpty else { return false }
+        if isElsewhere { return true } // no program of this Mac wrote it, and a look at the content would wait
         if copyWaits || copyWasSent || pasteboard.changeCount == countOfTheCopy,
            PagesSelection.isFromPages(pasteboard) { return false }
         if let written, pasteboard.data(forType: written.type) == written.data { return false }
@@ -292,6 +344,7 @@ final class ClipboardLoan {
             saved.restore(to: pasteboard)
         }
         ours = pasteboard.changeCount
+        fetched = ours
         written = nil
         isBack = true
     }

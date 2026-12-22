@@ -26,6 +26,8 @@ public enum OpenRefusedReason: String, CaseIterable, Sendable, TelemetryToken, D
     case notPages = "not_pages"
     /// The selection had text besides the equation.
     case selectionHasText = "selection_has_text"
+    /// The clipboard is from another device and not on this Mac yet: no look at the selection.
+    case clipboardNotHere = "clipboard_not_here"
     /// An edit-again read was still running: the second Cmd+E was ignored.
     case busy
 }

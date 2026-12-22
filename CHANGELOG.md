@@ -27,6 +27,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
   your other devices.
+- A copy from your iPhone or another device does not block the app during an insert, and it is still on the
+  clipboard after it. If its content does not come to this Mac in 3 seconds, the app stops with a message
+  (MTR-309) and changes nothing.
 - Your clipboard is not empty after an insert. It could be, when the app looked at the clipboard in the
   moment in which Pages had cleared it for its copy and had not written the copy yet.
 - The copy that Pages makes when the app looks at the selection leaves the clipboard after some

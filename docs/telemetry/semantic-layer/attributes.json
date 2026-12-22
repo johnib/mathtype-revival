@@ -29,6 +29,7 @@
       "pages_lost_front_pasted",
       "clipboard_changed",
       "mouse_used",
+      "clipboard_not_here",
       "insert_not_confirmed",
       "pages_showed_dialog_during_insert",
       "inserted_but_not_finished",
@@ -202,6 +203,7 @@
       "pages_lost_front_pasted",
       "clipboard_changed",
       "mouse_used",
+      "clipboard_not_here",
       "insert_not_confirmed",
       "pages_showed_dialog_during_insert",
       "inserted_but_not_finished",
@@ -488,6 +490,7 @@
       "no_ax",
       "not_pages",
       "selection_has_text",
+      "clipboard_not_here",
       "busy"
     ],
     "token_type": "OpenRefusedReason"
