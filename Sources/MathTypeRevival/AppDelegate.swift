@@ -242,6 +242,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// The user's clipboard is not lost with the app: Pages can still have to paste our equation, and
     /// then the clipboard is only in our memory.
+    ///
+    /// Call `terminate` from an event (a menu, an alert) or a run loop block (`ModalQueue`). From a
+    /// `DispatchQueue.main.async` block or a Task, "answer later" hangs the app: `terminate` waits inside
+    /// the main queue, and the Task below never runs. `applicationDidFinishLaunching` does that only
+    /// before the app has used the clipboard.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard ClipboardAtQuit.isNeeded else { return .terminateNow }
         Diag.log(.app, .notice, "quit: waits for Pages, to give the clipboard back")

@@ -824,6 +824,27 @@ func editAgainStillReplacesTheSelectedEquation(zeroWidthSpace: Bool, selected: I
     #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .text("c"), .text("d")])
 }
 
+/// The first close stops before Pages comes to the front. The user clicks another picture meanwhile: the
+/// next close does not delete it.
+@MainActor
+@Test func anotherPictureClickedAfterAStopIsNotDeleted() async throws {
+    let f = try await Fixture.editing(.object, after: "cd", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.click(0)
+    let other = PagesHost(app: .current)
+    f.setUp(other)
+    try await other.commit(pdf("z"))
+    f.setUp(f.host)
+    f.pages.clickPicture(4)
+    f.host.selectionUnchanged = true
+    f.host.isTrusted = { false }
+    await #expect(throws: PagesBridgeError.noAccessibilityPermission) { try await f.host.commit(pdf("y")) }
+    f.host.isTrusted = { true }
+    f.pages.clickPicture(0)
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.pictures == ["z", "x"])
+}
+
 /// The clicked picture is trusted with no look only while Pages got nothing since the open. After a
 /// close that failed, the user can have clicked somewhere.
 @MainActor
@@ -1314,7 +1335,7 @@ extension MouseDuringACommitTests {
 
 /// After each key of the commit, one after the other, the user clicks or drags in the text. The
 /// user's text is as it was, also after the next close; no Baseline Shift goes on it; and the commit
-/// does not say that all went well.
+/// does not say that all went well. After a stop, the next close adds no second equation.
 @MainActor
 @Test(arguments: Situation.all, [0..<0, 1..<1, 0..<2])
 private func aClickAfterAnyKeyKeepsTheText(_ s: Situation, _ mouse: Range<Int>) async throws {
@@ -1338,8 +1359,11 @@ private func aClickAfterAnyKeyKeepsTheText(_ s: Situation, _ mouse: Range<Int>) 
         #expect(f.pages.text == "abcd", "key \(n)")
         #expect(spy.on.allSatisfy { $0.allSatisfy { if case .text = $0 { false } else { true } } }, "key \(n)")
         f.pages.onHandled = nil
-        try? await f.host.commit(pdf("y"))
+        let stopped = error != nil
+        do { try await f.host.commit(pdf("y")); error = nil } catch let e { error = e }
         #expect(f.pages.text == "abcd", "key \(n), next close")
+        let new = f.pages.pictures.filter { $0 == "y" }.count
+        if stopped { #expect(error == nil ? new == 1 : new <= 1, "key \(n), next close") }
         await f.clipboardWait()
         #expect(f.clipboard == "OLD", "key \(n)")
     }
@@ -1429,6 +1453,44 @@ func aDragWhileTheKeysWaitIsNotOurSelection(showsMouse: Bool) async throws {
     f.pages.clickPicture(4)
     try await f.host.commit(pdf("y"))
     #expect(f.pages.items == f.document("word", "y", ""))
+}
+
+/// The last steps: the shift is set, and the caret goes after the equation. A click there leaves the
+/// equation finished, and the caret at another place: no second one without a word.
+@MainActor
+@Test func aClickAfterTheLastShiftMakesNoSecondEquation() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [unowned f] in
+        if $0 == .right, f.pages.sent.filter({ $0 == .shiftLeft }).count == 3 { f.pages.click(1) }
+    }
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: .mouseUsed(pasted: true))) {
+        try await f.host.commit(pdf("x"))
+    }
+    f.pages.onHandled = nil
+    await f.closeFindsNoEquation(try pdf("x"))
+    #expect(f.pages.pictures == ["x"])
+}
+
+/// Pages stalls at the Right after the shift: the equation is still selected, so the commit does not
+/// say that it is done.
+@MainActor
+@Test(arguments: notHandled)
+private func aStallAfterTheLastShiftIsNotASuccess(_ state: SlowPages.State) async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.showsMouse = false
+    f.pages.onHandled = { [unowned f] _ in
+        if f.pages.sent.filter({ $0 == .shiftLeft }).count == 3 { f.pagesStalls(at: .right, state) }
+    }
+    await #expect(throws: PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: .insertNotConfirmed)) {
+        try await f.host.commit(pdf("x"))
+    }
+    #expect(f.pages.waiting == [.right])
+    f.pages.onHandled = nil
+    f.pagesWakes()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
 }
 
 /// The Baseline Shift fails: the equation is in, not finished. The user clicks at another place and
@@ -1811,6 +1873,23 @@ private func heldLettersDoNotGoOverALateSelection(_ target: PagesHost.Target, _ 
     #expect(f.pages.items == f.document("ab", "y", "cd"))
 }
 
+/// The commit worked, and the user selects text before the letters go in: they do not replace it.
+@MainActor
+@Test func heldLettersAfterACommitThatWorkedDoNotReplaceASelection() async throws {
+    let f = Fixture(before: "ab", after: "cd")
+    defer { f.pasteboard.releaseGlobally() }
+    let hold = f.typeDuringTheCommit(), z = try letter()
+    var rights = 0
+    f.pages.onHandled = { [unowned f] in
+        if $0 == .paste { hold.take(z) }
+        if $0 == .right { rights += 1 }
+        if rights == 3 { f.pages.drag(0..<2) } // after the last key
+    }
+    try await f.host.commit(pdf("x"))
+    #expect(f.pages.items == f.document("ab", "x", "cd"))
+    #expect(f.beeps == 1)
+}
+
 /// After a commit that worked they go in, in order.
 @MainActor
 @Test func heldLettersGoInAfterACommitThatWorked() async throws {
@@ -1917,6 +1996,27 @@ func aNewCopyWhilePagesIsStuckOnOurs(pagesAnswers: Bool) async throws {
     #expect(f.clipboard == "NEW")
     f.pages.state = .working
     await f.clipboardWait()
+    #expect(f.clipboard == "NEW")
+}
+
+/// The user copies in the moment before our equation goes on the clipboard.
+@MainActor
+@Test func aNewCopyJustBeforeOurWriteStays() async throws {
+    final class CopyAtTheLastLook: DialogReading {
+        let pasteboard: NSPasteboard
+        var looks = 0
+        init(_ pasteboard: NSPasteboard) { self.pasteboard = pasteboard }
+        func showsDialog(pid: pid_t) -> Bool? {
+            looks += 1
+            if looks == 2 { write("NEW", to: pasteboard) } // the last step before the write
+            return false
+        }
+    }
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.dialogs = CopyAtTheLastLook(f.pasteboard)
+    try await f.host.commit(pdf("x"))
+    #expect(f.pages.pictures == ["x"])
     #expect(f.clipboard == "NEW")
 }
 
