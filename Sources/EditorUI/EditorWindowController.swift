@@ -77,7 +77,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         let rect = NSRect(x: 0, y: 0, width: Self.defaultWidth, height: 260)
         let window: NSWindow
         if keepsHostInFront {
-            window = EditorPanel(contentRect: rect, styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+            window = EditorPanel(contentRect: rect,
+                                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
         } else {
             window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -1109,7 +1110,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 /// The editor window for fast insert: a non-activating panel that floats over the host app
 /// and takes the keyboard (checked on screen with Pages: typing goes in, Pages stays in front
 /// and answers AX in under 30 ms after the close, #144).
-public final class EditorPanel: NSPanel {
+public class EditorPanel: NSPanel {
     override public init(contentRect: NSRect, styleMask: NSWindow.StyleMask,
                          backing: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)
@@ -1124,6 +1125,9 @@ public final class EditorPanel: NSPanel {
 
     override public var canBecomeKey: Bool { !givesKeyboardAway }
     override public var canBecomeMain: Bool { true }
+    /// Cmd+H. macOS does not hide our app while Pages is in front with this panel open, also not when another program
+    /// asks (measured, #646). So the editor goes to the Dock, as with Cmd+M.
+    @objc func hide(_ sender: Any?) { performMiniaturize(sender) }
 }
 
 /// The picture of a non-empty equation could not be made (#308). A fixed text: it goes to the

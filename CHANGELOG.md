@@ -23,6 +23,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- With Fast Insert on, Cmd+M and Cmd+H in the editor work. Both put the editor into the Dock.
 - An equation directly after a Hebrew or Arabic word in a left-to-right line is next to the word. Pages drew it over the
   word. The app now puts a space of about 0.2 pt between them. It looks for such a word only when a right-to-left keyboard
   is turned on. For an equation that is there already, type a space before it.
