@@ -103,6 +103,9 @@ Insert, for an equation that you clicked, it looks only at Pages' menus. If a cl
 changes the clipboard each time, the app stops with MTR-307. Turn that program off for Pages, then
 close the editor again.
 
+Tip: if you use a clipboard manager, turn on its option to ignore temporary content (in Paste:
+"Ignore transient content"). Then it does not keep the equations that the app inserts.
+
 The app keeps the keys that you type while the equation goes in, and types them after it. If the
 app stops with a message, it drops these keys with a beep when it does not know a safe place for
 them. It also drops shortcuts such as Cmd+Tab: press them again.

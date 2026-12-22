@@ -48,6 +48,9 @@ public struct CommitAlert: Equatable, Sendable {
                 a.info += "\n\nThe equation is still in the editor. To replace the one in the document, click it in Pages, then close the editor again."
             } else if case PagesBridgeError.equationNotFound = error {
                 a.info += "\n\nThe equation is still in the editor."
+            } else if case PagesBridgeError.stoppedAfterTheDelete(.noTextCaret) = error {
+                // A floating equation: with Undo and a click on it the same would happen again.
+                a.info += "\n\nThe equation is still in the editor. Click in the text in Pages where it goes, then close the editor again."
             } else if case PagesBridgeError.stoppedAfterTheDelete = error {
                 a.info += "\n\nThe equation is still in the editor. Close it again to put it in at the insertion point. "
                     + "If you use Undo, click the old equation before you close the editor: the new one then replaces it."

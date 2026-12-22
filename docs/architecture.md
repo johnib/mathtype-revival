@@ -50,7 +50,8 @@ PagesHost commit: RTFD with the PDF + a zero-width space on the pasteboard, Cmd+
   |  KeyboardHold keeps the user's key presses from the Cmd+W or Cmd+S on and types them after it
   |  (it keeps new ones too until none waits and its own last key has passed the event tap)
   v
-ClipboardLoan puts the user's clipboard back, once Pages has handled the Cmd+V (a posted key
+ClipboardLoan puts the user's clipboard back after each look, as soon as Pages' copy is read (it has
+  no mark for clipboard managers), and at the end, once Pages has handled the Cmd+V (a posted key
   cannot be taken back: a late one pastes what is on the pasteboard then). At a quit of the app
   it waits 5 s for Pages at most
 ```
@@ -73,7 +74,10 @@ ClipboardLoan puts the user's clipboard back, once Pages has handled the Cmd+V (
 replaces or pastes, and each Baseline Shift step, needs a proof from the same commit:
 
 - What is selected: a Cmd+C that Pages answered. The answer also shows that Pages has handled all
-  keys before it.
+  keys before it. After the delete of a clicked picture the commit does not wait for the menus, which
+  can show the old picture for about a second more. It sends Shift+Right and Cmd+C at once. Text in the
+  answer shows that the picture is gone. When the answer is the picture, or when the menus show no
+  caret (it was a floating picture), the commit stops.
 - What kind of selection there is: two items in Pages' menus, read through Accessibility, with Pages
   in front before and after the look. In the background all menu items are off, so there the
   answer says nothing.
@@ -91,8 +95,11 @@ replaces or pastes, and each Baseline Shift step, needs a proof from the same co
   no tap, the button state at each look counts. With a button down, Pages keeps the keys for later or
   throws them away: a commit starts only with no button down.
 
-A commit sends its first key only when Pages has handled the keys of the commit before it. Without
-a proof the commit stops with a message, and the next close looks again. If it cannot find the
+A commit sends its first key only when Pages has handled the keys of the commit before it. There is no
+fixed pause between its keys. One comes after the last key: nothing shows that Pages has handled that
+one, and the keys that the user typed come next.
+
+Without a proof the commit stops with a message, and the next close looks again. If it cannot find the
 equation of a commit that stopped, it says so one time and pastes nothing (MTR-404). The close after
 that replaces the equation if the user clicked it, else it puts the equation in at the caret.
 

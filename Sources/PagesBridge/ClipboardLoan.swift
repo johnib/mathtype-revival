@@ -18,6 +18,10 @@ import EditorUI
 /// A Cmd+C with no answer yet: the user's clipboard goes back at once, and once more if the
 /// answer comes over it.
 ///
+/// Pages' answer has no mark, so a clipboard manager records it when it looks in that time, and
+/// Universal Clipboard brings it to other devices. The user's clipboard goes back over it as soon as
+/// the app has read it (`copyIsRead`), also between two looks of one commit (#479).
+///
 /// Pages has handled its keys when it answers a Cmd+C, or when it answers Accessibility for a
 /// moment (`quiet`) and no mouse button is down. While a button is down in the text, Pages answers
 /// Accessibility and keeps the keys for later (seen on screen).
@@ -47,8 +51,10 @@ final class ClipboardLoan {
 
     private let pasteboard: NSPasteboard
     private var saved: PasteboardSnapshot?
-    /// The user's clipboard is on the pasteboard again; only a late Cmd+C answer is waited for.
+    /// The loan is over; only a late Cmd+C answer is waited for.
     private var restored = false
+    /// At `ours`, the user's clipboard is on the pasteboard, not something of ours or of Pages.
+    private var isBack = false
     /// The pasteboard's change count after the last write that is not another program's: the
     /// user's clipboard at the start, our equation, Pages' answer to our Cmd+C.
     private var ours = 0
@@ -87,6 +93,15 @@ final class ClipboardLoan {
         keysHandled()
         ours = pasteboard.changeCount
         written = nil
+        isBack = false
+    }
+
+    /// The app has read Pages' answer: the user's clipboard goes back over it. The answer showed that no
+    /// Cmd+V of ours waits, so nothing can paste it. When another program wrote after the answer, that stays
+    /// for now: the next step sees whether it is a new copy.
+    func copyIsRead() {
+        guard let saved, !isBack, written == nil, pages == nil, pasteboard.changeCount == ours else { return }
+        restore(saved)
     }
 
     /// Pages has handled all keys, or cannot be asked.
@@ -95,6 +110,7 @@ final class ClipboardLoan {
             ours = pasteboard.changeCount
             written = nil
             restored = false
+            isBack = false
         }
         pages = nil
         pasteWaits = false
@@ -159,9 +175,12 @@ final class ClipboardLoan {
     }
 
     private func keepTheClipboard() {
+        // Before the read: it can take seconds (a copy from another device), and what the user copies
+        // in that time is a new copy.
+        ours = pasteboard.changeCount
         saved = PasteboardSnapshot(pasteboard)
         restored = false
-        ours = pasteboard.changeCount
+        isBack = true
         written = nil
     }
 
@@ -173,6 +192,7 @@ final class ClipboardLoan {
     func wroteEquation() {
         ours = pasteboard.changeCount
         restored = false
+        isBack = false
         let type = [NSPasteboard.PasteboardType.pdf, .string].first { pasteboard.data(forType: $0) != nil }
         written = type.flatMap { t in pasteboard.data(forType: t).map { (t, $0) } }
     }
@@ -203,7 +223,8 @@ final class ClipboardLoan {
             waiting = Task { await waitForPages() }
             return
         }
-        if !restored || pasteboard.changeCount != ours { restore(saved) }
+        if !isBack || pasteboard.changeCount != ours { restore(saved) }
+        restored = true
         if copyWaits, keysMayWait {
             waiting = Task { await waitForPages() } // its answer would replace the user's clipboard
             return
@@ -216,13 +237,14 @@ final class ClipboardLoan {
         saved.restore(to: pasteboard)
         ours = pasteboard.changeCount
         written = nil
-        restored = true
+        isBack = true
     }
 
     private func end() {
         saved = nil
         written = nil
         restored = false
+        isBack = false
         waiting = nil
     }
 
@@ -257,7 +279,7 @@ final class ClipboardLoan {
     func giveBackNow() {
         guard let saved else { return }
         waiting?.cancel()
-        if !isNewCopy, !restored || pasteboard.changeCount != ours { restore(saved) }
+        if !isNewCopy, !isBack || pasteboard.changeCount != ours { restore(saved) }
         end()
     }
 }
