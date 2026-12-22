@@ -52,6 +52,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Adds what goes with an exported equation but is not in the editor state: its own style,
     /// size and spacing definitions (#437). The window controller sets it.
     public var withDefinitions: (Equation) -> Equation = { $0 }
+    /// The other way: a pasted equation brought its own definitions (#515). The window controller sets it.
+    var onDefinitions: ((Equation) -> Void)?
     /// A shortcut ran, an undo happened (#322: counted, never which keys).
     public var onShortcut: (() -> Void)?
     public var onUndo: (() -> Void)?

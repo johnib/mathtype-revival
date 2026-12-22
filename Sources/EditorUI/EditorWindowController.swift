@@ -127,6 +127,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         window.delegate = self
         host.editorTakesKeyboardBack = { [weak self] in self?.takeKeyboardBack(if: $0) ?? false }
         equationView.withDefinitions = { [weak self] in self?.withDefinitions($0) ?? $0 }
+        equationView.onDefinitions = { [weak self] in self?.applyDefinitions(of: $0) }
         equationView.onCopy = { [weak self] pdf, equation in
             guard let self else { return }
             let pasteboard = self.host.copyPasteboard
@@ -139,12 +140,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.pasteboard = host.copyPasteboard
         if let eq = host.load() {
-            // Its own style, size and spacing definitions (#429, #436), before the layout.
-            if eq.styles != nil || eq.sizes != nil || eq.spacing != nil {
-                if let own = eq.styles { settings.applyEquationStyles(own) }
-                settings.applyEquationSizes(eq.sizes, spacing: eq.spacing)
-                equationView.layoutEngine = settings.layout
-            }
+            applyDefinitions(of: eq) // before the layout
             equationView.load(eq)
         }
         // Edit Color Menu > Set as default: a new equation types in that color (#234).
@@ -685,6 +681,14 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         eq.sizes = settings.equationSizes
         eq.spacing = settings.equationSpacing
         return eq
+    }
+
+    /// The styles, sizes and spacing that `equation` brings, for this equation only (#429, #436).
+    private func applyDefinitions(of equation: Equation) {
+        guard equation.styles != nil || equation.sizes != nil || equation.spacing != nil else { return }
+        if let own = equation.styles { settings.applyEquationStyles(own) }
+        settings.applyEquationSizes(equation.sizes, spacing: equation.spacing)
+        equationView.layoutEngine = settings.layout
     }
 
     public func currentPicture() -> Picture {

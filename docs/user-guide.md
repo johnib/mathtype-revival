@@ -265,13 +265,15 @@ Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts th
 the clipboard as an equation and removes it. Edit > Paste (Cmd+V) puts in, at the insertion point:
 
 - an equation copied from the editor, an equation picture copied from Pages, or LaTeX or MathML
-  copied with "Include equation data" (Cut and Copy Preferences): the equation itself;
+  copied with "Include equation data" (Cut and Copy Preferences): the equation itself. In an empty editor
+  it keeps its own styles, sizes and spacing; in an equation it gets those of that equation;
 - other text with TeX markup (a backslash, `^`, `_` or `{`), when Workspace Preferences > "Allow
   TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
 - any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
 
 Paste is on when the clipboard has text or a PDF. If the editor cannot use the content, such as a PDF
-that is not an equation, Paste beeps and changes nothing.
+that is not an equation, Paste beeps and changes nothing. For an equation from a newer version of the app the
+status bar says that it is not pasted.
 
 If the copy is from your iPhone or another device, Paste waits until its content is on this Mac, up to 3
 seconds. The status bar shows this. Do not type or click in that time: the editor then does not paste.

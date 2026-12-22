@@ -23,6 +23,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- Paste into an empty editor keeps the sizes, styles and spacing of the copied equation. An equation from a newer
+  version of the app gives a message, not its data as text.
 - An equation keeps the sizes, styles and spacing that it was made with. When you had changed them for new
   equations, an old equation got the new ones when it was only opened and closed.
 - A close, an Update or a copy with an open TeX entry does not lose the typed TeX: it goes into the equation. If it
