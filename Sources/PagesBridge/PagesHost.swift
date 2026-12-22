@@ -286,7 +286,7 @@ public final class PagesHost: EquationHost {
             try await commitBody(pdf, flow: flow)
             flow.set(.commitPasted, .bool(pasteSent))
         } catch {
-            let error = afterTheDelete(error)
+            let error = stopped(by: error)
             // The step that failed carries the error, and the root its AX step (#320).
             flow.set(.commitPasted, .bool(pasteSent))
             flow.failStep(error)
@@ -298,9 +298,11 @@ public final class PagesHost: EquationHost {
         }
     }
 
-    /// The error of a commit, with the truth about the old equation.
-    func afterTheDelete(_ error: Error) -> Error {
+    /// The error of a commit, a removal or a native insert, with the truth about the old equation.
+    /// Edit > Undo in Pages can bring it back, as the message says: the next one looks for it.
+    func stopped(by error: Error) -> Error {
         guard deleteStarted, !pasteSent, let e = error as? PagesBridgeError else { return error }
+        if target == .caret { target = .lastInsert }
         return PagesBridgeError.stoppedAfterTheDelete(cause: e)
     }
 
@@ -943,8 +945,9 @@ public final class PagesHost: EquationHost {
         do {
             try await removeWithKeysHeld()
         } catch {
+            let error = stopped(by: error)
             releaseKeys(failed: true)
-            throw afterTheDelete(error)
+            throw error
         }
         releaseKeys(failed: false)
     }
@@ -1029,12 +1032,14 @@ public final class PagesHost: EquationHost {
     }
 
     /// `.lastInsert`: our picture and its U+200B are before the caret, or a stop left them selected,
-    /// or some keys of the last commit were late or thrown away and the caret is one place off. What
-    /// Cmd+C copies tells. If it is not our picture (the user clicked elsewhere, #79), Right puts
+    /// or some keys of the last commit were late or thrown away and the caret is one place off. Or
+    /// the old picture was deleted, and it is only there if the user brought it back. What Cmd+C
+    /// copies tells. If it is not our picture (the user clicked elsewhere, #79), Right puts
     /// the caret back and the commit goes in at the caret.
     private func selectTheLastInsert() async throws -> Bool {
         let last = lastInsertPDF.flatMap(PDFReader.read)?.equation ?? original
         var selected = try await steadyLook(expecting: .caret) == .selection
+        var exit = selected ? unknownSelectionExit : .right // a selection of our look-ahead (#202)
         var back = 2 // the picture and its U+200B
         for _ in 1...3 {
             if !selected {
@@ -1044,7 +1049,8 @@ public final class PagesHost: EquationHost {
             }
             let copied = try await copySelectionOrLeaveIt()
             if copied.isEquation(last) { return try await take(copied) }
-            try sendToPages(.right)
+            try sendToPages(copied.scalars.last == "\u{200B}" ? .right : exit)
+            exit = .right
             guard try await waitForSelection(false) != false else { throw PagesBridgeError.keysNotHandled }
             selected = false
             // Look again from the end of that selection when our picture can be there: it was too long,

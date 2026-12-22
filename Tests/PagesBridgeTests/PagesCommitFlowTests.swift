@@ -306,24 +306,25 @@ extension PagesCommitFlowTests {
 }
 
 /// #76, picture clicked (object): the failed native insert already sent Backspace (the picture
-/// is gone). The close must not send Backspace again: it would delete the user's character.
+/// is gone). The close must not send Backspace again: it would delete the user's character. It looks
+/// whether an Undo brought the picture back.
 @MainActor
 @Test func failedNativeInsertOnObjectDoesNotDeleteAgain() async throws {
     let f = Fake(target: .object)
     defer { f.pasteboard.releaseGlobally() }
-    f.copies("p", "n", old: try pdf("a").data)
+    f.copies("p", "n", "ab", old: try pdf("a").data)
     await #expect(throws: PagesBridgeError.self) {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
     }
     #expect(f.keys.sent == [.copy, .backspace] + lookAfter)
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + commitKeys)
+    #expect(f.keys.sent == [.copy, .backspace] + lookAfter + reselect + [.right] + commitKeys)
 }
 
-/// #76, after File > Update: the failed native insert already sent Shift+Left (the picture
-/// is selected). A second Shift+Left would add a user character to the selection.
+/// #76, after File > Update: the failed native insert already deleted the picture. The close selects
+/// the user's text, sees that it is not the picture, and deletes nothing.
 @MainActor
-@Test func failedNativeInsertAfterUpdateDoesNotSelectAgain() async throws {
+@Test func failedNativeInsertAfterUpdateDoesNotDeleteAgain() async throws {
     let f = Fake()
     defer { f.pasteboard.releaseGlobally() }
     try await f.host.commit(pdf("x"))
@@ -333,8 +334,9 @@ extension PagesCommitFlowTests {
         try await f.host.insertNativeEquation(Equation(root: Slot(text: "x")), dialog: FailingDialog())
     }
     #expect(f.keys.sent == reselect + deleteBoth)
+    f.caretMoved = true // the user's letter is before the caret now
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent == reselect + deleteBoth + commitKeys)
+    #expect(f.keys.sent == reselect + deleteBoth + reselect + [.right] + commitKeys)
 }
 
 /// #79: after File > Update the user clicked elsewhere in Pages. Shift+Left there selects
@@ -2121,7 +2123,7 @@ private func recordSelectionAtPaste(_ f: Fake) -> () -> [Bool] {
 
 /// #202: Pages lost the front during the look-ahead after the clicked picture's Backspace:
 /// the user's next character was selected (Shift+Right) and `target` said "a caret". The
-/// retry pasted over that character. Now the retry first takes the caret back (Left).
+/// retry pasted over that character. Now the retry looks at it, then takes the caret back (Left).
 @MainActor
 @Test func aLostFrontDuringTheLookAheadKeepsTheUsersNextCharacter() async throws {
     let f = Fake(target: .object)
@@ -2137,7 +2139,7 @@ private func recordSelectionAtPaste(_ f: Fake) -> () -> [Bool] {
     f.host.pagesIsFront = { true }
     let before = f.keys.sent.count
     try await f.host.commit(pdf("x"))
-    #expect(f.keys.sent[before] == .left)
+    #expect(f.keys.sent[before...].prefix(2) == [.copy, .left])
     #expect(atPaste() == [false])
 }
 

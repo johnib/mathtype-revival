@@ -268,8 +268,9 @@ extension PagesHost {
         do {
             try await insertNative(latex: pages.latex, dialog: dialog)
         } catch {
+            let error = stopped(by: error)
             releaseKeys(failed: true)
-            throw afterTheDelete(error)
+            throw error
         }
         releaseKeys(failed: false)
     }

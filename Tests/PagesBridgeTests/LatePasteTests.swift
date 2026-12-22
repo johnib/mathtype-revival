@@ -945,6 +945,25 @@ func aStallDuringTheLookAheadMakesNoSecondEquation(at key: KeySender.Key) async 
     #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .text("c"), .text("d")])
 }
 
+/// At the end of the document, Shift+Right over the last U+200B selects the letter before it too (#187).
+/// A stop there leaves both selected. The next close puts the equation after that letter.
+@MainActor
+@Test func aStopDuringTheLookAheadAtTheEndOfTheDocument() async throws {
+    let f = try await Fixture.editing(.object, after: "", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .shiftRight else { return }
+        f.pages.onHandled = nil
+        f.pages.selected = 1..<3
+        f.pagesLosesTheFront(afterKeys: 0)
+    }
+    try await f.commitThatFails("y")
+    #expect(f.pages.selected == 1..<3)
+    f.pagesIsBack()
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == [.text("a"), .text("b"), .zeroWidthSpace, .picture("y"), .zeroWidthSpace])
+}
+
 /// Nothing after the old picture (the end of the text, no U+200B): the look selects nothing, and
 /// that is not a stall.
 @MainActor
@@ -1153,6 +1172,11 @@ private final class Menus: SelectionReading, TextCaretReading {
     nonisolated func hasTextFocus(pid: pid_t) -> Bool? {
         MainActor.assumeIsolated { pages.state == .blocked ? nil : isFront && !pages.objectSelected && !pages.nothingSelected }
     }
+}
+
+/// What the user does after a stop that left the old equation deleted.
+private enum AfterTheStop: CaseIterable {
+    case closesOnly, undoSelectsIt, undoAndAClickOnIt, undoLeavesTheCaretAfterIt
 }
 
 /// What each Baseline Shift step had selected.
@@ -1531,6 +1555,61 @@ func withNothingSelectedNothingGoesIn(_ target: PagesHost.Target) async throws {
     f.host.keysTimeout = 100_000
     try await f.host.commit(pdf("y"))
     #expect(f.pages.pictures == ["y", "x"])
+}
+
+/// A stop after the delete: the old equation is gone, the new one is not in. The message offers Edit >
+/// Undo in Pages and a new close. A user who does one or both has one equation, the new one.
+@MainActor
+@Test(arguments: [PagesHost.Target.object, .selection, .lastInsert], AfterTheStop.allCases)
+private func undoAndACloseGiveOneEquation(_ target: PagesHost.Target, _ user: AfterTheStop) async throws {
+    let f = try await Fixture.at(target, zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    let before = f.pages.items
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .backspace, f.pages.pictures.isEmpty else { return }
+        f.pages.onHandled = nil
+        f.host.dialogs = { let d = FakeDialogs(); d.shows = true; return d }()
+    }
+    await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .pagesShowsDialog)) { try await f.host.commit(pdf("y")) }
+    f.host.dialogs = FakeDialogs()
+    #expect(f.pages.text == "abcd")
+    #expect(f.pages.pictures.isEmpty)
+    if user != .closesOnly { f.pages.items = before } // Edit > Undo in Pages
+    switch user {
+    case .closesOnly: break
+    case .undoSelectsIt: f.pages.drag(2..<4)
+    case .undoAndAClickOnIt: f.pages.clickPicture(2)
+    case .undoLeavesTheCaretAfterIt: f.pages.selected = 4..<4
+    }
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The same for a close with an empty equation: the old one that is back goes away again.
+@MainActor
+@Test func undoAndAnEmptyCloseRemoveTheEquation() async throws {
+    let f = try await Fixture.at(.object)
+    defer { f.pasteboard.releaseGlobally() }
+    let before = f.pages.items
+    f.pages.onHandled = { [unowned f] in
+        guard $0 == .backspace else { return }
+        f.pages.onHandled = nil
+        f.pagesStalls(at: .copy, .blocked)
+    }
+    await #expect(throws: PagesBridgeError.stoppedAfterTheDelete(cause: .noCopyAnswer)) { try await f.host.removeEquation() }
+    f.pagesWakes()
+    f.pages.items = before
+    f.pages.clickPicture(2)
+    try await f.host.removeEquation()
+    #expect(f.pages.items == f.document("ab", nil, "cd"))
+}
+
+/// The alert says what the next close does, with an Undo and without one.
+@MainActor
+@Test func theAlertAfterTheDeleteTellsHowToEndWithOneEquation() {
+    let info = CommitAlert.make(for: PagesBridgeError.stoppedAfterTheDelete(cause: .noCopyAnswer), editorOpen: true).info
+    #expect(info.contains("If you use Undo, click the old equation before you close the editor: the new one then replaces it."))
+    #expect(!info.contains("Close it again to put it in.\n"))
 }
 
 /// A stop after the first Backspace never says that nothing was changed.
