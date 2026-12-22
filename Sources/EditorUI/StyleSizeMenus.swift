@@ -88,6 +88,39 @@ public enum StyleSizeMenus {
     }
 }
 
+// MARK: The style and the size of the selection
+
+/// A character and the slot that it is in, which gives it a size and, in the Math style, a style.
+struct SlotCharacter {
+    let slot: Slot
+    let index: Int
+    let char: Char
+
+    init?(slot: Slot, index: Int) {
+        guard slot.items.indices.contains(index), let char = slot.items[index].char else { return nil }
+        (self.slot, self.index, self.char) = (slot, index, char)
+    }
+
+    var sizeChoice: SizeChoice { char.sizeChoice ?? .role(slot.size) }
+    /// For the status bar: in the Math style the one that the character has in its slot, such as Variable.
+    var styleName: String { char.font != nil ? char.styleChoice.displayName : slot.resolved()[index].style.displayName }
+}
+
+extension EditorState {
+    /// Each character of the selection, also inside its templates; nil: no selection. The status bar and the check marks
+    /// of the Style and Size menus use it, so that they show the same (#597).
+    var selectedCharacters: [SlotCharacter]? {
+        guard let r = selection else { return nil }
+        func all(_ slot: Slot, _ items: Range<Int>) -> [SlotCharacter] {
+            items.flatMap { i -> [SlotCharacter] in
+                guard let t = slot.items[i].template else { return [SlotCharacter(slot: slot, index: i)].compactMap { $0 } }
+                return t.slots.flatMap { all($0, $0.items.indices) }
+            }
+        }
+        return all(currentSlot, r)
+    }
+}
+
 // MARK: Equation view: style and size
 
 extension EquationView {
@@ -131,21 +164,17 @@ extension EquationView {
 
     /// The style the Style menu checks: the selection's (nil if mixed), else the typing style.
     public var currentStyleChoice: StyleChoice? {
-        guard let r = state.selection else { return state.typingAttributes.style }
-        let chars = state.currentSlot.items[r].compactMap(\.char)
-        guard chars.count == r.count, let first = chars.first?.styleChoice else { return nil }
-        return chars.allSatisfy { $0.styleChoice == first } ? first : nil
+        guard let selected = state.selectedCharacters else { return state.typingAttributes.style }
+        return Self.common(selected.map(\.char.styleChoice))
     }
 
     /// The size the Size menu checks: the selection's (nil if mixed), else the typing size.
     public var currentSizeChoice: SizeChoice? {
-        let slotSize = SizeChoice.role(state.currentSlot.size)
-        guard let r = state.selection else { return state.typingAttributes.size ?? slotSize }
-        let chars = state.currentSlot.items[r].compactMap(\.char)
-        guard chars.count == r.count, let first = chars.first else { return nil }
-        let size = first.sizeChoice ?? slotSize
-        return chars.allSatisfy { ($0.sizeChoice ?? slotSize) == size } ? size : nil
+        guard let selected = state.selectedCharacters else { return state.typingAttributes.size ?? .role(state.currentSlot.size) }
+        return Self.common(selected.map(\.sizeChoice))
     }
+
+    private static func common<T: Equatable>(_ all: [T]) -> T? { all.allSatisfy { $0 == all[0] } ? all.first : nil }
 
     @objc public func setStyleFromMenu(_ sender: NSMenuItem) {
         guard StyleSizeMenus.styles.indices.contains(sender.tag) else { return }
