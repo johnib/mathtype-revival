@@ -186,7 +186,8 @@ editor, Cmd+E works as always: it opens the equation that is selected in Pages, 
 
 You can minimize the editor (Cmd+M) or hide the app (Cmd+H) and go on in Pages. Cmd+E in Pages, New Equation, or a click
 on the Dock icon brings the editor back with its equation. An open dialog of the editor closes when you minimize it, as
-with Cancel. When an Update fails in that time, the editor comes back with the message.
+with Cancel. When an Update fails in that time, the editor comes back with the message. With Fast Insert on, Cmd+H puts
+the editor into the Dock, the same as Cmd+M.
 
 ## Quit with an equation in the editor
 
