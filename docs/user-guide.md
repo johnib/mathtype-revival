@@ -193,6 +193,10 @@ Style > Define, Size > Define and Format > Define Spacing open beside the editor
 its effect on the equation. Define Styles has a Simple form (one primary font, one Greek and math
 font set, Italic variables, Italic lower-case Greek) and an Advanced form (a font, Bold and Italic
 per style); it opens in Simple when the styles fit it. The round ? button shows what the dialog does. With "Use for new equations" off, the change is for this equation only.
+Each equation keeps the styles, sizes and spacing that it was made with, also when you change them for new
+equations later. To give an old equation the new ones, open it and choose Preferences > Equation Preferences >
+Load from Preferences for New Equations. An equation from version 0.2.1 or older can have no such data:
+it opens with the ones for new equations.
 Preferences > Equation Preferences loads the factory settings or the preferences for new equations,
 or saves the current ones as the preferences for new equations. Load from File… and Save to File…
 read and write the styles, sizes and spacing as a `.mtrprefs` file (this app's format, not MathType's

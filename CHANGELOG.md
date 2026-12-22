@@ -23,6 +23,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- An equation keeps the sizes, styles and spacing that it was made with. When you had changed them for new
+  equations, an old equation got the new ones when it was only opened and closed.
 - A close or an Update with an open TeX entry does not lose the typed TeX: it goes into the equation. If it is not
   complete or has an unknown command, the editor stays open and the status bar says why.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
