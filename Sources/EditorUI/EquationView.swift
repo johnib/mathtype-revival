@@ -124,12 +124,19 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
                       height: workspacePreferences.insertionPoint.points)
     }
 
-    /// Highlight of the selected items in view coordinates, or nil.
+    /// The box around the highlight of the selected items in view coordinates, or nil.
     public var selectionRect: CGRect? {
-        guard let r = state.selection else { return nil }
+        selectionRects.reduce(nil) { $0?.union($1) ?? $1 }
+    }
+
+    /// Highlight of the selected items in view coordinates: one piece, or more in right-to-left text (#512).
+    public var selectionRects: [CGRect] {
+        guard let r = state.selection else { return [] }
         let f = currentFrame
-        let lo = f.caretX[r.lowerBound], hi = f.caretX[r.upperBound]
-        return viewRect(CGRect(x: lo, y: f.origin.y - f.descent, width: hi - lo, height: f.ascent + f.descent))
+        return f.pieces(of: r).map {
+            viewRect(CGRect(x: $0.lowerBound, y: f.origin.y - f.descent, width: $0.upperBound - $0.lowerBound,
+                            height: f.ascent + f.descent))
+        }
     }
 
     /// Layout point for a point in view coordinates.
@@ -207,10 +214,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         WorkspacePreferencesDialog.nsColor(w.backgroundColor).setFill()
         dirtyRect.fill()
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        if let sel = selectionRect {
-            WorkspacePreferencesDialog.nsColor(w.selectionColor).setFill()
-            sel.fill()
-        }
+        WorkspacePreferencesDialog.nsColor(w.selectionColor).setFill()
+        for piece in selectionRects { piece.fill() }
         let o = baselineOrigin
         ctx.saveGState()
         ctx.translateBy(x: o.x, y: o.y)
@@ -273,6 +278,19 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// Where the selection of a drag starts: nil when the press was not one that a drag extends.
     private var dragStart: Cursor?
+    /// `dragStart` is the start of a selection, and not a place on the screen.
+    private var startIsSelected = false
+
+    /// Selects from `dragStart` to `end`, a place on the screen.
+    private func select(in s: inout EditorState, to end: Cursor) {
+        guard var start = dragStart else { return }
+        var end = end
+        // In right-to-left text the ends change places (#512).
+        if start.path == end.path, let f = row.frame(for: start.path) {
+            (start.index, end.index) = f.dragEnds(from: start.index, to: end.index, startIsSelected: startIsSelected)
+        }
+        s.select(from: start, to: end)
+    }
 
     /// A click puts the insertion point there, with Shift it extends the selection to there. A double-click selects
     /// the slot (M5 "Selecting Entire Slots").
@@ -286,7 +304,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             s.apply(.selectSlot) // false: an empty slot
         } else {
             dragStart = event.modifierFlags.contains(.shift) ? state.selectionStart : position
-            s.select(from: dragStart!, to: position)
+            startIsSelected = event.modifierFlags.contains(.shift) && state.selection != nil
+            select(in: &s, to: position)
         }
         state = s
     }
@@ -294,7 +313,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public override func mouseDragged(with event: NSEvent) {
         guard let dragStart else { return }
         var s = state
-        s.select(from: dragStart, to: dragPosition(convert(event.locationInWindow, from: nil), from: dragStart))
+        select(in: &s, to: dragPosition(convert(event.locationInWindow, from: nil), from: dragStart))
         if s.cursor != state.cursor || s.anchor != state.anchor { state = s }
     }
 

@@ -98,6 +98,43 @@ private let fraction = Equation(root: Slot(items: Slot(text: "ab").items
     #expect(m.state.selection == nil)
 }
 
+/// #512: a drag over Hebrew letters selects the letters under it, from both ends of the word.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func aDragOverHebrewSelectsTheLettersUnderIt() {
+    let word = "\u{5D0}\u{5D1}\u{5D2}\u{5D3}".unicodeScalars.map { Item.char(Char($0, style: .text)) }
+    let m = Mouse(Equation(root: Slot(items: Slot(text: "x").items + word + Slot(text: "y").items)))
+    // The gaps of the word on the screen, from left to right: 1, 4, 3, 2, 5.
+    func drag(_ gaps: Int..., flags: NSEvent.ModifierFlags = []) -> Range<Int>? {
+        m.send(.leftMouseDown, m.point(at(gaps[0])), flags)
+        for g in gaps.dropFirst() { m.send(.leftMouseDragged, m.point(at(g))) }
+        m.send(.leftMouseUp, m.point(at(gaps.last!)))
+        return m.state.selection
+    }
+    func highlight() -> [Int] { m.v.selectionRects.map { Int($0.minX.rounded()) } + m.v.selectionRects.map { Int($0.maxX.rounded()) } }
+    func x(_ gap: Int) -> Int { Int(m.point(at(gap)).x.rounded()) }
+    #expect(drag(5, 2) == 1..<2 && highlight() == [x(2), x(5)], "from the right end: the first letter")
+    #expect(drag(5, 2, 3) == 1..<3 && highlight() == [x(3), x(5)])
+    #expect(drag(5, 1) == 1..<5 && drag(1, 5) == 1..<5)
+    #expect(drag(1, 4) == 4..<5 && highlight() == [x(1), x(4)], "from the left end: the last letter")
+    #expect(drag(3, 1) == 3..<5 && highlight() == [x(1), x(3)])
+    #expect(drag(3, 5) == 1..<3 && highlight() == [x(3), x(5)])
+    #expect(drag(2, 4) == 2..<4)
+    // With the math next to the word.
+    #expect(drag(6, 5) == 5..<6 && drag(0, 1) == 0..<1)
+    #expect(drag(6, 1) == 1..<6 && drag(0, 5) == 0..<5)
+    // Shift+click, and then another one from the same start.
+    m.click(at(5))
+    #expect(m.state.cursor == at(5) && m.state.selection == nil)
+    m.click(at(2), .shift)
+    #expect(m.state.selection == 1..<2)
+    m.click(at(4), .shift)
+    #expect(m.state.selection == 1..<4)
+    m.click(at(1), .shift)
+    #expect(m.state.selection == 1..<5)
+    m.click(at(5), .shift)
+    #expect(m.state.selection == nil)
+}
+
 /// The commands that AppKit gives for the keys with Shift, Option and Cmd.
 @MainActor
 @Test(.noVisibleWindows, .ownDefaults) func theSelectionAndDeleteKeysOfTheMacWork() {

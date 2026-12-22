@@ -98,7 +98,27 @@ enum Samples {
     static let emptyMore = eq(t(.braKet, Slot(), Slot()), t(.longDivisionWithQuotient, Slot(), Slot()),
                               t(.leftSubSuperscript, Slot(), Slot()), c("X"), t(.largeOperator(.under), Slot(), Slot()))
 
+    // #512: right-to-left text.
+    private static func words(_ s: String) -> [Item] { s.unicodeScalars.map { .char(Char($0, style: .text)) } }
+    private static func cases(_ rows: [Item]...) -> Item {
+        let pile = Template(kind: .pile, slots: rows.map { Slot(items: $0) }, alignments: [.left])
+        return t(.fence(open: "{", close: nil), s(.template(pile)))
+    }
+    /// |x| = { x, אם x ≥ 0; −x, אחרת, then text with vowel points, a number, a Latin word and punctuation.
+    static let hebrew = Equation(root: Slot(items: [
+        t(.absoluteValue, s("x")), c("="),
+        cases(s("x,").items + words(" אם ") + s("x\u{2265}0").items, s("\u{2212}x,").items + words(" אחרת")),
+    ] + words("  שָׁלוֹם 12 (abc), גד.")))
+    /// n = { 0, إذا x = 1; 1, غير ذلك, then text with a letter in red and a number.
+    static let arabic: Equation = {
+        var text = words("بيت سلام ١٢")
+        text[1] = .char(Char("\u{64A}", style: .text, color: EquationColor(red: 255, green: 0, blue: 0)))
+        let rows = cases(s("0,").items + words(" إذا ") + s("x=1").items, s("1,").items + words(" غير ذلك"))
+        return Equation(root: Slot(items: [c("n"), c("="), rows] + words("  ") + text))
+    }()
+
     static let all: [(String, Equation)] = [
+        ("rtl-hebrew", hebrew), ("rtl-arabic", arabic),
         ("more-braket-longdiv", braKetLongDivision), ("more-left-scripts", leftScripts),
         ("more-generic-operators", genericOperators), ("more-empty", emptyMore),
         ("m4-limit", limit),

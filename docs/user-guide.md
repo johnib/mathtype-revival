@@ -268,6 +268,26 @@ color for new text (a swatch and its name). The color is kept in the PDF picture
 (`{\color[RGB]{255,0,0}x}`, needs the xcolor package) and in Copy as MathML (`mathcolor`); the
 Pages equation dialog gets no color.
 
+## Hebrew and Arabic text
+
+Choose Style > Text (Shift+Cmd+E) and type the words. The letters go from right to left, and Arabic
+letters join. The equation itself stays left to right, as in MathType.
+
+- Spaces, digits, punctuation and Latin words in Text style are part of the text and go in their usual
+  order in it. A template, a MathType space or a character in Math style ends the text: what comes after
+  it is at the right.
+- The first letter gives the direction of the text. In text that starts with a Latin letter, the Hebrew
+  words in it go from right to left, and the text goes on to the right.
+- A space at the end, and a comma, a colon or an operator such as = at the end, are at the right of the
+  text, before the next part of the equation. A full stop stays with the text, at its left.
+- The arrow keys go through the letters in the order in which you typed them. So Right goes to the left
+  in a Hebrew word. Shift with the arrow keys selects in the same order. A selection that has a part of the
+  text and something next to it can show as two pieces.
+- At the end of the text the insertion point is at the right of it, where the next math goes. A Hebrew
+  letter that you type there goes in at the left end of the text.
+
+Copy as LaTeX and MathML gives the text in the order in which you typed it.
+
 ## Select
 
 Drag the mouse over a part of the equation, or hold Shift and press the arrow keys. A selection is in one slot:

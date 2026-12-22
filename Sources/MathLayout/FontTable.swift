@@ -96,8 +96,8 @@ public struct FontTable: Sendable {
     /// before laying out in parallel.
     public static func warmUp(sizes: SizeTable = SizeTable()) {
         let table = FontTable.standard
-        // Letters, Greek, operators, CJK, Hebrew, non-BMP math letters, emoji: each pulls in its fallback.
-        let sample = "xX0+\u{3B1}\u{3A9}\u{2211}\u{222B}\u{2192}\u{4E2D}\u{05D0}\u{1D538}\u{1F600}\u{2006}"
+        // Letters, Greek, operators, CJK, Hebrew, Arabic, non-BMP math letters, emoji: each pulls in its fallback.
+        let sample = "xX0+\u{3B1}\u{3A9}\u{2211}\u{222B}\u{2192}\u{4E2D}\u{05D0}\u{0628}\u{1D538}\u{1F600}\u{2006}"
         for role in SizeRole.allCases {
             let points = sizes.points(role)
             for style in Style.allCases {
