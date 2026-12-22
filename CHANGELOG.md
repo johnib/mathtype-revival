@@ -57,6 +57,8 @@ sends the kept reports.
 
 - Right-to-left paragraphs (Hebrew): the equation sits on the baseline.
 - A PDF build error on close keeps the old picture in Pages.
+- When Pages has no insertion point in the text, the app says so and keeps the equation in the
+  editor. Before, the equation went in as a loose picture in the middle of the page.
 - A missing STIX Two Math font gives a message, not a crash.
 - The Debug menu is hidden in release builds.
 - Cmd+Y redoes, as in MathType 6. One Cmd+Z in a dialog field undoes only the last edit.
