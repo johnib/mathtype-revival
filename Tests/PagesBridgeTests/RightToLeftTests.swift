@@ -40,9 +40,22 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
     var selection: Range<Int> { min(anchor, focus)..<max(anchor, focus) }
     var selectedText: String { String(text[selection]) }
 
+    /// How many events came that are for no command.
+    var withoutCommand = 0
+
+    /// An event of the real `KeySender`.
+    func get(_ event: CGEvent) {
+        guard event.type == .keyDown else { return }
+        if let key = PagesKeys.command(of: event, on: .current) { handle(key) }
+        else { withoutCommand += 1 }
+    }
+
     // KeySending: what Pages does with each key.
     func send(_ key: KeySender.Key) throws {
-        guard let key = try PagesKeys.read(key) else { return }
+        if let key = try PagesKeys.read(key) { handle(key) }
+    }
+
+    private func handle(_ key: KeySender.Key) {
         let shift = key.flags.contains(.maskShift)
         switch (Int(key.code), key.flags.contains(.maskControl)) {
         case (kVK_LeftArrow, false): move(rightToLeft ? 1 : -1, extend: shift)
@@ -98,10 +111,11 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
 }
 
 @MainActor
-private func commit(into p: Paragraph, target: PagesHost.Target? = nil, selectedLength: Int = 1) async throws {
+private func commit(into p: Paragraph, target: PagesHost.Target? = nil, selectedLength: Int = 1,
+                    keys: (any KeySending)? = nil) async throws {
     let host = PagesHost(app: .current, editing: target == nil ? nil : Equation(root: Slot(text: "x")),
                          target: target, selectedLength: selectedLength)
-    host.keys = p
+    host.keys = keys ?? p
     host.selection = p
     host.shifter = p
     host.keyboardHold = FakeHold()
@@ -126,10 +140,17 @@ func anInsertWorksOnTheLayout(_ name: String) async throws {
     let layout = try #require(MacLayouts.all[name])
     for rightToLeft in [false, true] {
         let p = Paragraph("abcdef", caret: 3, rightToLeft: rightToLeft)
-        try await KeyLayout.$testLayout.withValue(layout) { try await commit(into: p) }
+        let input = FakeInput()
+        input.onPost = { p.get($0) }
+        try await LiveSystem.$testInput.withValue(input) {
+            try await KeyLayout.$testLayout.withValue(layout) { try await commit(into: p, keys: KeySender()) }
+        }
         #expect(p.text == Array("abc\u{FFFC}\u{200B}def"))
         #expect(p.shifted.last?.selected == "\u{FFFC}", "the shift is on the picture")
         #expect(p.selection == 5..<5)
+        #expect(input.posted.allSatisfy { $0.pid == NSRunningApplication.current.processIdentifier })
+        // The keys for the menus: after each event with a string.
+        #expect((p.withoutCommand > 0) == !layout.typesLatinLetters)
     }
 }
 
