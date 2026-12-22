@@ -135,10 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         support.showAboutFrom(mainMenu)
         // Reports that could not be sent before go now, and then every 30 minutes (#371). Only
         // reports the user sent with Report a Bug; telemetry has its own exporter.
-        let outbox = support.outbox
-        Task { await outbox.flush() }
+        let support = support
+        Task { await support.sendWaitingReports() }
         reportRetry = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { _ in
-            Task { await outbox.flush() }
+            Task { await support.sendWaitingReports() }
         }
         NSApp.mainMenu = mainMenu
 
@@ -172,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item.target = support
             menu.addItem(item)
         }
+        menu.addItem(support.refusedItem)
         menu.addItem(support.versionItem())
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)),

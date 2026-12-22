@@ -29,6 +29,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   clipboard. It put the equation on the clipboard, with no message.
 - When another app or a shortcut of macOS has Cmd+E, the app says so (MTR-102) at the second press in Pages. The message
   never came.
+- A bug report that waited for a connection and was not accepted is not lost: the menu of the menu bar icon says so, and
+  the form opens with its text.
 - An equation in an empty line keeps the paragraph style, font, size and color of the line, also for the text after
   it. Pages changed the line to "Default", Helvetica 12. The same for an equation that you edit alone in its line.
 - An insert in a list item sets the equation on the baseline. It stopped with MTR-401.

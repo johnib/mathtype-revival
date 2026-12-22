@@ -130,6 +130,7 @@ public enum ReportOutcome: Equatable, Sendable {
 
 /// Sends reports, and keeps the ones that could not be sent (one JSON file each, already
 /// redacted and capped) to send again later. Keeps at most `limit`, dropping the oldest.
+/// One that is refused then is kept too, under another name and never sent again: only the user can (#615).
 public actor ReportOutbox {
     let directory: URL
     let transport: ReportTransport
@@ -179,13 +180,16 @@ public actor ReportOutbox {
         defer { flushing = false }
         var sent: [Int] = []
         for file in files() {
-            guard let body = try? Data(contentsOf: file) else { remove(file); continue }
+            guard let body = try? Data(contentsOf: file) else { continue }
             do {
                 sent.append(try await transport.send(body))
                 remove(file)
             } catch let e as ReportSendError where !e.retryable {
-                Diag.log(.diagnostics, .error, "queued report refused (\(e)): dropped")
-                remove(file)
+                Diag.log(.diagnostics, .error, "queued report refused (\(e)): kept for the user")
+                let kept = file.deletingPathExtension().appendingPathExtension(Self.refusedExtension)
+                // Not moved: it waits on, and nothing is lost.
+                guard (try? FileManager.default.moveItem(at: file, to: kept)) != nil else { continue }
+                for old in files(Self.refusedExtension).dropLast(limit) { remove(old) }
             } catch {
                 break
             }
@@ -196,9 +200,28 @@ public actor ReportOutbox {
 
     public func pendingCount() -> Int { files().count }
 
-    private func files() -> [URL] {
+    static let refusedExtension = "refused"
+
+    /// A report that was refused after it had waited.
+    public struct Refused: Sendable {
+        let file: URL
+        public let report: BugReport
+    }
+
+    /// The oldest one that the user has not seen yet.
+    public func nextRefused() -> Refused? {
+        files(Self.refusedExtension).lazy.compactMap { file in
+            guard let data = try? Data(contentsOf: file), let report = try? JSONDecoder().decode(BugReport.self, from: data) else { return nil }
+            return Refused(file: file, report: report)
+        }.first
+    }
+
+    /// The user has sent it again, or does not want it.
+    public func forget(_ refused: Refused) { remove(refused.file) }
+
+    private func files(_ kind: String = "json") -> [URL] {
         let all = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return all.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return all.filter { $0.pathExtension == kind }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     /// False: the report is not in the queue, for example with a full disk.
@@ -258,6 +281,10 @@ public enum ReportMessages {
     /// This and the next one: in the form, which opens again with the text.
     public static let refused = "The report was not accepted. Your text is still here. You can change it and press Send to try "
         + "again, or copy the text."
+    /// The same for a report that had waited for a connection.
+    public static let refusedLater = "A report that waited for a connection was not accepted. This is its text. You can change it and "
+        + "press Send to try again, or copy the text. Cancel deletes it."
+    public static let refusedTitle = "A Report Was Not Accepted…"
     public static let notSaved = "The report could not be sent now, and the app could not save it to send it later. "
         + "Your text is still here. Press Send to try again, or copy the text."
     public static let formTitle = "Report a Bug"

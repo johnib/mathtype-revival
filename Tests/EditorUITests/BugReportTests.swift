@@ -148,13 +148,16 @@ private final class SlowRelay: ReportTransport, @unchecked Sendable {
     let outbox = ReportOutbox(directory: dir, transport: relay)
     #expect(await outbox.submit(report()) == .refused)
     #expect(queued(dir).isEmpty)
-    // A queued report the relay later refuses is dropped, and the next one still goes.
+    // A queued report the relay later refuses is not sent again, and the next one still goes.
     relay.failNext([.network, .network])
     #expect(await outbox.submit(report("a")) == .queued)
     #expect(await outbox.submit(report("b")) == .queued)
     relay.failNext([.rejected(422)])
     #expect(await outbox.flush() == [42])
     #expect(queued(dir).isEmpty)
+    #expect(await outbox.flush() == [])
+    #expect(relay.bodies.count == 5, "no other send of the refused one")
+    #expect(await outbox.nextRefused()?.report.whatHappened == "a")
 }
 
 @Test(.noVisibleWindows) func theQueueKeepsAtMostItsLimit() async throws {
@@ -196,7 +199,7 @@ private final class SlowRelay: ReportTransport, @unchecked Sendable {
 @MainActor
 @Test(.noVisibleWindows) func noWordOfGitHubInWhatTheUserSees() {
     let seen = [ReportMessages.sent(12), ReportMessages.queued, ReportMessages.refused, ReportMessages.notSaved,
-                ReportMessages.formTitle, ReportMessages.formText, ReportMessages.whatLabel,
+                ReportMessages.refusedLater, ReportMessages.refusedTitle, ReportMessages.formTitle, ReportMessages.formText, ReportMessages.whatLabel,
                 ReportMessages.emailLabel, ReportMessages.diagnosticsLabel, ReportMessages.send,
                 SupportActions.reportBugTitle]
     for s in seen {
@@ -353,6 +356,47 @@ final class FakeReportEnv: SupportEnvironment {
     }
     await support.reportBug()
     #expect(shown.count == 2 && env.told.count == 1 && relay.bodies.count == 4)
+}
+
+/// #615: a report waits for a connection, and is refused then. The menu says so, and the next form has its text.
+@MainActor
+@Test(.noVisibleWindows, arguments: [true, false]) func aReportThatIsRefusedLaterComesBackInTheForm(sendsAgain: Bool) async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let relay = FakeRelay(errors: [.network]), env = FakeReportEnv()
+    func start() -> SupportActions { // also after a new start of the app
+        SupportActions(environment: env, version: "Version 0.1.0", inputs: { inputs() }, logLines: { ["[app] x"] },
+                       outbox: ReportOutbox(directory: dir, transport: relay), installID: { install })
+    }
+    let typed = ReportForm(whatHappened: "It froze", email: "me@example.com", diagnostics: "short")
+    env.formAnswer = typed
+    var support = start()
+    await support.reportBug()
+    #expect(env.told == [ReportMessages.queued])
+    #expect(support.refusedItem.isHidden)
+    relay.failNext([.rejected(400)])
+    await support.sendWaitingReports()
+    #expect(!support.refusedItem.isHidden)
+    #expect(env.told.count == 1, "nothing takes the front")
+    support = start()
+    await support.sendWaitingReports()
+    #expect(!support.refusedItem.isHidden)
+    #expect(relay.bodies.count == 2, "not sent again")
+
+    var shown: [(ReportForm, String?)] = []
+    env.form = { start, problem in
+        shown.append((start, problem))
+        return sendsAgain ? start : nil
+    }
+    await support.reportBug()
+    #expect(shown.map(\.0) == [typed])
+    #expect(shown.map(\.1) == [ReportMessages.refusedLater])
+    #expect(env.told.count == (sendsAgain ? 2 : 1))
+    #expect(relay.bodies.count == (sendsAgain ? 3 : 2))
+    // The next form is a new one.
+    #expect(support.refusedItem.isHidden)
+    await support.reportBug()
+    #expect(shown.last?.0.whatHappened == "" && shown.last?.1 == nil)
 }
 
 /// The real form has the text again, and the problem before its usual text.
