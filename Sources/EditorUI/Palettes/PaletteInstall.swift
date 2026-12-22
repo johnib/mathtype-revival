@@ -49,7 +49,6 @@ public extension EditorWindowController {
         // The window grows by the toolbar and the ruler; the equation area keeps its height.
         var frame = window.frame
         let h = chromeHeight
-        frame.size.width = max(frame.width, toolbarMinimumWidth)
         frame.size.height += h
         frame.origin.y -= h
         window.setFrame(frame, display: false)
@@ -119,22 +118,29 @@ public extension EditorWindowController {
     }
 
     /// Lays out, top down, the toolbar and the ruler that View shows and the equation area
-    /// above the status bar. The window keeps its size (it grows if it is below the new minimum).
-    func layoutChrome() {
+    /// above the status bar. The window keeps its size (it grows if it is below the new minimum). With another toolbar
+    /// size it gets the width of a new editor (`isNew`), or that of the user. When its size changes, all of it goes on
+    /// its screen (#636).
+    func layoutChrome(isNew: Bool = false) {
         guard let window, let content = window.contentView else { return }
         let w = settings.workspace
         let toolbarShown = w.toolbar && !w.parts.isEmpty
-        let minWidth = toolbarShown ? toolbarMinimumWidth : 320
-        let minHeight = 160 + chromeHeight
+        let old = window.frame, screen = Self.screen(of: old)?.size ?? NSSize(width: CGFloat.infinity, height: .infinity)
+        let minWidth = min(toolbarShown ? toolbarMinimumWidth : 320, screen.width)
+        let minHeight = min(160 + chromeHeight, screen.height)
         window.minSize = NSSize(width: minWidth, height: minHeight)
-        var frame = window.frame
-        if frame.height < minHeight || frame.width < minWidth {
-            let dh = max(0, minHeight - frame.height)
-            frame.size.height += dh
-            frame.origin.y -= dh
-            frame.size.width = max(frame.width, minWidth)
-            window.setFrame(frame, display: false)
+        if let chromeWidth, abs(old.width - chromeWidth) > 0.5 { userWidth = old.width }
+        var frame = old
+        if isNew || paletteToolbar?.scale != toolbarScale {
+            frame.size.width = userWidth ?? max(Self.defaultWidth, toolbarMinimumWidth)
         }
+        frame.size.width = max(frame.width, minWidth)
+        frame.size.height = max(frame.height, minHeight)
+        frame.origin.y = old.maxY - frame.height
+        if isNew || frame.size != old.size { frame = Self.onScreen(frame, where: old) }
+        if frame != old { window.setFrame(frame, display: false) }
+        if NSPoint(x: frame.minX, y: frame.maxY) != NSPoint(x: old.minX, y: old.maxY) { savePosition() }
+        chromeWidth = window.frame.width
         let b = content.bounds
         var top = b.height
         if let toolbar = paletteToolbar {

@@ -59,7 +59,7 @@ public class DefineDialog: NSObject {
         presentsAsSheet = !defines
         let bar = Self.buttonBar + (hasFields ? Self.messageRow : 0)
         let height = contentHeight + bar + 16 + (defines ? Self.checkboxRow : 0)
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+        panel = DialogPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                         styleMask: [.titled], backing: .buffered, defer: false)
         panel.title = title
         panel.isReleasedWhenClosed = false
@@ -177,6 +177,12 @@ public class DefineDialog: NSObject {
     }
     @objc func cancelPressed(_ sender: Any?) { close() }
 
+    /// For a dialog that keeps each change at once: only Close, which Esc presses too.
+    func hideCancel() {
+        cancelButton.isHidden = true
+        (panel as? DialogPanel)?.onEscape = { [weak self] in self?.cancelPressed(nil) }
+    }
+
     public func pressFactorySettings() { factoryPressed(nil) }
     public func pressOK() { okPressed(nil) }
     public func pressCancel() { cancelPressed(nil) }
@@ -248,6 +254,20 @@ public class DefineDialog: NSObject {
         ColorsPanel.close(for: panel.contentView)
         if let parent = panel.sheetParent { parent.endSheet(panel) } else { panel.orderOut(nil) }
         onClose?()
+    }
+}
+
+/// Esc presses the Cancel button of a dialog. In a dialog that has none, it does `onEscape` (#638). AppKit asks here when no
+/// view took the key: a field that records keys gets it first.
+private final class DialogPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
+        guard let onEscape, event.type == .keyDown, event.keyCode == KeyCodes.escape,
+              event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        onEscape()
+        return true
     }
 }
 

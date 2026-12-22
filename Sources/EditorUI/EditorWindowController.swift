@@ -151,8 +151,10 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         // Edit Color Menu > Set as default: a new equation types in that color (#234).
         if equationView.state.equation.root.items.isEmpty, let c = settings.defaultEquationColor { equationView.applyColor(c) }
+        lookBefore = look
         settings.onChange = { [weak self] in
             guard let self else { return }
+            defer { self.keepLookForUndo() }
             self.equationView.layoutEngine = self.settings.layout
             self.equationView.workspacePreferences = self.settings.workspacePreferences
             self.ruler?.units = self.settings.workspacePreferences.rulerUnits
@@ -166,6 +168,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         installPalettes() // Palettes/PaletteInstall.swift: toolbar above the equation, picks to EditorCommand
         window.center()
         restorePosition()
+        layoutChrome(isNew: true)
         tracksPosition = true
         bindMenuTargets()
         kept = withDefinitions(equationView.state.equation)
@@ -203,6 +206,25 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         guard Self.visibleFrames().contains(where: { $0.contains(grip) }) else { return }
         window.setFrameTopLeftPoint(topLeft)
     }
+
+    /// `frame` with all of it on the screen that has the most of `place`: moved, and smaller only when the screen is (#636).
+    static func onScreen(_ frame: NSRect, where place: NSRect) -> NSRect {
+        guard let screen = screen(of: place) else { return frame }
+        let w = min(frame.width, screen.width), h = min(frame.height, screen.height)
+        let x = min(max(frame.minX, screen.minX), screen.maxX - w), top = max(min(frame.maxY, screen.maxY), screen.minY + h)
+        return NSRect(x: x, y: top - h, width: w, height: h)
+    }
+
+    /// The visible frame that has the most of `place`, else the nearest one.
+    static func screen(of place: NSRect) -> NSRect? {
+        func area(_ s: NSRect) -> CGFloat { let r = s.intersection(place); return r.width * r.height }
+        func distance(_ s: NSRect) -> CGFloat { hypot(s.midX - place.midX, s.midY - place.midY) }
+        return visibleFrames().max { (area($0), -distance($0)) < (area($1), -distance($1)) }
+    }
+
+    /// The width that the window got from `layoutChrome`, and the one that the user gave it since then.
+    var chromeWidth: CGFloat?
+    var userWidth: CGFloat?
 
     /// Off while the window is placed at open: its own centering must not be kept.
     private var tracksPosition = false
@@ -688,6 +710,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     private func present(_ dialog: DefineDialog) {
         openDialog = dialog
+        dialogsOpened += 1
         // OK or Apply in a preference dialog (#322): only which one, never what it holds.
         if let key = Self.prefsKey(of: dialog) { dialog.onApplied = { FeatureUse.prefsChanged(key) } }
         dialog.onClose = { [weak self, weak dialog] in
@@ -797,8 +820,28 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
                      functionNames: settings.functionNames)
     }
 
+    /// The look after the last change of the settings. Nil while the look follows the equation: at an Undo, a paste or an
+    /// open, which are no steps of their own.
+    private var lookBefore: EquationLook?
+
+    /// The user changed the styles, sizes, spacing or names of this equation, in a dialog or with a file: Undo takes that
+    /// back, and not what new equations get (#637).
+    private func keepLookForUndo() {
+        guard let old = lookBefore else { return }
+        let new = look
+        guard new != old else { return }
+        lookBefore = new
+        equationView.lookChanged(from: old, to: new, in: openDialog == nil ? nil : dialogsOpened)
+    }
+
+    /// Counts the dialogs: the changes of one are one step.
+    private var dialogsOpened = 0
+
     private func applyLook(_ look: EquationLook) {
         guard look != EquationLook() else { return }
+        let keeps = lookBefore != nil
+        lookBefore = nil
+        defer { if keeps { lookBefore = self.look } }
         if let own = look.styles { settings.applyEquationStyles(own) }
         settings.applyEquationSizes(look.sizes, spacing: look.spacing)
         if let names = look.functionNames { settings.applyFunctionNames(names) }
