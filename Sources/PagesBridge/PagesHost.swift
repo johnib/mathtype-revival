@@ -330,6 +330,17 @@ public final class PagesHost: EquationHost {
         return PagesBridgeError.stoppedAfterTheDelete(cause: e)
     }
 
+    /// What the next close does, for the message after a stop: from what `selectTarget` goes by, so the
+    /// text cannot say another thing.
+    public var nextClose: NextClose {
+        guard isRunning(app) else { return .putsItIn } // `usePagesThatRuns`
+        return switch target {
+        case .caret: .putsItIn
+        case .object, .selection: deleteStarted ? .replacesItOrPutsItIn : .replacesTheOldOne
+        case .lastInsert: mustFindTheEquation ? .looksForItFirst : .replacesItOrPutsItIn
+        }
+    }
+
     private func commitBody(_ pdf: EquationPDF, flow: Span) async throws {
         let relaunched = !isRunning(app)
         try usePagesThatRuns()
@@ -1298,7 +1309,8 @@ public final class PagesHost: EquationHost {
     /// is left on the picture. The clipboard is put back.
     ///
     /// A text selection with more than our picture in it (text, or a second picture) throws
-    /// `selectionNotOnlyEquation`: the commit would paste over all of it and delete the text.
+    /// `selectionNotOnlyEquation`: the commit would paste over all of it and delete the text. Objects that
+    /// are not one equation in the text throw `selectionNotInTheText`: the commit could not replace them.
     public static func editSelection(in app: NSRunningApplication, keys: any KeySending = KeySender(),
                                      pasteboard pb: NSPasteboard = UserClipboard.pasteboard,
                                      selection: any SelectionReading = MenuSelectionReader(),
@@ -1322,11 +1334,9 @@ public final class PagesHost: EquationHost {
                 h.selectionUnknown ? SelectionState.unknownBusy : h.target == .object ? .object : .text
             } ?? SelectionState.none))
             return host
-        } catch PagesBridgeError.selectionNotOnlyEquation {
-            span?.set(.selectionState, .token(SelectionState.mixed))
-            throw PagesBridgeError.selectionNotOnlyEquation
         } catch {
-            span?.set(.selectionState, .token(SelectionState.error))
+            let isMixed = (error as? PagesBridgeError)?.code == .selectionNotOnlyEquation
+            span?.set(.selectionState, .token(isMixed ? SelectionState.mixed : .error))
             throw error
         }
     }
@@ -1384,6 +1394,8 @@ public final class PagesHost: EquationHost {
         case .read(let copied):
             guard let equation = copied.equation else { return nil }
             if copied.hasMore { throw PagesBridgeError.selectionNotOnlyEquation }
+            // As the close asks before it deletes: else it could never replace this one (#476).
+            guard copied.isEquation(equation) else { throw PagesBridgeError.selectionNotInTheText }
             return PagesHost(app: app, editing: equation, target: copied.isObject ? .object : .selection,
                              selectedLength: copied.isObject ? 1 : copied.characters)
         case .none where selected == true:

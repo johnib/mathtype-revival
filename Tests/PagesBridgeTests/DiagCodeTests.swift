@@ -67,11 +67,11 @@ private func frozen(_ c: DiagCode) -> (String, Int) {
 }
 
 /// One error of each case: its code, outcome, whether the user can fix it, and the
-/// description, word for word as before the codes (#310).
+/// description (#310).
 private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
     (.hotKeyRegistration(-9878), .hotKeyRegistration, .refused, false, "RegisterEventHotKey failed (-9878)"),
     (.noAccessibilityPermission, .noAccessibilityPermission, .refused, true, "no Accessibility permission for this app"),
-    (.pagesNotRunning, .pagesNotRunning, .refused, true, "Pages is not running"),
+    (.pagesNotRunning, .pagesNotRunning, .refused, true, "Pages is not running. Open the document in Pages"),
     (.pagesNotFrontmost, .pagesNotFrontmost, .refused, true, "Pages did not come to the front"),
     (.noPagesWindow, .noPagesWindow, .refused, true, "Pages has no document window"),
     (.pasteboardWrite, .pasteboardWrite, .nothingInserted, false, "could not write the pasteboard"),
@@ -89,36 +89,38 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
     (.equationTextNotTaken(expectedLength: 16, actualLength: 3), .equationTextNotTaken, .nothingInserted, false,
      "Pages' equation field did not take the LaTeX (it reads 3 characters, expected 16)"),
     (.selectionNotOnlyEquation, .selectionNotOnlyEquation, .refused, true,
-     "the selection has more than the equation in it"),
+     "the selection has more than the equation in it. Select only the equation in Pages, then press Cmd+E"),
+    (.selectionNotInTheText, .selectionNotOnlyEquation, .refused, true,
+     "more than one object is selected in Pages, or the equation floats on the page. The app can replace only one equation in the text. Click only that one, then press Cmd+E. For an equation that floats: copy it, click in the text where it goes, press Cmd+E and paste it into the editor. Then delete the one that floats"),
     (.noTextCaret, .noTextCaret, .refused, true,
-     "Pages has no insertion point in the text; nothing was pasted. Click in the text in Pages where the equation goes, then close the editor again"),
+     "Pages has no insertion point in the text; nothing was pasted"),
     (.pagesShowsDialog, .pagesShowsDialog, .refused, true,
-     "Pages shows a dialog; nothing was pasted. Close the dialog in Pages, then close the editor again"),
+     "Pages shows a dialog; nothing was pasted. Close the dialog in Pages first"),
     (.keysNotHandled, .keysNotHandled, .nothingInserted, false,
-     "Pages did not answer in time (it is busy); nothing was pasted. Close the editor again in a moment"),
+     "Pages did not answer in time (it is busy); nothing was pasted"),
     (.pagesLostFront(pasted: false), .pagesLostFront, .nothingInserted, false,
-     "another app came to the front; nothing was pasted. Close the editor again with Pages in front"),
+     "another app came to the front; nothing was pasted"),
     (.pagesLostFront(pasted: true), .pagesLostFrontPasted, .resultUnknown, false,
-     "another app came to the front during the insert; the equation may be in the document but not finished. Check the text, then close the editor again"),
+     "another app came to the front during the insert; the equation may be in the document but not finished"),
     (.insertNotConfirmed, .insertNotConfirmed, .resultUnknown, false,
-     "Pages did not show the equation in time (it is busy, or another program changed the clipboard); the equation may not be in the document. Check the text, then close the editor again"),
+     "Pages did not show the equation in time (it is busy, or another program changed the clipboard); the equation may not be in the document"),
     (.pagesShowedDialogDuringInsert, .pagesShowedDialogDuringInsert, .resultUnknown, true,
-     "Pages showed a dialog during the paste; the equation may not be in the document. Close the dialog, check the text, then close the editor again"),
+     "Pages showed a dialog during the paste; the equation may not be in the document. Close the dialog in Pages first"),
     (.selectionChanged, .selectionChanged, .nothingInserted, false,
-     "the equation is no longer selected in Pages; nothing was deleted. Close again to put it in at the caret"),
+     "the equation to replace is not selected in Pages, or not alone; nothing was deleted. The old equation stays in the document"),
     (.noCopyAnswer, .noCopyAnswer, .nothingInserted, false,
-     "Pages did not answer in time; nothing was changed. Close again to try again"),
+     "Pages did not answer in time; nothing was changed"),
     (.clipboardChanged, .clipboardChanged, .nothingInserted, false,
-     "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document. Close again to try again"),
+     "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document"),
     (.mouseUsed(pasted: false), .mouseUsed, .nothingInserted, true,
-     "the mouse was used before the equation was in; nothing was pasted. Close the editor again"),
+     "the mouse was used before the equation was in; nothing was pasted"),
     (.mouseUsed(pasted: true), .mouseUsed, .resultUnknown, true,
-     "the mouse was used during the insert; the equation may be in the document, and it may sit too high. Check the text, then close the editor again"),
+     "the mouse was used during the insert; the equation may be in the document, and it may sit too high"),
     (.equationNotFound, .equationNotFound, .resultUnknown, true,
-     "the app does not find the equation at the insertion point in Pages. It can be at another place in the document, or not in it. If it is there, click it, then close the editor again to replace it. If it is not there, click in the text where it goes, then close the editor again to put it in"),
+     "the app does not find the equation at the insertion point in Pages. It can be at another place in the document, or not in it"),
     // The old equation: never "nothing was changed" once the app has started to delete it.
     (.stoppedAfterTheDelete(cause: .noCopyAnswer), .noCopyAnswer, .nothingInserted, false,
-     "the old equation may already be deleted, and the new one is not in (Pages did not answer in time). Look at the text in Pages; Edit > Undo there brings the old equation back"),
+     "the app stopped after it began to delete the old equation (Pages did not answer in time). Look at the text in Pages; Edit > Undo there brings the old equation back"),
     (.insertedButNotFinished(stage: .baseline, cause: .mouseUsed(pasted: true)), .insertedButNotFinished,
      .insertedNotFinished, false,
      "the equation is in the document, but the mouse was used before its baseline was set: it may sit too high"),
@@ -142,7 +144,7 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
      .insertedButNotFinished, .insertedNotFinished, false,
      "the equation is in the document, but the shift after it could not be reset; text typed next may sit too low (timeout waiting for Pages to select the U+200B (Shift+Right))"),
     (.unsupportedInPagesEquation(["mathbb", "frak"]), .unsupportedInPagesEquation, .refused, true,
-     "Pages equations do not support \\mathbb, \\frak. Close the editor to put the equation in as a picture instead"),
+     "Pages equations do not support \\mathbb, \\frak. The app can put the equation in as a picture"),
 ]
 
 @Test(arguments: table.indices)
@@ -152,6 +154,14 @@ func eachErrorHasItsCodeOutcomeAndTheSameText(_ i: Int) {
     #expect(e.outcome == outcome)
     #expect(e.userFixable == fixable)
     #expect(e.description == text)
+}
+
+/// What the next close does is not in the error's own text: only the host knows it, and sometimes no editor is
+/// open (#476).
+@Test(arguments: table.map(\.0))
+func noErrorTextSaysWhatTheNextCloseDoes(_ e: PagesBridgeError) {
+    let text = e.description.lowercased()
+    #expect(!text.contains("editor again") && !text.contains("close again") && !text.contains("close the editor"))
 }
 
 /// Every code a `PagesBridgeError` maps to is in the table, so no case is left out.
