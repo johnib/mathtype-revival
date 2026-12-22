@@ -162,6 +162,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   in the Preferences menu.
 - An open dialog also closes when the editor hides: for Insert as Pages Equation, and when you go to a dialog in Pages.
 - The key field of Customize Keyboard has a focus ring when it has the keyboard.
+- Tab and Shift+Tab leave the key field of Customize Keyboard. The field took them as a shortcut.
 
 ## [0.2.1] - 2026-12-22
 

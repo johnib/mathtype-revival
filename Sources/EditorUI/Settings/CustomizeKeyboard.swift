@@ -34,7 +34,7 @@ extension EditorSettings {
 }
 
 /// Records the keys pressed while it has the focus: up to two strokes (a prefix, then a key), as the
-/// key table writes them (#507). Delete clears it.
+/// key table writes them (#507). Delete clears it, and Tab leaves it.
 @MainActor
 public final class ShortcutField: NSView {
     public private(set) var strokes: [KeyStroke] = [] {
@@ -76,6 +76,11 @@ public final class ShortcutField: NSView {
     }
 
     public override func keyDown(with event: NSEvent) {
+        // Tab and Shift+Tab leave the field, as in each dialog (#581). Reset Selection brings a shortcut with Tab back.
+        if event.keyCode == KeyCodes.tab, event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
+            if event.modifierFlags.contains(.shift) { window?.selectKeyView(preceding: self) } else { window?.selectKeyView(following: self) }
+            return
+        }
         if event.keyCode == 51 /* Delete */, event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             set([])
             return
@@ -273,7 +278,7 @@ public final class CustomizeKeyboardDialog: DefineDialog, NSTableViewDataSource,
     /// Assign: the entered keys to the selected command (kept at once).
     public func assign() {
         guard let c = selectedCommand, let first = shortcutField.strokes.first else { NSSound.beep(); return }
-        // A key such as a letter types (#567). Tab can go back to Next slot, which has it in the standard table.
+        // A key such as a letter types (#567). Shift+Space can go back to Zero space, which has it in the standard table.
         guard first.canStartShortcut || KeyCustomization.owner(of: shortcutField.strokes, in: .standard) == c else {
             NSSound.beep()
             assignedToLabel.textColor = .systemRed

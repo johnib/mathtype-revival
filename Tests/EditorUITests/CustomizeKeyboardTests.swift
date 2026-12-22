@@ -92,7 +92,10 @@ private func press(_ events: [NSEvent], in d: CustomizeKeyboardDialog) -> String
     let d = CustomizeKeyboardDialog(settings: fresh())
     d.show(on: nil)
     for b in KeyBindingTable.standard.bindings {
-        let text = press(b.sequence.map(Keys.event(for:)), in: d)
+        // Tab leaves the field (#581), so the keys with Tab go in directly.
+        let hasTab = b.sequence.contains { $0.key == .code(KeyCodes.tab) }
+        if hasTab { d.enterShortcut(b.sequence) }
+        let text = hasTab ? d.assignedToLabel.stringValue : press(b.sequence.map(Keys.event(for:)), in: d)
         #expect(d.shortcutField.strokes == b.sequence, "\(PaletteShortcuts.format(b.sequence))")
         #expect(text == "Assigned to: \(d.entries.first { $0.command == b.command }!.name)", "\(PaletteShortcuts.format(b.sequence))")
     }
@@ -328,7 +331,7 @@ private func keys(of command: EditorCommand, in settings: EditorSettings) -> [St
         ([Keys.letter("a")], "A"), ([Keys.letter("a", .shift)], "⇧A"), ([Keys.letter("a", .option)], "⌥A"),
         ([Keys.digit("1")], "1"), ([Keys.punct("+")], "+"), ([Keys.space()], "Space"),
         ([Keys.letter("a"), Keys.letter("b")], "A"), ([Keys.letter("a"), Keys.letter("b", .command)], "A"),
-        ([Keys.tab()], "Tab"), ([Keys.arrow(KeyCodes.leftArrow)], "←"), ([Keys.arrow(KeyCodes.leftArrow, .option)], "⌥←"),
+        ([Keys.arrow(KeyCodes.leftArrow)], "←"), ([Keys.arrow(KeyCodes.leftArrow, .option)], "⌥←"),
     ]
     for (events, key) in refused {
         _ = press(events, in: d)
@@ -352,25 +355,65 @@ private func keys(of command: EditorCommand, in settings: EditorSettings) -> [St
     }
 }
 
-/// Tab and Shift+Space are standard keys with no Cmd: their own command can get them back, no other one.
+/// Shift+Space is a standard key with no Cmd: its own command can get it back, no other one.
 @MainActor
 @Test(.noVisibleWindows, .ownDefaults) func aStandardKeyWithNoCmdGoesBackToItsCommandOnly() {
     let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
     d.show(on: nil)
-    for (command, event, key) in [(EditorCommand.nextSlot, Keys.tab(), "Tab"), (.zeroSpace, Keys.space(.shift), "⇧Space")] {
+    d.select(.zeroSpace)
+    let standard = d.currentKeys
+    d.selectCurrentKey("⇧Space")
+    d.removeKey()
+    #expect(!d.currentKeys.contains("⇧Space"))
+    d.select(.fraction)
+    _ = press([Keys.space(.shift)], in: d)
+    d.assign()
+    #expect(d.currentKeys == ["⌘F"])
+    d.select(.zeroSpace)
+    _ = press([Keys.space(.shift)], in: d)
+    d.assign()
+    #expect(Set(d.currentKeys) == Set(standard))
+}
+
+// #581: Tab and Shift+Tab go to the next and the previous control. The field recorded them, and the keyboard stayed in it.
+
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func tabLeavesTheKeyField() throws {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings), f = d.shortcutField
+    d.show(on: nil)
+    d.panel.recalculateKeyViewLoop() // AppKit does this when the panel comes on the screen
+    let next = try #require(f.nextValidKeyView), previous = try #require(f.previousValidKeyView)
+    let backTab = Keys.event(code: KeyCodes.tab, .shift, chars: "\u{19}", ignoring: "\u{19}")
+    // Empty, with one key, and with two: what is in the field stays.
+    for keys in [[], [Keys.letter("p", .command)], [Keys.letter("t", .command), Keys.letter("z")]] as [[NSEvent]] {
+        for (event, target) in [(Keys.tab(), next), (backTab, previous)] {
+            d.panel.makeFirstResponder(f)
+            _ = press(keys, in: d)
+            let strokes = f.strokes
+            #expect(strokes.count == keys.count && d.panel.firstResponder === f)
+            f.keyDown(with: event)
+            #expect(f.strokes == strokes)
+            #expect(d.panel.firstResponder !== f && (d.panel.firstResponder as? NSView)?.isDescendant(of: target) == true)
+        }
+    }
+    // Control+Tab is a key as before.
+    d.panel.makeFirstResponder(f)
+    _ = press([Keys.tab(.control)], in: d)
+    #expect(f.strokes == [.code(KeyCodes.tab, .control)] && d.panel.firstResponder === f)
+}
+
+/// Tab goes back to Next slot, and Tab after ⌘K to its symbol, with Reset Selection.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func resetSelectionBringsTabBack() {
+    let settings = fresh(), d = CustomizeKeyboardDialog(settings: settings)
+    d.show(on: nil)
+    for (command, key) in [(EditorCommand.nextSlot, "Tab"), (.previousSlot, "⇧Tab"), (.symbol("\u{21A6}", style: nil), "⌘K, Tab")] {
         d.select(command)
-        let standard = d.currentKeys
         d.selectCurrentKey(key)
         d.removeKey()
-        #expect(!d.currentKeys.contains(key))
-        d.select(.fraction)
-        _ = press([event], in: d)
-        d.assign()
-        #expect(d.currentKeys == ["⌘F"])
-        d.select(command)
-        _ = press([event], in: d)
-        d.assign()
-        #expect(Set(d.currentKeys) == Set(standard))
+        #expect(d.currentKeys.isEmpty, "\(key)")
+        d.resetSelection()
+        #expect(d.currentKeys == [key])
     }
 }
 
