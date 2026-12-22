@@ -45,7 +45,12 @@ public struct Nudge: Hashable, Sendable {
     }
 
     /// Nil for no offset, so a nudge back to the start is no nudge.
-    static func normalized(_ n: Nudge) -> Nudge? { n.dx == 0 && n.dy == 0 ? nil : n }
+    static func normalized(_ n: Nudge) -> Nudge? {
+        n.dx == 0 && n.dy == 0 ? nil : Nudge(dx: n.dx.clamped(to: range), dy: n.dy.clamped(to: range))
+    }
+
+    /// What a reader takes. An editor stops there too, so its equation can be read again.
+    static let range = -9999.0...9999
 }
 
 extension Nudge: Codable {
@@ -53,7 +58,7 @@ extension Nudge: Codable {
         var c = try decoder.unkeyedContainer()
         dx = try c.decode(Double.self)
         dy = try c.decode(Double.self)
-        guard dx.isFinite, dy.isFinite, abs(dx) < 1e4, abs(dy) < 1e4 else {
+        guard Self.range.contains(dx), Self.range.contains(dy) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "nudge out of range"))
         }
     }
@@ -134,8 +139,9 @@ extension Char: Codable {
         self.scalar = scalar
         style = try c.decodeIfPresent(Style.self, forKey: .style)
         size = try c.decodeIfPresent(SizeRole.self, forKey: .size)
-        pointSize = try c.decodeIfPresent(Double.self, forKey: .pointSize)
-        sizeSteps = try c.decodeIfPresent(Int.self, forKey: .sizeSteps) ?? 0
+        // Too large: the largest size (#510). One below 1 pt is kept, and drawn at 1 pt (`SizeTable.points`).
+        pointSize = try c.decodeIfPresent(Double.self, forKey: .pointSize).map { min($0, SizeDefinition.fullRange.upperBound) }
+        sizeSteps = (try c.decodeIfPresent(Int.self, forKey: .sizeSteps) ?? 0).clamped(to: SizeTable.stepRange)
         font = try c.decodeIfPresent(FontChoice.self, forKey: .font)
         embellishments = try c.decodeIfPresent([Embellishment].self, forKey: .emb) ?? []
         color = try c.decodeIfPresent(EquationColor.self, forKey: .color)
@@ -213,6 +219,20 @@ public struct Slot: Equatable, Codable, Sendable {
     public init(text: String, size: SizeRole = .full) {
         self.init(items: text.unicodeScalars.map { .char(Char($0)) }, size: size)
     }
+}
+
+extension Slot {
+    /// The coding keys are those that the compiler makes for `encode`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = try c.decode([Item].self, forKey: .items)
+        size = try c.decode(SizeRole.self, forKey: .size)
+        lineSpacing = try c.decodeIfPresent(Double.self, forKey: .lineSpacing)?.clamped(to: Equation.spacingRange)
+    }
+}
+
+extension Comparable {
+    func clamped(to r: ClosedRange<Self>) -> Self { min(max(self, r.lowerBound), r.upperBound) }
 }
 
 /// An equation document.

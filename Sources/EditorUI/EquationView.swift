@@ -380,8 +380,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     private func finishTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
         let items = TeXReader.items(tex)
-        guard items.isEmpty || insert(items: items, inTypingColor: true) else {
-            texNote = "The equation has no room for this TeX. Press Esc to drop it."
+        // Nil: too deep for the reader (#510).
+        guard let items, items.isEmpty || insert(items: items, inTypingColor: true) else {
+            texNote = "The equation has no room for this TeX: it takes \(EquationCodec.Limits.maxDepth) templates inside each other. "
+                + "Press Esc to drop it."
             NSSound.beep()
             return false
         }

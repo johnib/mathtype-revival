@@ -49,12 +49,16 @@ extension EquationView {
     enum PasteNote: Equatable {
         case waits, notHere, changed // a paste from another device
         case unreadable
+        /// Over a limit of an equation (`EquationCodec.Limits`, #510).
+        case tooLarge
 
         var text: String {
             switch self {
             case .waits: "Paste waits for the copy from your other device…"
             case .notHere: "Not pasted: the copy is not on this Mac yet. Paste again in a moment. (\(DiagCode.clipboardNotHere.reference))"
             case .changed: "Not pasted: something changed in the wait. Paste again."
+            case .tooLarge:
+                "Not pasted: an equation takes \(EquationCodec.Limits.maxDepth) templates inside each other and \(EquationCodec.Limits.maxItems) characters."
             case .unreadable: "Not pasted: the equation is from a newer version of the app, or its data is damaged."
             }
         }
@@ -127,7 +131,7 @@ extension EquationView {
             }
             guard completeTeXEntry() else { return }
         }
-        let items: [Item]
+        let items: [Item]?
         var isNewText = false
         switch pasted {
         case .equation(let eq)?:
@@ -141,7 +145,9 @@ extension EquationView {
         case .unreadable?: return refusePaste(.unreadable)
         case nil: items = []
         }
-        guard insert(items: items, inTypingColor: isNewText) else { NSSound.beep(); return }
+        // Nil: TeX that is too deep.
+        if let items, items.isEmpty { return NSSound.beep() }
+        guard let items, insert(items: items, inTypingColor: isNewText) else { return refusePaste(.tooLarge) }
     }
 
     /// The whole equation becomes `equation`, as one undo step; its styles, sizes and spacing go to the settings.
