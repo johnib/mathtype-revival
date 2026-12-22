@@ -25,6 +25,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
   your other devices.
+- Your clipboard is not empty after an insert. It could be, when the app looked at the clipboard in the
+  moment in which Pages had cleared it for its copy and had not written the copy yet.
 - The copy that Pages makes when the app looks at the selection leaves the clipboard after some
   milliseconds, not at the end of the insert. A clipboard manager rarely sees it.
 - After the close on a clicked equation that floats on the page, Pages has no insertion point. The
