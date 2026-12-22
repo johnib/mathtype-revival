@@ -64,6 +64,12 @@ public struct KeySender: Sendable {
             let text = shift ? letter.uppercased() : letter
             return layout.character(code, shift: shift) == text ? nil : text
         }
+
+        /// Sent directly after an event with a string of its own: Pages then brings its menus up to date at once
+        /// (75 ms), as after any other key; else they are 1 s late (measured). Control+F18 does nothing on any
+        /// layout, so also when the user changes the layout before Pages gets to it. The same Control+F with no
+        /// string would be a move then.
+        static let forTheMenus = Key(kVK_F18, .maskControl)
     }
 
     /// Pause after each key so the target handles it before the next step. A commit has none: it waits
@@ -87,6 +93,9 @@ public struct KeySender: Sendable {
     @MainActor
     public func send(_ key: Key) throws {
         for e in try Self.events(for: key) { LiveSystem.input.post(e, to: targetPID) }
+        if key.text(on: .current) != nil {
+            for e in try Self.events(for: .forTheMenus) { LiveSystem.input.post(e, to: targetPID) }
+        }
         if gap > 0 { Thread.sleep(forTimeInterval: gap) }
     }
 
