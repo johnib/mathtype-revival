@@ -95,9 +95,73 @@ import Testing
         let e = EditorDriver()
         e.type("a"); e.press(.enter); e.type("b"); e.press(.right); e.type("c")
         #expect(e.text == "{a;b}c")
-        let d = EditorDriver(Equation(root: Slot(items: [.template(Template(.pile, [Slot(text: "a"), Slot(text: "b")]))])))
-        d.click(CGPoint(x: d.view.viewRect(d.view.row.slots[0].rect).maxX + 50, y: d.view.viewRect(d.view.row.slots[0].rect).midY))
-        #expect(d.state.cursor == EditorDriver.at(1))
+        e.press(.left, .left)
+        #expect(e.state.cursor == EditorDriver.at(1, (0, 1)), "and back into the last line")
+        e.press(.left, .left, .left, .left)
+        #expect(e.state.cursor == EditorDriver.at(0), "before the first line")
+        e.type("d"); e.press(.right); e.type("x")
+        #expect(e.text == "d{xa;b}c")
+    }
+
+    /// #593: a click around the lines of the main line goes to the nearest line, at each side and in the corners.
+    @Test func aClickAroundTheLinesGoesToTheNearestLine() {
+        let e = EditorDriver()
+        e.type("ab"); e.press(.enter); e.type("e")
+        let all = e.view.viewRect(e.view.row.slots[0].rect)
+        for line in [0, 1] {
+            let r = e.view.viewRect(e.view.row.frame(for: SlotPath([.init(item: 0, slot: line)]))!.rect)
+            let end = EditorDriver.at(line == 0 ? 2 : 1, (0, line)), start = EditorDriver.at(0, (0, line))
+            let outside = line == 0 ? all.maxY + 40 : all.minY - 40
+            for (x, y, place) in [(all.maxX + 3, r.midY, end), (all.maxX + 300, r.midY, end), (all.maxX + 50, outside, end),
+                                  (r.maxX, outside, end), (r.minX, outside, start), (all.minX - 10, r.midY, start), (all.minX - 10, outside, start)] {
+                e.click(CGPoint(x: x, y: y))
+                #expect(e.state.cursor == place && e.state.selection == nil, "line \(line), \(x) \(y)")
+            }
+        }
+        e.click(CGPoint(x: all.maxX + 50, y: e.point(EditorDriver.at(0, (0, 0))).y)); e.type("x")
+        #expect(e.text == "{abx;e}")
+    }
+
+    /// Shift+click and a drag use the same place: in one line, or all the lines from one line to another.
+    @Test func aSelectionFromBesideTheLines() {
+        let e = EditorDriver()
+        e.type("ab"); e.press(.enter); e.type("cd")
+        let right = e.view.viewRect(e.view.row.slots[0].rect).maxX + 50
+        func beside(_ line: Int) -> CGPoint { CGPoint(x: right, y: e.point(EditorDriver.at(0, (0, line))).y) }
+        let start = e.point(EditorDriver.at(0, (0, 0))), first = EditorDriver.at(2, (0, 0))
+        e.click(start); e.click(beside(0), .shift)
+        #expect(e.state.selection == 0..<2 && e.state.cursor == first)
+        e.click(beside(1), .shift)
+        #expect(e.state.selection == 0..<1 && e.state.cursor.path.isRoot, "both lines")
+        e.drag(from: start, to: beside(0))
+        #expect(e.state.selection == 0..<2 && e.state.cursor == first)
+        e.drag(from: beside(0), to: start)
+        #expect(e.state.selection == 0..<2 && e.state.cursor == EditorDriver.at(0, (0, 0)))
+        e.drag(from: beside(1), to: beside(0))
+        #expect(e.state.selection == 0..<1 && e.state.cursor.path.isRoot, "both lines")
+    }
+
+    /// The items beside the lines keep their places: `x{a;bbbb}=c`, also in a root.
+    @Test(arguments: [false, true]) func aClickNearAnItemBesideTheLines(inARoot: Bool) {
+        let lines = Item.template(Template(.pile, [Slot(text: "a"), Slot(text: "bbbb")]))
+        let slot = Slot(items: Slot(text: "x").items + [lines] + Slot(text: "=c").items)
+        let e = EditorDriver(Equation(root: inARoot ? Slot(items: [.template(Template(.squareRoot, [slot]))]) : slot))
+        let outer: [SlotPath.Step] = inARoot ? [.init(item: 0, slot: 0)] : []
+        func at(_ index: Int, line: Int? = nil) -> Cursor {
+            Cursor(path: SlotPath(outer + (line.map { [.init(item: 1, slot: $0)] } ?? [])), index: index)
+        }
+        let x = e.view.row.frame(for: SlotPath(outer))!.caretX
+        func click(_ x: Double, line: Int) -> Cursor {
+            e.click(e.point(x: x, y: Double(e.view.row.frame(for: at(0, line: line).path)!.rect.midY)))
+            return e.state.cursor
+        }
+        for line in [0, 1] {
+            #expect(click(x[0] + 1, line: line) == at(0) && click(x[1] - 1, line: line) == at(1), "at the x")
+            #expect(click(x[1] + 1, line: line) == at(0, line: line), "at the left end of the lines")
+            #expect(click(x[2] - 1, line: line) == at(line == 0 ? 1 : 4, line: line), "at their right end")
+            #expect(click(x[2] + 1, line: line) == at(2) && click(x[3] - 1, line: line) == at(3), "at the =")
+            #expect(click(x[4], line: line) == at(4), "after the c")
+        }
     }
 
     /// VoiceOver puts the insertion point at a place in the words: into a line too. The place that it then reads leads

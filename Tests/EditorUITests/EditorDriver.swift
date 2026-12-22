@@ -82,6 +82,18 @@ struct EditorDriver {
         }
     }
 
+    func drag(from a: CGPoint, to b: CGPoint) {
+        for (type, p) in [(NSEvent.EventType.leftMouseDown, a), (.leftMouseDragged, b), (.leftMouseUp, b)] {
+            let e = NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: [], timestamp: 0,
+                                       windowNumber: controller.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            switch type {
+            case .leftMouseDown: view.mouseDown(with: e)
+            case .leftMouseDragged: view.mouseDragged(with: e)
+            default: view.mouseUp(with: e)
+            }
+        }
+    }
+
     static func at(_ index: Int, _ steps: (Int, Int)...) -> Cursor {
         Cursor(path: SlotPath(steps.map { .init(item: $0.0, slot: $0.1) }), index: index)
     }

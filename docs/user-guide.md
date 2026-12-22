@@ -339,6 +339,17 @@ letters join. The equation itself stays left to right, as in MathType.
 
 Copy as LaTeX and MathML gives the text in the order in which you typed it.
 
+## More than one line
+
+Return starts a new line, also in a slot of a template. Delete at the start of a line joins it to the line above.
+A click goes to the nearest line: at the right of a line, to its end.
+
+To write something beside all the lines, as in two lines and then = c, use the keys: Right (or Tab) at the end of the
+last line goes to the place after the lines, and Left (or Shift+Tab) at the start of the first line to the place before
+them. The insertion point is then as tall as all the lines. The opposite arrow key goes back into the lines. When
+something is there, a click on it goes there too. In a slot of a template that has only the lines, these keys leave
+the slot.
+
 ## Select
 
 Drag the mouse over a part of the equation, or hold Shift and press the arrow keys. A selection is in one slot:
@@ -439,6 +450,7 @@ The shortcuts follow the keyboard layout, as the menus of macOS do:
 | Shift+Cmd+K, then a key | = ±, + ∓, / ÷, . ⋅, 8 •, < ⟨, > ⟩, A ∀, E ∃, N ¬, T ∴, B ∵, 7 ∧, \ ∨, P ⊥, \| ∥, D °, Shift+A ∠ |
 | Cmd+D, then a capital | Blackboard bold: Shift+R ℝ, Shift+Z ℤ, Shift+C ℂ, Shift+Q ℚ, Shift+N ℕ |
 | Tab, Shift+Tab | Next or previous slot of the current template; from its last (first) slot, out to just after (before) the template. In the top slot: into the next (previous) template, and from the end around to the first slot (Shift+Tab: the last). |
+| Return | New line (see [More than one line](#more-than-one-line)) |
 | Arrow keys | Move the caret. Left and Right go through a template's slots in screen order (a root's index before its radicand, a sum's limits before the summand) and leave the template after the last one. |
 | Shift+arrow keys | Select. Shift+Home and Shift+End: to the start or the end of the slot. |
 | Shift+Cmd+S, or a double-click | Select the slot |
