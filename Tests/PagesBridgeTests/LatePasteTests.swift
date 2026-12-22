@@ -824,6 +824,38 @@ func editAgainStillReplacesTheSelectedEquation(zeroWidthSpace: Bool, selected: I
     #expect(f.pages.items == [.text("a"), .text("b"), .picture("y"), .zeroWidthSpace, .text("c"), .text("d")])
 }
 
+/// Fast Insert, the usual edit: the close gives Pages the keyboard back, and its menu items are still off
+/// at the first look. The clicked equation is deleted after the look at the menus, with no Cmd+C on
+/// it: that one takes Pages over a second.
+@MainActor
+@Test(arguments: [0, 1, 3])
+func aClickedEquationNeedsNoCopyWithFastInsert(offForReads: Int) async throws {
+    let f = try await Fixture.editing(.object, after: "cd", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnchanged = true
+    f.host.keysTimeout = 30
+    f.menus.offForReads = offForReads
+    let before = f.pages.sent.count
+    try await f.host.commit(pdf("y"))
+    #expect(f.pages.sent[before...].first == .backspace)
+    #expect(f.pages.copies == 2) // the look at the old U+200B, and the new equation after the paste
+    #expect(f.pages.items == f.document("ab", "y", "cd"))
+}
+
+/// The same when text is selected after all: the look at the menus is not enough, and nothing is deleted.
+@MainActor
+@Test(arguments: [0, 1, 3])
+func aTextSelectionIsNotTakenForTheClickedEquation(offForReads: Int) async throws {
+    let f = try await Fixture.editing(.object, after: "cd", zeroWidthSpace: true)
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selectionUnchanged = true
+    f.pages.drag(0..<2)
+    f.host.keysTimeout = 30
+    f.menus.offForReads = offForReads
+    await #expect(throws: PagesBridgeError.selectionChanged) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.items == [.text("a"), .text("b"), .picture("x"), .zeroWidthSpace, .text("c"), .text("d")])
+}
+
 /// The first close stops before Pages comes to the front. The user clicks another picture meanwhile: the
 /// next close does not delete it.
 @MainActor
@@ -1183,14 +1215,19 @@ private final class Menus: SelectionReading, TextCaretReading {
     let pages: SlowPages
     var isFront = true
     var leavesAtTheNextRead = false
+    /// All items are off for so many reads more: Pages is in front, and its window is not key again yet.
+    var offForReads = 0
     init(_ pages: SlowPages) { self.pages = pages }
     func hasSelection(pid: pid_t) -> Bool? {
+        if offForReads > 0 { offForReads -= 1; return false }
         if leavesAtTheNextRead { isFront = false }
         leavesAtTheNextRead = false
         return pages.hasSelection(pid: pid).map { $0 && isFront }
     }
     nonisolated func hasTextFocus(pid: pid_t) -> Bool? {
-        MainActor.assumeIsolated { pages.state == .blocked ? nil : isFront && !pages.objectSelected && !pages.nothingSelected }
+        MainActor.assumeIsolated {
+            pages.state == .blocked ? nil : isFront && offForReads == 0 && !pages.objectSelected && !pages.nothingSelected
+        }
     }
 }
 
