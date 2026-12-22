@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 import MathCore
 import MathExport
@@ -26,9 +28,55 @@ private func workspace() throws -> (dir: URL, json: URL, equation: Equation) {
 
     let dump = try mtr("dump", pdf.path)
     #expect(dump.status == 0)
-    #expect(dump.out.contains("\"formatVersion\""))
-    #expect(dump.out.contains("source: "))
-    #expect(dump.out.contains("descent: "))
+    // Only the JSON on standard output, so it can go into a file and into `render` again (#516).
+    #expect(try EquationCodec.decode(Data(dump.out.utf8)) == w.equation)
+    #expect(dump.err.contains("source: ") && dump.err.contains("size: ") && dump.err.contains("descent: "))
+    let again = w.dir.appendingPathComponent("again.json"), second = w.dir.appendingPathComponent("second.pdf")
+    try Data(dump.out.utf8).write(to: again)
+    #expect(try mtr("render", again.path, second.path).status == 0)
+    #expect(try PDFReader.read(Data(contentsOf: second)) == contents)
+}
+
+/// #516: `render` uses what the equation says about itself: its sizes, styles, spacing and function names.
+/// The app writes them all.
+@Test func renderUsesTheTablesOfTheEquation() throws {
+    let w = try workspace()
+    defer { try? FileManager.default.removeItem(at: w.dir) }
+    func size(_ change: (inout Equation) -> Void) throws -> CGSize {
+        var e = w.equation
+        e.root.items += Slot(text: "+erfx").items
+        change(&e)
+        let json = w.dir.appendingPathComponent("\(UUID().uuidString).json"), pdf = json.appendingPathExtension("pdf")
+        try EquationCodec.encode(e).write(to: json)
+        #expect(try mtr("render", json.path, pdf.path).status == 0)
+        let png = json.appendingPathExtension("png")
+        #expect(try mtr("render", json.path, png.path).status == 0)
+        let size = try #require(PDFReader.read(Data(contentsOf: pdf))).size
+        // The PNG is the same picture at 4x.
+        let source = try #require(CGImageSourceCreateWithURL(png as CFURL, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(abs(Double(image.width) - size.width * 4) <= 4, "\(image.width) and \(size.width)")
+        return size
+    }
+    let plain = try size { _ in }
+    let large = try size { $0.sizes = SizeDefinition(full: 36, percent: ["sub": 58], increment: 1) }
+    #expect(large.height > plain.height * 2.5 && large.width > plain.width * 2.5, "\(plain) \(large)")
+    let courier = try size { $0.styles = ["variable": StyleDefinition("Courier")] }
+    #expect(courier.width > plain.width, "the font of the style")
+    let bar = try size { $0.spacing = ["fractionBarOverhang": 80] }
+    #expect(bar.width > plain.width + 5, "the spacing")
+    let names = try size { $0.functions = ["erf"] }
+    #expect(names.width != plain.width, "erf as a function name is not in italics")
+}
+
+@Test func latexAndMathMLUseTheFunctionNamesOfTheEquation() throws {
+    let w = try workspace()
+    defer { try? FileManager.default.removeItem(at: w.dir) }
+    var e = Equation(root: Slot(text: "erfx"))
+    e.functions = ["erf"]
+    try EquationCodec.encode(e).write(to: w.json)
+    #expect(try mtr("latex", w.json.path).out == "\\mathrm{erf}x\n")
+    #expect(try mtr("mathml", w.json.path).out.contains("<mi>erf</mi>"))
 }
 
 @Test func renderWritesAPNG() throws {
@@ -68,6 +116,11 @@ private func workspace() throws -> (dir: URL, json: URL, equation: Equation) {
     #expect(try mtr().status == 64)
     #expect(try mtr("latex").status == 64)
     #expect(try mtr("render", w.json.path).status == 64)
+    // A wrong number of arguments, also for the options (#516).
+    for arguments in [["--version", "x"], ["-h", "x"], ["--help", "x", "y"], ["help", "x"], ["help", "latex", "x"], ["latex", "-h", "x"]] {
+        let r = arguments.count == 2 ? try mtr(arguments[0], arguments[1]) : try mtr(arguments[0], arguments[1], arguments[2])
+        #expect(r.status == 64 && r.out.isEmpty && r.err.contains("usage: mtr render"), "\(arguments)")
+    }
 }
 
 /// The man page, the completions and docs/mtr.md name every command that `mtr help` lists.

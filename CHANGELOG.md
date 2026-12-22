@@ -97,6 +97,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   `\text`, marks, matrices, colors and more. Scripts work in the index of a root, and `$` signs are dropped. The user
   guide lists the commands.
 - Copy as LaTeX keeps an empty last line of a pile. The color of a mark over a space is kept.
+- `mtr render` uses the styles, sizes and spacing of the equation, and `mtr latex` and `mtr mathml` its function names.
+  `mtr dump eq.pdf > eq.json` gives a file that `mtr render` takes: the page size goes to standard error. A wrong
+  number of arguments always ends with 64, and `mtr help <command>` works.
 
 ## [0.2.1] - 2026-12-22
 

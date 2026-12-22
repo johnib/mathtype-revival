@@ -12,15 +12,16 @@ checkout: `swift run mtr <command>`.
 
 | Command | What it does |
 |---|---|
-| `mtr render <eq.json> <out.pdf\|out.png>` | Lays out the equation JSON and writes a PDF (with the payload) or a PNG (4x). The output extension selects the format. Prints the path, and for a PDF the size in points and the descent. |
-| `mtr dump <in.pdf>` | Prints the payload JSON, the source, the page size and the descent of an equation PDF. |
+| `mtr render <eq.json> <out.pdf\|out.png>` | Lays out the equation JSON and writes a PDF (with the payload) or a PNG (4x). It uses the styles, sizes and spacing in the JSON (`styles`, `sizes`, `spacing`), and the factory ones for what is not there: the preferences of the app are not read. The output extension selects the format. Prints the path, and for a PDF the size in points and the descent. |
+| `mtr dump <in.pdf>` | Prints the payload JSON of an equation PDF. The source, the page size and the descent go to standard error. |
 | `mtr latex <eq.json\|eq.pdf>` | Prints the equation as LaTeX (math mode, no `$`). |
 | `mtr mathml <eq.json\|eq.pdf>` | Prints the equation as presentation MathML. |
 | `mtr --version` | Prints `mtr <version>`, the same version as the app. |
 | `mtr help`, `mtr -h`, `mtr --help` | Prints the usage. |
-| `mtr <command> -h` | Prints the usage of one command. |
+| `mtr <command> -h`, `mtr help <command>` | Prints the usage of one command. |
 
-Output goes to standard output; errors go to standard error, as `mtr: <message>`.
+Output goes to standard output; errors go to standard error, as `mtr: <message>`. `latex` and `mathml` use the
+function names in the JSON (`functions`), else the factory list.
 
 ## Exit codes
 
@@ -35,7 +36,8 @@ Output goes to standard output; errors go to standard error, as `mtr: <message>`
 ```sh
 mtr render eq.json eq.pdf     # wrote eq.pdf 41.2 x 30.5 pt, descent 9.1
 mtr latex eq.pdf              # \frac{x}{2}
-mtr dump eq.pdf | head -1     # the payload JSON
+mtr dump eq.pdf > eq.json     # the payload JSON, for mtr render
+mtr dump eq.pdf 2>/dev/null   # only the payload JSON
 ```
 
 ## Files
