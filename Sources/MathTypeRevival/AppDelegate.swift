@@ -240,6 +240,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return false
     }
 
+    /// The user's clipboard is not lost with the app: Pages can still have to paste our equation, and
+    /// then the clipboard is only in our memory.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard ClipboardAtQuit.isNeeded else { return .terminateNow }
+        Diag.log(.app, .notice, "quit: waits for Pages, to give the clipboard back")
+        Task {
+            await ClipboardAtQuit.giveBack()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         Telemetry.flushBeforeQuit() // 2 s at most; nothing when telemetry is off
     }
