@@ -3,7 +3,7 @@ import CoreText
 import Foundation
 import MathCore
 
-/// One drawn character: a CoreText line at a pen position on a baseline.
+/// One drawn character, or a line of right-to-left text (#512): a CoreText line at a pen position on a baseline.
 public struct GlyphRun: @unchecked Sendable {
     public var line: CTLine
     public var font: CTFont
@@ -19,6 +19,9 @@ public struct GlyphRun: @unchecked Sendable {
     public var color: EquationColor?
     /// A MathType space (zero, 1-pt, thin, thick, em): View > Show All marks it (#220).
     public var isExplicitSpace = false
+    /// Right-to-left text whose letters do not all look the same (color, nudge): the letters of
+    /// `line` that this run draws, as UTF-16 offsets. Nil: all of them.
+    var letters: Set<Int>?
 }
 
 /// A filled rectangle: fraction bars and radical overbars.
@@ -62,9 +65,40 @@ public struct SlotFrame: Equatable, Sendable {
     public var caretX: [Double]
     /// The dotted box of an empty slot (absolute), or nil if the slot has items.
     public var emptyBox: CGRect?
+    /// The lines of right-to-left text (#512): their items, and from x to x (absolute) of each one.
+    var lines: [Range<Int>: [ClosedRange<Double>]] = [:]
 
     public var rect: CGRect {
         CGRect(x: origin.x, y: origin.y - descent, width: width, height: ascent + descent)
+    }
+
+    /// Where the items `items` are, from x to x (absolute), from left to right: one piece, or more when
+    /// they start or end inside right-to-left text (#512).
+    public func pieces(of items: Range<Int>) -> [ClosedRange<Double>] {
+        guard !items.isEmpty, caretX.indices.contains(items.lowerBound), caretX.indices.contains(items.upperBound) else { return [] }
+        var parts: [ClosedRange<Double>] = []
+        func add(_ r: Range<Int>) {
+            let a = caretX[r.lowerBound], b = caretX[r.upperBound]
+            if !r.isEmpty { parts.append(min(a, b)...max(a, b)) }
+        }
+        // A line that is not selected as a whole goes letter by letter.
+        var from = items.lowerBound
+        for (line, spans) in lines.sorted(by: { $0.key.lowerBound < $1.key.lowerBound }) {
+            let part = line.clamped(to: items)
+            if part.isEmpty || part == line { continue }
+            add(from..<part.lowerBound)
+            parts += part.map { spans[$0 - line.lowerBound] }.filter { $0.lowerBound < $0.upperBound }
+            from = part.upperBound
+        }
+        add(from..<items.upperBound)
+        parts.sort { $0.lowerBound < $1.lowerBound }
+        return parts.reduce(into: []) { out, p in
+            if let last = out.last, p.lowerBound <= last.upperBound + 1e-6 {
+                out[out.count - 1] = last.lowerBound...max(last.upperBound, p.upperBound)
+            } else {
+                out.append(p)
+            }
+        }
     }
 }
 
@@ -190,7 +224,32 @@ public struct LinearLayout: Sendable {
         var nextSlots: [Piece]?
 
         let functionSpace = functionSpaces(slot, resolved)
+        // Right-to-left text is laid out as a line, all its items at once (#512).
+        let lines = Dictionary(uniqueKeysWithValues: RightToLeft.lines(in: slot, resolved).map {
+            ($0.lowerBound, (items: $0, text: textLine(slot, $0, resolved)))
+        })
+        var spans: [Range<Int>: [ClosedRange<Double>]] = [:]
         for (i, item) in slot.items.enumerated() {
+            if i < itemInk.count { continue } // in the line before
+            if let (items, line) = lines[i] {
+                var text = line
+                x += (space(around: i, resolved, in: slot.size).0 + functionSpace[i].before) * full / 100
+                if i > 0, !text.piece.ink.isNull, text.piece.ink.minX < 0, resolved[i].style == .variable,
+                   Self.isFenceOrBar(slot.items[i - 1], resolved[i - 1]) {
+                    x -= Double(text.piece.ink.minX)
+                }
+                text.piece.translate(dx: x, dy: 0)
+                piece.merge(text.piece)
+                let last = items.upperBound - 1
+                itemInk += items.map { _ in text.rightInk.offsetBy(dx: x, dy: 0) } // what a script after the text touches
+                spans[items] = text.spans.map { $0.lowerBound + x...$0.upperBound + x }
+                // The gap before a vowel point of the first letter is where the one before the letter is.
+                caretX += text.caretX.dropFirst().dropLast().map { $0 == 0 ? caretX[i] : $0 + x }
+                x += text.piece.width
+                x += (space(around: last, resolved, in: slot.size).1 + functionSpace[last].after) * full / 100
+                caretX.append(x)
+                continue
+            }
             var (before, after) = space(around: i, resolved, in: slot.size)
             before += functionSpace[i].before
             after += functionSpace[i].after
@@ -244,8 +303,8 @@ public struct LinearLayout: Sendable {
                 // Each slot is laid out one time: two times per level is 2^32 at the depth limit (#510).
                 let slots = nextSlots ?? layoutSlots(of: t, path: path, item: i)
                 nextSlots = nil
-                var next: CGRect?
-                if t.kind.isLeftScript, i + 1 < slot.items.count {
+                var next = t.kind.isLeftScript ? lines[i + 1]?.text.leftInk : nil
+                if next == nil, t.kind.isLeftScript, i + 1 < slot.items.count {
                     switch slot.items[i + 1] {
                     case .char(let ch):
                         next = charPiece(ch, style: resolved[i + 1].style, points: sizes.points(for: ch, in: slot.size)).ink
@@ -287,7 +346,7 @@ public struct LinearLayout: Sendable {
         }
         piece.width = x
         piece.slots = [SlotFrame(path: path, size: slot.size, origin: .zero, width: x, ascent: piece.ascent,
-                                 descent: piece.descent, caretX: caretX, emptyBox: emptyBox)]
+                                 descent: piece.descent, caretX: caretX, emptyBox: emptyBox, lines: spans)]
         piece.merge(children)
         return piece
     }
@@ -593,12 +652,15 @@ public struct LinearLayout: Sendable {
     // MARK: Helpers
 
     static func line(_ s: String, _ font: CTFont) -> CTLine {
-        let attrs: [NSAttributedString.Key: Any] = [
+        CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: attributes(font)))
+    }
+
+    static func attributes(_ font: CTFont) -> [NSAttributedString.Key: Any] {
+        [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             // Fill with the context color, so the renderer can pick the color.
             NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
         ]
-        return CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: attrs))
     }
 
     /// Space before and after item i, in percent of full size.
@@ -688,6 +750,7 @@ struct Piece {
             slots[i].origin.x += dx; slots[i].origin.y += dy
             slots[i].caretX = slots[i].caretX.map { $0 + dx }
             slots[i].emptyBox = slots[i].emptyBox?.offsetBy(dx: dx, dy: dy)
+            slots[i].lines = slots[i].lines.mapValues { $0.map { $0.lowerBound + dx...$0.upperBound + dx } }
         }
         if !ink.isNull { ink = ink.offsetBy(dx: dx, dy: dy) }
         ascent += dy

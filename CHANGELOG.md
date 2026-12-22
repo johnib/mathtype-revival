@@ -23,6 +23,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- Change Matrix keeps the alignment of each column and row when you do not choose another one, and changes nothing
+  when you change nothing. One use of the Matrix dialog is one Undo step.
 - The color for new text stays until you choose another one: it was lost after a click, after an Undo and in the
   second slot of a template. Greek letters, symbols, one-shot letters, toolbar expressions and TeX get it too, and
   single characters also get the size.
@@ -51,6 +53,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Extreme input does not crash or stall the editor: a very large size in Define Sizes, in the preferences or
   in an equation, TeX with thousands of open braces, and left scripts inside each other. The sizes have
   limits, and the status bar says when pasted or typed TeX is too large.
+- Hebrew and Arabic text in an equation reads from right to left, and Arabic letters join. The letters were
+  in the wrong order.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to

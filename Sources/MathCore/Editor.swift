@@ -166,6 +166,17 @@ public struct EditorState: Equatable, Sendable {
         return true
     }
 
+    /// Runs several edits as one undo step (#506). When `body` returns false, nothing changed.
+    @discardableResult
+    public mutating func asOneStep(_ body: (inout EditorState) -> Bool) -> Bool {
+        let before = self
+        guard body(&self) else { self = before; return false }
+        undoStack = before.undoStack
+        if equation != before.equation { undoStack.append(before.snapshot) }
+        coalescingTyping = false
+        return true
+    }
+
     private mutating func restore(_ s: Snapshot) {
         equation = s.equation
         cursor = s.cursor

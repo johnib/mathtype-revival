@@ -60,7 +60,7 @@ public enum Renderer {
         for run in layout.runs {
             ctx.setFillColor(fill(run.color))
             ctx.textPosition = CGPoint(x: origin.x + run.x, y: origin.y + run.y)
-            CTLineDraw(run.line, ctx)
+            if let letters = run.letters { draw(letters, of: run.line, in: ctx) } else { CTLineDraw(run.line, ctx) }
         }
         for rule in layout.rules {
             ctx.setFillColor(fill(rule.color))
@@ -90,6 +90,19 @@ public enum Renderer {
             }
         }
         ctx.restoreGState()
+    }
+
+    /// Draws some letters of a line of right-to-left text, by their UTF-16 offsets (#512).
+    private static func draw(_ letters: Set<Int>, of line: CTLine, in ctx: CGContext) {
+        let at = ctx.textPosition
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            var indices = [CFIndex](repeating: 0, count: CTRunGetGlyphCount(run))
+            CTRunGetStringIndices(run, CFRange(), &indices)
+            for (g, i) in indices.enumerated() where letters.contains(i) {
+                ctx.textPosition = at
+                CTRunDraw(run, ctx, CFRange(location: g, length: 1))
+            }
+        }
     }
 
     /// A Format > Color color in sRGB.

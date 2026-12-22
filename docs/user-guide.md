@@ -244,6 +244,8 @@ the column alignment (Left, Center, Right, At =, At .), the row alignment (Top, 
 Equal column widths and Equal row heights. A click between two cells in its preview adds a partition
 line there; more clicks make it dashed, dotted, then none. "Clear all lines" removes them all. The
 line width is Define Spacing > Matrix line thickness.
+In Change Matrix, "Mixed" says that the columns (or the rows) do not have the same alignment. Leave it, and each
+keeps its own. One use of the dialog is one Undo step.
 
 Format > Align At = lines up the lines of a pile (or the cells of a matrix column) at their first
 relation symbol (=, <, ≤…, not one inside a template); Align At . at their first decimal point. A
@@ -268,6 +270,26 @@ and Yellow are in the menu; Other… picks any color. The status bar shows the c
 color for new text (a swatch and its name). The color is kept in the PDF picture, in Copy as LaTeX
 (`{\color[RGB]{255,0,0}x}`, needs the xcolor package) and in Copy as MathML (`mathcolor`); the
 Pages equation dialog gets no color.
+
+## Hebrew and Arabic text
+
+Choose Style > Text (Shift+Cmd+E) and type the words. The letters go from right to left, and Arabic
+letters join. The equation itself stays left to right, as in MathType.
+
+- Spaces, digits, punctuation and Latin words in Text style are part of the text and go in their usual
+  order in it. A template, a MathType space or a character in Math style ends the text: what comes after
+  it is at the right.
+- The first letter gives the direction of the text. In text that starts with a Latin letter, the Hebrew
+  words in it go from right to left, and the text goes on to the right.
+- A space at the end, and a comma, a colon or an operator such as = at the end, are at the right of the
+  text, before the next part of the equation. A full stop stays with the text, at its left.
+- The arrow keys go through the letters in the order in which you typed them. So Right goes to the left
+  in a Hebrew word. Shift with the arrow keys selects in the same order. A selection that has a part of the
+  text and something next to it can show as two pieces.
+- At the end of the text the insertion point is at the right of it, where the next math goes. A Hebrew
+  letter that you type there goes in at the left end of the text.
+
+Copy as LaTeX and MathML gives the text in the order in which you typed it.
 
 ## Select
 
