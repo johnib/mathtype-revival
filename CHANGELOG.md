@@ -7,8 +7,18 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Changed
+
+- The equation goes into Pages faster: the app waits for what Pages shows, with no fixed pause after
+  each key.
+- A close on a clicked equation is faster, most of all with Fast Insert on: the app does not wait for the
+  menus of Pages after it deletes the old equation.
+
 ### Fixed
 
+- After the close on a clicked equation that floats on the page, Pages has no insertion point. The
+  message says so (MTR-206), not that Pages did not answer in time. An empty close removes such an
+  equation with no message.
 - File > Update (Cmd+S) works with Fast Insert on. It stopped with MTR-305 before.
 - Keys typed during File > Update go into the editor, also with Fast Insert off. They went into
   Pages, and the next Cmd+W could add a second equation.
