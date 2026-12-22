@@ -114,9 +114,58 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public var caretRect: CGRect {
         let f = currentFrame
         let o = baselineOrigin
-        let x = o.x + CGFloat(f.caretX[state.cursor.index]) * zoom
+        let x = o.x + CGFloat(caretX) * zoom
         return CGRect(x: x.rounded(.down), y: o.y + CGFloat(f.origin.y - f.descent) * zoom,
                       width: workspacePreferences.insertionPoint.points, height: CGFloat(f.ascent + f.descent) * zoom)
+    }
+
+    /// Where the next character goes in, in layout points. Next to right-to-left text it depends on the keyboard
+    /// layout, as in the text system of macOS (#523).
+    private var caretX: Double {
+        guard Self.hasRightToLeftText(state.currentSlot) else { return currentFrame.caretX[state.cursor.index] }
+        let rightToLeft = KeyLayout.current.typesFromRightToLeft
+        if let last = lastCaretX, last.rightToLeft == rightToLeft { return last.x }
+        let x = typingX(state)
+        lastCaretX = (rightToLeft, x)
+        return x
+    }
+    private var lastCaretX: (rightToLeft: Bool, x: Double)?
+
+    /// Where the next character goes in at the insertion point of `s`, which is this equation: types one and looks
+    /// at its place.
+    private func typingX(_ s: EditorState) -> Double {
+        let gap = s.cursor.index, slot = s.currentSlot
+        guard let frame = row.frame(for: s.cursor.path), gap < frame.caretX.count else { return 0 }
+        var typed = s
+        guard typed.insert(text: KeyLayout.current.typesFromRightToLeft ? "\u{5D0}" : "x"), typed.cursor.index == gap + 1
+        else { return frame.caretX[gap] }
+        // Only the order counts: any math in place of a template, which can be large.
+        let items = typed.currentSlot.items.map { $0.char == nil ? .char(Char("x")) : $0 }
+        return frame.x(ofACharacterTypedAt: gap, in: layoutEngine.layout(Slot(items: items, size: slot.size)).slots[0])
+    }
+
+    private static func hasRightToLeftText(_ slot: Slot) -> Bool {
+        slot.items.contains { $0.char.map { RightToLeft.has($0.scalar) } == true }
+    }
+
+    /// The insertion point for a click: the one that shows nearest to `point`. Where two are at the same place, the
+    /// one after the letter that was clicked. Sometimes none can show at an end of the text (the right end, with a
+    /// Hebrew keyboard). A click there gives the gap next to the math, so the user can go on with the math.
+    private func clicked(_ point: CGPoint) -> Cursor {
+        let hit = position(at: point)
+        guard let frame = row.frame(for: hit.path), let slot = state.equation.slot(at: hit.path), Self.hasRightToLeftText(slot)
+        else { return hit }
+        let x = Double(layoutPoint(point).x)
+        let gaps = RightToLeft.edges(in: slot).union([hit.index - 1, hit.index, hit.index + 1]).filter(frame.caretX.indices.contains).sorted()
+        let places = gaps.map { gap in
+            var s = state
+            s.setCursor(Cursor(path: hit.path, index: gap))
+            return typingX(s)
+        }
+        let nearest = places[RowLayout.nearest(places, x)]
+        guard abs(nearest - x) <= abs(frame.caretX[hit.index] - x) + 0.01 else { return hit }
+        let there = gaps.indices.filter { abs(places[$0] - nearest) < 0.01 }.map { gaps[$0] }
+        return Cursor(path: hit.path, index: (x < nearest ? there.first : there.last) ?? hit.index)
     }
 
     /// The bottom line of the insertion point: along the bottom of the slot.
@@ -161,6 +210,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     private func relayout() {
         row = layoutEngine.layout(state.equation)
+        lastCaretX = nil
         fitToContent()
         restartBlink()
         needsDisplay = true
@@ -264,6 +314,17 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { blinkTimer?.invalidate(); blinkTimer = nil } else { restartBlink() }
+        // Another keyboard layout: the insertion point can be at the other side of a Hebrew word (#523).
+        let changed = NSTextInputContext.keyboardSelectionDidChangeNotification
+        NotificationCenter.default.removeObserver(self, name: changed, object: nil)
+        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged), name: changed, object: nil) }
+    }
+
+    @objc private func keyboardChanged() {
+        guard Self.hasRightToLeftText(state.currentSlot) else { return }
+        scrollCaretToVisible()
+        restartBlink()
+        needsDisplay = true
     }
 
     // MARK: Responder
@@ -282,8 +343,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// Where the selection of a drag starts: nil when the press was not one that a drag extends.
     private var dragStart: Cursor?
-    /// `dragStart` is the start of a selection, and not a place on the screen.
+    /// `dragStart` is a gap that the user sees or selected, and not the place of a press.
     private var startIsSelected = false
+    /// The insertion point of the press.
+    private var pressed: Cursor?
 
     /// Selects from `dragStart` to `end`, a place on the screen.
     private func select(in s: inout EditorState, to end: Cursor) {
@@ -293,22 +356,25 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         if start.path == end.path, let f = row.frame(for: start.path) {
             (start.index, end.index) = f.dragEnds(from: start.index, to: end.index, startIsSelected: startIsSelected)
         }
-        s.select(from: start, to: end)
+        // Nothing to select yet: a click, also when the hand is not still.
+        if start == end, !startIsSelected, let pressed { s.setCursor(pressed) } else { s.select(from: start, to: end) }
     }
 
     /// A click puts the insertion point there, with Shift it extends the selection to there. A double-click selects
     /// the slot (M5 "Selecting Entire Slots").
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        let position = position(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil), position = position(at: point)
         dragStart = nil
         var s = state
         if event.clickCount > 1 {
             s.setCursor(position)
             s.apply(.selectSlot) // false: an empty slot
         } else {
-            dragStart = event.modifierFlags.contains(.shift) ? state.selectionStart : position
-            startIsSelected = event.modifierFlags.contains(.shift) && state.selection != nil
+            let extends = event.modifierFlags.contains(.shift)
+            dragStart = extends ? state.selectionStart : position
+            startIsSelected = extends && (state.selection != nil || caretX != currentFrame.caretX[state.cursor.index])
+            pressed = extends ? nil : clicked(point)
             select(in: &s, to: position)
         }
         state = s

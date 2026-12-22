@@ -21,7 +21,9 @@
 .Nm
 .Fl -version
 .Nm
-.Cm help | Fl h | Fl -help
+.Cm help Op Ar command
+.Nm
+.Fl h | Fl -help
 .Nm
 .Ar command
 .Fl h
@@ -35,11 +37,14 @@ wrote.
 .Bl -tag -width "mathml"
 .It Cm render
 Lays out the equation JSON and writes a PDF (with the payload) or a PNG (4x).
+It uses the styles, sizes and spacing in the JSON,
+and the factory ones for what is not there.
 The output extension selects the format.
 Prints the path, the size in points and the descent of a PDF.
 .It Cm dump
-Prints the payload JSON, the source, the page size and the descent
-of an equation PDF.
+Prints the payload JSON of an equation PDF, for
+.Cm render .
+The source, the page size and the descent go to standard error.
 .It Cm latex
 Prints the equation as LaTeX (math mode, no $).
 .It Cm mathml
@@ -55,7 +60,10 @@ and
 print the usage;
 .Ar command
 .Fl h
-prints the usage of one command.
+and
+.Cm help
+.Ar command
+print the usage of one command.
 .Sh EXIT STATUS
 .Bl -tag -width "64"
 .It 0
@@ -71,5 +79,6 @@ or an output that does not end in .pdf or .png.
 .Sh EXAMPLES
 .Dl mtr render eq.json eq.pdf
 .Dl mtr latex eq.pdf
+.Dl mtr dump eq.pdf > eq.json
 .Sh SEE ALSO
 https://github.com/johnib/mathtype-revival/blob/main/docs/mtr.md

@@ -526,7 +526,7 @@ extension StyleSizeMenuTests {
     ]
     // Every row is wired or marked as not used.
     for dim in SpacingDimension.allCases {
-        #expect((samples[dim] != nil) != EditorSettings.unusedDimensions.contains(dim), "\(dim)")
+        #expect((samples[dim] != nil) != Spacing.unusedDimensions.contains(dim), "\(dim)")
     }
     func signature(_ r: RowLayout) -> [Double] {
         var out: [Double] = [r.width, r.ascent, r.descent]

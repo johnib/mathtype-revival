@@ -3,6 +3,7 @@ import AppKit
 import Testing
 import MathCore
 import MathExport
+import MathLayout
 @testable import EditorUI
 
 // #429: Style > Define with "Use for new equations" off is the equation's own: it goes into
@@ -277,4 +278,28 @@ func pasteOfAnEquationThatCannotBeReadSaysSo(_ form: String) throws {
     v.undo(nil)
     #expect(settings.sizes.fullPoints == 18 && v.state.equation.root.items.isEmpty)
     #expect(EditorSettings(defaults: settings.defaults).sizes.fullPoints == 12, "new equations keep their sizes")
+}
+
+/// #516: `mtr render` draws an equation as the editor does, from the tables in its payload.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func theLayoutOfThePayloadIsTheLayoutOfTheEditor() throws {
+    let settings = EditorSettings(defaults: testDefaults("mtr"))
+    let x = Slot(text: "x"), plus = Slot(text: "sinx+1")
+    var e = Equation(root: Slot(items: Slot(text: "f").items + [
+        .template(Template(.fraction, [plus, x])), .template(Template(.superscript, [Slot(text: "\u{3B1}2")])),
+        .template(Template(.squareRoot, [x])), .template(Template(.parentheses, [plus])), .char(Char("v", style: .vectorMatrix)),
+    ]))
+    func check(_ what: String) throws -> CGSize {
+        e.styles = settings.equationStyles
+        e.sizes = settings.equationSizes
+        e.spacing = settings.equationSpacing
+        let editor = settings.layout.layout(e.root), own = LinearLayout(of: e).layout(e.root)
+        #expect(editor.inkBounds == own.inkBounds && editor.width == own.width && editor.caretX == own.caretX, "\(what)")
+        return editor.inkBounds.size
+    }
+    let factory = try check("factory")
+    settings.setStyles([.variable: StyleFont("Courier", italic: true), .number: StyleFont("Helvetica", bold: true)])
+    settings.setSizes(SizeTable(fullPoints: 20, percent: SizeTable.defaultPercent.merging([.sub: 80]) { $1 }, increment: 2))
+    settings.setSpacing([.fractionBarOverhang: 40, .superscriptHeight: 90, .horizontalFenceGap: 50, .characterWidth: 5, .primeHeight: 60])
+    #expect(try check("changed") != factory)
 }

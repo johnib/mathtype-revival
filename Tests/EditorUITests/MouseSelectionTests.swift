@@ -126,6 +126,10 @@ private let fraction = Equation(root: Slot(items: Slot(text: "ab").items
     m.click(at(5))
     #expect(m.state.cursor == at(5) && m.state.selection == nil)
     m.click(at(2), .shift)
+    #expect(m.state.selection == 2..<5, "in Text style the insertion point shows at the left end (#523)")
+    m.click(at(5))
+    m.v.state.applyStyle(.math) // it shows at the right end
+    m.click(at(2), .shift)
     #expect(m.state.selection == 1..<2)
     m.click(at(4), .shift)
     #expect(m.state.selection == 1..<4)

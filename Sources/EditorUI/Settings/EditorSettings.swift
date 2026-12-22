@@ -16,74 +16,6 @@ public struct StyleFont: Hashable, Codable, Sendable {
     }
 }
 
-/// The 30 Define Spacing dimensions, in the dialog's order, with the factory
-/// values (docs/reference/mathtype6-mac-ui.md section 6, from the 6.x factory file).
-/// Values are percent of the Full size unless the label says "of normal".
-public enum SpacingDimension: String, CaseIterable, Codable, Sendable {
-    case lineSpacing, matrixRowSpacing, matrixColumnSpacing, superscriptHeight, subscriptDepth,
-         subSupGap, limitHeight, limitDepth, limitLineSpacing, numeratorHeight, denominatorDepth,
-         fractionBarOverhang, fractionBarThickness, subfractionBarThickness, fractionGap,
-         fenceOverhang, operatorSpacing, nonOperatorSpacing, characterWidth, minimumGap,
-         radicalGapVertical, radicalGapHorizontal, radicalWidth, embellishmentGap, primeHeight,
-         boxStrokeThickness, strikeThroughThickness, matrixLineThickness, radicalStrokeThickness,
-         horizontalFenceGap
-
-    public var label: String {
-        switch self {
-        case .lineSpacing: "Line spacing"
-        case .matrixRowSpacing: "Matrix row spacing"
-        case .matrixColumnSpacing: "Matrix column spacing"
-        case .superscriptHeight: "Superscript height"
-        case .subscriptDepth: "Subscript depth"
-        case .subSupGap: "Sub/superscript gap"
-        case .limitHeight: "Limit height"
-        case .limitDepth: "Limit depth"
-        case .limitLineSpacing: "Limit line spacing"
-        case .numeratorHeight: "Numerator height"
-        case .denominatorDepth: "Denominator depth"
-        case .fractionBarOverhang: "Fraction bar overhang"
-        case .fractionBarThickness: "Fraction bar thickness"
-        case .subfractionBarThickness: "Subfraction bar thickness"
-        case .fractionGap: "Fraction gap"
-        case .fenceOverhang: "Fence overhang"
-        case .operatorSpacing: "Operator spacing (of normal)"
-        case .nonOperatorSpacing: "Non-operator spacing (of normal)"
-        case .characterWidth: "Character width"
-        case .minimumGap: "Minimum gap"
-        case .radicalGapVertical: "Radical gap, vertical"
-        case .radicalGapHorizontal: "Radical gap, horizontal"
-        case .radicalWidth: "Radical width"
-        case .embellishmentGap: "Embellishment gap"
-        case .primeHeight: "Prime height"
-        case .boxStrokeThickness: "Box stroke thickness"
-        case .strikeThroughThickness: "Strike-through thickness"
-        case .matrixLineThickness: "Matrix line thickness"
-        case .radicalStrokeThickness: "Radical stroke thickness"
-        case .horizontalFenceGap: "Horizontal fence gap"
-        }
-    }
-
-    public var factoryValue: Double {
-        switch self {
-        case .lineSpacing, .matrixRowSpacing: 150
-        case .matrixColumnSpacing, .limitDepth, .limitLineSpacing, .denominatorDepth,
-             .operatorSpacing, .nonOperatorSpacing, .radicalWidth: 100
-        case .superscriptHeight, .primeHeight: 45
-        case .subscriptDepth, .limitHeight: 25
-        case .subSupGap, .fractionBarOverhang, .fractionGap, .fenceOverhang, .minimumGap,
-             .radicalGapHorizontal: 8
-        case .numeratorHeight: 35
-        case .fractionBarThickness, .boxStrokeThickness, .strikeThroughThickness,
-             .matrixLineThickness, .radicalStrokeThickness: 5
-        case .subfractionBarThickness: 2.5
-        case .characterWidth: 0
-        case .radicalGapVertical: 17
-        case .embellishmentGap: 12.5
-        case .horizontalFenceGap: 10
-        }
-    }
-}
-
 /// Define Styles, Define Sizes and Define Spacing values, kept in user defaults.
 /// The layout reads them through `layout`.
 @MainActor
@@ -94,13 +26,10 @@ public final class EditorSettings {
     public static let styleOrder: [Style] = [.text, .function, .variable, .lcGreek, .ucGreek, .symbol,
                                              .vectorMatrix, .number, .extraMath, .user1, .user2]
 
-    /// Mac defaults (Define Styles, Mac 5.x picture); Extra Math is STIX Two Math in place of MT Extra.
-    nonisolated public static let factoryStyles: [Style: StyleFont] = [
-        .text: StyleFont("Times"), .function: StyleFont("Times"), .variable: StyleFont("Times", italic: true),
-        .lcGreek: StyleFont("Symbol", italic: true), .ucGreek: StyleFont("Symbol"), .symbol: StyleFont("Symbol"),
-        .vectorMatrix: StyleFont("Times", bold: true), .number: StyleFont("Times"),
-        .extraMath: StyleFont("STIX Two Math"), .user1: StyleFont("Courier"), .user2: StyleFont("Times"),
-    ]
+    /// Mac defaults (Define Styles, Mac 5.x picture).
+    nonisolated public static let factoryStyles = FontTable.factoryStyles.mapValues {
+        StyleFont($0.family, bold: $0.bold, italic: $0.italic)
+    }
 
     /// Font families for the popups: the installed ones plus the factory families
     /// (macOS 27 lists Times and Courier under neither name, but they load).
@@ -385,80 +314,13 @@ public final class EditorSettings {
         LinearLayout(fonts: fontTable, sizes: sizes, spacing: layoutSpacing, functionNames: functionNames)
     }
 
-    /// FontTable for the styles. Factory entries keep the standard PostScript names.
+    /// FontTable for the styles.
     public var fontTable: FontTable {
-        var table = FontTable.standard
-        for (style, font) in styles where font != Self.factoryStyles[style] {
-            table.specs[style] = Self.spec(for: font)
-        }
-        return table
+        FontTable(styles.mapValues { StyleDefinition($0.family, bold: $0.bold, italic: $0.italic) })
     }
-
-    /// Define Spacing row -> the layout `Spacing` field it sets. Every row the layout
-    /// has a field for (#88); the other rows are kept in the settings only.
-    static let layoutFields: [(SpacingDimension, WritableKeyPath<Spacing, Double>)] = [
-        (.lineSpacing, \.lineSpacing),
-        (.matrixRowSpacing, \.matrixRowSpacing),
-        (.matrixColumnSpacing, \.matrixColumnSpacing),
-        (.fractionBarOverhang, \.fractionBarOverhang),
-        (.fenceOverhang, \.fenceOverhang),
-        (.minimumGap, \.minimumGap),
-        (.radicalGapHorizontal, \.radicalHorizontalGap),
-        (.embellishmentGap, \.embellishmentGap),
-        (.boxStrokeThickness, \.boxStrokeThickness),
-        (.strikeThroughThickness, \.strikeThickness),
-        (.matrixLineThickness, \.matrixLineThickness),
-    ]
-
-    /// Define Spacing rows that scale MATH table constants or a layout value tuned on its own:
-    /// the layout value times (row value / factory value), so factory values keep the layout (#157).
-    static let scaleFields: [(SpacingDimension, Spacing.Scale)] = [
-        (.superscriptHeight, .superscriptHeight), (.subscriptDepth, .subscriptDepth), (.subSupGap, .subSupGap),
-        (.limitHeight, .limitHeight), (.limitDepth, .limitDepth), (.numeratorHeight, .numeratorHeight),
-        (.denominatorDepth, .denominatorDepth), (.fractionBarThickness, .fractionBarThickness),
-        (.subfractionBarThickness, .subfractionBarThickness), (.fractionGap, .fractionGap),
-        (.operatorSpacing, .operatorSpacing), (.nonOperatorSpacing, .nonOperatorSpacing),
-        (.radicalGapVertical, .radicalGapVertical), (.radicalStrokeThickness, .radicalStrokeThickness),
-    ]
-
-    /// Rows with no layout meaning here (shown, kept, and marked in the dialog):
-    /// - Limit line spacing: a limit is one line; a pile in a limit uses Line spacing.
-    /// - Radical width: the radical sign is the STIX Two Math glyph at its own width.
-    public static let unusedDimensions: Set<SpacingDimension> = [.limitLineSpacing, .radicalWidth]
 
     /// Spacing for the layout: the Define Spacing dimensions that the layout uses.
-    public var layoutSpacing: Spacing {
-        var s = Spacing.standard
-        for (dim, field) in Self.layoutFields {
-            if let v = spacing[dim] { s[keyPath: field] = v }
-        }
-        for (dim, scale) in Self.scaleFields {
-            if let v = spacing[dim], v != dim.factoryValue { s.scales[scale] = v / dim.factoryValue }
-        }
-        if let v = spacing[.horizontalFenceGap] {
-            s.fenceGap = Spacing.standard.fenceGap * v / SpacingDimension.horizontalFenceGap.factoryValue
-        }
-        if let v = spacing[.characterWidth] { s.characterWidth = v }
-        if let v = spacing[.primeHeight] { s.primeRaise = v - SpacingDimension.primeHeight.factoryValue }
-        return s
-    }
-
-    /// PostScript name for a family and face; a family with no italic face is slanted.
-    public static func spec(for font: StyleFont) -> FontTable.Spec {
-        var traits: NSFontTraitMask = []
-        if font.bold { traits.insert(.boldFontMask) }
-        if font.italic { traits.insert(.italicFontMask) }
-        let fm = NSFontManager.shared
-        if let f = fm.font(withFamily: font.family, traits: traits, weight: 5, size: 12) {
-            let got = fm.traits(of: f)
-            let slant = font.italic && !got.contains(.italicFontMask)
-            return FontTable.Spec(f.fontName, slanted: slant)
-        }
-        if let f = fm.font(withFamily: font.family, traits: [], weight: 5, size: 12) {
-            return FontTable.Spec(f.fontName, slanted: font.italic)
-        }
-        return FontTable.Spec("Times-Roman", slanted: font.italic)
-    }
+    public var layoutSpacing: Spacing { Spacing(spacing) }
 
     // MARK: User defaults
 

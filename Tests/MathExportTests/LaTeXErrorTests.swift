@@ -19,7 +19,7 @@ private func chars(_ s: String) -> [Item] { Slot(text: s).items }
             == "\\begin{matrix}[a&b]\\\\{}[c&[d\\end{matrix}")
     var lined = Template(.matrix(rows: 3, columns: 1), ["[a", "[b", "[c"].map { Slot(text: $0) })
     lined.rowLines = [.solid]
-    #expect(latex([.template(lined)]) == "\\begin{array}{c}[a\\\\\\hline [b\\\\{}[c\\end{array}")
+    #expect(latex([.template(lined)]) == "\\begin{array}{c}[a\\\\\\hline {}[b\\\\{}[c\\end{array}")
     // \begin{aligned} (the Pages dialog) reads a bracket too.
     let pages = { (align: HAlignment) in
         var p = Template(.pile, [Slot(text: "[a"), Slot(text: "[b")])
@@ -29,6 +29,13 @@ private func chars(_ s: String) -> [Item] { Slot(text: s).items }
     #expect(pages(.right) == "\\begin{aligned}{}[a&\\\\{}[b&\\end{aligned}")
     #expect(pages(.left) == "\\begin{aligned}&[a\\\\&[b\\end{aligned}")
     #expect(pages(.center) == "\\begin{matrix}[a\\\\{}[b\\end{matrix}")
+}
+
+/// TeX does not count an empty last row, for example after Return at the end of the last line.
+@Test func anEmptyRowIsARow() {
+    #expect(latex([t(.pile, "a", "")]) == "\\begin{array}{l}a\\\\{}\\end{array}")
+    #expect(latex([t(.matrix(rows: 2, columns: 1), "a", "")]) == "\\begin{matrix}a\\\\{}\\end{matrix}")
+    #expect(latex([t(.matrix(rows: 2, columns: 2), "a", "b", "", "")]) == "\\begin{matrix}a&b\\\\&\\end{matrix}")
 }
 
 /// A prime or a degree sign is a superscript for TeX: a second one on the same base is an error.
@@ -44,6 +51,8 @@ private func chars(_ s: String) -> [Item] { Slot(text: s).items }
     #expect(latex([.char(Char("f", embellishments: [.prime])), sq]) == "f'^{2}")
     #expect(latex(chars("f\u{2032}") + [t(.subSuperscript, "i", "2")]) == "f'{}_{i}^{2}")
     #expect(latex(chars("f\u{2032}") + [t(.subscript, "i")]) == "f'_{i}")
+    let lines = Item.template(Template(.subSuperscript, [Slot(items: [t(.pile, "a", "[b")]), Slot(text: "2")]))
+    #expect(latex(chars("f\u{2032}") + [lines]) == "f'{}_{\\begin{array}{l}a\\\\{}[b\\end{array}}^{2}")
     #expect(latex(chars("x") + [t(.subscript, "i")] + chars("\u{2032}") + [t(.subscript, "j")]) == "x_{i}'{}_{j}")
     #expect(latex(chars("x") + [t(.subscript, "i")] + chars("\u{B0}")) == "x_{i}^{\\circ}")
     // The operand ends with a script, and one more follows the operator.

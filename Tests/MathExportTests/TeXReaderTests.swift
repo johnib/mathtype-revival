@@ -126,3 +126,174 @@ func incompleteTeXIsAProblem(_ tex: String) {
     #expect(TeXReader.problem(in: "\\left\\foo x\\right)") == .unknownCommand("\\foo"), "as a delimiter it is dropped")
     #expect(TeXReader.problem(in: "\\foo{x") == .notComplete, "complete it first")
 }
+
+// MARK: #514: what Copy as LaTeX writes, and the usual TeX
+
+private func latex(_ s: Slot) -> String { LaTeXWriter.latex(Equation(root: s)) }
+
+@Test func functionNames() {
+    #expect(read("\\sin x").items == Slot(text: "sinx").items, "the letters of the Math style, as typed")
+    #expect(latex(read("\\cos^{2}\\theta+\\log_2 x")) == "\\cos^{2}\\theta+\\log_{2}x")
+    #expect(latex(read("\\sin h")) == "\\sin h", "not sinh")
+    #expect(latex(read("\\arcsin\\sin\\cos x")) == "\\arcsin\\sin\\cos x")
+    #expect(latex(read("\\sin' x")) == "\\sin'x")
+    #expect(latex(read("\\mathrm{erf}(x)")) == "\\mathrm{erf}(x)" && latex(read("\\operatorname{erf}x")) == "\\mathrm{erf}x")
+    #expect(read("\\limsup x").items[0].char?.style == .function)
+}
+
+@Test func escapedCharactersAndMathDelimiters() {
+    #expect(text("\\{1,2\\}") == "{1,2}")
+    #expect(text("50\\%\\#\\&\\_\\$") == "50%#&_$")
+    #expect(text("$x^2$") == "x^(2)" && text("$$x$$") == "x" && text("\\(x\\)") == "x" && text("\\[x\\]") == "x")
+    #expect(text("a\\ b") == "a b")
+}
+
+@Test func stylesAndLetters() {
+    #expect(text("\\mathbb{R}\\mathbb{Z}\\mathbb{K}") == "\u{211D}\u{2124}\u{1D542}")
+    let v = read("\\mathbf{v}\\boldsymbol{\\alpha}")
+    #expect(v.items.map { $0.char?.style } == [.vectorMatrix, .vectorMatrix] && v.linearText == "vα")
+    let t = read("\\text{if }x>0")
+    #expect(t.items.prefix(3).allSatisfy { $0.char?.style == .text } && t.linearText == "if x>0", "the space stays")
+    #expect(text("\\text{a_b 50\\% \\textbackslash{}}") == "a_b 50% \\")
+}
+
+@Test func marks() {
+    #expect(read("\\vec{v}").items[0].char?.embellishments == [.rightArrow])
+    #expect(read("\\hat x").items[0].char?.embellishments == [.hat])
+    #expect(read("\\vec{\\mathbf{v}}").items == [.char(Char("v", style: .vectorMatrix, embellishments: [.rightArrow]))])
+    #expect(read("x'").items[0].char?.embellishments == [.prime])
+    #expect(read("f'''").items[0].char?.embellishments == [.triplePrime])
+    #expect(read("0.\\bar{3}").items.last?.char?.embellishments == [.overBar])
+    #expect(text("a\\ne b\\not=c\\not\\in d\\not\\subset e") == "a≠b≠c∉d⊄e")
+    // More than one character: the template.
+    #expect(read("\\vec{AB}").items[0].template?.kind == .accent(.overRightArrow))
+    #expect(read("\\overline{x+1}").items[0].template?.kind == .bar(.over))
+    #expect(read("\\bar{AB}").items[0].template?.kind == .bar(.over))
+}
+
+@Test func scriptsInARootIndexAndDegrees() {
+    #expect(text("\\sqrt[n^2]{x}") == "root(n^(2))(x)")
+    #expect(text("\\sqrt[{[n]}]{x}") == "root([n])(x)")
+    #expect(text("90^\\circ") == "90°" && text("90^{\\circ}") == "90°")
+    #expect(read("{}^{14}C").items[0].template?.kind == .leftSuperscript)
+    #expect(read("x^{2}{}_{i}").items.map { $0.template?.kind } == [nil, .superscript, .subscript])
+}
+
+@Test func matricesAndPiles() throws {
+    let m = try #require(read("\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}").items[0].template)
+    #expect(m.kind == .parentheses && m.slots[0].items[0].template?.kind == .matrix(rows: 2, columns: 2))
+    #expect(read("\\begin{matrix} a & b \\\\ c \\\\ \\end{matrix}").items[0].template?.kind == .matrix(rows: 2, columns: 2),
+            "a short row is filled, \\\\ at the end is no row")
+    let cases = try #require(read("\\begin{cases}x&x>0\\\\0&x\\le0\\end{cases}").items[0].template)
+    #expect(cases.kind == .fence(open: "{", close: nil))
+    let aligned = try #require(read("\\begin{aligned}x&=1\\\\y&=2\\end{aligned}").items[0].template)
+    #expect(aligned.kind == .pile && aligned.alignment() == .equals && aligned.slots.map(\.linearText) == ["x=1", "y=2"])
+    let lines = try #require(read("\\begin{array}{l|c}a&b\\\\[2pt]\\hline c&d\\end{array}").items[0].template)
+    #expect(lines.kind == .matrix(rows: 2, columns: 2) && lines.columnLines == [.solid] && lines.rowLines == [.solid])
+    #expect(lines.alignments == [.left, .center] && lines.slots[2].linearText == "c")
+}
+
+@Test func colors() {
+    let red = EquationColor(red: 255, green: 0, blue: 0)
+    #expect(read("{\\color[RGB]{255,0,0}x+1}y").items.map { $0.char?.color } == [red, red, red, nil])
+}
+
+/// Copy as LaTeX, then TeX entry: the same equation.
+@Test func commonEquationsComeBackTheSame() {
+    for tex in ["x=\\frac{-b\\pm\\sqrt{b^{2}-4ac}}{2a}", "\\sum\\limits_{i=1}^{n} i^{2}", "\\int\\nolimits_{0}^{\\infty} e^{-x}\\,dx",
+                "\\lim_{x\\to0}\\frac{\\sin x}{x}=1", "\\left\\{x\\in\\mathbb{R}\\right\\}", "\\vec{\\mathbf{v}}\\cdot\\hat{n}",
+                "\\begin{array}{r@{}l}x&{}=1\\\\y+1&{}=2\\end{array}", "{}_{6}^{14}C", "f''(x)",
+                "\\left\\langle a\\middle|b\\right\\rangle", "\\text{if }x>0", "\\begin{matrix}a&b\\\\c&d\\end{matrix}"] {
+        let first = read(tex)
+        let written = latex(first)
+        #expect(read(written) == first, "\(tex) -> \(written)")
+        #expect(!first.items.contains { $0.char?.style == .text && $0.char?.scalar == "\\" }, "\(tex)")
+    }
+}
+
+/// Every palette template with letters in its slots comes back as itself.
+@Test(arguments: TemplateKind.allCases)
+func everyTemplateComesBack(kind: TemplateKind) {
+    let slots = (0..<kind.slotCount).map { Slot(text: ["ab", "cd", "ef", "gh"][$0 % 4]) }
+    // A letter on both sides: a left script needs what comes after it.
+    let e = Slot(items: [.char(Char("x")), .template(Template(kind, slots)), .char(Char("y"))])
+    let back = read(latex(e))
+    #expect(back.items[1].template?.kind == kind, "\(latex(e)) -> \(back.linearText)")
+    if case .bigOperator = kind { // the operand is the first letter: its end is not in LaTeX
+        #expect(TeXReader.tokenize(latex(back)) == TeXReader.tokenize(latex(e)))
+    } else {
+        #expect(back.linearText == e.linearText, "\(latex(e))")
+    }
+}
+
+/// The deepest equation that the app can have comes back, for each template, in color. On the main thread, as
+/// in the app: other threads have a small stack.
+@MainActor
+@Test func theDeepestEquationComesBack() {
+    for kind in TemplateKind.allCases {
+        var inner = Slot(text: "x")
+        for level in 0..<EquationCodec.Limits.maxDepth {
+            var slots = (0..<kind.slotCount).map { _ in Slot(text: "a") }
+            slots[0] = inner
+            var t = Template(kind, slots)
+            if level % 2 == 0 { t.color = EquationColor(red: UInt8(level), green: 1, blue: 1) }
+            inner = Slot(items: [.template(t)])
+        }
+        let written = latex(inner)
+        #expect(TeXReader.tokenize(latex(read(written))) == TeXReader.tokenize(written), "\(kind)")
+    }
+}
+
+/// Too deep for the reader (#510), with the commands of #514. It is not "not complete": the message to the
+/// user is that the equation has no room.
+@MainActor
+@Test(arguments: [("\\begin{matrix}", "\\end{matrix}"), ("\\vec", "x"), ("{}^{", "}"), ("{\\backprime}", "x"), ("\\overset{a}{", "}"),
+                  ("\\mathbf{\\sum ", "}"), ("\\underset{\\sim}{a", "}"), ("{a}/{", "}"), ("\\left\\langle a\\middle|", "\\right\\rangle")])
+func newCommandsThatAreTooDeepAreRefused(_ open: String, _ close: String) {
+    let tex = String(repeating: open, count: 3_000) + (close == "x" ? "x" : String(repeating: close, count: 3_000))
+    #expect(TeXReader.items(tex) == nil)
+    #expect(TeXReader.problem(in: tex) == nil)
+}
+
+/// #499 with the commands of #514: complete ones have no problem, and what is missing or not known is found.
+@Test(arguments: ["\\sin x", "\\{1\\}", "50\\%", "$x^2$", "\\text{if }x", "\\vec{v}", "\\hat x", "\\overline{x}", "\\mathbb{R}", "\\mathbf{v}",
+                  "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}", "\\begin{array}{l|r}a&b\\\\[2pt]\\hline c\\end{array}", "\\left<x\\middle|y\\right>",
+                  "\\color[RGB]{1,2,3}x", "\\operatorname{erf}x", "\\not=", "{}^{14}C", "x^2{}^3", "\\underset{a}{b}", "\\hspace{1pt}", "\\sum\\limits_a^b x^2",
+                  "\\xrightarrow[a]{b}", "90^\\circ", "f'", "\\text{\\textbackslash{}\\{}", "{\\backprime}x", "\\!x", "\\displaystyle x"])
+func completeTeXOfTheNewCommandsHasNoProblem(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == nil)
+}
+
+@Test(arguments: ["\\vec", "\\vec{v", "\\text{if ", "\\text{a{b}", "\\text", "\\mathbf", "\\begin{matrix}a&b", "\\begin{matrix}a\\end", "\\begin{array}a\\end{array}",
+                  "a\\end{matrix}", "\\begin", "\\left(x\\middle|", "\\middle|x", "\\overset{a}", "\\color[RGB]{1,2", "\\xrightarrow[a", "x_a_b", "x_a^b^c",
+                  "\\int\\limits_0^1_2 x", "\\hspace", "\\mathop"])
+func incompleteTeXOfTheNewCommandsIsAProblem(_ tex: String) {
+    #expect(TeXReader.problem(in: tex) == .notComplete)
+}
+
+@Test func whatIsStillNotKnownIsAProblem() {
+    #expect(TeXReader.problem(in: "\\begin{tikzpicture}x\\end{tikzpicture}") == .unknownCommand("\\begin"))
+    #expect(TeXReader.problem(in: "\\text{a \\foo}") == .unknownCommand("\\foo"), "in text too")
+    #expect(TeXReader.problem(in: "{\\color{red}x}") == .unknownCommand("\\color"), "only the RGB model")
+    #expect(TeXReader.problem(in: "\\mathcal{L}") == .unknownCommand("\\mathcal"))
+}
+
+/// Any text gives items: no crash and no endless loop.
+@Test func anyTextIsRead() {
+    var seed: UInt64 = 7
+    func random(_ n: Int) -> Int {
+        seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return Int(seed >> 33) % n
+    }
+    let parts = ["\\frac", "\\sqrt", "[", "]", "{", "}", "{}", "^", "_", "'", "\\left", "\\right", "\\middle", "(", ")", ".", "|", "\\sum",
+                 "\\int", "\\limits", "x", "1", " ", "\\", "\\\\", "&", "\\alpha", "\\,", "e\u{301}", "\u{5E9}", "%", "$", "/",
+                 "\\begin{matrix}", "\\end{matrix}", "\\begin{array}{r@{}l|c}", "\\end{array}", "\\hline", "\\color[RGB]{1,2,3}",
+                 "\\color", "\\text{", "\\mathbf", "\\vec", "\\overset", "\\underset{\\sim}", "\\mathop", "{\\backprime}", "\\sin", "\\not",
+                 "\\begin{", "\\hspace", "\\scriptscriptstyle"]
+    for _ in 0..<20_000 {
+        let tex = (0..<random(25)).map { _ in parts[random(parts.count)] }.joined()
+        _ = LaTeXWriter.latex(Equation(root: Slot(items: TeXReader.items(tex) ?? [])))
+    }
+    let wide = "\\begin{matrix}" + String(repeating: "&", count: 5_000) + String(repeating: "\\\\", count: 5_000) + "\\end{matrix}"
+    #expect(read(wide).items[0].template!.slots.count <= 65 * 65, "larger than the insert takes")
+}
