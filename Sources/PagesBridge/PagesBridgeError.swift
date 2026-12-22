@@ -105,7 +105,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .equationNotFound:
             "the app does not find the equation at the insertion point in Pages. It can be at another place in the document, or not in it"
         case .stoppedAfterTheDelete(let cause):
-            "the app stopped after it began to delete the old equation (\(cause.reason)). Look at the text in Pages; Edit > Undo there brings the old equation back"
+            "the app stopped after it began to delete the old equation (\(cause.reason)). Look at the text in Pages: if the old equation is not there, choose Edit > Undo there until it is back"
         case .insertedButNotFinished(let stage, let cause): "the equation is in the document, but " + Self.unfinished(stage, cause)
         case .unsupportedInPagesEquation(let c):
             "Pages equations do not support " + c.map { "\\" + $0 }.joined(separator: ", ")

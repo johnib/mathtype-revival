@@ -101,8 +101,8 @@ The equation is then still in the editor. The message says what to do for your c
 | MTR-403 | The equation is in the document, but not finished. It can sit too high. | Click it in Pages, then close the editor to replace it. |
 | MTR-404 | The app did not find the equation at the insertion point. This close put nothing in. | If the equation is there, click it, then close the editor. If it is not there, click where it goes, then close the editor. |
 
-If the app stops after it began to delete the old equation, the message says so. You can use Edit >
-Undo in Pages to bring the old one back. If it is there, click it, then close the editor: the new one
+If the app stops after it began to delete the old equation, the message says so. Choose Edit > Undo in
+Pages, one or two times, to bring the old one back. If it is there, click it, then close the editor: the new one
 replaces it. If not, click in the text where the new one goes, then close the editor.
 
 If you closed the editor with an empty equation, there is no editor to close again. The message then
@@ -470,11 +470,16 @@ the editor draws it as a minus and the exports write it as one.
   document". Pages can still put the native equation in after that. Look at the text before
   you close the editor again: if the equation is there, close the editor with the equation
   cleared (select all, Delete), else closing puts it in a second time, as a picture (#256).
-- Cmd+Z in Pages takes three steps to remove an inserted equation: the first undoes its
-  baseline (the equation moves up), the second ("Undo Default Script") changes nothing you
-  can see, the third removes it. The app sets the baseline with Format > Font > Baseline: Use
-  Default first, to clear any shift the equation took from the text before it, then Lower.
-  Pages records each as its own edit, and the app cannot group them.
+- Cmd+Z in Pages takes three steps to undo an insert: the first undoes the baseline (the equation
+  moves up), the second removes the equation, the third removes two invisible characters. The app
+  puts these in first and the equation over them: in an empty line Pages would else take the
+  paragraph style from the pasted equation. After raised or shifted text there is one more step
+  ("Undo Default Script"): the app clears that shift for the equation. Pages records each as its own
+  edit, and the app cannot group them.
+- When you use the mouse or go to another app in the moment before the equation goes in, the app
+  stops with a message (MTR-305, MTR-308), and these two invisible characters can stay in the text. The
+  next close of the editor takes them out if the insertion point is still there, and Edit > Undo in Pages
+  does it too.
 - In a right-to-left paragraph (Hebrew, Arabic), a Latin letter typed right after an equation
   is drawn over the equation; Hebrew text typed there is placed correctly. The text itself is in
   the right order. Pages draws it so when a zero-width space follows a picture, the same with a

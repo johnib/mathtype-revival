@@ -66,9 +66,12 @@ private final class Fixture {
             state = .running
             return ClipboardFetch(state: { [unowned self] in state }, stop: { [unowned self] in stops += 1 })
         }
+        let last = LastPaste()
         keys.onSend = { [unowned self] key in
             selection.keySent(key)
-            if key == .copy { pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: equation.data, to: pb) }
+            last.keySent(key, pb)
+            guard key == .copy else { return }
+            if last.equations > 0 || last.isMark { last.copy(to: pb) } else { pagesCopy(rich: "\u{FFFC}\u{200B}", plain: " ", pdf: equation.data, to: pb) }
         }
     }
 

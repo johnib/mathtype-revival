@@ -45,7 +45,8 @@ EditorUI: the user builds the equation (MathCore edits, MathLayout draws)
 MathExport: PDFWriter makes a one-page PDF with the equation data (MTRV1 payload)
   |
   v
-PagesHost commit: RTFD with the PDF + a zero-width space on the pasteboard, Cmd+V in Pages,
+PagesHost commit: two invisible characters as plain text (the mark), Cmd+V in Pages, select them,
+  look at them with Cmd+C. RTFD with the PDF + a zero-width space on the pasteboard, Cmd+V over them,
   select the picture, look at it with Cmd+C, set Baseline Shift through AX, caret after it
   |  KeyboardHold keeps the user's key presses from the Cmd+W or Cmd+S on and types them after it
   |  (it keeps new ones too until none waits and its own last key has passed the event tap)
@@ -70,6 +71,20 @@ ClipboardLoan puts the user's clipboard back after each look, as soon as Pages' 
    with Fast Insert, when the editor had the keyboard all the time and Pages' menus show that an
    object is selected and not text, the commit deletes the clicked picture without the Cmd+C.
 
+## The mark before the paste
+
+When rich text goes into a paragraph with no character, Pages takes the paragraph style from it: a new
+style "Default", Helvetica 12, for the paragraph and all that the user types there (#554). A font in
+the RTFD does not change that, and Paste and Match Style throws the picture away. Plain text changes nothing,
+and rich text changes nothing when the paragraph has a character. No menu item and no Accessibility value
+tells an empty paragraph. So each paste at a caret goes over a mark, `PagesHost.mark`: a U+200B and a
+U+200C, pasted as plain text. Nobody sees them, and no text of the user has the two in this order.
+
+- Cmd+C must show the mark and nothing else. Only then the equation goes over it.
+- When a step fails while the mark is in, the app takes it out. After a click of the user or a switch
+  to another app no key may go out: then the next commit looks for the mark and takes it out.
+- A paste over a selection has no mark: the selection is in the paragraph.
+
 ## The rule for the keys
 
 `PagesHost.sendToPages` is the only place that sends a key of a commit. A key that deletes,
@@ -79,7 +94,8 @@ replaces or pastes, and each Baseline Shift step, needs a proof from the same co
   keys before it. After the delete of a clicked picture the commit does not wait for the menus, which
   can show the old picture for about a second more. It sends Shift+Right and Cmd+C at once. Text in the
   answer shows that the picture is gone. When the answer is the picture, or when the menus show no
-  caret (it was a floating picture), the commit stops.
+  caret (it was a floating picture), the commit stops. After a paste over a selection the menus are 1.1 s
+  behind, or 0.2 s when Control+F18 follows, a key that does nothing.
 - What kind of selection there is: two items in Pages' menus, read through Accessibility, with Pages
   in front before and after the look. In the background all menu items are off, so there the
   answer says nothing.

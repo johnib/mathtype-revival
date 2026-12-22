@@ -96,6 +96,9 @@ final class ClipboardLoan {
     /// Pages may still paste what is on the pasteboard.
     var pasteMayComeLate: Bool { pasteWaits && keysMayWait }
 
+    /// The same, and it is our equation, not the mark that goes in before it.
+    var equationMayComeLate: Bool { pasteMayComeLate && written?.type == .pdf }
+
     func sent(_ key: KeySender.Key, to pages: @autoclosure () -> Pages) {
         if self.pages == nil || key == .paste { self.pages = pages() }
         if key == .paste { pasteWaits = true }
@@ -283,7 +286,7 @@ final class ClipboardLoan {
     /// Nothing on the pasteboard: another program is about to write, or it was cleared.
     private var isEmpty: Bool { (pasteboard.types ?? []).isEmpty }
 
-    /// Our equation is on the pasteboard now.
+    /// Our equation, or the mark before it, is on the pasteboard now.
     func wroteEquation() {
         ours = pasteboard.changeCount
         restored = false

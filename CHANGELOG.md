@@ -23,6 +23,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- An equation in an empty line keeps the paragraph style, font, size and color of the line, also for the text after
+  it. Pages changed the line to "Default", Helvetica 12. The same for an equation that you edit alone in its line.
+- An insert in a list item sets the equation on the baseline. It stopped with MTR-401.
 - A change in Functions Recognized does not change the look of old equations: each equation keeps the names that it
   was made with.
 - With a Hebrew, Arabic, Russian or Greek keyboard layout on, an equation goes into Pages as fast as with a Latin one
