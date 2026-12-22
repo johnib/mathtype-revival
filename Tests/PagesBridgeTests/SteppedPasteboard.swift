@@ -65,8 +65,10 @@ class SteppedPasteboard: NSPasteboard {
         if copy.steps.isEmpty { self.copy = nil }
     }
 
+    func storedTypes() -> [NSPasteboard.PasteboardType]? { super.types }
+
     override var types: [NSPasteboard.PasteboardType]? {
-        let types = super.types
+        let types = storedTypes()
         if let copy, !copy.isWriting {
             copy.looksLeft -= 1
             if copy.looksLeft <= 0 { nextStep() }

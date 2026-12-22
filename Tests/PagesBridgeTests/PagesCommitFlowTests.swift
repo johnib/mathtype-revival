@@ -73,6 +73,19 @@ let pagesType = NSPasteboard.PasteboardType("com.apple.iWork.TSPNativeData")
 func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard, atOnce: Bool = false) {
     var rest: [(NSPasteboard.PasteboardType, Data)] = []
     if let pdf { rest.append((tspType, pdf)) }
+    if let d = pagesRichText(rich, pdf) { rest.append((PagesHost.flatRTFD, d)) }
+    rest.append((.string, Data(plain.utf8)))
+    SteppedPasteboard.copy(to: pb, [{ pb.setData(Data(), forType: pagesType) },
+                                    { for (type, data) in rest { pb.setData(data, forType: type) } }])
+    if atOnce { SteppedPasteboard.finish(pb) }
+}
+
+/// Each one is made one time (#522).
+@MainActor private var richTexts: [String: [Data?: Data]] = [:]
+
+@MainActor
+private func pagesRichText(_ rich: String, _ pdf: Data?) -> Data? {
+    if let made = richTexts[rich]?[pdf] { return made }
     // Each U+FFFC as a real attachment, as in Pages' rich text (a bare U+FFFC does not
     // survive the RTFD round trip).
     let s = NSMutableAttributedString()
@@ -85,13 +98,9 @@ func pagesCopy(rich: String, plain: String, pdf: Data?, to pb: NSPasteboard, atO
             s.append(NSAttributedString(string: String(ch)))
         }
     }
-    if let d = s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:]) {
-        rest.append((PagesHost.flatRTFD, d))
-    }
-    rest.append((.string, Data(plain.utf8)))
-    SteppedPasteboard.copy(to: pb, [{ pb.setData(Data(), forType: pagesType) },
-                                    { for (type, data) in rest { pb.setData(data, forType: type) } }])
-    if atOnce { SteppedPasteboard.finish(pb) }
+    let made = s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:])
+    richTexts[rich, default: [:]][pdf] = made
+    return made
 }
 
 /// What Pages writes for objects that are not one picture in the text: our PDFs as TSPData, and no text.

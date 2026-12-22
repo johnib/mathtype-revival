@@ -964,8 +964,12 @@ public final class PagesHost: EquationHost {
     struct Copied {
         var equation: Equation?
         var isObject: Bool
+        /// The rich text when there, else the plain one.
         var text: String
+        /// The text has more than our one picture: other text or a second picture.
         var hasMore: Bool
+        /// How many characters the copied text selection has (the picture, and its U+200B when
+        /// selected too). 1 when the rich text is not there.
         var characters: Int
         /// The rich text and, for a picture in it, our equation: all that Pages says of selected text.
         private var isWholeText: Bool
@@ -976,9 +980,15 @@ public final class PagesHost: EquationHost {
             let found = PagesSelection.equationPDF(on: pb)
             equation = found?.contents.equation
             isObject = found?.isObjectSelection ?? false
-            text = PagesHost.copiedText(pb)
-            hasMore = !isObject && PagesHost.hasMoreThanThePicture(pb)
-            characters = PagesHost.selectedCharacters(pb)
+            // Read one time: it is most of the time of a look at the copy.
+            let rich = [PagesHost.flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
+                .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
+            text = rich?.string ?? pb.string(forType: .string) ?? ""
+            let rest = text.unicodeScalars.filter { $0 != "\u{200B}" }
+            // The rich text (flat RTFD) has U+FFFC for each picture; the plain text is not reliable
+            // (Pages writes a picture as a space, and drops it at the ends of a selection).
+            hasMore = !isObject && (rest.count > 1 || (rich != nil && rest.count == 1 && rest.first != "\u{FFFC}"))
+            characters = max(rich?.length ?? 1, 1)
             let types = pb.types ?? []
             isWholeText = !isObject && (types.contains(PagesHost.flatRTFD) || types.contains(.rtfd)) && !text.isEmpty
                 && (equation != nil || !text.unicodeScalars.contains("\u{FFFC}"))
@@ -1021,13 +1031,6 @@ public final class PagesHost: EquationHost {
             try sendToPages(.right)
             throw error
         }
-    }
-
-    /// The copied text (rich text when there, else plain).
-    static func copiedText(_ pb: NSPasteboard) -> String {
-        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
-            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
-        return rich?.string ?? pb.string(forType: .string) ?? ""
     }
 
     // MARK: The empty close
@@ -1415,27 +1418,7 @@ public final class PagesHost: EquationHost {
         }
     }
 
-    /// The text Pages copied has more than our one picture: other text or a second picture.
-    /// The rich text (flat RTFD) has U+FFFC for each picture; the plain text is not reliable
-    /// (Pages writes a picture as a space, and drops it at the ends of a selection).
-    static func hasMoreThanThePicture(_ pb: NSPasteboard) -> Bool {
-        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
-            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
-        guard let s = rich?.string ?? pb.string(forType: .string) else { return false }
-        let rest = s.unicodeScalars.filter { $0 != "\u{200B}" }
-        if rich != nil { return rest.count > 1 || (rest.count == 1 && rest.first != "\u{FFFC}") }
-        return rest.count > 1
-    }
-
     static let flatRTFD = NSPasteboard.PasteboardType("com.apple.flat-rtfd")
-
-    /// How many characters the copied text selection has (the picture, and its U+200B when
-    /// selected too). 1 when the rich text is not there.
-    static func selectedCharacters(_ pb: NSPasteboard) -> Int {
-        let rich = [flatRTFD, .rtfd].lazy.compactMap { pb.data(forType: $0) }
-            .compactMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }.first
-        return max(rich?.length ?? 1, 1)
-    }
 }
 
 /// Time of each commit step, for the log (#137): "front 40, select 120, ..." in ms.
