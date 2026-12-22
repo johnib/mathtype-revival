@@ -3987,41 +3987,56 @@ func aDoubleClickInACellOpensTheEquation(_ cell: (before: String, invisible: Str
     #expect(f.line == cell.before + (remove ? "|" : "[y].|") + cell.after)
 }
 
-/// No equation directly before it: the selection is as it was, and Cmd+E opens an empty editor.
+/// No equation directly before it: the selection is as it was, and Cmd+E opens an empty editor. The close puts the
+/// equation after it: nothing shows that each key of the look came.
 @MainActor
 @Test(arguments: ["ab<.>cd", "<.>cd", "ab\n<.>", "<.~>", "ab<.~>c", "[x].b<.>c", "[x]b.<.>", "[x]\n<.>", "<.>[x]."])
 func anInvisibleSelectionOfTheUserStays(_ line: String) async throws {
     let f = try Fixture.showing(line)
     defer { f.pasteboard.releaseGlobally() }
-    #expect(try await f.open() == nil)
+    f.host = try #require(try await f.open())
+    #expect(f.host.original == nil && f.host.selectionUnknown)
     #expect(f.line == line)
     #expect(f.clipboard == "OLD")
     #expect(!f.pages.sent.contains { $0 == .backspace || $0 == .paste })
+    f.setUp(f.host)
+    #expect(try await f.close("y") == nil)
+    #expect(f.line == line.replacingOccurrences(of: "<", with: "").replacingOccurrences(of: ">", with: "[y].|"))
 }
 
-/// The user clicks, or Pages throws keys away, during the look: never an equation that is not selected, no letter goes.
+/// A click, a drag, lost keys or a stall at each key of the look. The look does not know then what is selected: the
+/// close puts the equation after it. No letter goes, and there is one new equation.
 @MainActor
-@Test(.manyCommits, arguments: [false, true])
-func aStopOfThatLookLosesNoLetter(_ click: Bool) async throws {
-    for n in 1...8 {
-        let f = try Fixture.showing("ab[x]<.>cd")
-        defer { f.pasteboard.releaseGlobally() }
-        let first = f.pages.sent.count
-        if click {
+@Test(.manyCommits, arguments: ["ab[x]<.>cd", "ab[x].<.~>cd", "a[p].b<.>cd", "ab<.~>cd", "<.~>cd"])
+func aStopOfThatLookLosesNoLetter(_ line: String) async throws {
+    for halt in ["click", "drag", "lost key", "two lost keys", "stall"] {
+        for n in 0...16 {
+            let f = try Fixture.showing(line)
+            defer { f.pasteboard.releaseGlobally() }
+            let text = f.pages.text
             var keys = 0
-            f.pages.onHandled = { [unowned f] _ in keys += 1; if keys == n { f.pages.click(2) } }
-        } else {
-            f.pages.thrownAway = first + n..<first + n + 1
+            func atTheKey(_ act: @escaping () -> Void) { f.pages.onHandled = { _ in keys += 1; if keys == n { act() } } }
+            switch halt {
+            case "click": atTheKey { f.pages.click(1) }
+            case "drag": atTheKey { f.pages.drag(0..<1) }
+            case "lost key": f.pages.thrownAway = n..<n + 1
+            case "two lost keys": f.pages.thrownAway = n..<n + 2
+            default: atTheKey { f.pages.state = .blocked }
+            }
+            let host = try? await f.open(copyTimeout: 0.05)
+            f.pages.onHandled = nil
+            f.pages.thrownAway = 0..<0
+            f.pages.state = .working
+            await f.pagesAsked(1)
+            let place = f.line
+            f.host = host ?? PagesHost(app: .current)
+            f.setUp(f.host)
+            var closes = 1
+            while try await f.close("y") != nil, closes < 3 { closes += 1 }
+            let what: Comment = "\(halt) at key \(n): \(place) -> \(f.line)"
+            #expect(f.pages.text == text, what)
+            #expect(f.pages.pictures.filter { $0 == "y" }.count == 1, what)
         }
-        let host = try? await f.open(copyTimeout: 0.03)
-        f.pages.onHandled = nil
-        f.pages.thrownAway = 0..<0
-        let place = f.line
-        f.host = host ?? PagesHost(app: .current)
-        f.setUp(f.host)
-        for _ in 0..<3 where try await f.close("y") != nil {}
-        #expect(f.pages.text == "abcd", "key \(n): \(place) -> \(f.line)")
-        #expect(f.pages.pictures.contains("y"), "key \(n): \(place) -> \(f.line)")
     }
 }
 

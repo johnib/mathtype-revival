@@ -1745,7 +1745,7 @@ public final class PagesHost: EquationHost {
                 do {
                     return try await equation(before: copied, keys: keys, copy: copy, clipboard: clipboard).map {
                         PagesHost(app: app, editing: $0.equation, target: .selection, selectedLength: $0.characters)
-                    }
+                    } ?? unknownSelection() // keys went out, and no Cmd+C has shown what they left selected
                 } catch {
                     try? keys.send(KeySender.Key.right.inTextOrder)
                     return unknownSelection()
@@ -1771,7 +1771,8 @@ public final class PagesHost: EquationHost {
 
     /// Only invisible characters of ours are selected. In a table cell a double-click on an equation selects its
     /// U+200B, and Pages draws the highlight over the picture too (#610). When our equation is directly before
-    /// them, it is selected with them now. Else the selection is as it was, and nil.
+    /// them, it is selected with them now. Else the selection is as it was, and nil. nil is no proof of that: Pages
+    /// can lose a key, and the user can click.
     /// Keys go out only for such a selection, so any other Cmd+E takes no longer.
     private static func equation(before selected: Copied, keys: any KeySending, copy: PagesCopy,
                                  clipboard: ClipboardLoan) async throws -> Copied? {
