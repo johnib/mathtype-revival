@@ -184,6 +184,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 - Undo, Redo, Cut, Copy, Paste and Select All work in the Save and the Open panel of macOS, with the keys and in the Edit
   menu. They did nothing there. With the Colors panel in front of a dialog, they work in the Colors panel.
 - The Edit menu says Undo and Redo in the editor also after a paste in a dialog. It said Undo Paste in each later editor.
+- Undo takes back new sizes, spacing, styles and function names of the equation, from a dialog or a preferences file, and
+  Redo brings them back. Undo took back the typing before them and left them. One use of a dialog is one step. What new
+  equations get does not go back.
 - The ' key types a prime (f′), as from the Embellishments palette and TeX entry, and it does not touch the f. In the Text
   style it types an apostrophe. A ' in an old equation gets the same look when you open it and put it in again. Backspace
   takes one prime at a time.

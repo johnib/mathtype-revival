@@ -93,6 +93,8 @@ public struct EditorState: Equatable, Sendable {
         var anchor: Int?
         /// The look to go back to with it. Nil: the step did not change the look (#525).
         var look: EquationLook?
+        /// The dialog that changed the look (#637).
+        var dialog: Int?
     }
 
     private var undoStack: [Snapshot] = []
@@ -201,6 +203,21 @@ public struct EditorState: Equatable, Sendable {
         }) else { return false }
         if equation != before { undoStack[undoStack.count - 1].look = look }
         return true
+    }
+
+    /// The look of the equation, which the caller keeps, is `new` now and was `old`: a step of its own (#637). All that
+    /// one `dialog` changes, with nothing between, is one step, and none when it is `old` again.
+    public mutating func lookChanged(from old: EquationLook, to new: EquationLook, in dialog: Int? = nil) {
+        redoStack.removeAll()
+        coalescingTyping = false
+        if let dialog, let last = undoStack.last, last.dialog == dialog {
+            if last.look == new { undoStack.removeLast() }
+            return
+        }
+        var step = snapshot
+        step.look = old
+        step.dialog = dialog
+        undoStack.append(step)
     }
 
     @discardableResult

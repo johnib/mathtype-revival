@@ -236,6 +236,9 @@ change them for new equations later. To give an old equation the new ones, open 
 Load from Preferences for New Equations. An equation from version 0.2.1 or older can have no such data:
 it opens with the ones for new equations.
 
+Undo and Redo go over such a change too. It is one step for one use of a dialog, also with Apply, and for a loaded file.
+Undo changes only this equation: the preferences for new equations, and the list of Functions Recognized, stay as you set them.
+
 A size or a spacing can have the decimal sign of your region or a point (10,5 or 10.5). With a value that
 a dialog cannot take, OK keeps the dialog open, marks the field and says what the field takes: a size
 from 1 to 1000 pt or %, a spacing from 0 to 10000 %.
