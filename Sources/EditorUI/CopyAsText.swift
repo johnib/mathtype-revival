@@ -29,6 +29,7 @@ public enum CopyAsText {
 
 extension EditorWindowController {
     @objc public func copyAsLaTeX(_ sender: Any?) {
+        guard equationView.completeTeXEntry() else { return }
         let eq = equationView.state.equation
         guard !eq.root.items.isEmpty else { NSSound.beep(); return }
         CopyAsText.write(LaTeXWriter.latex(eq, functions: settings.functionNames), to: host.copyPasteboard)
@@ -36,6 +37,7 @@ extension EditorWindowController {
     }
 
     @objc public func copyAsMathML(_ sender: Any?) {
+        guard equationView.completeTeXEntry() else { return }
         let eq = equationView.state.equation
         guard !eq.root.items.isEmpty else { NSSound.beep(); return }
         CopyAsText.write(MathMLWriter.mathML(eq, functions: settings.functionNames), to: host.copyPasteboard)

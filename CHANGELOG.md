@@ -23,6 +23,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Fixed
 
+- Paste into an empty editor keeps the sizes, styles and spacing of the copied equation. An equation from a newer
+  version of the app gives a message, not its data as text.
 - An equation keeps the sizes, styles and spacing that it was made with. When you had changed them for new
   equations, an old equation got the new ones when it was only opened and closed.
 - A close or an Update with an open TeX entry does not lose the typed TeX: it goes into the equation. If it is not
@@ -31,6 +33,9 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   fraction), and Cmd+S, Cmd+X and Cmd+C work on Dvorak, Colemak and Turkish layouts.
 - Cmd+[, Cmd+{, Cmd+T then |, and the other shortcuts with a sign have a key on each layout, also where the
   sign needs Option, such as German, French and Spanish.
+- A close, an Update or a copy with an open TeX entry does not lose the typed TeX: it goes into the equation. If it
+  is not complete or has an unknown command, the editor stays open and the status bar says why. Paste and Undo
+  work on the TeX entry, not on the equation behind it.
 - A clipboard manager can ignore the equation that the app puts on the clipboard for an insert: it is
   marked as temporary. Your own clipboard comes back with all its marks, such as that of a password.
 - Universal Clipboard does not bring the equation that the app puts on the clipboard for an insert to
@@ -59,6 +64,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
   old ID and with the new one. Waiting events are now deleted after 7 days in each case, as PRIVACY.md says,
   and Turn Off never makes a last send. Show Data Sent keeps the requests from before Reset ID.
 - A bug report that waits for a connection goes out one time, also when two sends start at the same time.
+- Copy as LaTeX and Copy as MathML keep each mark over a bold, text or function character, and MathML over a number:
+  a bold v with an arrow is `\vec{\mathbf{v}}`. Bold digits and small Greek letters are bold.
 
 ## [0.2.1] - 2026-12-22
 

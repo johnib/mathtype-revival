@@ -10,6 +10,8 @@ extension EquationView {
     enum Pasted: Equatable {
         case equation(Equation)
         case text(String)
+        /// Data of an equation that this version cannot read.
+        case unreadable
     }
 
     /// One of our equations (a PDF with its payload, the original PDF that Pages puts under its
@@ -18,11 +20,13 @@ extension EquationView {
     var pasted: Pasted? {
         if let data = pasteboard.data(forType: .pdf), let c = PDFReader.read(data) { return .equation(c.equation) }
         if let found = PagesSelection.equationPDF(on: pasteboard) { return .equation(found.contents.equation) }
+        let pdfs = PagesSelection.candidateTypes(pasteboard.types ?? []) + [.pdf]
+        if pdfs.contains(where: { pasteboard.data(forType: $0).map(PDFReader.hasUnreadablePayload) == true }) { return .unreadable }
         guard let s = pasteboard.string(forType: .string), !s.isEmpty else { return nil }
         if let eq = Payload.decode(s) { return .equation(eq) }
         // A translation copied with "Include equation data" (Cut and Copy Preferences, #222).
         if let eq = Payload.decode(embeddedIn: s) { return .equation(eq) }
-        return .text(s)
+        return Payload.isPayload(s) ? .unreadable : .text(s)
     }
 
     /// The clipboard has a type that `pasted` reads. Only the names of the types: a read of the content can
@@ -41,15 +45,17 @@ extension EquationView {
             .map { .char(Char($0)) }
     }
 
-    /// About a paste from another device, in the status bar.
+    /// Why there is no paste, in the status bar.
     enum PasteNote: Equatable {
-        case waits, notHere, changed
+        case waits, notHere, changed // a paste from another device
+        case unreadable
 
         var text: String {
             switch self {
             case .waits: "Paste waits for the copy from your other device…"
             case .notHere: "Not pasted: the copy is not on this Mac yet. Paste again in a moment. (\(DiagCode.clipboardNotHere.reference))"
             case .changed: "Not pasted: something changed in the wait. Paste again."
+            case .unreadable: "Not pasted: the equation is from a newer version of the app, or its data is damaged."
             }
         }
     }
@@ -57,7 +63,8 @@ extension EquationView {
     /// Puts the selection on the pasteboard as an equation and removes it.
     @objc public func cut(_ sender: Any?) {
         var s = state
-        guard let items = s.cutSelection() else { NSSound.beep(); return }
+        // An open TeX entry replaces the selection, so there is nothing to cut before it is in.
+        guard texEntry == nil, let items = s.cutSelection() else { NSSound.beep(); return }
         let cutEquation = withDefinitions(Equation(root: Slot(items: items)))
         guard let pdf = try? PDFWriter.make(cutEquation, layout: layoutEngine) else {
             NSSound.beep()
@@ -111,18 +118,46 @@ extension EquationView {
     }
 
     private func insertPasted() {
+        let pasted = pasted
+        if let tex = texEntry {
+            // Into the TeX, as typed; an equation goes in after the TeX (#499).
+            if case .text(let t)? = pasted {
+                texEntry = tex + String(t.map { $0.isWhitespace ? " " : $0 })
+                return
+            }
+            guard completeTeXEntry() else { return }
+        }
         let items: [Item]
         switch pasted {
-        case .equation(let eq)?: items = eq.root.items
+        case .equation(let eq)?:
+            // Nothing here yet: the same equation as the copied one, with its look (#515).
+            if state.equation.root.items.isEmpty, !eq.root.items.isEmpty { return replace(with: eq) }
+            items = eq.root.items
         case .text(let t)?:
             // Pasted TeX, when TeX entry is on (#249).
             items = workspacePreferences.allowTeXEntry && TeXReader.looksLikeTeX(t) ? TeXReader.items(t) : Self.items(forText: t)
+        case .unreadable?: return refusePaste(.unreadable)
         case nil: items = []
         }
         guard insert(items: items) else { NSSound.beep(); return }
     }
 
+    /// The whole equation becomes `equation`, as one undo step; its styles, sizes and spacing go to the settings.
+    private func replace(with equation: Equation) {
+        var s = state
+        guard s.edit({ eq, c, anchor in
+            eq.root.items = equation.root.items
+            eq.isInline = equation.isInline
+            c = Cursor(index: eq.root.items.count)
+            anchor = nil
+            return true
+        }) else { NSSound.beep(); return }
+        onDefinitions?(equation)
+        state = s
+    }
+
     @objc public override func selectAll(_ sender: Any?) {
+        guard completeTeXEntry() else { return }
         var s = state
         guard s.selectAll() else { NSSound.beep(); return }
         state = s
@@ -131,9 +166,9 @@ extension EquationView {
     /// Nil for items other than Cut, Paste and Select All.
     func validateEditMenu(_ item: NSMenuItem) -> Bool? {
         switch item.action {
-        case #selector(cut(_:)): state.selection != nil
+        case #selector(cut(_:)): state.selection != nil && texEntry == nil
         case #selector(paste(_:)): canPaste
-        case #selector(selectAll(_:)): !state.equation.root.items.isEmpty
+        case #selector(selectAll(_:)): hasContent
         default: nil
         }
     }

@@ -127,17 +127,28 @@ public enum PDFReader {
         let xml = xmpString(doc)
         let descent = xml.flatMap { XMP.value("descent", in: $0) }.flatMap(Double.init)
 
-        if let info = doc.info {
-            for key in ["Keywords", "Subject"] {
-                if let s = string(info, key), let eq = Payload.decode(s) {
-                    return EquationPDFContents(equation: eq, descent: descent, size: size, source: .info)
-                }
-            }
-        }
-        if let xml, let s = XMP.value("payload", in: xml), let eq = Payload.decode(s) {
-            return EquationPDFContents(equation: eq, descent: descent, size: size, source: .xmp)
+        for (s, source) in payloads(doc, xml: xml) {
+            if let eq = Payload.decode(s) { return EquationPDFContents(equation: eq, descent: descent, size: size, source: source) }
         }
         return nil
+    }
+
+    /// One of our PDFs, but `read` gives nil: its data is from a newer version of the app, or damaged (#515).
+    public static func hasUnreadablePayload(_ data: Data) -> Bool {
+        guard data.count <= maxBytes, let provider = CGDataProvider(data: data as CFData),
+              let doc = CGPDFDocument(provider) else { return false }
+        let all = payloads(doc, xml: xmpString(doc)).map(\.0)
+        return all.contains(where: Payload.isPayload) && !all.contains { Payload.decode($0) != nil }
+    }
+
+    /// The strings at the places of a payload, in the order of the read.
+    private static func payloads(_ doc: CGPDFDocument, xml: String?) -> [(String, EquationPDFContents.Source)] {
+        var out: [(String, EquationPDFContents.Source)] = []
+        if let info = doc.info {
+            for key in ["Keywords", "Subject"] { if let s = string(info, key) { out.append((s, .info)) } }
+        }
+        if let xml, let s = XMP.value("payload", in: xml) { out.append((s, .xmp)) }
+        return out
     }
 
     private static func string(_ dict: CGPDFDictionaryRef, _ key: String) -> String? {

@@ -15,6 +15,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public internal(set) var state = EditorState() {
         didSet {
             if pasteWait == nil, pasteNote != nil, state != oldValue { pasteNote = nil }
+            if undoneTeXEntry != nil, state != oldValue { undoneTeXEntry = nil }
             relayout()
         }
     }
@@ -51,6 +52,8 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// Adds what goes with an exported equation but is not in the editor state: its own style,
     /// size and spacing definitions (#437). The window controller sets it.
     public var withDefinitions: (Equation) -> Equation = { $0 }
+    /// The other way: a pasted equation brought its own definitions (#515). The window controller sets it.
+    var onDefinitions: ((Equation) -> Void)?
     /// A shortcut ran, an undo happened (#322: counted, never which keys).
     public var onShortcut: (() -> Void)?
     public var onUndo: (() -> Void)?
@@ -295,7 +298,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// The TeX being typed (Workspace Preferences > Allow TeX language entry from the keyboard):
     /// a backslash starts it, Return reads it into the equation, Escape drops it, Delete takes
     /// back a character. Nil: not in TeX entry. The status bar shows it.
-    public internal(set) var texEntry: String? { didSet { texNote = nil; onChange?(self) } }
+    public internal(set) var texEntry: String? { didSet { texNote = nil; undoneTeXEntry = nil; onChange?(self) } }
+
+    /// The TeX entry that Undo took away: Redo brings it back, until the next change (#499).
+    private var undoneTeXEntry: String?
 
     /// Why the open TeX entry did not go into the equation, for the status bar: until the entry changes (#499).
     private(set) var texNote: String? { didSet { if texNote != oldValue { onChange?(self) } } }
@@ -303,9 +309,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// There is something for the document, also when it is only a TeX entry.
     public var hasContent: Bool { !state.equation.root.items.isEmpty || texEntry != nil }
 
-    /// Before the equation leaves the editor (a close, an Update, an insert as a Pages equation): puts an open
-    /// TeX entry in, as Return does. False: that would not give all that was typed. The entry stays as it is,
-    /// the equation must not leave, and `texNote` says why (#499).
+    /// Before a command that reads the whole equation (a close, an Update, a copy): puts an open TeX entry in, as
+    /// Return does. False: that would not give all that was typed. The entry stays as it is,
+    /// the command must not go on, and `texNote` says why (#499).
     public func completeTeXEntry() -> Bool {
         guard let tex = texEntry else { return true }
         switch TeXReader.problem(in: tex) {
@@ -587,7 +593,14 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     // MARK: Undo
 
+    /// An open TeX entry is what the user typed last: Undo takes that away, not a part of the equation.
     @objc public func undo(_ sender: Any?) {
+        if let tex = texEntry {
+            texEntry = nil
+            undoneTeXEntry = tex
+            onUndo?()
+            return
+        }
         var s = state
         guard s.undo() else { NSSound.beep(); return }
         state = s
@@ -595,14 +608,16 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     @objc public func redo(_ sender: Any?) {
+        if let tex = undoneTeXEntry { texEntry = tex; return }
         var s = state
-        guard s.redo() else { NSSound.beep(); return }
+        guard texEntry == nil, s.redo() else { NSSound.beep(); return }
         state = s
     }
 
     // MARK: Edit menu
 
     @objc public func copy(_ sender: Any?) {
+        guard completeTeXEntry() else { return }
         let equation = withDefinitions(state.equation)
         guard !equation.root.items.isEmpty,
               let pdf = try? PDFWriter.make(equation, layout: layoutEngine) else {
@@ -617,10 +632,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         if let ok = validateStyleSize(item) { return ok }
         if let ok = validateColor(item) { return ok }
         if let ok = validateFormatItems(item) { return ok }
-        if item.action == #selector(copy(_:)) { return !state.equation.root.items.isEmpty }
+        if item.action == #selector(copy(_:)) { return hasContent }
         if let ok = validateEditMenu(item) { return ok }
-        if item.action == #selector(undo(_:)) { return state.canUndo }
-        if item.action == #selector(redo(_:)) { return state.canRedo }
+        if item.action == #selector(undo(_:)) { return state.canUndo || texEntry != nil }
+        if item.action == #selector(redo(_:)) { return state.canRedo && texEntry == nil || undoneTeXEntry != nil }
         // Align At Top / Center / Bottom: a mark on the current one (Center when outside a pile
         // or matrix: the default, the diamond in the 6.x menu).
         let vertical: [Selector: VAlignment] = [#selector(alignAtTop(_:)): .top, #selector(alignAtCenter(_:)): .center,

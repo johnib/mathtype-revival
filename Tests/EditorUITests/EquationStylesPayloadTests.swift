@@ -158,3 +158,75 @@ private final class LoadHost: EquationHost {
     #expect(try copied().styles?["text"]?.italic == true)
     #expect(try copied().root.linearText == "b")
 }
+
+// #515: Edit > Paste.
+
+/// Into an empty editor: the same equation, with its look and its Inline Equation setting.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults) func pasteIntoAnEmptyEditorKeepsTheLookOfTheEquation() throws {
+    let settings = EditorSettings(defaults: testDefaults("paste515"))
+    func copy() throws -> (EquationPDF, NSPasteboard) {
+        let host = LoadHost(nil)
+        let c = EditorWindowController(host: host, settings: settings)
+        c.equationView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+        c.equationView.perform(EditCommand.setInline(false))
+        var sizes = settings.sizes
+        sizes.fullPoints = 24
+        settings.setSizes(sizes, forNewEquations: false)
+        c.equationView.copy(nil)
+        guard case .made(let pdf) = c.currentPicture() else { throw CocoaError(.featureUnsupported) }
+        return (pdf, host.copyPasteboard)
+    }
+    let (copied, pasteboard) = try copy()
+    let empty = EditorWindowController(host: LoadHost(nil), settings: settings)
+    #expect(settings.sizes.fullPoints == 12)
+    empty.equationView.pasteboard = pasteboard
+    empty.equationView.paste(nil)
+    guard case .made(let pasted) = empty.currentPicture() else { Issue.record("no picture"); return }
+    #expect(PDFReader.read(pasted.data)?.equation == PDFReader.read(copied.data)?.equation)
+    #expect(pasted.size == copied.size)
+    #expect(settings.sizesAreForThisEquationOnly, "new equations keep their sizes")
+    empty.equationView.undo(nil)
+    #expect(empty.equationView.state.equation.root.items.isEmpty, "one undo step")
+
+    // Into an equation: the characters, in the look of that equation.
+    let other = EditorWindowController(host: LoadHost(nil), settings: settings)
+    other.equationView.insertText("a", replacementRange: NSRange(location: NSNotFound, length: 0))
+    other.equationView.pasteboard = pasteboard
+    other.equationView.paste(nil)
+    #expect(other.equationView.state.equation.linearText == "ax" && other.equationView.state.equation.isInline)
+    #expect(settings.sizes.fullPoints == 12)
+}
+
+private extension EditorSettings {
+    var sizesAreForThisEquationOnly: Bool {
+        sizes.fullPoints == 24 && EditorSettings(defaults: defaults).sizes.fullPoints == 12
+    }
+}
+
+/// An equation of a newer app version: a message, not its data as characters.
+@MainActor
+@Test(.noVisibleWindows, .ownDefaults, arguments: ["text", "comment", "pdf", "pages"])
+func pasteOfAnEquationThatCannotBeReadSaysSo(_ form: String) throws {
+    let c = EditorWindowController(host: LoadHost(nil), settings: EditorSettings(defaults: testDefaults("newer515")))
+    let v = c.equationView, pb = NSPasteboard(name: .init("mtr-test-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    v.pasteboard = pb
+    let newer = Equation(root: Slot(text: "x"), formatVersion: Equation.currentFormatVersion + 1)
+    pb.clearContents()
+    switch form {
+    case "text": pb.setString(try Payload.encode(newer), forType: .string)
+    case "comment": pb.setString("x+1\n% \(try Payload.encodeForText(newer))", forType: .string)
+    case "pdf": pb.setData(try PDFWriter.make(newer).data, forType: .pdf)
+    default:
+        pb.setString("\u{FFFC}", forType: .string)
+        pb.setData(try PDFWriter.make(newer).data, forType: .init(PagesSelection.objectTypePrefix + "0123"))
+    }
+    v.paste(nil)
+    #expect(v.state.equation.root.items.isEmpty)
+    #expect(c.statusLabel.stringValue.contains("newer version"))
+    pb.clearContents()
+    pb.setString("a", forType: .string)
+    v.paste(nil)
+    #expect(v.state.equation.linearText == "a" && !c.statusLabel.stringValue.contains("newer"))
+}

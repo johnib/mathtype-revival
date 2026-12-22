@@ -217,9 +217,10 @@ starts TeX entry: type the TeX (for example `\frac{a}{b}`, `x^{2}`, `\sqrt[3]{x}
 the status bar, and press Return to put it in the equation (Escape drops it). With this option on,
 pasted text with TeX markup is read as TeX too (see Cut, Paste and Select All).
 
-A close (Cmd+W) or an Update (Cmd+S) puts the open TeX entry in first. If the TeX is not complete, or has a
-command that the app does not know, the editor stays open and the status bar says what to do. Nothing
-goes into Pages then.
+A close (Cmd+W), an Update (Cmd+S), a copy or Select All puts the open TeX entry in first. If the TeX is not
+complete, or has a command that the app does not know, the editor stays open and the status bar says what to
+do. Nothing goes into Pages or on the clipboard then. Cmd+V puts text into the TeX entry. Cmd+Z takes the TeX
+entry away, and Cmd+Y brings it back.
 
 Preferences > Customize Keyboard… lists the commands that have keys, by category. Select one, press
 the new keys in "Enter new shortcut key(s)" ("Assigned to" names the command that has them now) and
@@ -264,13 +265,15 @@ Edit > Select All (Cmd+A) selects the whole equation. Edit > Cut (Cmd+X) puts th
 the clipboard as an equation and removes it. Edit > Paste (Cmd+V) puts in, at the insertion point:
 
 - an equation copied from the editor, an equation picture copied from Pages, or LaTeX or MathML
-  copied with "Include equation data" (Cut and Copy Preferences): the equation itself;
+  copied with "Include equation data" (Cut and Copy Preferences): the equation itself. In an empty editor
+  it keeps its own styles, sizes and spacing; in an equation it gets those of that equation;
 - other text with TeX markup (a backslash, `^`, `_` or `{`), when Workspace Preferences > "Allow
   TeX language entry from the keyboard" is on: read as TeX, so `\frac{a}{b}` becomes a fraction;
 - any other text, and TeX with that option off: its characters, one by one (spaces are dropped).
 
 Paste is on when the clipboard has text or a PDF. If the editor cannot use the content, such as a PDF
-that is not an equation, Paste beeps and changes nothing.
+that is not an equation, Paste beeps and changes nothing. For an equation from a newer version of the app the
+status bar says that it is not pasted.
 
 If the copy is from your iPhone or another device, Paste waits until its content is on this Mac, up to 3
 seconds. The status bar shows this. Do not type or click in that time: the editor then does not paste.
@@ -280,7 +283,9 @@ When the status bar says "Not pasted", press Cmd+V again.
 
 Edit > Copy as LaTeX puts the equation on the clipboard as LaTeX text, for example
 `x^{2}+\frac{1}{2}`. Edit > Copy as MathML puts it there as MathML. ℝ ℤ ℂ ℚ ℕ are written as
-`\mathbb{R}` ... (needs the amssymb package). Every toolbar symbol is written as a command, not raw
+`\mathbb{R}` ... (needs the amssymb package). A bold small Greek letter or symbol is `\boldsymbol{}` (needs the
+amsmath package). A mark from the Embellishments palette is around its character: `\vec{\mathbf{v}}`, and for a
+repeating decimal `0.\bar{3}`. Every toolbar symbol is written as a command, not raw
 Unicode; a few (▭ ▱ ⋰ ⤡ ⤢ ↵ and the arrow-over-short-arrow forms) use unicode-math names, so they need
 XeLaTeX/LuaLaTeX with unicode-math, or the stix2 package. A matrix with a column that is not centered, and a
 pile, are written as `\begin{array}{lc}...` (MathML: `<mtable columnalign="left center">`) so
