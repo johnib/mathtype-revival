@@ -2,11 +2,12 @@
 
 Put equations into Apple Pages without LaTeX, with the classic MathType 6 workflow. Press Cmd+E in Pages, build the equation with palettes and keys, and close the window.
 
-![The equation x squared, plus one half, plus the square root of y](Tests/MathExportTests/Golden/demo.png)
+![Euler's identity: e to the power of i pi, plus 1, equals 0](docs/images/euler.png)
+
 ![A 2 by 2 matrix with a, b, c and d in parentheses, plus a 2 by 3 matrix with 1, 2, 3 over 100, 200, 300 in brackets](Tests/MathExportTests/Golden/m4-matrix.png)
 ![The integral from 0 to 1 of x dx, plus the contour integral of f over C, plus the double integral of g over D](Tests/MathExportTests/Golden/m4-integrals.png)
 
-_These pictures are real output of the app. They come from its image tests._
+_These pictures are real output of the app._
 
 The app is an equation editor in the Mac menu bar. You fill the slots of templates, such as the top and the bottom of a fraction. You do not type LaTeX, which is a text code for math. When you close the editor, the equation goes into your Pages text at the caret (the text cursor). The equation is a PDF picture on the baseline of the text, and it stays sharp at any zoom. To change it later, click it once and press Cmd+E.
 
@@ -101,7 +102,7 @@ The equation goes in at the caret, and the caret is after it. The app then puts 
 | Put the equation in and keep the editor open | Choose File > Update (Cmd+S). |
 | Remove an equation | Open it with Cmd+E. Press Cmd+A. Press Delete. Press Cmd+W. |
 | Use a different app | Choose **New Equation** in the menu of the menu bar icon. Build the equation. Choose Edit > Copy. Paste it in the other app. |
-| Get LaTeX or MathML | Choose Edit > Copy as LaTeX or Edit > Copy as MathML. The first picture above copies as `x^{2}+\frac{1}{2}+\sqrt{y}`. |
+| Get LaTeX or MathML | Choose Edit > Copy as LaTeX or Edit > Copy as MathML. The first picture above copies as `e^{i\pi}+1=0`. |
 | Make a native Pages equation | Open the editor with Cmd+E in Pages. Choose File > Insert as Pages Equation (LaTeX). After that, edit the equation with Pages. |
 
 On the test Mac, Close and Return takes about 0.7 seconds. With **Fast Insert (Keep Pages in Front)** on, in the menu of the menu bar icon, it takes about 0.5 seconds.
