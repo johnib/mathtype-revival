@@ -184,7 +184,7 @@ its users have no part in it.
 
 | Event | Status | Attributes | Description |
 |---|---|---|---|
-| `mtr.release.downloads` | not sent yet (no scheduled job has a key, #330) | `mtr.release.tag`, `mtr.release.asset_name`, `mtr.release.asset_kind`, `mtr.release.download_count` | The download count of one asset of one GitHub release, at the time of the run. |
+| `mtr.release.downloads` | sent | `mtr.release.tag`, `mtr.release.asset_name`, `mtr.release.asset_kind`, `mtr.release.download_count` | The download count of one asset of one GitHub release, at the time of the run. |
 
 | Attribute | Type | Values | Unit | On | Absent when | Privacy | Source |
 |---|---|---|---|---|---|---|---|

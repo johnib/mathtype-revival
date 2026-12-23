@@ -145,9 +145,9 @@ The names are in [telemetry/semantic-layer.md](telemetry/semantic-layer.md), and
 `scripts/tests/release-stats-test.sh` compares them with the script (a fixture and a stubbed
 `curl`).
 
-No workflow runs it yet. The key is a secret of the environment `release`, and only `v*` tags can
-use that environment. A scheduled workflow runs on `main`, so it needs its own environment with
-its own ingest key (#330). The "Usage" board chart comes with #329.
+The workflow `.github/workflows/release-stats.yml` runs it each Monday, and on demand with
+`gh workflow run release-stats.yml`. It uses the environment `release-stats`, which only `main` can
+use, with its own ingest key in the secret `HONEYCOMB_INGEST_KEY`. The key can only send.
 
 ## Read a crash or hang report (#325)
 
