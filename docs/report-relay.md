@@ -44,6 +44,13 @@ so do not change it.
 - To deploy a change: `cd relay && npm install && npx wrangler deploy`.
 - To change the token: `npx wrangler secret put GITHUB_TOKEN`, and paste the token. It is never in a file.
 
+`npx wrangler delete` also deletes the secret. To set the relay up again:
+
+1. `npx wrangler deploy`, then `npx wrangler secret put GITHUB_TOKEN`.
+2. If the email store is gone: `npx wrangler kv namespace create CONTACTS`, put its id in
+   `relay/wrangler.toml`, and deploy again.
+3. If the label is gone: `gh label create from-app --description "Sent from the app's Report a Bug form"`.
+
 To stop reports at once: `npx wrangler delete`, or revoke the token. The app then keeps the reports
 in its queue.
 
