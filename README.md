@@ -192,7 +192,7 @@ Help > MathType Revival Help shows the user guide in a window, and it works offl
 
 To report a problem, open an [issue](https://github.com/johnib/mathtype-revival/issues/new/choose). Give your macOS version, your Pages version and the steps. Help > Copy Diagnostics gives you text for the issue, and you can change the text first.
 
-Help > Report a Bug does not send reports in 0.2.0. It keeps them on your Mac, and a later release sends the kept reports ([#455](https://github.com/johnib/mathtype-revival/issues/455)).
+From version 0.3.1, Help > Report a Bug sends your report to the public issue list, without your email. Older versions keep the reports on your Mac, and version 0.3.1 or later sends them.
 
 To report a security problem, read [SECURITY.md](SECURITY.md). Do not open a public issue for it.
 

@@ -28,23 +28,28 @@ out again, so that no report is lost. Two issues with the same Report ID are the
   days, keyed `report:<number>`, if that store is bound; otherwise it is dropped.
 - Logs no report content; Worker observability is off.
 
-## Owner steps (not done; nothing is deployed)
+## Deployment
 
-1. A Cloudflare account, and `cd relay && npm install && npx wrangler login`.
-2. A token that can only create issues here: a fine-grained personal access token with access to
-   `johnib/mathtype-revival` only and the permission Issues: Read and write (or a GitHub App with
-   the same permission, installed on this repository only).
-3. The labels: `gh label create from-app --description "Sent from the app's Report a Bug form"`
-   (`bug` exists).
-4. `npx wrangler secret put GITHUB_TOKEN` and paste the token. It is never in a file.
-5. Optional, for replies: `npx wrangler kv namespace create CONTACTS`, then put its id in the
-   `[[kv_namespaces]]` block of `relay/wrangler.toml`. Read an email with
-   `npx wrangler kv key get --binding CONTACTS report:<number> --remote`.
-6. `npx wrangler deploy`. Note the address (`https://mathtype-revival-report-relay.<account>.workers.dev`,
-   or a route on your own domain).
-7. Build releases with `MTR_REPORT_ENDPOINT=https://<address>/report` (scripts/bundle.sh puts it in
-   Info.plist as `MTRReportEndpoint`; only https is used).
-8. Check once: send a report from the app, see the issue, close it.
+The relay is live since 2026-12-23 at `https://mathtype-report.barazany.dev/report` (a custom
+domain in `relay/wrangler.toml`; the `workers.dev` address is off). Released apps keep this address,
+so do not change it.
+
+| Part | Where |
+|---|---|
+| The GitHub token | The Worker secret `GITHUB_TOKEN`: a fine-grained token for this repository only, with Issues: read and write. |
+| The emails for replies | The KV store `CONTACTS`, for 180 days. Read one with `npx wrangler kv key get --binding CONTACTS report:<number> --remote`. |
+| The address in the app | The repository variable `MTR_REPORT_ENDPOINT`. The release workflow gives it to `scripts/bundle.sh`, which puts it in Info.plist as `MTRReportEndpoint`. Only https is used. |
+| The labels | `bug` and `from-app`. |
+
+- To deploy a change: `cd relay && npm install && npx wrangler deploy`.
+- To change the token: `npx wrangler secret put GITHUB_TOKEN`, and paste the token. It is never in a file.
+
+`npx wrangler delete` also deletes the secret. To set the relay up again:
+
+1. `npx wrangler deploy`, then `npx wrangler secret put GITHUB_TOKEN`.
+2. If the email store is gone: `npx wrangler kv namespace create CONTACTS`, put its id in
+   `relay/wrangler.toml`, and deploy again.
+3. If the label is gone: `gh label create from-app --description "Sent from the app's Report a Bug form"`.
 
 To stop reports at once: `npx wrangler delete`, or revoke the token. The app then keeps the reports
 in its queue.

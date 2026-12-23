@@ -7,6 +7,10 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Help > Report a Bug sends your report. Reports that an older version kept on your Mac go out at the next launch.
+
 ## [0.3.0] - 2026-12-23
 
 ### Highlights
