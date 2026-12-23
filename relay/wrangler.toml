@@ -3,7 +3,9 @@
 name = "mathtype-revival-report-relay"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
-workers_dev = true
+# Released apps keep this address (MTR_REPORT_ENDPOINT), so do not change it.
+workers_dev = false
+routes = [{ pattern = "mathtype-report.barazany.dev", custom_domain = true }]
 
 [vars]
 GITHUB_REPO = "johnib/mathtype-revival"
@@ -29,8 +31,7 @@ namespace_id = "3711"
   limit = 30
   period = 60
 
-# Optional: keep the reporter's email privately (180 days). Create the namespace with
-# `npx wrangler kv namespace create CONTACTS` and put its id here. Without it, emails are dropped.
-# [[kv_namespaces]]
-# binding = "CONTACTS"
-# id = "<namespace id>"
+# The reporter's email, kept privately for 180 days (PRIVACY.md).
+[[kv_namespaces]]
+binding = "CONTACTS"
+id = "c497e681ab2c413a92202cf8aeb69561"
