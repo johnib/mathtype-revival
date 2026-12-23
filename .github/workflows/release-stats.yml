@@ -1,0 +1,30 @@
+name: Release stats
+
+# Counts installs from the release downloads (#330, docs/releasing.md).
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-stats
+
+jobs:
+  send:
+    # A fork has no key.
+    if: github.repository == 'johnib/mathtype-revival'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only main can use this environment. Its key can only send.
+    environment: release-stats
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Send the download counts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HONEYCOMB_INGEST_KEY: ${{ secrets.HONEYCOMB_INGEST_KEY }}
+          MTR_TELEMETRY_DATASET: mathtype-revival
+        run: scripts/release-stats.sh --send
