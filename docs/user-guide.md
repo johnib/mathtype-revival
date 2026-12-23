@@ -77,6 +77,10 @@ again.
 The equation goes in at the caret, on the text baseline. The caret is after it, so you can go on
 typing. An empty equation puts nothing in. Your clipboard is kept.
 
+What counts is the insertion point at the close, not the one at Cmd+E. While the editor is open, you can click another
+place in Pages: the equation goes there. The same when another document is in front then, although the title of the
+editor has the name of the first one.
+
 When Pages has no insertion point in the text at Cmd+E, the editor opens with a hint in the status bar.
 You can type the equation first, but click in the text in Pages before you close the editor. Without an
 insertion point the close puts nothing in (MTR-206). The hint goes away when you go to Pages.
@@ -149,6 +153,9 @@ the editor's shortcuts still work. Off by default; the change applies from the n
    not select it: double-click the cell for an insertion point, then double-click the equation. Pages highlights it.
 2. Press Cmd+E. The editor opens with that equation.
 3. Change it and press Cmd+W. The new equation replaces the old one.
+
+Leave the old equation selected until the close. When you click another place or another document before it, the changed
+equation goes in there as a new one, and the old one stays.
 
 Select only one equation. With two selected, or with text around it, Cmd+E opens no editor and says
 why (MTR-304). The same for an equation that floats on the page: the app cannot replace it there.
