@@ -7,6 +7,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
 ### Fixed
 
 - Help > Report a Bug sends your report. Reports that an older version kept on your Mac go out at the next launch.
@@ -40,9 +42,6 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 ### Added
 
 - TeX that you type or paste can have `\cfrac`, `\mathcal`, `\bmod`, `\pmod`, `\label`, and `\begin{equation}` around it.
-- The menu of the menu bar icon shows the version, and also the commit for a build that is not a
-  release. Click the line to copy it. About and Copy Diagnostics show the same text.
-
 - The menu of the menu bar icon shows the version, and also the commit for a build that is not a release. Click the line
   to copy it. About and Copy Diagnostics show the same text.
 - About shows the owner of the MathType trademark, and that this project is not connected with it.
@@ -318,7 +317,8 @@ sends the kept reports.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/johnib/mathtype-revival/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/johnib/mathtype-revival/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/johnib/mathtype-revival/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/johnib/mathtype-revival/compare/v0.1.0...v0.2.0
