@@ -43,7 +43,7 @@ public enum TeXReader {
         if p.isTooDeep { return nil }
         // First: the reader drops it, and an unknown command shows as text.
         if let c = p.unknownColor { return .unknownColor(c) }
-        return p.isIncomplete ? .notComplete : p.unknown.map { .unknownCommand("\\" + $0) }
+        return p.isIncomplete || !p.openEquations.isEmpty ? .notComplete : p.unknown.map { .unknownCommand("\\" + $0) }
     }
 
     /// True when `text` has TeX markup (a command, a script or a brace group), so Paste reads it
@@ -211,7 +211,7 @@ public enum TeXReader {
 
     /// Commands with no part in the equation: they are dropped.
     static let ignored: Set<String> = ["displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
-                                       "(", ")", "[", "]"]
+                                       "(", ")", "[", "]", "nonumber", "notag"]
 
     /// The colors that LaTeX knows with no package option.
     static let colors: [String: EquationColor] = [
@@ -293,6 +293,9 @@ public enum TeXReader {
         "bmatrix": .brackets, "Bmatrix": .braces, "vmatrix": .absoluteValue, "Vmatrix": .fence(open: "\u{2016}", close: "\u{2016}"),
     ]
 
+    /// Environments around a whole equation: only what is in them counts (#649).
+    static let wholeEquations: Set<String> = ["equation", "equation*", "displaymath", "math"]
+
     // MARK: Parser
 
     /// What was read, before the function names are known: `\sin` is the letters s, i, n of the Math
@@ -358,6 +361,8 @@ public enum TeXReader {
         private var colorEnd = -1
         /// See `Problem`. `unknown`: the first unknown command, with no backslash.
         private(set) var isIncomplete = false
+        /// `\begin{equation}` with no `\end` yet (#649).
+        var openEquations: [String] = []
         private(set) var unknown: String?
         private(set) var unknownColor: String?
 
@@ -748,20 +753,70 @@ public enum TeXReader {
             return c
         }
 
+        // `command` calls itself for each level of the TeX: a part with values of its own is a function of its own, or
+        // deep TeX runs out of stack.
+
+        /// `\bmod`: mod. `\pmod{n}`: a space and (mod n).
+        private mutating func modulo(_ name: String) -> [Part] {
+            let mod = "mod".unicodeScalars.map { character($0, .function) }
+            if name == "bmod" { return mod }
+            let n = argument().parts
+            return [character(MathSpace.em, .text), character("(")] + mod + [character(MathSpace.thin, .text)] + n + [character(")")]
+        }
+
+        private mutating func capitals(_ name: String) -> [Part] {
+            let parts = argument().parts
+            let capital = name == "mathbb" ? LaTeXWriter.doubleStruck : LaTeXWriter.script
+            let letters = parts.compactMap { Self.capital($0, capital) }
+            return letters.count < parts.count ? unknownCommand(name) + parts : letters
+        }
+
+        private mutating func fraction(_ name: String) -> Part {
+            if name == "cfrac" { _ = optional() } // [l] or [r]: the place of the numerator
+            let a = argument(), b = argument()
+            return template(name == "tfrac" ? .reducedFraction : .fraction, [slot(a), slot(b)])
+        }
+
+        /// `\binom`, `\dbinom` and `\tbinom`: all of one size (#622).
+        private mutating func binomial() -> Part {
+            let a = argument(), b = argument()
+            var lines = Template(kind: .pile, slots: [slot(a), slot(b)], alignments: [.center])
+            lines.color = color
+            return template(.parentheses, [Slot(items: [.template(lines)])])
+        }
+
+        private mutating func root() -> Part {
+            let index = optional(), radicand = argument()
+            if let index { return template(.nthRoot, [slot(radicand), slot(index)]) }
+            return template(.squareRoot, [slot(radicand)])
+        }
+
+        /// `\hspace{1pt}` is the 1 pt space, any other one an em space.
+        private mutating func ownSpace() -> Part {
+            let point = Self.string(rawGroup()) == "1pt"
+            return character(point ? MathSpace.onePoint : MathSpace.em, .text)
+        }
+
+        private mutating func label() -> [Part] {
+            _ = rawGroup()
+            return []
+        }
+
+        /// `\end` of an environment that is not one of cells.
+        private mutating func endWithoutBegin() {
+            let name = Self.string(rawGroup())
+            if name == openEquations.last {
+                openEquations.removeLast()
+            } else if unknown != "begin" { // else the end of an unknown environment
+                isIncomplete = true // without \begin: dropped
+            }
+        }
+
         private mutating func command(_ name: String) -> [Part] {
             switch name {
-            case "frac", "dfrac", "tfrac":
-                let a = argument(), b = argument()
-                return [template(name == "tfrac" ? .reducedFraction : .fraction, [slot(a), slot(b)])]
-            case "binom", "dbinom", "tbinom": // all of one size (#622)
-                let a = argument(), b = argument()
-                var lines = Template(kind: .pile, slots: [slot(a), slot(b)], alignments: [.center])
-                lines.color = color
-                return [template(.parentheses, [Slot(items: [.template(lines)])])]
-            case "sqrt":
-                let index = optional(), radicand = argument()
-                if let index { return [template(.nthRoot, [slot(radicand), slot(index)])] }
-                return [template(.squareRoot, [slot(radicand)])]
+            case "frac", "dfrac", "tfrac", "cfrac": return [fraction(name)]
+            case "binom", "dbinom", "tbinom": return [binomial()]
+            case "sqrt": return [root()]
             case "left": return [fence()]
             case "right", "middle":
                 isIncomplete = true
@@ -773,22 +828,18 @@ public enum TeXReader {
                 return argument(style: .function).parts
             case "mathrm", "operatorname": return argument(style: .function).parts
             case "mathit", "mathbin", "mathrel", "mathord", "mathopen", "mathclose", "mathpunct": return argument().parts
-            case "mathbb":
-                let parts = argument().parts
-                let letters = parts.compactMap(Self.doubleStruck)
-                return letters.count < parts.count ? unknownCommand(name) + parts : letters
+            case "bmod", "pmod": return modulo(name)
+            case "label": return label()
+            case "mathbb", "mathcal": return capitals(name)
             case "mathop": return largeOperator()
             case "overset", "underset", "stackrel": return [set(name)]
             case "color":
                 setColor()
                 return []
-            case "hspace":
-                let point = Self.string(rawGroup()) == "1pt"
-                return [character(point ? MathSpace.onePoint : MathSpace.em, .text)]
+            case "hspace": return [ownSpace()]
             case "begin": return environment()
             case "end":
-                if unknown != "begin" { isIncomplete = true } // else the end of an unknown environment
-                _ = rawGroup() // without \begin: dropped
+                endWithoutBegin()
                 return []
             case _ where TeXReader.textCommands.contains(name): return text()
             default: break
@@ -878,10 +929,10 @@ public enum TeXReader {
         }
 
         /// 𝔸 for A, and a space or a template as it is. Nil: amssymb has no such letter.
-        private static func doubleStruck(_ p: Part) -> Part? {
+        private static func capital(_ p: Part, _ letter: (Unicode.Scalar) -> Unicode.Scalar?) -> Part? {
             guard case .item(let item) = p else { return nil }
             guard case .char(var c) = item, !MathSpace.isSpace(c.scalar), c.scalar != " " else { return p }
-            guard let s = LaTeXWriter.doubleStruck(c.scalar) else { return nil }
+            guard let s = letter(c.scalar) else { return nil }
             c.scalar = s
             return .item(.char(c))
         }
@@ -1072,6 +1123,10 @@ public enum TeXReader {
         private mutating func environment() -> [Part] {
             let start = i
             let name = Self.string(rawGroup())
+            if TeXReader.wholeEquations.contains(name) {
+                openEquations.append(name)
+                return []
+            }
             guard let around = TeXReader.environments[name] else {
                 i = start
                 if unknown == nil { unknown = "begin" }

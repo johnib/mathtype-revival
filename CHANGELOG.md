@@ -9,6 +9,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Added
 
+- TeX that you type or paste can have `\cfrac`, `\mathcal`, `\bmod`, `\pmod`, `\label`, and `\begin{equation}` around it.
 - The menu of the menu bar icon shows the version, and also the commit for a build that is not a
   release. Click the line to copy it. About and Copy Diagnostics show the same text.
 

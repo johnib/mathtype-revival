@@ -458,7 +458,7 @@ func everyTemplateComesBack(kind: TemplateKind) {
 /// Too deep for the reader (#510), with the commands of #514. It is not "not complete": the message to the
 /// user is that the equation has no room.
 @MainActor
-@Test(arguments: [("\\begin{matrix}", "\\end{matrix}"), ("\\vec", "x"), ("{}^{", "}"), ("{\\backprime}", "x"), ("\\overset{a}{", "}"),
+@Test(arguments: [("\\begin{matrix}", "\\end{matrix}"), ("\\vec", "x"), ("\\cfrac[l]{", "}{b}"), ("\\pmod{", "}"), ("\\mathcal{", "}"), ("{}^{", "}"), ("{\\backprime}", "x"), ("\\overset{a}{", "}"),
                   ("\\mathbf{\\sum ", "}"), ("\\underset{\\sim}{a", "}"), ("{a}/{", "}"), ("\\left\\langle a\\middle|", "\\right\\rangle"), ("\\text{$", "$}")])
 func newCommandsThatAreTooDeepAreRefused(_ open: String, _ close: String) {
     let tex = String(repeating: open, count: 3_000) + (close == "x" ? "x" : String(repeating: close, count: 3_000))
@@ -497,7 +497,7 @@ func incompleteTeXOfTheNewCommandsIsAProblem(_ tex: String) {
     #expect(TeXReader.problem(in: "\\begin{tikzpicture}x\\end{tikzpicture}") == .unknownCommand("\\begin"))
     #expect(TeXReader.problem(in: "\\text{a \\foo}") == .unknownCommand("\\foo"), "in text too")
     #expect(TeXReader.problem(in: "{\\color[rgb]{1,0,0}x}") == .unknownColor("1,0,0"), "of the models only RGB")
-    #expect(TeXReader.problem(in: "\\mathcal{L}") == .unknownCommand("\\mathcal"))
+    #expect(TeXReader.problem(in: "\\mathsf{L}") == .unknownCommand("\\mathsf"))
 }
 
 @Test(arguments: [("black", 0, 0, 0), ("white", 255, 255, 255), ("red", 255, 0, 0), ("green", 0, 255, 0), ("blue", 0, 0, 255),
@@ -534,4 +534,24 @@ func aColorThatIsNotKnownIsAProblem(_ tex: String, _ name: String) {
     }
     let wide = "\\begin{matrix}" + String(repeating: "&", count: 5_000) + String(repeating: "\\\\", count: 5_000) + "\\end{matrix}"
     #expect(read(wide).items[0].template!.slots.count <= 65 * 65, "larger than the insert takes")
+}
+
+/// #649: what pasted text from a paper has often.
+@Test func commandsOfPapersAreRead() {
+    func latex(_ tex: String) -> String? { TeXReader.items(tex).map { LaTeXWriter.latex(Equation(root: Slot(items: $0))) } }
+    let same = [("\\cfrac{1}{1+\\cfrac{1}{x}}", "\\frac{1}{1+\\frac{1}{x}}"), ("\\cfrac[l]{1}{x}", "\\frac{1}{x}"),
+                ("a\\equiv b\\pmod{n}", "a\\equiv b\\quad(\\mathrm{mod}\\,n)"), ("a\\equiv b\\pmod n", "a\\equiv b\\quad(\\mathrm{mod}\\,n)"),
+                ("\\begin{equation} E=mc^2 \\label{eq:1} \\end{equation}", "E=mc^{2}"), ("\\begin{equation*}x\\end{equation*}", "x"),
+                ("\\begin{displaymath}x\\end{displaymath}y", "xy"), ("\\begin{math}x\\end{math}", "x"),
+                ("\\begin{equation}\\begin{aligned}a&=b\\\\c&=d\\end{aligned}\\end{equation}", "\\begin{array}{r@{}l}a&{}=b\\\\c&{}=d\\end{array}"),
+                ("\\begin{align}a&=b\\nonumber\\\\c&=d\\label{e}\\end{align}", "\\begin{array}{r@{}l}a&{}=b\\\\c&{}=d\\end{array}"),
+                ("x\\notag", "x"), ("\\mathcal{L}\\{f\\}", "\\mathcal{L}\\{f\\}"), ("\\mathcal O(n)", "\\mathcal{O}(n)")]
+    for (tex, wanted) in same {
+        #expect(latex(tex) == latex(wanted), "\(tex)")
+        #expect(TeXReader.problem(in: tex) == nil, "\(tex)")
+    }
+    #expect(latex("\\mathcal{L}") == "\\mathcal{L}" && latex("\\mathcal{ABEFHILMRZ}")?.contains("text") == false)
+    #expect(text("\\mathcal{L}\\mathcal{A}") == "\u{2112}\u{1D49C}")
+    #expect(TeXReader.problem(in: "\\mathcal{a}") == .unknownCommand("\\mathcal"), "no such small letters")
+    #expect(TeXReader.problem(in: "x\\end{equation}") == .notComplete && TeXReader.problem(in: "\\begin{equation}x") == .notComplete)
 }
