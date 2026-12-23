@@ -360,9 +360,19 @@ public enum LaTeXWriter {
         return ("A"..."Z").contains(letter) ? old[letter] ?? Unicode.Scalar(0x1D538 + letter.value - 0x41) : nil
     }
 
+    /// The letters of `\mathcal`: capitals only. Eight of them are older than the others in Unicode.
+    static func script(_ letter: Unicode.Scalar) -> Unicode.Scalar? {
+        let old: [Unicode.Scalar: Unicode.Scalar] = ["B": "\u{212C}", "E": "\u{2130}", "F": "\u{2131}", "H": "\u{210B}",
+                                                     "I": "\u{2110}", "L": "\u{2112}", "M": "\u{2133}", "R": "\u{211B}"]
+        return ("A"..."Z").contains(letter) ? old[letter] ?? Unicode.Scalar(0x1D49C + letter.value - 0x41) : nil
+    }
+
     static let symbols: [Unicode.Scalar: String] = {
         var m = otherSymbols
-        for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ".unicodeScalars { m[doubleStruck(letter)!] = "\\mathbb{\(letter)}" }
+        for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ".unicodeScalars {
+            m[doubleStruck(letter)!] = "\\mathbb{\(letter)}"
+            m[script(letter)!] = "\\mathcal{\(letter)}"
+        }
         return m
     }()
 

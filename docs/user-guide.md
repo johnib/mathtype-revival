@@ -279,9 +279,9 @@ second time to go on without the color. Parts with no color of their own get the
 
 | What | Commands |
 |---|---|
-| Letters and symbols | The Greek letters, `\mathbb{R}` and the other capitals, and the commands of the symbol palettes such as `\le`, `\to`, `\infty`, `\in`. `\{ \} \% \# \& \_ \$` give the character |
-| Functions | `\sin`, `\log`, `\lim` and the other names of Functions Recognized; `\mathrm{name}`, `\operatorname{name}`, `\operatorname*{name}` |
-| Fractions and roots | `\frac`, `\tfrac`, `\dfrac`, `\binom{n}{k}` (also `\dbinom` and `\tbinom`, in the same size), `{a}/{b}`, `\sqrt{x}`, `\sqrt[3]{x}` |
+| Letters and symbols | The Greek letters, `\mathbb{R}` and `\mathcal{L}` with the other capitals, and the commands of the symbol palettes such as `\le`, `\to`, `\infty`, `\in`. `\{ \} \% \# \& \_ \$` give the character |
+| Functions | `\sin`, `\log`, `\lim` and the other names of Functions Recognized; `\mathrm{name}`, `\operatorname{name}`, `\operatorname*{name}`; `\bmod` and `\pmod{n}` |
+| Fractions and roots | `\frac`, `\tfrac`, `\dfrac`, `\cfrac`, `\binom{n}{k}` (also `\dbinom` and `\tbinom`, in the same size), `{a}/{b}`, `\sqrt{x}`, `\sqrt[3]{x}` |
 | Scripts | `x^2`, `x_i`, `x'`, `90^\circ`; `{}^{14}C` for a script on the left |
 | Sums and integrals | `\sum`, `\prod`, `\coprod`, `\bigcup`, `\bigcap`, `\int`, `\iint`, `\iiint`, `\oint`, `\oiint`, with `\limits` or `\nolimits`; `\mathop{}` |
 | Fences | `\left( ... \right)` with `( ) [ ] \{ \} \langle \rangle \lfloor \lceil \|` and `.` for no fence; `\middle` |
@@ -289,6 +289,7 @@ second time to go on without the color. Parts with no color of their own get the
 | Labeled arrows | `\xrightarrow[below]{above}`, `\xleftarrow`, `\xleftrightarrow`, `\xrightleftharpoons` |
 | Styles | `\text{...}` (the spaces stay; `$x>0$` and `\(x>0\)` in it are math), `\mathbf`, `\boldsymbol`, `\color[RGB]{255,0,0}`, `\color{red}` (also black, white, green, blue, cyan, magenta and yellow) |
 | Rows and columns | `\begin{matrix}`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, and `array` with its columns, lines and `\hline`: `&` between cells, `\\` between rows |
+| A whole equation | `\begin{equation}`, `equation*`, `displaymath` and `math` give what is in them. `\label{...}`, `\nonumber` and `\notag` are dropped |
 | Spaces | `\,` `\;` `\quad`, `~`, and a backslash with a space. `$` signs are dropped |
 | Comments | In pasted TeX with more than one line, `%` and the rest of its line are dropped, and `\%` is the percent sign. In one line `%` is the percent sign too |
 
