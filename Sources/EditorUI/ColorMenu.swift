@@ -222,14 +222,14 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
     }
 
     public func moveUp() {
-        guard let i = selected, i > 0 else { NSSound.beep(); return }
+        guard let i = selected, i > 0 else { AlertSound.play(); return }
         colors.swapAt(i, i - 1)
         table.reloadData()
         select(i - 1)
     }
 
     public func moveDown() {
-        guard let i = selected, i + 1 < colors.count else { NSSound.beep(); return }
+        guard let i = selected, i + 1 < colors.count else { AlertSound.play(); return }
         colors.swapAt(i, i + 1)
         table.reloadData()
         select(i + 1)
@@ -252,14 +252,14 @@ public final class EditColorMenuDialog: DefineDialog, NSTableViewDataSource, NST
     }
 
     public func removeColor() {
-        guard let i = selected else { NSSound.beep(); return }
+        guard let i = selected else { AlertSound.play(); return }
         colors.remove(at: i)
         table.reloadData()
         selectedRow = -1
     }
 
     public func setAsDefault() {
-        guard let i = selected else { NSSound.beep(); return }
+        guard let i = selected else { AlertSound.play(); return }
         defaultColor = colors[i].color
         table.reloadData()
     }

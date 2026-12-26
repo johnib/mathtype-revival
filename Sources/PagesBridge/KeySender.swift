@@ -10,6 +10,12 @@ public protocol KeySending {
     func send(_ key: KeySender.Key) throws
 }
 
+/// Types text that no key has, as the U+200B.
+@MainActor
+public protocol TextSending: KeySending {
+    func type(_ text: String) throws
+}
+
 /// Posts key presses to the session (the front app gets them). Needs Accessibility
 /// permission (`CGPreflightPostEventAccess`).
 public struct KeySender: Sendable {
@@ -101,6 +107,17 @@ public struct KeySender: Sendable {
     @MainActor
     static func events(for key: Key) throws -> [CGEvent] {
         let (code, text) = key.event(on: .current)
+        return try events(code, key.flags, text)
+    }
+
+    @MainActor
+    public func type(_ text: String) throws {
+        for e in try Self.events(0, [], text) { LiveSystem.input.post(e, to: targetPID) }
+        if gap > 0 { Thread.sleep(forTimeInterval: gap) }
+    }
+
+    @MainActor
+    private static func events(_ code: CGKeyCode, _ flags: CGEventFlags, _ text: String?) throws -> [CGEvent] {
         // Our own state, not the session's: our Shift+arrows must not change the modifier
         // state other apps see (#198).
         let src = CGEventSource(stateID: .privateState)
@@ -110,7 +127,7 @@ public struct KeySender: Sendable {
         return try [true, false].map { isDown in
             guard let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: isDown)
             else { throw PagesBridgeError.eventCreation }
-            e.flags = key.flags
+            e.flags = flags
             if let text {
                 e.keyboardSetUnicodeString(stringLength: text.utf16.count, unicodeString: Array(text.utf16))
             }
@@ -122,4 +139,4 @@ public struct KeySender: Sendable {
 }
 
 // In an extension, so the struct does not become main-actor isolated.
-extension KeySender: KeySending {}
+extension KeySender: TextSending {}

@@ -885,7 +885,7 @@ public final class PaletteToolbarView: NSView {
     /// which goes back to the equation.
     private func leaveForKey(_ event: NSEvent) {
         closePopup()
-        if onKeyFromToolbar?(event, false) != true { NSSound.beep() }
+        if onKeyFromToolbar?(event, false) != true { AlertSound.play() }
     }
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {

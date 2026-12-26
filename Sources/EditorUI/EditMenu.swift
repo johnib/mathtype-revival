@@ -72,10 +72,10 @@ extension EquationView {
         endOpenShortcut()
         var s = state
         // An open TeX entry replaces the selection, so there is nothing to cut before it is in.
-        guard texEntry == nil, let selected = s.selectedEquation, s.cutSelection() != nil else { NSSound.beep(); return }
+        guard texEntry == nil, let selected = s.selectedEquation, s.cutSelection() != nil else { AlertSound.play(); return }
         let cutEquation = withDefinitions(selected)
         guard let pdf = try? PDFWriter.make(cutEquation, layout: layoutEngine) else {
-            NSSound.beep()
+            AlertSound.play()
             return
         }
         onCopy?(pdf, cutEquation)
@@ -85,7 +85,7 @@ extension EquationView {
     /// Inserts the pasteboard's equation or text at the insertion point, in place of the selection.
     @objc public func paste(_ sender: Any?) {
         endOpenShortcut()
-        guard canPaste else { NSSound.beep(); return }
+        guard canPaste else { AlertSound.play(); return }
         pasteWait?.cancel()
         pasteWait = nil
         if let otherDevice, otherDevice.isElsewhere(pasteboard) { return pasteWhenItIsHere(otherDevice) }
@@ -123,7 +123,7 @@ extension EquationView {
 
     private func refusePaste(_ note: PasteNote) {
         pasteNote = note
-        NSSound.beep()
+        AlertSound.play()
     }
 
     private func insertPasted() {
@@ -153,7 +153,7 @@ extension EquationView {
         case nil: items = []
         }
         // Nil: TeX that is too deep.
-        if let items, items.isEmpty { return NSSound.beep() }
+        if let items, items.isEmpty { return AlertSound.play() }
         guard let items, insert(items: items, inTypingColor: isNewText) else { return refusePaste(.tooLarge) }
         pasteNote = note
     }
@@ -161,7 +161,7 @@ extension EquationView {
     /// The whole equation becomes `equation`, as one undo step; its styles, sizes and spacing go to the settings.
     private func replace(with equation: Equation) {
         var s = state
-        guard s.replace(with: equation, look: look()) else { NSSound.beep(); return }
+        guard s.replace(with: equation, look: look()) else { AlertSound.play(); return }
         onPasted?(equation)
         state = s
     }
@@ -169,7 +169,7 @@ extension EquationView {
     @objc public override func selectAll(_ sender: Any?) {
         guard completeTeXEntry() else { return }
         var s = state
-        guard s.selectAll() else { NSSound.beep(); return }
+        guard s.selectAll() else { AlertSound.play(); return }
         state = s
     }
 

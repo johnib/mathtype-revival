@@ -291,7 +291,7 @@ public final class MatrixLinesView: NSView {
     }
 
     public override func mouseDown(with event: NSEvent) {
-        if !click(at: convert(event.locationInWindow, from: nil)) { NSSound.beep() }
+        if !click(at: convert(event.locationInWindow, from: nil)) { AlertSound.play() }
     }
 
     public override func draw(_ dirtyRect: NSRect) {

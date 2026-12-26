@@ -7,6 +7,18 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-26
+
+### Fixed
+
+- A new equation goes into Pages with no flicker. The text before it does not show a selection for a moment, and the
+  equation does not jump down to the baseline: it is at the correct height from the start (#673).
+- Pages does not play the alert sound at each new equation any more.
+
+### Changed
+
+- A new equation goes in about 25% faster: 0.7 s and not 0.9 s in the same test on one Mac.
+
 ## [0.3.4] - 2026-12-26
 
 ### Changed
@@ -346,7 +358,8 @@ sends the kept reports.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/johnib/mathtype-revival/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/johnib/mathtype-revival/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/johnib/mathtype-revival/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/johnib/mathtype-revival/compare/v0.3.1...v0.3.2

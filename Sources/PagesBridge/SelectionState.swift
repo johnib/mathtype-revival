@@ -17,6 +17,15 @@ public extension SelectionReading {
     var canRead: Bool { true }
 }
 
+/// What Pages did last, as Edit > Undo names it: "Undo Typing", "Undo Paste". It tells that a key is handled
+/// with no selection, which the user would see (#673).
+@MainActor
+public protocol LastActionReading {
+    /// The title of Edit > Undo, in the language of Pages. nil: cannot tell. Pages brings it up to date after a
+    /// key that it does not use (`KeySender.Key.forTheMenus`), about 0.1 s later (measured).
+    func lastAction(pid: pid_t) -> String?
+}
+
 /// Reads Edit > Copy in Pages' menu bar: Pages enables it only for a non-empty selection, and
 /// AX reports the state as it is now, without opening the menu (checked on screen).
 public final class MenuSelectionReader: SelectionReading {
@@ -35,6 +44,8 @@ public final class MenuSelectionReader: SelectionReading {
     public init() {}
 
     public var canRead: Bool { AccessibilityPermission.isGranted }
+
+    private var undo: (pid: pid_t, item: AXElement)?
 
     /// The reads in a row with no answer in one flow, and the longest of them. The close uses the reader of the open.
     private var flow: TraceID?
@@ -91,6 +102,24 @@ public final class MenuSelectionReader: SelectionReading {
         AXUIElementSetMessagingTimeout(copy.ref, 0.5)
         cached = (pid, copy)
         return (enabled, .enabledState, .success)
+    }
+}
+
+extension MenuSelectionReader: LastActionReading {
+    public func lastAction(pid: pid_t) -> String? {
+        guard AXIsProcessTrusted() else { return nil }
+        if let u = undo, u.pid == pid, let title = u.item.value(kAXTitleAttribute) as? String { return title }
+        undo = nil
+        let bar = AXElement.application(pid: pid, messagingTimeout: 0.5).element(kAXMenuBarAttribute)
+        let edit = bar?.children.first { $0.string(kAXTitleAttribute) == "Edit" }
+        // By its shortcut Cmd+Z: the title changes.
+        let item = edit?.children.first?.children.first {
+            $0.string(kAXMenuItemCmdCharAttribute) == "Z" && $0.value(kAXMenuItemCmdModifiersAttribute) as? Int == 0
+        }
+        guard let item, let title = item.value(kAXTitleAttribute) as? String, !title.isEmpty else { return nil }
+        AXUIElementSetMessagingTimeout(item.ref, 0.5)
+        undo = (pid, item)
+        return title
     }
 }
 

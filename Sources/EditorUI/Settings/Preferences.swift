@@ -185,7 +185,7 @@ public final class FunctionsRecognizedDialog: DefineDialog, NSTableViewDataSourc
     /// Removes the selected name.
     public func removeSelected() {
         let row = table.selectedRow
-        guard names.indices.contains(row) else { NSSound.beep(); return }
+        guard names.indices.contains(row) else { AlertSound.play(); return }
         names.remove(at: row)
         table.reloadData()
     }

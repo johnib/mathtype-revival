@@ -192,7 +192,7 @@ extension EquationView {
 
     @objc public func lineSpacing(_ sender: Any?) {
         guard completeTeXEntry() else { return }
-        guard let current = currentLineSpacing else { NSSound.beep(); return }
+        guard let current = currentLineSpacing else { AlertSound.play(); return }
         let full = layoutEngine.sizes.fullPoints
         guard let v = lineSpacingPrompt(current ?? layoutEngine.spacing.lineSpacing, full) else { return }
         // Define Spacing's value is stored as none, so the line follows Define Spacing.

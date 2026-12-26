@@ -474,7 +474,7 @@ public final class KeyboardHold: @unchecked Sendable {
         return passes
     }
     /// Says that held shortcuts were dropped (tests replace it).
-    public var beep: @MainActor () -> Void = { NSSound.beep() }
+    public var beep: @MainActor () -> Void = { AlertSound.play() }
     public private(set) var timeouts = 0
 
     /// Keep Cmd and Control shortcuts too (they are dropped by default, #113). On for the

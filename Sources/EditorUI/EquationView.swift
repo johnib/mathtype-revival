@@ -531,7 +531,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .unknownColor(let c)?: texNote = Self.message(unknownColor: c)
         case nil: return finishTeXEntry()
         }
-        NSSound.beep()
+        AlertSound.play()
         return false
     }
 
@@ -543,7 +543,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     private func endTeXEntry() {
         if let tex = texEntry, case .unknownColor(let c)? = TeXReader.problem(in: tex), texNote != Self.message(unknownColor: c) {
             texNote = Self.message(unknownColor: c)
-            NSSound.beep()
+            AlertSound.play()
         } else {
             finishTeXEntry()
         }
@@ -559,7 +559,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         guard let items, items.isEmpty || s.insert(items: items, inTypingColor: true) else {
             texNote = "The equation has no room for this TeX: it takes \(EquationCodec.Limits.maxDepth) templates inside each other. "
                 + "Press Esc to drop it."
-            NSSound.beep()
+            AlertSound.play()
             return false
         }
         state = s
@@ -587,7 +587,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             let rest = String(tex.dropLast())
             texEntry = rest.isEmpty ? nil : rest
         default:
-            NSSound.beep()
+            AlertSound.play()
         }
         return true
     }
@@ -603,10 +603,10 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .command(let c):
             onShortcut?()
             // A toolbar part that does not show takes no keyboard (#354).
-            if !perform(c), case .focusToolbar = c { NSSound.beep() }
+            if !perform(c), case .focusToolbar = c { AlertSound.play() }
             return true
         case .prefixPending: return true
-        case .cancelled: NSSound.beep(); return true
+        case .cancelled: AlertSound.play(); return true
         case .passThrough: return false
         }
     }
@@ -623,14 +623,14 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         case .command(let c):
             switch c {
             case .focusToolbar, .bringTabToFront:
-                if !perform(c) { NSSound.beep() }
+                if !perform(c) { AlertSound.play() }
             default:
                 window?.makeFirstResponder(self)
                 perform(c)
             }
             return true
         case .prefixPending: return true
-        case .cancelled: NSSound.beep(); return true
+        case .cancelled: AlertSound.play(); return true
         case .passThrough:
             if keyEquivalent { return false }
             window?.makeFirstResponder(self)
@@ -741,7 +741,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             guard let n = vectorLengthPrompt(row, 3) else { return false }
             return perform(.insertTemplate(row ? .matrix(rows: 1, columns: n) : .matrix(rows: n, columns: 1)))
         case .changeMatrix:
-            guard let current = state.currentMatrixSize else { NSSound.beep(); return false }
+            guard let current = state.currentMatrixSize else { AlertSound.play(); return false }
             guard let t = currentMatrix, let spec = matrixPrompt(MatrixSpec(t)) else { return false }
             guard spec != MatrixSpec(t) else { return false } // OK with no change
             return performAsOneStep { s in
@@ -757,7 +757,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     private func performAsOneStep(_ body: (inout EditorState) -> Bool) -> Bool {
         var s = state
-        guard s.asOneStep(body) else { NSSound.beep(); return false }
+        guard s.asOneStep(body) else { AlertSound.play(); return false }
         state = s
         return true
     }
@@ -830,7 +830,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         default:
             ok = s.apply(command)
         }
-        guard ok else { NSSound.beep(); return false }
+        guard ok else { AlertSound.play(); return false }
         state = s
         return true
     }
@@ -846,14 +846,14 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
             onUndo?()
             return
         }
-        guard step({ $0.undo(look: &$1) }) else { NSSound.beep(); return }
+        guard step({ $0.undo(look: &$1) }) else { AlertSound.play(); return }
         onUndo?()
     }
 
     @objc public func redo(_ sender: Any?) {
         endOpenShortcut()
         if let tex = undoneTeXEntry { texEntry = tex; return }
-        guard texEntry == nil, step({ $0.redo(look: &$1) }) else { NSSound.beep(); return }
+        guard texEntry == nil, step({ $0.redo(look: &$1) }) else { AlertSound.play(); return }
     }
 
     /// A step for Undo that changed the look and not the equation (#637).
@@ -881,7 +881,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
         let equation = withDefinitions(state.selectedEquation ?? state.equation)
         guard !equation.root.items.isEmpty,
               let pdf = try? PDFWriter.make(equation, layout: layoutEngine) else {
-            NSSound.beep()
+            AlertSound.play()
             return
         }
         onCopy?(pdf, equation)
