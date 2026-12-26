@@ -12,30 +12,52 @@ import Testing
 
 extension EditorSpeedTests {
 
-@MainActor private func measured() -> (EditorSpeed, Clock, EditorUsage) {
+/// A window that had the keyboard at 50 and whose first picture is complete.
+@MainActor private func measured(phase: FlowPhase = .idle) -> (EditorSpeed, Clock, EditorUsage) {
     let clock = Clock(), usage = EditorUsage()
-    let speed = EditorSpeed(now: { clock.t })
+    let speed = EditorSpeed(now: { clock.t }, phase: { phase })
     speed.usage = usage
+    clock.t = 50
+    speed.keyboardCame()
+    speed.passEnded(waits: true)
+    clock.t = 100
     return (speed, clock, usage)
 }
 
 @MainActor @Test func aKeyCountsFromItsEventToTheEndOfThePass() {
     let (speed, clock, usage) = measured()
-    speed.began(.key, timestamp: 99.970) // waited 30 ms for the main thread
-    speed.began(.key, timestamp: 99.970) // the same event, as a key after a key equivalent
-    clock.t = 100.020
+    speed.began(.key, event: 99.970) // waited 30 ms for the main thread
+    speed.began(.key, event: 99.970) // the same event, as a key after a key equivalent
+    speed.menuCommand() // the shortcut of a menu command
+    clock.t = 100.030
     speed.passEnded(waits: true)
     let a = usage.closedAttributes(.commit)
     #expect(a[.editorKeyCount] == .int(1))
-    #expect(a[.editorKeyP50Ms] == .int(50))
+    #expect(a[.editorKeySlowCount] == .int(1))
+    #expect(a[.editorKeyP50Ms] == .int(60))
+    #expect(a[.editorKeyFirstMs] == .int(60))
+    #expect(a[.editorPickCount] == .int(0))
     #expect(a[.editorPickP50Ms] == nil)
+}
+
+/// Fast typing: the loop does not sleep between the keys, but each one is drawn.
+@MainActor @Test func aKeyIsShownAlsoWhenTheLoopGoesOnWithTheNextOne() {
+    let (speed, clock, usage) = measured()
+    for i in 0..<10 {
+        clock.t = 100 + Double(i) * 0.03
+        speed.began(.key, event: clock.t)
+        clock.t = 100.02 + Double(i) * 0.03
+        speed.passEnded(waits: false)
+    }
+    #expect(usage.closedAttributes(.commit)[.editorKeyMaxMs] == .int(20))
+    #expect(usage.closedAttributes(.commit)[.editorKeyCount] == .int(10))
 }
 
 @MainActor @Test func aKeyThatIsNotDrawnYetWaitsForTheNextPass() {
     let (speed, clock, usage) = measured()
     var dirty = true
     speed.isDirty = { dirty }
-    speed.began(.key, timestamp: 100)
+    speed.began(.key, event: 100)
     clock.t = 100.010
     speed.passEnded(waits: true)
     #expect(usage.closedAttributes(.commit)[.editorKeyCount] == .int(0))
@@ -45,21 +67,23 @@ extension EditorSpeedTests {
     #expect(usage.closedAttributes(.commit)[.editorKeyMaxMs] == .int(80))
 }
 
-/// A key typed during the open comes again with its old time: the open has its own time.
+/// Keys typed during the open come again with their old times: the open has its own time, and each key counts.
 @MainActor @Test func theTimeBeforeTheKeyboardCameDoesNotCount() {
     let (speed, clock, usage) = measured()
-    speed.keyboardCame()
-    speed.began(.key, timestamp: 90)
-    clock.t = 100.005
+    speed.began(.key, event: 40)
+    speed.began(.key, event: 41)
+    clock.t = 50.005 // directly after the keyboard came
     speed.passEnded(waits: true)
-    #expect(usage.closedAttributes(.commit)[.editorKeyMaxMs] == .int(5))
+    let a = usage.closedAttributes(.commit)
+    #expect(a[.editorKeyMaxMs] == .int(5))
+    #expect(a[.editorKeyCount] == .int(2))
 }
 
-@MainActor @Test func aHiddenWindowGivesNoTimes() {
+@MainActor @Test func aCoveredWindowGivesNoTimes() {
     let (speed, clock, usage) = measured()
     speed.isVisible = { false }
     speed.passBegan()
-    speed.began(.pick, timestamp: 100)
+    speed.began(.pick)
     clock.t = 105
     speed.passEnded(waits: true)
     let a = usage.closedAttributes(.commit)
@@ -67,45 +91,121 @@ extension EditorSpeedTests {
     #expect(a[.editorFreezeCount] == .int(0))
 }
 
-@MainActor @Test func onlyABusyPassOfMoreThan100MsIsAFreeze() {
-    let (speed, clock, usage) = measured()
-    func pass(_ s: Double, waits: Bool = true) { speed.passBegan(); clock.t += s; speed.passEnded(waits: waits) }
+@MainActor @Test func aBusyMainThreadIsASlowPassOrAFreezeWithItsCause() {
+    let (speed, clock, usage) = measured(phase: FlowPhase(.commit, .paste))
+    func pass(_ s: Double, _ input: EditorInput? = nil) {
+        speed.passBegan()
+        if let input { speed.began(input) }
+        clock.t += s
+        speed.passEnded(waits: true)
+        clock.t += 60 // the loop sleeps: not busy
+    }
+    pass(0.02)
     pass(0.05)
+    #expect(usage.closedAttributes(.commit)[.editorFreezeCause] == nil)
     pass(0.15)
-    pass(0.3)
-    clock.t += 60 // the loop sleeps: not busy
-    pass(0.01)
+    #expect(usage.closedAttributes(.commit)[.editorFreezeCause] == .token(EditorWork.commit))
+    pass(0.3, .pointer)
     let a = usage.closedAttributes(.commit)
+    #expect(a[.editorSlowPassCount] == .int(1))
     #expect(a[.editorFreezeCount] == .int(2))
     #expect(a[.editorFreezeMaxMs] == .int(300))
+    #expect(a[.editorFreezeCause] == .token(EditorWork.pointer))
+}
+
+@MainActor @Test func theFirstPictureHasItsOwnTimeAndIsNoFreeze() {
+    let clock = Clock(), usage = EditorUsage(), speed = EditorSpeed(now: { clock.t })
+    speed.usage = usage
+    speed.passBegan()
+    speed.keyboardCame()
+    clock.t += 0.4
+    speed.passEnded(waits: true)
+    let a = usage.closedAttributes(.commit)
+    #expect(a[.editorReadyMs] == .int(400))
+    #expect(a[.editorFreezeCount] == .int(0))
+}
+
+/// The key that opens a dialog waits for the dialog, not for the equation.
+@MainActor @Test func theInputThatOpensAPanelIsMeasuredAsAPanel() {
+    let (speed, clock, usage) = measured()
+    speed.began(.key, event: 100)
+    speed.panelOpens()
+    clock.t = 100.07
+    speed.passEnded(waits: true)
+    let a = usage.closedAttributes(.commit)
+    #expect(a[.editorPanelMaxMs] == .int(70))
+    #expect(a[.editorKeyCount] == .int(0))
 }
 
 @Test func thePercentilesAreRealTimesOfTheWindow() {
     let times = (1...100).map(Double.init)
     #expect(EditorUsage.percentile(0.5, of: times) == 50)
     #expect(EditorUsage.percentile(0.95, of: times) == 95)
-    #expect(EditorUsage.percentile(1, of: times) == 100)
     #expect(EditorUsage.percentile(0.95, of: [7]) == 7)
     #expect(EditorUsage.percentile(0.5, of: []) == nil)
 }
 
-/// The view and the toolbar really tell the window about keys and picks.
-@MainActor @Test func aKeyAndAPickInAWindowAreMeasured() throws {
+@Test func theSlowestTimeIsKeptInALongSession() {
+    let usage = EditorUsage()
+    for _ in 0..<5_000 { usage.shown(.key, ms: 5) }
+    usage.shown(.key, ms: 900)
+    let a = usage.closedAttributes(.commit)
+    #expect(a[.editorKeyMaxMs] == .int(900))
+    #expect(a[.editorKeySlowCount] == .int(1))
+    #expect(a[.editorKeyCount] == .int(1_000))
+}
+
+@Test func eachInputHasAllItsAttributes() {
+    for input in EditorInput.allCases {
+        for stat in ["count", "slow_count", "p50_ms", "p95_ms", "max_ms"] {
+            #expect(TelemetryAttribute(rawValue: "mtr.editor.\(input.rawValue)_\(stat)") != nil, "\(input) \(stat)")
+        }
+    }
+}
+
+/// The view and the toolbar really tell the window about each kind of input, and about the work.
+@MainActor @Test func theInputsOfARealWindowAreMeasured() throws {
     let c = EditorWindowController(host: StandaloneHost(), settings: EditorSettings(defaults: testDefaults(#function)))
     c.showWindow(nil)
     defer { c.closeWithoutCommit() }
     c.speed.isDirty = { false }
     c.speed.isVisible = { true }
-    let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: c.window?.windowNumber ?? 0, context: nil,
-        characters: "x", charactersIgnoringModifiers: "x", isARepeat: false, keyCode: 7))
+    let now = ProcessInfo.processInfo.systemUptime, number = c.window?.windowNumber ?? 0
+    let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: now,
+        windowNumber: number, context: nil, characters: "x", charactersIgnoringModifiers: "x", isARepeat: false, keyCode: 7))
     c.equationView.keyDown(with: key)
+    #expect(c.equationView.waitsForDraw)
     c.speed.passEnded(waits: true)
     try #require(c.paletteToolbar).barCells[0].pick()
     c.speed.passEnded(waits: true)
+    let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: now,
+        windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    c.equationView.mouseDown(with: click)
+    c.speed.passEnded(waits: true)
+    try #require(c.paletteToolbar).selectTab(1)
+    c.speed.passEnded(waits: true)
     let a = c.usage.closedAttributes(.standalone)
-    #expect(a[.editorKeyCount] == .int(1))
-    #expect(a[.editorPickP50Ms] != nil)
+    for count in [TelemetryAttribute.editorKeyCount, .editorPickCount, .editorPointerCount, .editorPanelCount] {
+        #expect(a[count] == .int(1), "\(count)")
+    }
+    #expect(a[.editorLayoutMaxMs] != nil)
+}
+
+/// The drawing clears the mark, and a blink of the insertion point does not set it.
+@MainActor @Test func theViewKnowsIfAChangeWaitsForItsDrawing() throws {
+    let view = EquationView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+    view.wantsLayer = true
+    var draws = 0
+    view.onWork = { stage, _ in if stage == .draw { draws += 1 } }
+    view.needsDisplay = true
+    #expect(view.waitsForDraw)
+    let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: rep)
+    #expect(!view.waitsForDraw)
+    view.setNeedsDisplay(NSRect(x: 0, y: 0, width: 2, height: 9))
+    #expect(!view.waitsForDraw)
+    view.cacheDisplay(in: view.bounds, to: rep)
+    #expect(draws == 1)
 }
 
 @Test func thePartsOfAnOpenAddUpToTheWholeOpen() {

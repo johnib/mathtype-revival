@@ -539,6 +539,8 @@ public final class PaletteToolbarView: NSView {
     /// Where a pick came from: a palette ID, `small_bar` or `tabbed_bar` (#322: counted per
     /// source, never which item). Called before `onPick`.
     public var onPickSource: ((String) -> Void)?
+    /// A palette or a tab is about to open (`EditorSpeed`), never which one.
+    var onPanel: (() -> Void)?
     /// The item under the mouse (nil when the mouse leaves), for the status bar.
     public var onHover: ((PaletteItem?) -> Void)?
 
@@ -685,7 +687,7 @@ public final class PaletteToolbarView: NSView {
         let strip = TabStripView(names: tabs.map(\.name),
                                  frame: NSRect(x: m.margin + 2, y: y, width: CGFloat(tabs.count) * m.tabWidth, height: m.tabHeight))
         strip.selected = selectedTabIndex
-        strip.onSelect = { [weak self] in self?.showTab($0); self?.onSelectTab?($0) }
+        strip.onSelect = { [weak self] in self?.onPanel?(); self?.showTab($0); self?.onSelectTab?($0) }
         addSubview(strip)
         tabStrip = strip
         tabBarTop = y + m.tabHeight
@@ -750,6 +752,7 @@ public final class PaletteToolbarView: NSView {
         let wasOpen = openPopup?.palette == button.palette
         openPopup?.dismiss()
         guard !wasOpen, let window else { return }
+        onPanel?()
         let id = button.palette.id
         let popup = PalettePopup(palette: button.palette, shortcuts: shortcuts,
                                  onPick: { [weak self] in

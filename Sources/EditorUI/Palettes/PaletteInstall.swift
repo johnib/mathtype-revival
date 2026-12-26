@@ -66,10 +66,11 @@ public extension EditorWindowController {
         toolbar.onPickSource = { [weak self] id in
             if let source = TelemetryAttribute.palettePicks(for: id) { self?.usage.pick(source) }
         }
+        toolbar.onPanel = { [weak self] in self?.speed.panelOpens() }
         toolbar.shortcuts = settings.keyTable
         toolbar.onPick = { [weak self] item in
             guard let self else { return }
-            self.speed.began(.pick, timestamp: NSApp?.currentEvent?.timestamp)
+            self.speed.began(.pick)
             self.window?.makeFirstResponder(self.equationView)
             PaletteRouter.perform(item.action, on: self.equationView)
         }

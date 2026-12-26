@@ -129,9 +129,14 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
         equationView.onUndo = { [weak self] in self?.usage.undo() }
-        equationView.onKey = { [weak self] in self?.speed.began(.key, timestamp: $0) }
-        speed.isDirty = { [weak self] in self?.equationView.needsDisplay == true }
-        speed.isVisible = { [weak self] in self?.window?.isVisible == true && self?.window?.isMiniaturized == false }
+        equationView.onKey = { [weak self] in self?.speed.began(.key, event: $0) }
+        equationView.onPointer = { [weak self] in self?.speed.began(.pointer, event: $0) }
+        equationView.onWork = { [weak self] in self?.usage.worked($0, ms: $1) }
+        speed.isDirty = { [weak self] in self?.equationView.waitsForDraw == true }
+        speed.isVisible = { [weak self] in
+            guard let window = self?.window else { return false }
+            return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
         connectHost()
@@ -413,6 +418,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func route(_ action: Selector, _ sender: Any?) {
+        speed.menuCommand()
         guard let target = routeTarget(action, from: sender) else { NSSound.beep(); return }
         // In a modal session the app does not send to the dialog's field editor (tested): ask it.
         if modalWindow() != nil {
@@ -717,6 +723,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     // MARK: Define and Other dialogs
 
     private func present(_ dialog: DefineDialog) {
+        speed.panelOpens()
         openDialog = dialog
         dialogsOpened += 1
         // OK or Apply in a preference dialog (#322): only which one, never what it holds.
@@ -865,17 +872,18 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// File > Update: commit and keep editing.
     @objc public func updateHost(_ sender: Any?) {
+        let asked = CommitAsked()
         guard commitTask == nil else { NSSound.beep(); return }
         guard equationView.completeTeXEntry() else { return }
         let pdf: EquationPDF
-        switch currentPicture() {
+        switch asked.picture(currentPicture) {
         case .empty: NSSound.beep(); return
         case .failed: onCommitError?(self, PictureNotMade()); return
         case .made(let p): pdf = p
         }
         host.willCommit(closing: false)
         giveKeyboardToHost() // after willCommit: the host holds the user's keys from there on
-        startCommit(pdf, reopenOnError: false) { c in
+        startCommit(pdf, asked: asked, reopenOnError: false) { c in
             // A close while the commit ran: the window stays closed.
             if c.isOpen { c.onUpdated?(c) }
         }
@@ -1022,7 +1030,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     ///
     /// `reopenOnError` (Close and Return): if the commit fails, the window comes back with the
     /// equation before `onCommitError`, so nothing is lost (#75).
-    private func startCommit(_ pdf: EquationPDF, reopenOnError: Bool,
+    private func startCommit(_ pdf: EquationPDF, asked: CommitAsked, reopenOnError: Bool,
                              then done: @escaping @MainActor (EditorWindowController) -> Void) {
         let host = host
         let equation = withDefinitions(equationView.state.equation)
@@ -1040,6 +1048,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
             flow.set(.commitKind, .token(reopenOnError ? CommitKind.close : .update))
             flow.set(.equationSize, .token(SizeClass(itemCount)))
             flow.set(.fastInsert, .bool(fastInsert))
+            asked.report(to: flow)
             var failure: Error?
             do {
                 try await Flow.$current.withValue(flow) { try await host.commit(pdf) }
@@ -1088,6 +1097,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func windowWillClose(_ notification: Notification) {
+        let asked = CommitAsked()
         savePosition()
         speed.stop()
         isOpen = false
@@ -1096,7 +1106,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         unbindMenuTargets()
         openDialog?.pressCancel() // a Define panel would change the next equation (#565)
         paletteToolbar?.closePopup() // Cmd+W with a palette open: its event monitors stayed (#458)
-        let picture = currentPicture()
+        let picture = asked.picture(currentPicture)
         // Before onClose gives Pages the front: a key typed with Cmd+W must be held (#181).
         // Not when nothing goes to the host: no commit would release the hold.
         var sendsToHost = commitsOnClose
@@ -1104,10 +1114,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         if sendsToHost { host.willCommit(closing: true) }
         host.editorHasKeyboard(false) // this controller can be gone when the window resigns key
         onClose?(self)
-        usage.closed(Self.outcome(standalone: host is StandaloneHost, commits: commitsOnClose, picture: picture))
+        usage.closed(Self.outcome(standalone: host is StandaloneHost, commits: commitsOnClose, picture: picture),
+                     items: equationView.state.equation.root.items.count)
         guard commitsOnClose else { return }
         switch picture {
-        case .made(let pdf): startCommit(pdf, reopenOnError: true) { _ in }
+        case .made(let pdf): startCommit(pdf, asked: asked, reopenOnError: true) { _ in }
         // An empty equation inserts nothing and removes the host's picture (#85).
         case .empty: startRemove()
         // Not empty: the old picture stays (#308).
@@ -1192,3 +1203,23 @@ protocol SavePanel: AnyObject {
 }
 
 extension NSSavePanel: SavePanel {}
+
+/// When the user asked for a commit (a close or File > Update), for the wait before it runs: the
+/// picture, the window that goes away, and a commit before this one.
+@MainActor
+private final class CommitAsked {
+    private let start = ContinuousClock.now
+    private var pictureTime: Duration = .zero
+
+    func picture<T>(_ make: () -> T) -> T {
+        let t = ContinuousClock.now
+        defer { pictureTime = ContinuousClock.now - t }
+        return make()
+    }
+
+    /// Called as the commit begins.
+    func report(to flow: Span) {
+        flow.set(.commitWaitMs, .int(Int((ContinuousClock.now - start) / .milliseconds(1))))
+        flow.set(.commitPictureMs, .int(Int(pictureTime / .milliseconds(1))))
+    }
+}

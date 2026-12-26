@@ -73,8 +73,8 @@ public extension Span {
         end(outcome: .refused, error: error)
     }
 
-    /// Where the time of an open went: the reads of Pages (until the editor window was made), the
-    /// window itself, and the wait for the keyboard. `window` and `shown` are times since the start.
+    /// Where the time of an open went: the reads of Pages and any wait for an earlier commit (until
+    /// the app starts to make the editor window), the window itself, and the wait for the keyboard. `window` and `shown` are times since the start.
     func setOpenParts(window: Duration?, shown: Duration?, total: Duration) {
         guard let window else { return }
         // The keyboard can come while the window is being shown: then there was no wait for it.

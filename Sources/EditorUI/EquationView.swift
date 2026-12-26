@@ -213,7 +213,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     private func relayout() {
-        row = layoutEngine.layout(state.equation)
+        row = timed(.layout) { layoutEngine.layout(state.equation) }
         lastCaretX = nil
         fitToContent()
         restartBlink()
@@ -268,6 +268,12 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public override var isOpaque: Bool { true }
 
     public override func draw(_ dirtyRect: NSRect) {
+        guard waitsForDraw else { return drawEquation(dirtyRect) }
+        waitsForDraw = false
+        timed(.draw) { drawEquation(dirtyRect) }
+    }
+
+    private func drawEquation(_ dirtyRect: NSRect) {
         let w = workspacePreferences
         WorkspacePreferencesDialog.nsColor(w.backgroundColor).setFill()
         dirtyRect.fill()
@@ -372,6 +378,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// A click puts the insertion point there, with Shift it extends the selection to there. A double-click selects
     /// the slot (M5 "Selecting Entire Slots"). An open TeX entry goes in first; if it cannot, the click does nothing (#556).
     public override func mouseDown(with event: NSEvent) {
+        onPointer?(event.timestamp)
         window?.makeFirstResponder(self)
         endOpenShortcut()
         let point = convert(event.locationInWindow, from: nil)
@@ -425,6 +432,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     public override func mouseDragged(with event: NSEvent) {
         // TeX that began with the button down keeps its place.
         guard let dragStart, texEntry == nil else { return }
+        onPointer?(event.timestamp)
         if let press = pressOnMovedText {
             let p = event.locationInWindow
             guard hypot(p.x - press.location.x, p.y - press.location.y) >= Self.dragDistance else { return }
@@ -451,6 +459,24 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
 
     /// A key event that this view is about to handle, by its time only (`EditorSpeed`).
     var onKey: ((TimeInterval) -> Void)?
+    /// The same for a click or a step of a drag.
+    var onPointer: ((TimeInterval) -> Void)?
+    /// The time of the layout and of the drawing of a change.
+    var onWork: ((EditorStage, Double) -> Void)?
+
+    /// A change is not drawn yet. `needsDisplay` cannot say it: for a view with a layer it reads false
+    /// directly after it was set. The blink of the insertion point does not count.
+    private(set) var waitsForDraw = false
+    public override var needsDisplay: Bool {
+        get { super.needsDisplay }
+        set { super.needsDisplay = newValue; if newValue { waitsForDraw = true } }
+    }
+
+    private func timed<T>(_ stage: EditorStage, _ work: () -> T) -> T {
+        let start = ContinuousClock.now
+        defer { onWork?(stage, (ContinuousClock.now - start) / .milliseconds(1)) }
+        return work()
+    }
 
     /// Runs the toolbar keys (Cmd+F5..F10, #354); the window controller sets it. False: not done.
     public var onToolbarCommand: ((EditorCommand) -> Bool)?
@@ -590,6 +616,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// keyboard back to the equation first. `keyEquivalent`: a key with Cmd or Control, which
     /// the menus get when no shortcut takes it. Returns true when the key was used.
     public func handleKeyFromToolbar(_ event: NSEvent, keyEquivalent: Bool) -> Bool {
+        onKey?(event.timestamp)
         let result = keys.handle(event)
         onChange?(self)
         switch result {

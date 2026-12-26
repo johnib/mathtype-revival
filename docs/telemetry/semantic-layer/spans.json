@@ -12,13 +12,14 @@
       "mtr.open.mode",
       "mtr.open.refused_reason",
       "mtr.open.keys_replayed",
-      "mtr.open.read_ms",
-      "mtr.open.window_ms",
-      "mtr.open.keyboard_ms",
       "mtr.app.active",
       "mtr.pages.version",
       "mtr.pages.variant",
-      "mtr.activation.ax_frontmost_ok"
+      "mtr.activation.ax_frontmost_ok",
+      "mtr.open.queue_ms",
+      "mtr.open.read_ms",
+      "mtr.open.window_ms",
+      "mtr.open.keyboard_ms"
     ]
   },
   {
@@ -80,7 +81,9 @@
       "mtr.selection.read_max_ms",
       "mtr.ax.pages",
       "mtr.mouse.press_after_ms",
-      "mtr.mouse.source"
+      "mtr.mouse.source",
+      "mtr.commit.wait_ms",
+      "mtr.commit.picture_ms"
     ]
   },
   {
