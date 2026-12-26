@@ -23,6 +23,6 @@ Rules:
 - A slow flow or launch is a finding only when it occurred at least 3 times in the last 7 days.
 - Report a gap in the telemetry only when it hides the cause of a failure that a user had. Put it in the
   `action` of that finding, not in a separate one.
-- Write `fingerprint` as `<span or event>.<failed step>.<MTR code>`, for example `mtr.commit.caret.MTR-302`.
+- Write `fingerprint` as `<span or event>.<failed step>.<MTR code>` in lowercase, for example `mtr.commit.caret.mtr-302`.
   Leave out a part that does not exist. More than one code with the same cause: use the most frequent one.
 - `cancelled` is a normal result of a user, not a problem. The numbers are small: give counts, not percentages.

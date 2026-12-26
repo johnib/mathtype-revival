@@ -24,7 +24,7 @@
           "fingerprint": {
             "type": "string",
             "pattern": "^[a-z0-9_.-]{3,80}$",
-            "description": "Stable name of the problem, such as commit.caret.no_copy_answer. No dates, versions or IDs."
+            "description": "Stable name of the problem, such as mtr.commit.caret.mtr-302. Lowercase. No dates, versions or IDs."
           },
           "title": {
             "type": "string",
