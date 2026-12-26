@@ -160,7 +160,7 @@ final class PaletteCellView: NSView {
     override func mouseUp(with event: NSEvent) {
         let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         isPressed = false
-        if inside { pick() }
+        if inside { EditorSpeed.clicked(event) { pick() } }
     }
 
     func pick() { onPick?(item) }
@@ -222,7 +222,7 @@ final class PaletteButton: NSView {
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
-    override func mouseDown(with event: NSEvent) { onOpen?(self) }
+    override func mouseDown(with event: NSEvent) { EditorSpeed.clicked(event) { onOpen?(self) } }
     override func accessibilityPerformPress() -> Bool { onOpen?(self); return true }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -386,7 +386,9 @@ final class TabStripView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if let i = names.indices.first(where: { tabRect($0).contains(p) }), i != selected { selected = i }
+        if let i = names.indices.first(where: { tabRect($0).contains(p) }), i != selected {
+            EditorSpeed.clicked(event) { selected = i }
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {

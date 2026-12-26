@@ -142,10 +142,10 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `mtr.editor.panel_p95_ms` | int | integer | ms | `mtr.editor.closed` | No such input was shown in the window. | number | `Sources/Diagnostics/FeatureUse.swift` |
 | `mtr.editor.panel_max_ms` | int | integer | ms | `mtr.editor.closed` | No such input was shown in the window. | number | `Sources/Diagnostics/FeatureUse.swift` |
 | `mtr.editor.key_first_ms` | int | integer | ms | `mtr.editor.closed` | No key was shown in the window. | number | `Sources/Diagnostics/FeatureUse.swift` |
-| `mtr.editor.layout_p95_ms` | int | integer | ms | `mtr.editor.closed` | No change in the window. | number | `Sources/Diagnostics/FeatureUse.swift` |
-| `mtr.editor.layout_max_ms` | int | integer | ms | `mtr.editor.closed` | No change in the window. | number | `Sources/Diagnostics/FeatureUse.swift` |
-| `mtr.editor.draw_p95_ms` | int | integer | ms | `mtr.editor.closed` | No change in the window. | number | `Sources/Diagnostics/FeatureUse.swift` |
-| `mtr.editor.draw_max_ms` | int | integer | ms | `mtr.editor.closed` | No change in the window. | number | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.editor.layout_p95_ms` | int | integer | ms | `mtr.editor.closed` | The window had none. | number | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.editor.layout_max_ms` | int | integer | ms | `mtr.editor.closed` | The window had none. | number | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.editor.draw_p95_ms` | int | integer | ms | `mtr.editor.closed` | The window had none. | number | `Sources/Diagnostics/FeatureUse.swift` |
+| `mtr.editor.draw_max_ms` | int | integer | ms | `mtr.editor.closed` | The window had none. | number | `Sources/Diagnostics/FeatureUse.swift` |
 | `mtr.editor.ready_ms` | int | integer | ms | `mtr.editor.closed` | Closed before that, or it never had the keyboard. | number | `Sources/Diagnostics/FeatureUse.swift` |
 | `mtr.editor.slow_pass_count` | int | integer | - | `mtr.editor.closed` | Never absent on mtr.editor.closed. | number | `Sources/Diagnostics/FeatureUse.swift` |
 | `mtr.editor.freeze_count` | int | integer | - | `mtr.editor.closed` | Never absent on mtr.editor.closed. | number | `Sources/Diagnostics/FeatureUse.swift` |

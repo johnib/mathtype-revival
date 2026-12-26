@@ -418,7 +418,6 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func route(_ action: Selector, _ sender: Any?) {
-        speed.menuCommand()
         guard let target = routeTarget(action, from: sender) else { NSSound.beep(); return }
         // In a modal session the app does not send to the dialog's field editor (tested): ask it.
         if modalWindow() != nil {

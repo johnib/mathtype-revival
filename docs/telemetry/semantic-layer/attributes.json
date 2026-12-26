@@ -986,7 +986,7 @@
   {
     "name": "mtr.editor.key_slow_count",
     "type": "int",
-    "description": "How many of these took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
+    "description": "How many of the counted ones took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
     "source": "Sources/Diagnostics/FeatureUse.swift",
     "on": [
       "mtr.editor.closed"
@@ -1049,7 +1049,7 @@
   {
     "name": "mtr.editor.pick_slow_count",
     "type": "int",
-    "description": "How many of these took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
+    "description": "How many of the counted ones took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
     "source": "Sources/Diagnostics/FeatureUse.swift",
     "on": [
       "mtr.editor.closed"
@@ -1112,7 +1112,7 @@
   {
     "name": "mtr.editor.pointer_slow_count",
     "type": "int",
-    "description": "How many of these took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
+    "description": "How many of the counted ones took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
     "source": "Sources/Diagnostics/FeatureUse.swift",
     "on": [
       "mtr.editor.closed"
@@ -1175,7 +1175,7 @@
   {
     "name": "mtr.editor.panel_slow_count",
     "type": "int",
-    "description": "How many of these took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
+    "description": "How many of the counted ones took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
     "source": "Sources/Diagnostics/FeatureUse.swift",
     "on": [
       "mtr.editor.closed"
@@ -1239,12 +1239,12 @@
   {
     "name": "mtr.editor.layout_p95_ms",
     "type": "int",
-    "description": "The layout of one change of the equation: 95% were not slower.",
+    "description": "The layout after one change of the equation or of the insertion point: 95% were not slower.",
     "source": "Sources/Diagnostics/FeatureUse.swift",
     "on": [
       "mtr.editor.closed"
     ],
-    "absent": "No change in the window.",
+    "absent": "The window had none.",
     "privacy": "number",
     "status": "emitted",
     "unit": "ms"
@@ -1257,7 +1257,7 @@
     "on": [
       "mtr.editor.closed"
     ],
-    "absent": "No change in the window.",
+    "absent": "The window had none.",
     "privacy": "number",
     "status": "emitted",
     "unit": "ms"
@@ -1265,12 +1265,12 @@
   {
     "name": "mtr.editor.draw_p95_ms",
     "type": "int",
-    "description": "The drawing of one change of the equation: 95% were not slower.",
+    "description": "The drawing of one change of the view, also the first one of the window: 95% were not slower.",
     "source": "Sources/Diagnostics/FeatureUse.swift",
     "on": [
       "mtr.editor.closed"
     ],
-    "absent": "No change in the window.",
+    "absent": "The window had none.",
     "privacy": "number",
     "status": "emitted",
     "unit": "ms"
@@ -1283,7 +1283,7 @@
     "on": [
       "mtr.editor.closed"
     ],
-    "absent": "No change in the window.",
+    "absent": "The window had none.",
     "privacy": "number",
     "status": "emitted",
     "unit": "ms"

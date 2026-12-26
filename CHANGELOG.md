@@ -7,10 +7,13 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-26
+
 ### Changed
 
 - The usage reports say how fast the editor answers: the time from a key, a pick, a click or a dialog to its picture, the
-  short freezes, and the waits before an open and an insert. They never say which key or which item.
+  short freezes, and the waits before an open and an insert. They never say which key or which
+  item. This is a new kind of data, so the notice about the reports shows one more time.
 
 ## [0.3.3] - 2026-12-26
 
@@ -343,7 +346,8 @@ sends the kept reports.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/johnib/mathtype-revival/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/johnib/mathtype-revival/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/johnib/mathtype-revival/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/johnib/mathtype-revival/compare/v0.3.0...v0.3.1

@@ -151,8 +151,64 @@ extension EditorSpeedTests {
     usage.shown(.key, ms: 900)
     let a = usage.closedAttributes(.commit)
     #expect(a[.editorKeyMaxMs] == .int(900))
-    #expect(a[.editorKeySlowCount] == .int(1))
     #expect(a[.editorKeyCount] == .int(1_000))
+    #expect(a[.editorKeySlowCount] == .int(0), "the slow ones are a part of the counted ones")
+}
+
+/// Keys typed again at the open: the window can have the keyboard before macOS says that it is visible.
+@MainActor @Test func theFirstKeysWaitUntilTheWindowIsVisible() {
+    let clock = Clock(), usage = EditorUsage(), speed = EditorSpeed(now: { clock.t })
+    var visible = false
+    speed.usage = usage
+    speed.isVisible = { visible }
+    speed.keyboardCame()
+    speed.began(.key, event: 99)
+    clock.t += 0.02
+    speed.passEnded(waits: true)
+    visible = true
+    clock.t += 0.02
+    speed.passEnded(waits: true)
+    #expect(usage.closedAttributes(.commit)[.editorKeyFirstMs] == .int(40))
+}
+
+/// The matrix and color dialogs run modally inside the key or the menu command that opens them.
+@MainActor @Test func anInputThatRunsAModalDialogIsAPanel() {
+    let (speed, clock, usage) = measured()
+    var modal = false
+    speed.isModal = { modal }
+    speed.began(.key, event: 100)
+    modal = true
+    clock.t = 100.09
+    speed.passEnded(waits: true)
+    speed.began(.key) // in the dialog
+    speed.passEnded(waits: true)
+    let a = usage.closedAttributes(.commit)
+    #expect(a[.editorPanelMaxMs] == .int(90))
+    #expect(a[.editorKeyCount] == .int(1))
+}
+
+/// A command that the window controller does itself (zoom) is measured too, a pick waits from its click.
+@MainActor @Test func aMenuCommandAndAClickInTheToolbarAreMeasured() throws {
+    let c = EditorWindowController(host: StandaloneHost(), settings: EditorSettings(defaults: testDefaults(#function)))
+    c.showWindow(nil)
+    defer { c.closeWithoutCommit() }
+    c.speed.isDirty = { false }
+    c.speed.isVisible = { true }
+    NotificationCenter.default.post(name: NSMenu.willSendActionNotification, object: NSMenu())
+    c.speed.passEnded(waits: true)
+    #expect(c.usage.closedAttributes(.standalone)[.editorPickCount] == .int(1))
+    c.speed.keyboardCame()
+    let cell = try #require(c.paletteToolbar).barCells[0]
+    let at = cell.convert(NSPoint(x: cell.bounds.midX, y: cell.bounds.midY), to: nil)
+    // The click waited for a busy main thread.
+    Thread.sleep(forTimeInterval: 0.08)
+    let click = try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: at, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime - 0.06, windowNumber: c.window?.windowNumber ?? 0, context: nil,
+        eventNumber: 0, clickCount: 1, pressure: 0))
+    cell.mouseUp(with: click)
+    c.speed.passEnded(waits: true)
+    #expect(c.usage.closedAttributes(.standalone)[.editorPickSlowCount] == .int(1))
+    #expect(EditorSpeed.click == nil)
 }
 
 @Test func eachInputHasAllItsAttributes() {

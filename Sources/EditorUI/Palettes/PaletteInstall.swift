@@ -70,7 +70,7 @@ public extension EditorWindowController {
         toolbar.shortcuts = settings.keyTable
         toolbar.onPick = { [weak self] item in
             guard let self else { return }
-            self.speed.began(.pick)
+            self.speed.began(.pick, event: EditorSpeed.click)
             self.window?.makeFirstResponder(self.equationView)
             PaletteRouter.perform(item.action, on: self.equationView)
         }

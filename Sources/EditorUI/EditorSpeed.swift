@@ -17,7 +17,19 @@ final class EditorSpeed {
     /// The window can draw. Without it no time is taken: a covered window draws much later.
     var isVisible: () -> Bool = { true }
 
-    private struct Pending { var input: EditorInput; let start, event: TimeInterval }
+    /// A modal dialog is up. An input from before it, still not shown, is the one that opened it.
+    var isModal: () -> Bool = { NSApp?.modalWindow != nil }
+
+    /// The time of the click that the toolbar handles now. Not `NSApp.currentEvent`: that is an old
+    /// event when VoiceOver presses a button.
+    private(set) static var click: TimeInterval?
+    static func clicked(_ event: NSEvent, _ handle: () -> Void) {
+        click = event.timestamp
+        defer { click = nil }
+        handle()
+    }
+
+    private struct Pending { var input: EditorInput; let start, event: TimeInterval; let inModal: Bool }
 
     private let now: () -> TimeInterval
     private let phase: () -> FlowPhase
@@ -29,6 +41,7 @@ final class EditorSpeed {
     /// The first picture of the window is complete: before this the open is being measured, not the editor.
     private var isReady = false
     private var observer: CFRunLoopObserver?
+    private var menuObserver: (any NSObjectProtocol)?
 
     /// `now`: the clock of `NSEvent.timestamp` (it stops while the Mac sleeps).
     init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
@@ -50,11 +63,18 @@ final class EditorSpeed {
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
         observer = o
+        // Each command of a menu, also one that the window controller or the app does itself.
+        menuObserver = NotificationCenter.default.addObserver(forName: NSMenu.willSendActionNotification, object: nil,
+                                                              queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuCommand() }
+        }
     }
 
     func stop() {
         if let observer { CFRunLoopObserverInvalidate(observer) }
         observer = nil
+        if let menuObserver { NotificationCenter.default.removeObserver(menuObserver) }
+        menuObserver = nil
         pending = []
         passStart = nil
     }
@@ -69,7 +89,8 @@ final class EditorSpeed {
         let raw = event.flatMap { $0 > 0 && $0 <= t ? $0 : nil }
         // One event can come here two times: a key equivalent and its key, a shortcut of a menu command.
         if let raw, pending.contains(where: { $0.event == raw }) { return }
-        pending.append(Pending(input: input, start: max(raw ?? t, min(keyboardTime ?? 0, t)), event: raw ?? -1))
+        pending.append(Pending(input: input, start: max(raw ?? t, min(keyboardTime ?? 0, t)), event: raw ?? -1,
+                               inModal: isModal()))
     }
 
     /// A menu command. A shortcut of it was measured as a key before it came here.
@@ -77,7 +98,7 @@ final class EditorSpeed {
 
     /// A palette, a tab or a dialog opens. The key, menu command or pick that opened it waits for it.
     func panelOpens() {
-        if pending.isEmpty { began(.panel) } else { pending[pending.count - 1].input = .panel }
+        if pending.isEmpty { began(.panel, event: Self.click) } else { pending[pending.count - 1].input = .panel }
     }
 
     func passBegan() { passStart = now() }
@@ -86,8 +107,13 @@ final class EditorSpeed {
     func passEnded(waits: Bool) {
         let t = now()
         defer { passStart = waits ? nil : t }
-        guard isVisible() else { pending = []; return }
+        guard isVisible() else {
+            // A new window can have the keyboard before macOS says that it is visible: its keys wait.
+            if isReady { pending = [] }
+            return
+        }
         let drawn = !isDirty()
+        if isModal() { for i in pending.indices where !pending[i].inModal { pending[i].input = .panel } }
         if isReady, let passStart {
             let cause: EditorWork = pending.last.map { EditorWork($0.input) }
                 ?? (phase().rawValue.hasPrefix("commit") ? .commit : .other)

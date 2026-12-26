@@ -158,6 +158,9 @@ code.
 | `mtr.telemetry.dropped` | Events the exporter dropped because its memory was full. | yes |
 | `mtr.telemetry.enabled` | You turned telemetry on again in Preferences > Privacy… (a no sends nothing). | yes |
 
+How fast the editor answers is a summary for each window: the usual and the slowest time from a key, a click or a
+pick to its picture, and the number of short freezes. It never says which key, which item or where.
+
 The flows (open, Close and Return, Update, remove, Insert as Pages Equation) are also sent as
 traces: their step names, times, outcomes and error codes.
 

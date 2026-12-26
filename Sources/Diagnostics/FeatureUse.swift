@@ -154,13 +154,14 @@ public final class EditorUsage: @unchecked Sendable {
     private var longestFreeze: (ms: Double, cause: EditorWork)?
     private var readyMs: Double?
 
-    /// The times of one kind. The slowest and the counts are of all; the percentiles of the first 5,000.
+    /// The times of one kind. The slowest is of all, the percentiles are of the first 5,000.
     private struct Times {
         var kept: [Double] = [], longest = 0.0, count = 0, slow = 0
         mutating func add(_ ms: Double) {
             count += 1
             longest = max(longest, ms)
-            if ms > EditorUsage.slowMs { slow += 1 }
+            // Of the counted ones only, so that slow / count stays a true share.
+            if ms > EditorUsage.slowMs, count <= EditorUsage.mostInputs { slow += 1 }
             if kept.count < 5_000 { kept.append(ms) }
         }
     }
@@ -222,7 +223,7 @@ public final class EditorUsage: @unchecked Sendable {
                 let times = inputTimes[input] ?? Times()
                 a[.editor(input, "count")] = .int(min(times.count, Self.mostInputs))
                 guard times.count > 0 else { continue }
-                a[.editor(input, "slow_count")] = .int(min(times.slow, Self.mostInputs))
+                a[.editor(input, "slow_count")] = .int(times.slow)
                 a[.editor(input, "p50_ms")] = Self.percentile(0.5, of: times.kept).map(ms)
                 a[.editor(input, "p95_ms")] = Self.percentile(0.95, of: times.kept).map(ms)
                 a[.editor(input, "max_ms")] = ms(times.longest)
