@@ -548,9 +548,9 @@ too, and ” is two.
   document". Pages can still put the native equation in after that. Look at the text before
   you close the editor again: if the equation is there, close the editor with the equation
   cleared (select all, Delete), else closing puts it in a second time, as a picture (#256).
-- Cmd+Z in Pages takes four steps to undo an insert: the second removes the equation, and the others are for invisible
-  characters. To undo a close on an equation that you clicked takes four steps, and three for one that you selected
-  as text. Pages records each as its own edit, and the app cannot group them.
+- Cmd+Z in Pages takes five steps to undo an insert: the third removes the equation, and the others are for invisible
+  characters. To undo a close on an equation that you clicked or selected takes five steps too, or six for the first
+  one after the app starts. Stop at a place between them, and the text that you type there can be too low. Pages records each as its own edit, and the app cannot group them.
 - When you use the mouse or go to another app in the moment before the equation goes in, the app
   stops with a message (MTR-305, MTR-308), and some invisible characters can stay in the text.
   Edit > Undo in Pages takes them out. They normally change nothing that you see, but a line can break there.

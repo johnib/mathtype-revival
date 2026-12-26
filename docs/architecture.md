@@ -106,31 +106,36 @@ exactly them also next to a word of another direction (#625).
   equation goes over those two: no character of the user.
 - A paste over a selection has no mark: the selection is in the paragraph.
 
-## A new equation with no selection
+## An equation with no selection
 
 The mark of above is selected two times, and the picture one time. The user saw that as a flicker: a highlight from the
-start of the line, and an equation that jumps down (#673). So a new equation at a caret goes in without a selection
+start of the line, and an equation that jumps down (#673). So an equation goes in without a selection
 (`PagesHost.insertWithNoSelection`). Measured in Pages 16.0:
 
 - A paste takes the Baseline Shift of the character before the caret (#149), not that of the caret. Typed text takes
-  that of the caret. So a typed U+200B with the shift, directly before the paste, brings it to the picture.
-- Edit > Undo names the last action, and that needs no selection. It is up to date about 0.1 s after a move with
-  Control. Control+F18 does the same, but Pages plays the alert sound for it.
-- Pages shows a caret directly before a U+200B at the start of the line. Before a thin space it is at its place.
+  that of the caret. So a typed character with the shift, directly before the paste, brings it to the picture.
+- Edit > Undo names the last action, and that needs no selection. After the paste of a picture it is up to date about
+  1 s later, or 0.15 s with `KeySender.Key.forTheMenus`: Cmd+Ctrl+Opt with the 9 of the keypad. Pages looks for that key
+  in its menus, finds nothing and does nothing. For a function key, or a key with Control only, it plays the alert
+  sound (#676).
+- Pages shows a caret directly before a U+200B at the start of the line. So the app does not move the caret (#677).
 
-The steps: a thin space and a U+200B as plain text (for #554), back before them, the shift at the caret, a typed character that
-takes it, the paste, and one Backspace for the thin space. That Backspace goes out only after Edit > Undo has named the
-paste of the picture. If that name does not come, the commit stops with "may not be in" and deletes nothing. The typed
-character and the U+200B of the paste stay next to the picture: to delete them needs a Backspace that would delete the
-picture when Pages loses the move before it. After a misspelled word, Pages lost the key after a typed U+200B: so the
-first step is a paste.
+The steps, all at the caret: a U+200B as plain text (for #554), the shift, a typed character that takes it, the paste of
+the picture with its U+200B, a Backspace for that U+200B, which has the shift too, the shift 0, and a typed U+200B. Edit >
+Undo proves each step before the next one. The Backspace goes out only after it has named the paste of the picture, and the
+caret did not move since. If that name does not come, the commit stops with "may not be in" and deletes nothing.
+
+After a misspelled word, Pages lost the key after a typed U+200B: so the first step is a paste. It also shows how Pages names
+a paste, in its language. An edit leaves it out when a commit has seen that name.
+
+An edit deletes the old equation first, also when it is selected as text, and then does the same. The invisible character
+before the old one stays: to know that it is ours needs a selection. So each edit adds one or two to the text.
 
 The typed character is a U+200B. With a right-to-left keyboard turned on it is the thin space of #630: a look at the word
 before needs a selection.
 
-The way with the mark stays for each other case: a selection, an edit, a mark of a commit that stopped, a descent that is
-not a whole number of points, a paste of the user just before (the name does not change then), and a Pages whose
-Edit > Undo the app cannot read.
+The way with the mark stays for each other case: a mark of a commit that stopped, a descent that is not a whole number of
+points, a paste of the user just before (the name does not change then), and a Pages whose Edit > Undo the app cannot read.
 
 ## The rule for the keys
 
@@ -139,7 +144,7 @@ replaces or pastes, and each Baseline Shift step, needs a proof from the same co
 
 - What is selected: a Cmd+C that Pages answered. The answer also shows that Pages has handled all
   keys before it. After the delete of a clicked picture the menus can show the old picture for about a
-  second more, or for 0.3 s when Control+F18 follows, a key that does nothing. The commit goes on when they
+  second more, or for 0.3 s when `forTheMenus` follows, a key that does nothing. The commit goes on when they
   show a caret. When they show no caret (it was a floating picture), it stops. The same key follows a paste
   over a selection. An empty close sends Shift+Right and Cmd+C at once: text in the answer shows that the
   picture is gone.
