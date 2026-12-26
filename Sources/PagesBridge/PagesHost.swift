@@ -394,14 +394,14 @@ public final class PagesHost: EquationHost {
         let replacing = first != .caret
         try await selectTarget(forAPaste: true)
         flow.step(.caret)
-        var overASelection = false
+        var overASelection = false, overTheOldOne = false
         if markIsSelected {
             Diag.log(.commit, .info, "the mark of the last commit is still selected")
         } else if target == .selection {
             // The paste goes over the old picture: nothing is deleted before the new one is in.
-            try await selectTheOldPictureAlone()
+            if goesInWithNoSelection { target = .lastInsert } else { try await selectTheOldPictureAlone() }
             _ = try await waitForSelection(true) // as for the mark
-            overASelection = true
+            (overASelection, overTheOldOne) = (true, true)
             pastedOver = selectedEquation
         } else {
             let movedPast = try await keepAnUnknownSelection()
@@ -422,9 +422,21 @@ public final class PagesHost: EquationHost {
         // picture on the pasteboard just before the paste (#175).
         try await settleCopies()
         try refuseIfPagesShowsADialog()
-        if !overASelection, !markIsSelected {
+        var mayFollowARightToLeftWord = false
+        if goesInWithNoSelection, !markIsSelected, !overASelection || overTheOldOne {
             do {
-                if try await insertWithNoSelection(pdf, flow: flow) { return }
+                if try await insertWithNoSelection(pdf, overTheOldOne: overTheOldOne, flow: flow) { return }
+                // Its U+200B may be in, and hides the word before it.
+                mayFollowARightToLeftWord = !deleteStarted && KeyLayout.hasRightToLeftKeyboard
+                if overTheOldOne {
+                    if try await steadyLook(expecting: .selection) == .selection {
+                        deleteStarted = false
+                        try await selectTheOldPictureAlone()
+                        _ = try await waitForSelection(true)
+                    } else {
+                        overASelection = false
+                    }
+                }
             } catch {
                 // As below: the next close looks for the equation of the last commit again.
                 if first == .lastInsert, !pasteSent { target = first }
@@ -447,7 +459,8 @@ public final class PagesHost: EquationHost {
         do {
             try refuseIfPagesShowsADialog()
             try clipboard.keepNewCopy()
-            EquationClipboard.write(pdf, to: pasteboard, temporary: true, afterThinSpace: !overASelection && needsThinSpace)
+            EquationClipboard.write(pdf, to: pasteboard, temporary: true,
+                                    afterThinSpace: !overASelection && (needsThinSpace || mayFollowARightToLeftWord))
             clipboard.wroteEquation()
             pastedPDF = pdf.data
             copiesAtThePaste = clipboard.newCopies
@@ -560,7 +573,8 @@ public final class PagesHost: EquationHost {
     /// caret. So a typed character brings the shift to the picture. Z is a U+200B, | the caret:
     /// 1. `Z|`: plain text, as an empty paragraph keeps its style (#554). Not typed: directly after a misspelled word,
     ///    Pages took the next key for its suggestion (measured).
-    ///    An edit needs it only to learn how Pages names a paste.
+    ///    When the old equation is selected as text, it goes over that. A Backspace on the selection took the space
+    ///    of the user before it too: Pages' smart delete (#109, measured).
     /// 2. `Zh|`: the shift at the caret, and a typed h, which has it: a U+200B, or a thin space, which an equation
     ///    needs after a Hebrew word (#630). To look at the word needs a selection.
     /// 3. `ZhPz|`: the picture and its own U+200B, with the shift.
@@ -569,37 +583,32 @@ public final class PagesHost: EquationHost {
     ///
     /// Edit > Undo proves each step before the next. There is no move: Pages can lose one, and then a delete would go to
     /// the wrong character. So the one Backspace takes a character that the app has just put in.
-    private func insertWithNoSelection(_ pdf: EquationPDF, flow: Span) async throws -> Bool {
+    private func insertWithNoSelection(_ pdf: EquationPDF, overTheOldOne: Bool, flow: Span) async throws -> Bool {
         let pid = app.processIdentifier
         guard let actions = selection as? any LastActionReading, canInsertWithNoSelection(pdf),
               let before = actions.lastAction(pid: pid), before != pasteName.name else { return false }
         flow.step(.default)
         let zero = EquationClipboard.zeroWidthSpace
-        let pasted: String
-        if deleteStarted, let known = pasteName.name {
-            pasted = known
-        } else {
-            try clipboard.keepNewCopy()
-            let copies = clipboard.newCopies
-            ClipboardMarks.write([(.string, Data(zero.utf8))], to: pasteboard, temporary: true)
-            clipboard.wroteEquation()
-            try sendToPages(.paste, isTheMark: true)
-            try sendToPages(.forTheMenus)
-            let named = try await lastAction(actions, isNot: before, within: min(keysTimeout, Self.firstPasteWait))
-            try clipboard.keepNewCopy()
-            guard clipboard.newCopies == copies else {
-                Diag.log(.commit, .error, "another program wrote to the clipboard before the paste: stop")
-                throw PagesBridgeError.otherTextPasted
-            }
-            guard let named else {
-                // The user pasted something just before, so the name is the same; or Pages is slow. The name proves
-                // nothing then.
-                Diag.log(.commit, .notice, "Edit > Undo does not change: the way with a selection")
-                return false
-            }
-            pasteName.name = named
-            pasted = named
+        try clipboard.keepNewCopy()
+        let copies = clipboard.newCopies
+        if overTheOldOne { deleteStarted = true }
+        ClipboardMarks.write([(.string, Data(zero.utf8))], to: pasteboard, temporary: true)
+        clipboard.wroteEquation()
+        try sendToPages(.paste, isTheMark: true)
+        try sendToPages(.forTheMenus)
+        let named = try await lastAction(actions, isNot: before, within: min(keysTimeout, Self.firstPasteWait))
+        try clipboard.keepNewCopy()
+        guard clipboard.newCopies == copies else {
+            Diag.log(.commit, .error, "another program wrote to the clipboard before the paste: stop")
+            throw PagesBridgeError.otherTextPasted
         }
+        guard let pasted = named else {
+            // The user pasted something just before, so the name is the same; or Pages is slow. The name proves
+            // nothing then.
+            Diag.log(.commit, .notice, "Edit > Undo does not change: the way with a selection")
+            return false
+        }
+        pasteName.name = pasted
         // After an edit, the space of the insert is still there.
         let bringer = !deleteStarted && KeyLayout.hasRightToLeftKeyboard ? EquationClipboard.thinSpace : zero
         do {
@@ -641,6 +650,7 @@ public final class PagesHost: EquationHost {
             throw error
         }
         isIn(pdf)
+        pastedOver = nil
         clipboard.keysHandled() // no paste waits in Pages any more
         flow.step(.baseline)
         flow.set(.baselinePath, .token(BaselinePath.menu))
@@ -654,14 +664,16 @@ public final class PagesHost: EquationHost {
             try typeInPages(zero)
         } catch {
             mustFindTheEquation = true
-            throw PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: error as? PagesBridgeError)
+            let e = error as? PagesBridgeError
+            guard e?.stopsTheKeys != true else { throw PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: e) }
+            _ = try? shifter.reset(pid: pid) // else the text that the user types next is too low
+            throw PagesBridgeError.insertedButNotFinished(stage: .zeroWidthSpaceShift, cause: e)
         }
         clipboard.keysHandled() // seen in Edit > Undo; else the next commit waits for them
         return true
     }
 
-    /// This commit can use `insertWithNoSelection`. Then an edit deletes the old equation also when it is selected as
-    /// text: a paste over it needs a selection for its shift, which the user sees (#676).
+    /// This commit can use `insertWithNoSelection`.
     private var goesInWithNoSelection = false
 
     /// Pages lets the app read Edit > Undo, and the menu can set the shift.
@@ -1683,7 +1695,7 @@ public final class PagesHost: EquationHost {
 
     /// Our equation is selected and nothing else.
     private func take(_ copied: Copied, forAPaste: Bool) async throws -> Bool {
-        guard copied.isObject || (forAPaste && goesInWithNoSelection) else {
+        guard copied.isObject else {
             selectedLength = copied.characters
             selectedEquation = copied.equation
             target = .selection

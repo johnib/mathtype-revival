@@ -19,6 +19,10 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     var chars: [Char]
     var caret: Int
     var caretShift = 0.0
+    /// The selected characters end at the caret.
+    var selected = 0
+    /// An equation of the app that is selected as text.
+    static let old = try! PDFWriter.make(Equation(root: Slot(text: "x"))) // swiftlint:disable:this force_try
     var hasShownASelection = false
     /// What Pages did last, and what its menu shows: only a key with Command or Control brings that up to date.
     var last = "Undo Typing"
@@ -65,8 +69,17 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         guard let key = try PagesKeys.read(posted)?.asArrow, !isDropped() else { return }
         switch key {
         case .left: move(-1)
-        case .right: move(1)
+        case .right: if selected > 0 { selected = 0 } else { move(1) }
         case .shiftLeft, .shiftRight: hasShownASelection = true
+        case .copy:
+            guard selected > 0 else { return }
+            let text = String(chars[(caret - selected)..<caret].map(\.c))
+            pagesCopy(rich: text, plain: text, pdf: Doc.old.data, to: pasteboard, atOnce: true)
+        case .backspace where selected > 0:
+            // Pages' smart delete takes a space before it too (measured).
+            removeSelected()
+            if caret > 0, chars[caret - 1].c == " " { caret -= 1; chars.remove(at: caret) }
+            last = "Undo Typing"
         case .backspace:
             guard caret > 0 else { return }
             caret -= 1
@@ -88,7 +101,12 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     }
 
     private var before: Double { caret > 0 ? chars[caret - 1].shift : 0 }
+    private func removeSelected() {
+        chars.removeSubrange((caret - selected)..<caret)
+        (caret, selected) = (caret - selected, 0)
+    }
     private func put(_ text: String, shift: Double) {
+        if selected > 0 { removeSelected() }
         chars.insert(contentsOf: text.map { Char(c: $0, shift: shift) }, at: caret)
         caret += text.count
         caretShift = shift
@@ -98,7 +116,7 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         caretShift = before
     }
 
-    func hasSelection(pid: pid_t) -> Bool? { false }
+    func hasSelection(pid: pid_t) -> Bool? { selected > 0 }
     func lastAction(pid: pid_t) -> String? { shown == "" ? nil : shown }
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         caretShift = points
@@ -106,7 +124,8 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     }
 
     func commit(_ pdf: EquationPDF = Doc.pdf) async throws {
-        let host = PagesHost(app: .current, editing: nil, target: nil)
+        let editing = selected > 0 ? PDFReader.read(Doc.old.data)?.equation : nil
+        let host = PagesHost(app: .current, editing: editing, target: editing == nil ? nil : .selection)
         host.keys = self
         host.pasteName = pasteName
         host.selection = self
@@ -254,6 +273,42 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         // After the equation, the one U+200B of the app, and no more after each close.
         #expect(String(p.text).components(separatedBy: "\u{FFFC}")[1] == "\u{200B}two")
         #expect(String(p.text.filter { !"\u{200A}\u{200B}\u{FFFC}".contains($0) }) == "one two")
+    }
+
+    /// The user has selected the old equation as text.
+    private func edit() -> Doc {
+        let doc = Doc("one \u{FFFC}\u{200B}two", caret: 6)
+        doc.selected = 2
+        return doc
+    }
+
+    @Test func anEditOfASelectionKeepsTheSpaceBeforeIt() async throws {
+        let doc = edit()
+        try await doc.commit()
+        #expect(doc.text == "one \u{200B}\u{200B}\u{FFFC}\u{200B}two")
+        #expect(doc.chars.first { $0.c == "\u{FFFC}" }?.shift == -Doc.pdf.descent)
+        #expect(!doc.hasShownASelection && doc.sounds == 0 && doc.caretShift == 0)
+    }
+
+    /// A lost key in an edit: no text of the user goes, and an edit with no error has the one new equation at its height.
+    @Test(arguments: 0..<6, ["Undo Typing", "Undo Paste"]) func aLostKeyInAnEdit(key: Int, before: String) async throws {
+        let doc = edit()
+        (doc.last, doc.shown) = (before, before)
+        doc.dropped = key
+        var stopped = false
+        do { try await doc.commit() } catch { stopped = true }
+        #expect(doc.ofTheUser == "one two", "key \(key)")
+        if !stopped, !doc.hasShownASelection {
+            #expect(doc.chars.filter { $0.c == "\u{FFFC}" }.map(\.shift) == [-Doc.pdf.descent], "key \(key)")
+        }
+    }
+
+    /// The Backspace of the last step is lost: the text that comes next is not lower.
+    @Test func aLostLastKeyLeavesNoShiftAtTheCaret() async throws {
+        let doc = Doc("one", caret: 3)
+        doc.dropped = 3 // the first paste, the typed character, the paste, the Backspace
+        await #expect(throws: PagesBridgeError.self) { try await doc.commit() }
+        #expect(doc.text.contains("\u{FFFC}") && doc.caretShift == 0)
     }
 
     /// Edit > Undo cannot be read (Pages in another language): the way with a selection.

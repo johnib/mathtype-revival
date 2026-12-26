@@ -17,7 +17,7 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ### Changed
 
-- A change of an equation that you clicked takes 0.7 s and not 1.0 s, and a new equation takes 0.55 s and not 0.6 s, in
+- A change of an equation that you clicked takes 0.85 s and not 1.05 s, and a new equation takes 0.55 s and not 0.6 s, in
   the same test on one Mac.
 - Cmd+Z in Pages takes five steps to undo an insert. It was four.
 
@@ -374,7 +374,8 @@ sends the kept reports.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/johnib/mathtype-revival/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/johnib/mathtype-revival/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/johnib/mathtype-revival/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/johnib/mathtype-revival/compare/v0.3.2...v0.3.3

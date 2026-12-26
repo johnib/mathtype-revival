@@ -126,10 +126,11 @@ Undo proves each step before the next one. The Backspace goes out only after it 
 caret did not move since. If that name does not come, the commit stops with "may not be in" and deletes nothing.
 
 After a misspelled word, Pages lost the key after a typed U+200B: so the first step is a paste. It also shows how Pages names
-a paste, in its language. An edit leaves it out when a commit has seen that name.
+a paste, in its language.
 
-An edit deletes the old equation first, also when it is selected as text, and then does the same. The invisible character
-before the old one stays: to know that it is ours needs a selection. So each edit adds one or two to the text.
+An edit does the same. A clicked equation is deleted first. When it is selected as text, the U+200B of the first step goes
+over it: a Backspace on that selection takes a space of the user before it too (Pages' smart delete). The invisible
+characters around the old one stay: to know that they are ours needs a selection. So each edit adds two or three.
 
 The typed character is a U+200B. With a right-to-left keyboard turned on it is the thin space of #630: a look at the word
 before needs a selection.
