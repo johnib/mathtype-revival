@@ -76,6 +76,14 @@ public enum AccessibilityPermission {
         }
     }
 
+    /// The front window of System Settings on the screen, from the top left of the main screen.
+    @MainActor
+    public static var settingsWindow: CGRect? {
+        let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first
+        guard let pid = settings?.processIdentifier else { return nil }
+        return MousePresses.windowsOnScreen().first { $0.pid == pid && $0.frame.width > 400 }?.frame
+    }
+
     private static func check(prompt: Bool) -> Bool? {
         guard #available(macOS 27.3, *) else { return nil }
         let target = kAXTrustedCheckOptionTargetBundleIdentifier as String

@@ -63,10 +63,11 @@ opens, and a small window beside it shows what to click. That window says "Ready
 
 On macOS 27.3 and later, the page has the name "System & App Protection Override":
 
-1. Click **+** under the list, and choose **MathTypeRevival**. It is under "Recently Requested".
+1. Click **+** under the list, and choose **MathTypeRevival**. It is under "Recently Requested". If it is in the list already, click ⓘ next to it, and go to step 3.
 2. Click the blue button **Choose Apps**.
-3. Click **+** in the new window, and choose Pages.
-4. Next to Pages, change "Ask First" to **Always**. Click **Done**.
+3. Click **+** in the new window, choose Pages, and click **Open**.
+4. Use Touch ID or your password when macOS asks.
+5. Next to Pages, change "Ask First" to **Always**. Click **Done**.
 
 The app needs only Pages, not "Override System Protections". With Pages on "Ask First", macOS asks you again each
 day, and the app cannot work with Pages until you answer.

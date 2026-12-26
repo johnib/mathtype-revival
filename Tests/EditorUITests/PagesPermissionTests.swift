@@ -26,5 +26,18 @@ import Testing
 @MainActor
 @Test(.noVisibleWindows) func anOlderMacOSHasOneStep() {
     #expect(PagesPermission.steps(appName: "App", pagesName: "Pages", access: .off, perApp: false).count == 1)
-    #expect(PagesPermission.steps(appName: "App", pagesName: "Pages", access: .off, perApp: true).count == 4)
+    #expect(PagesPermission.steps(appName: "App", pagesName: "Pages", access: .off, perApp: true).count == 5)
+}
+
+@MainActor
+@Test(.noVisibleWindows) func theStepsGoBesideSystemSettings() throws {
+    let main = try #require(NSScreen.screens.first).frame
+    var settings: CGRect?
+    let p = PagesPermissionPanel(appName: "App", pagesName: "Pages", access: { .off }, settingsWindow: { settings }, done: {})
+    let before = p.panel.frame
+    p.goBesideSettings()
+    #expect(p.panel.frame == before, "System Settings is not there yet")
+    settings = CGRect(x: 0, y: 150, width: 600, height: 400)
+    p.goBesideSettings()
+    #expect(p.panel.frame.minX == 612 && p.panel.frame.maxY == main.maxY - 150)
 }

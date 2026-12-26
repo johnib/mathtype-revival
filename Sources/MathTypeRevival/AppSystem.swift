@@ -16,7 +16,8 @@ struct AppSystem {
     /// Lets the user allow Pages: the question of macOS, System Settings, and the steps beside it.
     var askForPages: (_ done: @escaping () -> Void) -> PagesPermissionPanel? = { done in
         let panel = PagesPermissionPanel(appName: Bundle.main.bundleURL.deletingPathExtension().lastPathComponent, pagesName: Pages.name,
-                                         access: { AccessibilityPermission.access }, done: done)
+                                         access: { AccessibilityPermission.access },
+                                         settingsWindow: { AccessibilityPermission.settingsWindow }, done: done)
         AccessibilityPermission.openSettings()
         AccessibilityPermission.request()
         panel.show()

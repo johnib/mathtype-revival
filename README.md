@@ -74,10 +74,11 @@ Do not turn Gatekeeper off. It is not necessary. The [install guide](docs/instal
 
 A welcome window shows on the first open. Click **Allow Pages…**. System Settings opens, and a small window beside it shows what to click. On macOS 27.3 and later:
 
-1. Click **+** under the list, and choose **MathTypeRevival**. It is under "Recently Requested".
+1. Click **+** under the list, and choose **MathTypeRevival**. It is under "Recently Requested". If it is in the list already, click ⓘ next to it, and go to step 3.
 2. Click the blue button **Choose Apps**.
-3. Click **+** in the new window, and choose Pages.
-4. Next to Pages, change "Ask First" to **Always**. Click **Done**.
+3. Click **+** in the new window, choose Pages, and click **Open**.
+4. Use Touch ID or your password when macOS asks.
+5. Next to Pages, change "Ask First" to **Always**. Click **Done**.
 
 Before macOS 27.3, turn on the switch next to MathTypeRevival.
 

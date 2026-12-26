@@ -32,9 +32,10 @@ public enum PagesPermission {
                     "Add “\(pagesName)” if it is not in the list.",
                     always]
         }
-        return ["Click + under the list, and choose “\(appName)”.",
+        return ["Click + under the list, and choose “\(appName)”. Is it in the list already? Then click ⓘ next to it, and go to step 3.",
                 "Click the blue button “Choose Apps”.",
-                "Click + in the new window, and choose “\(pagesName)”.",
+                "Click + in the new window, choose “\(pagesName)”, and click “Open”.",
+                "Use Touch ID or your password when macOS asks.",
                 always + " Then click “Done”."]
     }
 }
@@ -50,9 +51,14 @@ public final class PagesPermissionPanel {
     private let appName: String
     private let pagesName: String
     private var shown: PagesAccess?
+    /// The window of System Settings, from the top left of the main screen; nil: not there yet.
+    private let settingsWindow: () -> CGRect?
+    private var isBeside = false
     public private(set) var texts: [String] = []
 
-    public init(appName: String, pagesName: String, access: @escaping () -> PagesAccess, done: @escaping () -> Void) {
+    public init(appName: String, pagesName: String, access: @escaping () -> PagesAccess,
+                settingsWindow: @escaping () -> CGRect? = { nil }, done: @escaping () -> Void) {
+        self.settingsWindow = settingsWindow
         (self.appName, self.pagesName, self.access, self.done) = (appName, pagesName, access, done)
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 200),
                         styleMask: [.titled, .closable, .nonactivatingPanel, .utilityWindow], backing: .buffered, defer: true)
@@ -69,7 +75,18 @@ public final class PagesPermissionPanel {
         look()
     }
 
-    /// Shows it at the right edge of the screen, where it does not cover System Settings.
+    /// Beside System Settings, once: the user can move both after that.
+    func goBesideSettings() {
+        guard !isBeside, let w = settingsWindow(), let main = NSScreen.screens.first?.frame else { return }
+        isBeside = true
+        let top = NSPoint(x: w.maxX + 12, y: main.maxY - w.minY)
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: w.midX, y: main.maxY - w.midY)) } ?? NSScreen.main
+        // No room at the right: it stays at the edge of the screen.
+        guard let visible = screen?.visibleFrame, top.x + panel.frame.width <= visible.maxX else { return }
+        panel.setFrameTopLeftPoint(top)
+    }
+
+    /// Shows it at the right edge of the screen until System Settings is there.
     public func show() {
         if let s = NSScreen.main?.visibleFrame {
             panel.setFrameTopLeftPoint(NSPoint(x: s.maxX - panel.frame.width - 24, y: s.maxY - 24))
@@ -79,7 +96,10 @@ public final class PagesPermissionPanel {
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.panel.isVisible { self.look() } else { self.timer?.invalidate() }
+                if self.panel.isVisible {
+                    self.goBesideSettings()
+                    self.look()
+                } else { self.timer?.invalidate() }
             }
         }
     }
