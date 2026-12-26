@@ -32,7 +32,7 @@ extension EditorWindowController {
     @objc public func copyAsLaTeX(_ sender: Any?) {
         guard equationView.completeTeXEntry() else { return }
         let eq = equationView.state.selectedEquation ?? equationView.state.equation
-        guard !eq.root.items.isEmpty else { NSSound.beep(); return }
+        guard !eq.root.items.isEmpty else { AlertSound.play(); return }
         CopyAsText.write(LaTeXWriter.latex(eq, functions: settings.functionNames), to: host.copyPasteboard)
         FeatureUse.exportCopied(.latex)
     }
@@ -40,7 +40,7 @@ extension EditorWindowController {
     @objc public func copyAsMathML(_ sender: Any?) {
         guard equationView.completeTeXEntry() else { return }
         let eq = equationView.state.selectedEquation ?? equationView.state.equation
-        guard !eq.root.items.isEmpty else { NSSound.beep(); return }
+        guard !eq.root.items.isEmpty else { AlertSound.play(); return }
         CopyAsText.write(MathMLWriter.mathML(eq, functions: settings.functionNames), to: host.copyPasteboard)
         FeatureUse.exportCopied(.mathml)
     }

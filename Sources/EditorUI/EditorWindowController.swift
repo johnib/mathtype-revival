@@ -418,11 +418,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func route(_ action: Selector, _ sender: Any?) {
-        guard let target = routeTarget(action, from: sender) else { NSSound.beep(); return }
+        guard let target = routeTarget(action, from: sender) else { AlertSound.play(); return }
         // In a modal session the app does not send to the dialog's field editor (tested): ask it.
         if modalWindow() != nil {
             if let r = target as? NSResponder {
-                if !r.tryToPerform(action, with: sender) { NSSound.beep() }
+                if !r.tryToPerform(action, with: sender) { AlertSound.play() }
             } else {
                 _ = target.perform(action, with: sender) // the target for a view of another process is no responder
             }
@@ -872,11 +872,11 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     /// File > Update: commit and keep editing.
     @objc public func updateHost(_ sender: Any?) {
         let asked = CommitAsked()
-        guard commitTask == nil else { NSSound.beep(); return }
+        guard commitTask == nil else { AlertSound.play(); return }
         guard equationView.completeTeXEntry() else { return }
         let pdf: EquationPDF
         switch asked.picture(currentPicture) {
-        case .empty: NSSound.beep(); return
+        case .empty: AlertSound.play(); return
         case .failed: onCommitError?(self, PictureNotMade()); return
         case .made(let p): pdf = p
         }

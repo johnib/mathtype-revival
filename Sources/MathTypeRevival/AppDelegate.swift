@@ -916,7 +916,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func showRefusedOpen(_ error: PagesBridgeError, in pages: NSRunningApplication, flow: Span) {
         lastErrorReference = error.code.reference
         // The user went to another app during the read: no alert takes the front from it (#195).
-        guard system.userIsHere(pages.processIdentifier) else { return NSSound.beep() }
+        guard system.userIsHere(pages.processIdentifier) else { return AlertSound.play() }
         let span = flow.child(.alert)
         let spec = CommitAlert.refusedOpen(error, trace: flow.traceID)
         span.set(.alertShown, .bool(true))

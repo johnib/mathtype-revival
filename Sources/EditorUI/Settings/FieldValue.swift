@@ -89,7 +89,7 @@ final class FieldMark {
 
     func show(_ p: FieldProblem) {
         clear()
-        NSSound.beep()
+        AlertSound.play()
         field = p.field
         p.field.wantsLayer = true
         p.field.layer?.borderColor = NSColor.systemRed.cgColor

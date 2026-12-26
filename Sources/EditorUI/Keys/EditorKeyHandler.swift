@@ -19,7 +19,7 @@ import AppKit
 ///     switch result {
 ///     case .command(let c): perform(c); return true
 ///     case .prefixPending: return true
-///     case .cancelled: NSSound.beep(); return true
+///     case .cancelled: AlertSound.play(); return true
 ///     case .passThrough: return false
 ///     }
 /// }
