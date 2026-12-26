@@ -9,6 +9,7 @@ dir="agents/${AGENT:?}"
 : "${CLAUDE_CODE_OAUTH_TOKEN:?the secret CLAUDE_CODE_OAUTH_TOKEN is missing}"
 mkdir -p out
 claude -p "$(cat agents/common.md "$dir/prompt.md")" \
+  --settings agents/settings.json \
   --restricted --strict-mcp-config --mcp-config "$dir/mcp.json" \
   --tools "Read,Grep,Glob" \
   --allowedTools "Read,Grep,Glob,$(jq -r '.allowedTools | join(",")' "$dir/agent.json")" \

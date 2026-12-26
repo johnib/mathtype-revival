@@ -13,5 +13,9 @@
     "mcp__honeycomb__find_columns",
     "mcp__honeycomb__list_spans",
     "mcp__honeycomb__get_span_details"
-  ]
+  ],
+  "requiredInput": {
+    "environment_slug": "mathtype-revival"
+  },
+  "dataPattern": "rows_examined: [1-9]"
 }

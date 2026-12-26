@@ -40,7 +40,7 @@
           },
           "evidence": {
             "type": "string",
-            "description": "PUBLIC text. Counts and versions, compared with the time before. No install ID, trace ID, session ID, link, exact time or region."
+            "description": "PUBLIC text. Totals and versions, compared with the time before. No ID, link, exact time or region, and nothing that describes one user."
           },
           "cause": {
             "type": "string",

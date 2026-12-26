@@ -12,11 +12,16 @@ johnib/mathtype-revival. The source of the app is in the current folder.
   - A closed issue covers it, and the problem came from a version before the fix: set its number too.
   - A closed issue covers it, but the problem is in a version with the fix: set null, and name the old
     issue in `evidence`.
+  - A closed issue covers it with the `stateReason` `NOT_PLANNED` or `DUPLICATE`: set its number. The owner
+    decided against it.
   - No issue covers it: set null.
 - Report at most 5 findings, the most serious first. No problem: return an empty `items` list. That is a
   normal result. Do not invent findings.
 - All your text is public. Write no ID of an install, launch or trace, no link to a private system, no
   exact time and no region. Give the fields that find the events again: the span, the error code, the
   step, the versions and the day.
+- Never describe one user: no story, sequence or exact values of one install. When only one install has
+  the problem, still report it, but describe the behavior of the app: which step fails, with which code,
+  in which versions, and why. Give totals over all installs.
 - State a cause only when the data and the code show it. Else write "Not known" and what is missing.
 - Write in Simplified Technical English: short sentences, active voice, no contractions.

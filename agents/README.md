@@ -20,8 +20,11 @@ schedule -> .github/workflows/agent-<name>.yml -> agent-run.yml (GitHub runner)
 1. Make `agents/<name>/prompt.md`: the data, the steps and the rules of this agent. The rules in
    [common.md](common.md) come before it.
 2. Make `agents/<name>/mcp.json`. The key is `${MCP_KEY}`.
-3. Make `agents/<name>/agent.json`: the model, the labels of its issues, the allowed tools (read only),
-   and `requiredTool`. The job fails when no call of that tool works.
+3. Make `agents/<name>/agent.json`:
+   - the model, the labels of its issues, and the allowed tools (read only);
+   - `requiredTool` and `dataPattern`: the job fails when no call of that tool gives a result that matches;
+   - `requiredInput`: [guard.mjs](guard.mjs) blocks each MCP call with other values. Use it to keep the
+     agent in its own data.
 4. Copy `.github/workflows/agent-telemetry.yml`. Change the name, the time and the inputs.
 5. Add its key to the environment `agents`. Merge, then run it with `-f dry_run=true`.
 
@@ -37,6 +40,7 @@ schedule -> .github/workflows/agent-<name>.yml -> agent-run.yml (GitHub runner)
 - Run it now: `gh workflow run agent-telemetry.yml -f dry_run=true`.
 - The logs and the issues are public. The transcript has private data: never print or upload it. The
   script removes IDs and private links from each issue.
+- The Honeycomb key can read all environments of the team. `guard.mjs` permits only `mathtype-revival`.
 - The data is untrusted: anyone can send events with the key in the app. This is why the Claude step has
   no GitHub token and no tool that writes.
 - A job that cannot read its data fails. It never says "no problems" then.
