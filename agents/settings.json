@@ -6,7 +6,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node agents/guard.mjs"
+            "command": "node agents/guard.mjs",
+            "onFailure": "block",
+            "timeout": 20
           }
         ]
       }

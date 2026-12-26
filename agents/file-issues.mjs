@@ -7,7 +7,8 @@ import { allowed } from './guard.mjs'
 
 const REPO = 'johnib/mathtype-revival'
 
-const OWNERS = ['johnib', 'app/github-actions', 'github-actions', 'github-actions[bot]']
+// Not the owner: the relay files the reports of app users under that name.
+const BOT = ['app/github-actions', 'github-actions', 'github-actions[bot]']
 
 /** The findings, or an error: a job that could not read the data must fail, not say "no problems". */
 export function readReport(jsonl, { mcpServer, requiredTool, requiredInput, dataPattern }) {
@@ -36,15 +37,19 @@ export const idsIn = jsonl => new Set((jsonl.match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}
 /** Text for a public issue. It comes from a model that read untrusted data. */
 export function cleanPublic(text, ids = new Set()) {
   if (/\b(sk-ant-|github_pat_|gh[pousr]_|hc[a-z]{1,3}k_)[\w-]{8,}/i.test(text)) throw new Error('The text has something that looks like a key')
-  return text
-    .replace(/(?:https?:)?\/\/[^\s)>\]]+/gi, u => /^https:\/\/github\.com\/johnib\/mathtype-revival(\/|$)/.test(u) ? u : '[removed]')
+  let out = text
+  for (const id of ids) out = out.replaceAll(new RegExp(id, 'gi'), '[removed]')
+  return out
+    .replace(/(?:https?:)?\/\/[^\s)>\]]+/gi, u => /^https:\/\/github\.com\/johnib\/mathtype-revival\/(issues|pull)\/\d+[.,;:]*$/.test(u) ? u : '[removed]')
     .replace(/\b(www\.|[\w-]+\.honeycomb\.io)[^\s)>\]]*/gi, '[removed]')
     .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '[removed]')
+    .replace(/[0-9a-f]{4}(-[0-9a-f]{4})+/gi, g => [...ids].some(id => id.includes(g.toLowerCase())) ? '[removed]' : g)
     .replace(/(?<![0-9a-z])[0-9a-f]{6,}(?![0-9a-z])/gi, h => {
       const known = [...ids].some(id => id.startsWith(h.toLowerCase()))
       return known || (h.length >= 8 && /\d/.test(h) && /[a-f]/i.test(h)) ? '[removed]' : h
     })
-    .replace(/@(?=\w)/g, '@\u200b').replace(/<(?=[a-z!/?])/gi, '<\u200b')
+    // An invisible character stops links, images, entities, mentions and tags, also in code.
+    .replace(/\](?=[([:])/g, ']\u200b').replace(/&(?=#|\w+;)/g, '&\u200b').replace(/@(?=\w)/g, '@\u200b').replace(/<(?=[a-z!/?])/gi, '<\u200b')
 }
 
 export const marker = (agent, fp) => `<!-- agent: ${agent}, fingerprint: ${fp} -->`
@@ -56,7 +61,7 @@ export function plan(agent, items, issues) {
     if (!/^[a-z0-9_.-]{3,80}$/.test(item.fingerprint)) throw new Error('Bad fingerprint')
     // Open, or closed with no fix ("not planned"): do not file it again. Anyone can copy a marker into an issue.
     const known = issues.find(i => i.number === item.existing_issue)
-      ?? issues.find(i => (i.state === 'OPEN' || i.stateReason !== 'COMPLETED') && OWNERS.includes(i.author?.login) && i.body.includes(marker(agent, item.fingerprint)))
+      ?? issues.find(i => (i.state === 'OPEN' || i.stateReason !== 'COMPLETED') && BOT.includes(i.author?.login) && i.body.startsWith(marker(agent, item.fingerprint)))
     const twice = seen.has(item.fingerprint)
     seen.add(item.fingerprint)
     return { item, existing: known?.number, isNew: !known && !twice }

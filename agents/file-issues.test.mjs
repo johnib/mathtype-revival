@@ -46,16 +46,23 @@ test('only a finding with no existing issue is new', () => {
   assert.equal(isNew(item, [{ ...old, state: 'CLOSED', stateReason: 'COMPLETED' }]), true)
   assert.equal(isNew(item, [{ ...old, state: 'CLOSED', stateReason: 'NOT_PLANNED' }]), false)
   assert.equal(isNew(item, [{ ...old, author: { login: 'stranger' } }]), true)
+  assert.equal(isNew(item, [{ ...old, author: { login: 'johnib' } }]), true, 'a report from the app')
+  assert.equal(isNew(item, [{ ...old, body: `quoted: ${old.body}` }]), true)
   assert.deepEqual(plan('telemetry', [item, item], []).map(p => p.isNew), [true, false])
 })
 test('the public text has no ID, private link, mention or key', () => {
   const ids = idsIn('"526AE006-05D7-4ABA-8508-C081AFB1D1CE" "12345678f5da41e8d881ce88bb442e9a"')
   for (const s of ['526AE006', '526AE00', '12345678', 'trace_8282e5b16f5da41e', '526AE006-05D7-4ABA-8508-C081AFB1D1CE',
-    'https://ui.honeycomb.io/x', 'ui.honeycomb.io/team', 'www.evil-example.com', '//evil-example.com', 'https://github.com/johnib/other']) {
+    'https://ui.honeycomb.io/x', 'ui.honeycomb.io/team', 'www.evil-example.com', '//evil-example.com', 'https://github.com/johnib/other', '05D7-4ABA',
+    'https://github.com/johnib/mathtype-revival/../../evil/phish']) {
     assert.match(cleanPublic(s, ids), /^(trace_)?\[removed\]$/, s)
   }
   const keep = 'd52a7d6 0.3.2 PagesHost.swift:620 5000 ms `a < b` https://github.com/johnib/mathtype-revival/issues/6'
   assert.equal(cleanPublic(keep, ids), keep)
+  assert.ok(!cleanPublic('x12345678f5da41e8d881ce88bb442e9a', ids).includes('5da41e8'))
+  for (const s of ['[a](https&#58;&#47;&#47;evil.example)', '[d](https:/\\/evil.example)', '![i](/evil/x.png)', '[b][c]', '[c]: /evil', '&#64;octocat', '&commat;octocat']) {
+    assert.doesNotMatch(cleanPublic(s), /\][([:]|&(#|\w+;)/, s)
+  }
   assert.doesNotMatch(cleanPublic('@bob <img src=x> <!-- agent'), /@bob|<img|<!--/)
   assert.ok(!body('telemetry', { ...item, evidence: 'install 526AE006' }, ids).includes('526AE006'))
   assert.throws(() => cleanPublic('sk-ant-oat01-abcdef'))
