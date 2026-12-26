@@ -114,17 +114,23 @@ start of the line, and an equation that jumps down (#673). So a new equation at 
 
 - A paste takes the Baseline Shift of the character before the caret (#149), not that of the caret. Typed text takes
   that of the caret. So a typed U+200B with the shift, directly before the paste, brings it to the picture.
-- Edit > Undo names the last action, and that needs no selection. It is up to date about 0.1 s after Control+F18.
+- Edit > Undo names the last action, and that needs no selection. It is up to date about 0.1 s after a move with
+  Control. Control+F18 does the same, but Pages plays the alert sound for it.
+- Pages shows a caret directly before a U+200B at the start of the line. Before a thin space it is at its place.
 
-The steps: a U+200B as plain text (for #554), Left, the shift at the caret, a typed U+200B, the paste, and two Backspaces
-for the two U+200B that are not needed. A Backspace goes out only after Edit > Undo has named the paste of the
-picture. If that name does not come, the commit stops with "may not be in" and deletes nothing. After a misspelled word, Pages
-lost the key after a typed U+200B: so the first one is a paste.
+The steps: a thin space and a U+200B as plain text (for #554), back before them, the shift at the caret, a typed character that
+takes it, the paste, and one Backspace for the thin space. That Backspace goes out only after Edit > Undo has named the
+paste of the picture. If that name does not come, the commit stops with "may not be in" and deletes nothing. The typed
+character and the U+200B of the paste stay next to the picture: to delete them needs a Backspace that would delete the
+picture when Pages loses the move before it. After a misspelled word, Pages lost the key after a typed U+200B: so the
+first step is a paste.
 
-With a right-to-left keyboard turned on, the thin space of #630 always goes in: a look at the word needs a selection.
+The typed character is a U+200B. With a right-to-left keyboard turned on it is the thin space of #630: a look at the word
+before needs a selection.
 
 The way with the mark stays for each other case: a selection, an edit, a mark of a commit that stopped, a descent that is
-not a whole number of points, and a Pages whose Edit > Undo the app cannot read.
+not a whole number of points, a paste of the user just before (the name does not change then), and a Pages whose
+Edit > Undo the app cannot read.
 
 ## The rule for the keys
 

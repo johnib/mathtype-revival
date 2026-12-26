@@ -421,7 +421,15 @@ public final class PagesHost: EquationHost {
         // picture on the pasteboard just before the paste (#175).
         try await settleCopies()
         try refuseIfPagesShowsADialog()
-        if !overASelection, !markIsSelected, !deleteStarted, try await insertWithNoSelection(pdf, flow: flow) { return }
+        if !overASelection, !markIsSelected, !deleteStarted {
+            do {
+                if try await insertWithNoSelection(pdf, flow: flow) { return }
+            } catch {
+                // As below: the next close looks for the equation of the last commit again.
+                if first == .lastInsert, !pasteSent { target = first }
+                throw error
+            }
+        }
         if !overASelection {
             flow.step(.default)
             do {
@@ -544,43 +552,59 @@ public final class PagesHost: EquationHost {
 
     // MARK: With no selection
 
-    /// A new equation at a caret, and the user sees no selection and no jump (#673). False: nothing is sent, the
-    /// other way is for this one.
+    /// A new equation at a caret, and the user sees no selection and no jump (#673). False: the other way is for
+    /// this one.
     ///
     /// A paste takes the Baseline Shift of the character before the caret (#149), and typed text takes that of the
-    /// caret. So a typed U+200B brings the shift to the picture:
-    /// 1. A U+200B, as plain text: an empty paragraph keeps its style (#554). It is the one after the picture.
-    /// 2. Left, the shift at the caret, and a typed U+200B, which has it. Not typed in step 1: directly after a
-    ///    misspelled word, Pages then took the next key for its suggestion (measured).
-    /// 3. The picture and its U+200B. Both have the shift.
-    /// 4. The two U+200B with the shift go.
+    /// caret. So a typed character brings the shift to the picture. H is a thin space, Z a U+200B, | the caret:
+    /// 1. `|HZ`: plain text, as an empty paragraph keeps its style (#554). H is there because Pages shows a caret
+    ///    directly before a Z at the start of the line (measured).
+    /// 2. `h|HZ`: the shift at the caret, and a typed h, which has it: a U+200B, or a thin space, which an equation
+    ///    needs after a Hebrew word (#630). Not typed in step 1: directly after a misspelled word, Pages then took the
+    ///    next key for its suggestion (measured).
+    /// 3. `hPz|HZ`: the picture and its own U+200B, with the shift.
+    /// 4. `hPzZ|`: H goes. h and z stay, and nobody sees them. To delete them too needs a Backspace next to the
+    ///    picture: when Pages loses the move before it, that would delete the picture, and nothing would tell.
     ///
-    /// Edit > Undo names each step. A Backspace goes out only after it has named the paste of the picture: with the
-    /// paste thrown away, the second Backspace would delete a character of the user.
+    /// Edit > Undo names each step. It is up to date after a move with Control, which Pages looks for in its menus.
+    /// Control+F18 does that too, but Pages plays the alert sound for it. The Backspace goes out only after Edit > Undo
+    /// has named the paste of the picture.
     private func insertWithNoSelection(_ pdf: EquationPDF, flow: Span) async throws -> Bool {
         let pid = app.processIdentifier
-        guard let actions = selection as? any LastActionReading, keys is any TextSending, pdf.descent >= 0,
+        guard movesInTextOrder, let actions = selection as? any LastActionReading, keys is any TextSending, pdf.descent >= 0,
               pdf.descent == pdf.descent.rounded(), !markMayBeThere, !oldZeroWidthSpaceMayFollow,
-              let before = actions.lastAction(pid: pid) else { return false }
+              let before = actions.lastAction(pid: pid), before != pasteName.name else { return false }
         flow.step(.default)
         try clipboard.keepNewCopy()
         let copies = clipboard.newCopies
-        // After a Hebrew word (#630). To look at the word needs a selection, and the space is not visible.
-        let space = KeyLayout.hasRightToLeftKeyboard ? EquationClipboard.thinSpace : ""
-        ClipboardMarks.write([(.string, Data((space + EquationClipboard.zeroWidthSpace).utf8))], to: pasteboard, temporary: true)
+        let space = EquationClipboard.thinSpace, zero = EquationClipboard.zeroWidthSpace
+        ClipboardMarks.write([(.string, Data((space + zero).utf8))], to: pasteboard, temporary: true)
         clipboard.wroteEquation()
         try sendToPages(.paste, isTheMark: true)
         try sendToPages(.left)
-        try sendToPages(.forTheMenus)
-        // The same name as before: the user pasted something just before. The next steps tell.
-        let pasted = try await lastAction(actions, isNot: before, within: Self.sameActionWait) ?? before
+        try sendToPages(.left)
+        let named = try await lastAction(actions, isNot: before, within: min(keysTimeout, Self.firstPasteWait))
+        try clipboard.keepNewCopy()
         guard clipboard.newCopies == copies else {
             Diag.log(.commit, .error, "another program wrote to the clipboard before the paste: stop")
             throw PagesBridgeError.otherTextPasted
         }
+        guard let pasted = named else {
+            // The user pasted something just before, so the name is the same; or Pages is slow. The name proves
+            // nothing then.
+            Diag.log(.commit, .notice, "Edit > Undo does not change: the way with a selection")
+            try sendToPages(.right)
+            try sendToPages(.right)
+            return false
+        }
+        pasteName.name = pasted
         do {
-            if pdf.descent > 0 { _ = try shift { try shifter.apply(points: -pdf.descent, pid: pid) } }
-            try typeInPages(EquationClipboard.zeroWidthSpace)
+            // Also for 0: the text before can have a shift.
+            _ = try shift { try shifter.apply(points: pdf.descent == 0 ? 0 : -pdf.descent, pid: pid) }
+            // To look at the word before needs a selection.
+            try typeInPages(KeyLayout.hasRightToLeftKeyboard ? space : zero)
+            try sendToPages(.right)
+            try sendToPages(.left)
             guard try await lastAction(actions, isNot: pasted, within: keysTimeout) != nil else {
                 throw PagesBridgeError.keysNotHandled
             }
@@ -593,12 +617,16 @@ public final class PagesHost: EquationHost {
             copiesAtThePaste = clipboard.newCopies
             try sendToPages(.paste)
         } catch {
-            // The caret has the shift: a move takes it away, or the text that the user types next is too low.
-            if !pasteSent, (error as? PagesBridgeError)?.stopsTheKeys != true { try? sendToPages(.right) }
+            // The caret has the shift: after the Z it has none, or the text that the user types next is too low.
+            if !pasteSent, (error as? PagesBridgeError)?.stopsTheKeys != true {
+                try? sendToPages(.right)
+                try? sendToPages(.right)
+            }
             throw error
         }
         do {
-            try sendToPages(.forTheMenus)
+            try sendToPages(.right)
+            try sendToPages(.left)
             guard try await lastAction(actions, is: pasted, within: keysTimeout) else {
                 Diag.log(.commit, .error, "Edit > Undo does not name the paste: stop")
                 if dialogs.showsDialog(pid: pid) == true {
@@ -607,25 +635,22 @@ public final class PagesHost: EquationHost {
                 }
                 throw PagesBridgeError.insertNotConfirmed
             }
+            // What another program had put there may be in the text. No Backspace over it.
+            try clipboard.keepNewCopy()
+            guard clipboard.newCopies == copiesAtThePaste else { throw PagesBridgeError.otherTextPasted }
         } catch {
             pasteNotConfirmed(pdf)
             throw error
         }
-        guard clipboard.newCopies == copiesAtThePaste else {
-            // What another program had put there may be in the text. No Backspace over it.
-            pasteNotConfirmed(pdf)
-            throw PagesBridgeError.otherTextPasted
-        }
         isIn(pdf)
+        clipboard.keysHandled() // no paste waits in Pages any more
         flow.step(.baseline)
         flow.set(.baselinePath, .token(BaselinePath.menu))
         do {
-            try sendToPages(.backspace, isTheMark: true) // the U+200B of the paste
-            try sendToPages(.left)
-            try sendToPages(.backspace, isTheMark: true) // the typed one
             try sendToPages(.right)
+            try sendToPages(.backspace, isTheMark: true) // H
             try sendToPages(.right)
-            try sendToPages(.forTheMenus)
+            // Pages has handled them: the keys of the user come after these.
             guard try await lastAction(actions, isNot: pasted, within: keysTimeout) != nil else {
                 throw PagesBridgeError.insertNotConfirmed
             }
@@ -634,17 +659,25 @@ public final class PagesHost: EquationHost {
             guard let e = error as? PagesBridgeError, e.stopsTheKeys || e == .insertNotConfirmed else { throw error }
             throw PagesBridgeError.insertedButNotFinished(stage: .lastStep, cause: e)
         }
-        clipboard.keysHandled()
+        clipboard.keysHandled() // seen in Edit > Undo; else the next commit waits for them
         return true
     }
 
-    /// How long the name of the first paste may take. It is the same name after a paste of the user.
-    private static let sameActionWait: TimeInterval = 0.4
+    /// How Pages names a paste in Edit > Undo, once a commit has seen it.
+    @MainActor
+    final class PasteName {
+        static let shared = PasteName()
+        var name: String?
+    }
+    var pasteName = PasteName.shared
+
+    /// The name does not change after a paste of the user, so not for the time of a long stall.
+    private static let firstPasteWait: TimeInterval = 1.5
 
     private func typeInPages(_ text: String) throws {
         try stopIfTheUserActed()
         if let k = keys as? KeySender { try k.posting(to: app.processIdentifier, gap: 0).type(text) } else { try (keys as? any TextSending)?.type(text) }
-        try sendToPages(.forTheMenus)
+        needsAPause = true
     }
 
     /// The name in Edit > Undo once it is another one. nil: it stays.

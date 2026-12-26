@@ -11,6 +11,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 - A new equation goes into Pages with no flicker. The text before it does not show a selection for a moment, and the
   equation does not jump down to the baseline: it is at the correct height from the start (#673).
+- Pages does not play the alert sound at each new equation any more.
+
+### Changed
+
+- A new equation goes in about 25% faster: 0.7 s and not 0.9 s in the same test on one Mac.
 
 ## [0.3.4] - 2026-12-26
 
