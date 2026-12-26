@@ -1,0 +1,21 @@
+{
+  "model": "opus",
+  "labels": [
+    "telemetry",
+    "bug"
+  ],
+  "mcpServer": "honeycomb",
+  "requiredTool": "mcp__honeycomb__run_query",
+  "allowedTools": [
+    "mcp__honeycomb__run_query",
+    "mcp__honeycomb__get_trace",
+    "mcp__honeycomb__get_dataset_columns",
+    "mcp__honeycomb__find_columns",
+    "mcp__honeycomb__list_spans",
+    "mcp__honeycomb__get_span_details"
+  ],
+  "requiredInput": {
+    "environment_slug": "mathtype-revival"
+  },
+  "dataPattern": "rows_examined: [1-9]"
+}

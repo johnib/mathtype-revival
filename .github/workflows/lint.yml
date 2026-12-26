@@ -24,3 +24,5 @@ jobs:
         run: |
           shellcheck --version
           git ls-files '*.sh' | xargs shellcheck
+      - name: Test the agent scripts
+        run: node --test agents/*.test.mjs

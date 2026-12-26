@@ -1,0 +1,24 @@
+name: "Agent: telemetry"
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: File no issue. The log says only how many findings are new
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  telemetry:
+    uses: ./.github/workflows/agent-run.yml
+    with:
+      agent: telemetry
+      mcp_secret: HONEYCOMB_MCP_KEY
+      dry_run: ${{ inputs.dry_run || false }}
+    secrets: inherit

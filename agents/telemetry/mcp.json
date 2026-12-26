@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "honeycomb": {
+      "type": "http",
+      "url": "https://mcp.honeycomb.io/mcp",
+      "headers": { "Authorization": "Bearer ${MCP_KEY}" }
+    }
+  }
+}
