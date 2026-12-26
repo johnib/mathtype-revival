@@ -25,9 +25,13 @@ public struct AXElement: @unchecked Sendable {
         }
     }
 
-    public func value(_ attribute: String) -> AnyObject? {
+    public func value(_ attribute: String) -> AnyObject? { read(attribute).value }
+
+    /// With the reason when there is no value.
+    func read(_ attribute: String) -> (value: AnyObject?, error: AXError) {
         var v: AnyObject?
-        return AXUIElementCopyAttributeValue(ref, attribute as CFString, &v) == .success ? v : nil
+        let r = AXUIElementCopyAttributeValue(ref, attribute as CFString, &v)
+        return (r == .success ? v : nil, r)
     }
 
     public func string(_ attribute: String) -> String {

@@ -214,11 +214,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         gate.start()
         hotKey = gate
         if let error = gate.lastError { Diag.log(.hotkey, .error, "hot key: \(error)") }
-        Diag.log(.app, .notice, "Accessibility: \(system.hasAccessibility() ? "granted" : "not granted")")
+        Diag.log(.app, .notice, "Accessibility: \(system.hasAccessibility() ? "granted" : "not granted")", fields: ["pages": .token(system.pagesAccess())])
         // Install, update, launch, the Accessibility state and the day's first use (#318). The
         // app runs for days: an hourly check records each new UTC day.
         Lifecycle.shared.launch(version: BuildInfo.current.version, launchMs: Self.millisecondsSinceProcessStart(),
-                                axGranted: system.hasAccessibility(), hotkeyOK: gate.lastError == nil,
+                                axGranted: system.hasAccessibility(), pages: system.pagesAccess(), hotkeyOK: gate.lastError == nil,
                                 fastInsert: fastInsert)
         activeDayTimer = Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true) { _ in Lifecycle.shared.activeDay() }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
@@ -664,6 +664,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var loginItem: any LoginItemService { system.loginItem }
     /// While it is open.
     private var welcome: NSAlert?
+    /// The steps to allow Pages, while they are open.
+    private var permissionPanel: PagesPermissionPanel?
 
     @objc func toggleLaunchAtLogin(_ sender: Any?) {
         do {
@@ -697,7 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 self.welcome = nil
                 if (login.state == .on) != self.loginItem.isEnabled { self.toggleLaunchAtLogin(nil) }
                 if w.buttons.first == FirstRun.openAccessibilityTitle, r == .alertFirstButtonReturn {
-                    AccessibilityPermission.openSettings()
+                    self.showPermissionSteps()
                 }
             }
         }
@@ -950,30 +952,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                                         from front: NSRunningApplication?) {
         let span = span ?? flow?.child(.alert)
         // A refused open (Cmd+E or the menu) or a failed commit (#318).
-        Lifecycle.shared.axAlertShown(trigger: flow != nil ? .hotkey : .commit)
+        Lifecycle.shared.axAlertShown(trigger: flow != nil ? .hotkey : .commit, pages: system.pagesAccess())
         let line = ErrorReference.line(code: .noAccessibilityPermission, trace: trace ?? flow?.traceID)
         span?.set(.alertShown, .bool(true))
         Diag.log(.app, .notice, "alert shown: " + line)
         let alert = AppAlert.make()
-        alert.messageText = "\(AppInfo.name) needs Accessibility permission"
-        alert.informativeText = """
-        To put equations into Pages, \(AppInfo.name) types Cmd+V and sets the baseline for you. \
-        Turn on \(AppInfo.name) in System Settings > Privacy & Security > Accessibility \
-        (on macOS 27: System & App Protection Override), then try again.
-
-        \(line)
-        """
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Cancel")
-        present(alert, on: editor) { [system] r in
+        let access = system.pagesAccess()
+        alert.messageText = PagesPermission.title(appName: AppInfo.name)
+        alert.informativeText = PagesPermission.body(appName: AppInfo.name, access: access, equationWaits: flow == nil) + "\n\n" + line
+        alert.addButton(withTitle: PagesPermission.continueTitle)
+        alert.addButton(withTitle: PagesPermission.laterTitle)
+        present(alert, on: editor) { [weak self, system] r in
             span?.set(.alertAction, .token(r == .alertFirstButtonReturn ? AlertAction.openSettings : .cancel))
             span?.end()
             if r == .alertFirstButtonReturn {
                 Lifecycle.shared.axSettingsOpened()
-                AccessibilityPermission.openSettings()
+                self?.showPermissionSteps()
             } else if let front, !front.isTerminated {
                 system.giveFront(front, false)
             }
+        }
+    }
+
+    /// System Settings, and beside it what to click there.
+    private func showPermissionSteps() {
+        permissionPanel?.close()
+        permissionPanel = system.askForPages { [weak self] in
+            guard let self else { return }
+            Lifecycle.shared.axChecked(granted: true)
+            self.askConsentIfCalm()
         }
     }
 

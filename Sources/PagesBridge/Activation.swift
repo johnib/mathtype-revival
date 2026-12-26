@@ -50,14 +50,46 @@ public enum Activation {
 }
 
 /// Accessibility permission: PagesHost needs it for key events and AX.
+///
+/// From macOS 27.3 the user allows an app for the whole Mac or only for chosen apps, and
+/// `AXIsProcessTrusted()` is true as soon as one app is chosen. Pages then refuses each request
+/// (`kAXErrorAPIDisabled`), which looked like a busy Pages (#665). So ask about Pages itself.
 public enum AccessibilityPermission {
-    public static var isGranted: Bool { AXIsProcessTrusted() }
+    public static var isGranted: Bool { access == .granted }
 
-    /// Shows the system prompt that leads to System Settings, if not granted yet.
-    @discardableResult
-    public static func request() -> Bool {
-        let key = "AXTrustedCheckOptionPrompt" // kAXTrustedCheckOptionPrompt
-        return AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    /// Asked each time: the user can change it at any time. Shows no prompt.
+    public static var access: PagesAccess {
+        access(anyApp: AXIsProcessTrusted(), pages: { check(prompt: false) })
+    }
+
+    /// `pages`: the answer for Pages alone; nil before macOS 27.3, where there is one switch for all apps.
+    static func access(anyApp: Bool, pages: () -> Bool?) -> PagesAccess {
+        guard anyApp else { return .off }
+        return pages() == false ? .notForPages : .granted
+    }
+
+    /// Asks macOS to ask the user about Pages. It shows its own question when Pages is on "Ask First",
+    /// and puts the app under Recently Requested in System Settings.
+    public static func request() {
+        if check(prompt: true) == nil {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        }
+    }
+
+    /// The front window of System Settings on the screen, from the top left of the main screen.
+    @MainActor
+    public static var settingsWindow: CGRect? {
+        let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first
+        guard let pid = settings?.processIdentifier else { return nil }
+        return MousePresses.windowsOnScreen().first { $0.pid == pid && $0.frame.width > 400 }?.frame
+    }
+
+    private static func check(prompt: Bool) -> Bool? {
+        guard #available(macOS 27.3, *) else { return nil }
+        let target = kAXTrustedCheckOptionTargetBundleIdentifier as String
+        var options: [String: Any] = [target: Pages.bundleID]
+        if prompt { options["AXTrustedCheckOptionPrompt"] = true } // kAXTrustedCheckOptionPrompt
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
     /// System Settings > Privacy & Security > Accessibility.

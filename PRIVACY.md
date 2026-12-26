@@ -15,7 +15,7 @@ other network connections. It opens something outside only when you click, and o
 
 | Where you click | What opens |
 |---|---|
-| "Open System Settings" in the permission alert, "Open Accessibility Settings" in the welcome | The Accessibility pane of System Settings |
+| "Continue" in the permission alert, "Allow Pages…" in the welcome | The Accessibility pane of System Settings, and the question of macOS for the permission |
 | "Show what is sent" and "Privacy policy" in the telemetry notice, "Privacy policy" in the Privacy dialog | A page of this project on GitHub, in your browser |
 | A link in the Help window. In a build without the guide, also Help itself | That page, in your browser |
 
@@ -163,7 +163,7 @@ traces: their step names, times, outcomes and error codes.
 
 Each event and trace also carries: the app version, build number, git commit and channel, the
 macOS version, the
-processor type, the language and region codes of your locale, a random ID new at each launch
+processor type, the model of the Mac (for example "Mac14,2", no serial number), the language and region codes of your locale, a random ID new at each launch
 (and with each new install ID), a random install ID, and how long ago the app was first launched as a range (for example
 "1-7 days"), never the date.
 

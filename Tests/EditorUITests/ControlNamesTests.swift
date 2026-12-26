@@ -59,6 +59,8 @@ private enum DialogsWithNames {
         "EditorUI/Support.swift": 2, "EditorUI/Settings/PrivacyConsent.swift": 3,
         // `DefineDialog` itself, the editor, and the Help window with its web page.
         "EditorUI/Settings/DefineDialogs.swift": 1, "EditorUI/EditorWindowController.swift": 1, "EditorUI/Guide.swift": 1,
+        // The steps to allow Pages: only text.
+        "EditorUI/PagesPermission.swift": 1,
         // The checkbox of the welcome, which has a title.
         "MathTypeRevival/AppDelegate.swift": 1,
     ]

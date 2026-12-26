@@ -10,7 +10,19 @@ struct AppSystem {
     typealias Response = NSApplication.ModalResponse
 
     var front: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
-    var hasAccessibility: () -> Bool = { AccessibilityPermission.isGranted }
+    var pagesAccess: () -> PagesAccess = { AccessibilityPermission.access }
+    /// The app may work with Pages.
+    func hasAccessibility() -> Bool { pagesAccess() == .granted }
+    /// Lets the user allow Pages: the question of macOS, System Settings, and the steps beside it.
+    var askForPages: (_ done: @escaping () -> Void) -> PagesPermissionPanel? = { done in
+        let panel = PagesPermissionPanel(appName: Bundle.main.bundleURL.deletingPathExtension().lastPathComponent, pagesName: Pages.name,
+                                         access: { AccessibilityPermission.access },
+                                         settingsWindow: { AccessibilityPermission.settingsWindow }, done: done)
+        AccessibilityPermission.openSettings()
+        AccessibilityPermission.request()
+        panel.show()
+        return panel
+    }
     var setPolicy: (NSApplication.ActivationPolicy) -> Void = { NSApp.setActivationPolicy($0) }
     var activate: () -> Void = { NSApp.activate() }
     /// `Activation.activateSelf`: with its second step, while the closure says yes.

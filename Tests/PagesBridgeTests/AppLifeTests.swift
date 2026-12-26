@@ -30,7 +30,13 @@ final class AppForTest {
     let pages = FakePagesApp()
     let pasteboard = UserClipboard.pasteboard
     var front: NSRunningApplication? = .current
-    var hasAccessibility = true
+    var hasAccessibility: Bool {
+        get { access == .granted }
+        set { access = newValue ? .granted : .off }
+    }
+    var access = PagesAccess.granted
+    /// The steps were opened; calling it is the user who allowed Pages.
+    private(set) var askedForPages: [() -> Void] = []
     /// The title of the button that the user clicks in each alert.
     var click = "Cancel"
     private(set) var alerts: [NSAlert] = []
@@ -61,7 +67,11 @@ final class AppForTest {
     init() {
         var system = AppSystem()
         system.front = { [weak self] in self?.front }
-        system.hasAccessibility = { [weak self] in self?.hasAccessibility == true }
+        system.pagesAccess = { [weak self] in self?.access ?? .off }
+        system.askForPages = { [weak self] done in
+            self?.askedForPages.append(done)
+            return nil
+        }
         system.setPolicy = { _ in }
         system.activate = { [weak self] in self?.comesToFront(.current) }
         system.takeFront = { [weak self] _ in self?.comesToFront(.current) }
@@ -476,7 +486,7 @@ func commandEReplacesAnEmptyEditorOfNewEquation(selected: Bool) async throws {
     app.hasAccessibility = false
     let editor = try app.newEquation("x")
     await app.commandE()
-    #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
+    #expect(app.alerts.map(\.messageText) == [PagesPermission.title(appName: AppInfo.name)])
     #expect(editor.isOpen && editor.host is StandaloneHost && editor.text == "x")
 }
 
@@ -548,13 +558,29 @@ extension AppLifeTests {
 
 extension AppLifeTests {
 
+/// The permission is there, but for another app: Cmd+E says so before the user types an equation (#665).
+@MainActor
+@Test func thePermissionForAnotherAppOpensTheStepsAndNoEditor() async throws {
+    let app = AppForTest()
+    app.access = .notForPages
+    app.click = PagesPermission.continueTitle
+    await app.commandE()
+    try await turns { !app.alerts.isEmpty }
+    #expect(app.alerts.map(\.messageText) == [PagesPermission.title(appName: AppInfo.name)])
+    #expect(app.alerts.first?.informativeText.contains("not with Pages yet") == true)
+    #expect(app.askedForPages.count == 1)
+    #expect(app.editor == nil)
+}
+
 @MainActor
 @Test func cancelInTheAccessibilityAlertGoesBackToPages() async throws {
     let app = AppForTest()
     app.hasAccessibility = false
+    app.click = PagesPermission.laterTitle
     await app.commandE()
     try await turns { !app.alerts.isEmpty }
-    #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
+    #expect(app.askedForPages.isEmpty)
+    #expect(app.alerts.map(\.messageText) == [PagesPermission.title(appName: AppInfo.name)])
     #expect(app.fronts.last == "Pages")
     #expect(app.editor == nil)
 }
@@ -604,7 +630,7 @@ func theWelcomeClosesForTheEditor(_ way: String) async throws {
     try app.connect(document)
     (editor.host as? PagesHost)?.isTrusted = { false }
     await app.close(editor)
-    #expect(app.alerts.map(\.messageText) == ["\(AppInfo.name) needs Accessibility permission"])
+    #expect(app.alerts.map(\.messageText) == [PagesPermission.title(appName: AppInfo.name)])
     #expect(editor.isOpen)
     #expect(app.fronts.last == "app")
 }

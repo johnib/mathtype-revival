@@ -37,7 +37,7 @@ public enum FirstRun {
         public let buttons: [String]
     }
 
-    public static let openAccessibilityTitle = "Open Accessibility Settings"
+    public static let openAccessibilityTitle = "Allow Pages…"
     public static let launchAtLoginTitle = "Launch at Login"
 
     /// The welcome: where the app lives, how to use it, the Accessibility step, and, when this
@@ -48,8 +48,8 @@ public enum FirstRun {
             + "Close it (Cmd+W) and the equation goes into the text. To change it, click it and press "
             + "Cmd+E again. The menu-bar icon has New Equation and the other items."
         if !accessibilityGranted {
-            body += "\n\nTo put equations into Pages, the app needs Accessibility permission once: "
-                + "System Settings > Privacy & Security > Accessibility, turn on \(appName)."
+            body += "\n\nmacOS asks you to allow the app to work with Pages, one time. Click \(openAccessibilityTitle): "
+                + "a small window shows you what to click."
         }
         if telemetryOn {
             body += "\n\n\(appName) sends anonymous usage and error reports, never your equations or "

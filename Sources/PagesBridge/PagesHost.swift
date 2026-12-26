@@ -13,6 +13,14 @@ public enum Pages {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
     }
 
+    /// As Finder and System Settings show it: "Pages" or "Pages Creator Studio".
+    @MainActor
+    public static var name: String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return "Pages" }
+        let name = FileManager.default.displayName(atPath: url.path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+
     /// The version of the Pages at `bundleURL` (numbers only), for the traces (#319).
     public static func version(at bundleURL: URL?) -> AppVersion? {
         guard let url = bundleURL,
@@ -23,10 +31,12 @@ public enum Pages {
 
     /// The language Pages shows its menus in, from its localizations and the user's
     /// preferred languages: English or another (#320). The app finds Pages' menus by their
-    /// English titles.
+    /// English titles. `preferred` nil: those of Pages itself, which can have a language of its own (#665).
     public static func uiLanguage(at bundleURL: URL?, preferred: [String]? = nil) -> PagesUILanguage? {
         guard let url = bundleURL, let bundle = Bundle(url: url), !bundle.localizations.isEmpty else { return nil }
-        let first = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: preferred).first
+        // Pages' own list, else the one of the Mac.
+        let languages = preferred ?? CFPreferencesCopyAppValue("AppleLanguages" as CFString, bundleID as CFString) as? [String]
+        let first = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: languages).first
         return first.map { $0 == "en" || $0.hasPrefix("en-") || $0 == "English" ? .english : .other }
     }
 
@@ -138,7 +148,8 @@ public final class PagesHost: EquationHost {
     /// What the mouse has done (tests replace it).
     public var mouse: @MainActor () -> MouseState = { LiveSystem.input.mouse() }
     /// The same when this commit began to look at Pages.
-    private var mouseAtStart: MouseState?
+    private var mouseAtStart: MouseState? { didSet { mouseWatchedSince = .now } }
+    private var mouseWatchedSince = ContinuousClock.now
     /// Sees the mouse presses while a commit, a removal or a native insert runs.
     private var mouseWatch: (any MouseWatch)?
     /// Pages shows a caret for this long after a Shift+arrow: there is nothing to select there.
@@ -363,6 +374,7 @@ public final class PagesHost: EquationHost {
         if let language = Pages.uiLanguage(at: app.bundleURL) { flow.set(.pagesUILanguage, .token(language)) }
         let trusted = isTrusted()
         flow.set(.axGranted, .bool(trusted))
+        flow.set(.axPages, .token(trusted ? .granted : AccessibilityPermission.access))
         guard trusted else { throw PagesBridgeError.noAccessibilityPermission }
         flow.step(.front)
         try await clipboard.waitForTheOtherDevice()
@@ -859,6 +871,8 @@ public final class PagesHost: EquationHost {
         try stopIfPagesLostTheFront()
         guard let mouseAtStart, mouse().presses != mouseAtStart.presses else { return }
         Diag.log(.commit, .error, "the mouse was used during the commit: stop")
+        Flow.current?.set(.mouseSource, .token(mouseWatch == nil ? MouseSource.buttonState : .eventTap))
+        Flow.current?.set(.mousePressAfterMs, .int(Int(mouseWatchedSince.duration(to: .now) / .milliseconds(1))))
         if pasteSent { target = .lastInsert; lastInsertPDF = pastedPDF } // looked for next time
         throw PagesBridgeError.mouseUsed(pasted: pasteSent)
     }
@@ -1159,11 +1173,19 @@ public final class PagesHost: EquationHost {
     private func steadyLook(expecting: Look, limit: TimeInterval? = nil) async throws -> Look {
         guard selection.canRead else { return expecting }
         var time = FreeTime()
-        let end = time.now + .seconds(limit ?? keysTimeout)
+        let start = time.now
+        let end = start + .seconds(limit ?? keysTimeout)
         var last: Look?
         var times = 0
+        var answered = false
         while true {
-            let now = try look()
+            let now: Look
+            do { now = try look() } catch PagesBridgeError.mouseUsed(pasted: false) where !answered && time.now > start + .seconds(1) {
+                // The user waited and clicked: the click is not the reason (#665).
+                Diag.log(.commit, .error, "Pages gave no answer before the click")
+                throw PagesBridgeError.noCopyAnswer
+            }
+            answered = answered || now != .noAnswer
             times = now == last ? times + 1 : 1
             last = now
             if now == .selection || (now == .caret && (expecting == .caret || times > 3)) { return now }

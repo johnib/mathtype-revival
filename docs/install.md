@@ -49,9 +49,8 @@ The release notes say when a version needs a new approval.
 
 ## Accessibility (once)
 
-Cmd+E in Pages needs Accessibility. Press Cmd+E in Pages; if the permission is off, the app shows an
-alert: click "Open System Settings" and turn on **MathType Revival** in Privacy & Security >
-Accessibility. macOS ties the permission to the signature, so it stays across upgrades signed with
+The app must be allowed to work with Pages. Press Cmd+E in Pages; if it is not allowed yet, the app says so.
+Click "Continue" and follow the small window beside System Settings. macOS ties the permission to the signature, so it stays across upgrades signed with
 the same certificate. Details: [user guide](user-guide.md#accessibility-permission-once).
 
 ## Uninstall

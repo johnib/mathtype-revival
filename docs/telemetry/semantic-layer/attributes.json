@@ -679,7 +679,7 @@
   {
     "name": "mtr.ax.granted",
     "type": "bool",
-    "description": "Accessibility permission was granted.",
+    "description": "The app may work with Pages. Up to 0.3.2: the app has the Accessibility permission for at least one app.",
     "source": "Sources/PagesBridge/PagesHost.swift",
     "on": [
       "mtr.commit",
@@ -690,6 +690,116 @@
     "absent": "Never absent on mtr.commit, mtr.app.launch and mtr.permission.ax.",
     "privacy": "flag",
     "status": "emitted"
+  },
+  {
+    "name": "mtr.ax.pages",
+    "type": "token",
+    "description": "What macOS lets the app do with Pages. From macOS 27.3 the app can have the permission for other apps only.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit",
+      "mtr.permission.ax"
+    ],
+    "absent": "On granted_later and settings_opened.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "granted",
+      "not_for_pages",
+      "off"
+    ],
+    "token_type": "PagesAccess"
+  },
+  {
+    "name": "mtr.selection.read_stage",
+    "type": "token",
+    "description": "Where the last failed read of the selection (Edit > Copy) stopped.",
+    "source": "Sources/Diagnostics/CommitTrace.swift",
+    "on": [
+      "mtr.edit_again.read",
+      "mtr.commit"
+    ],
+    "absent": "Each read of the selection got an answer.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "menu_bar",
+      "titles",
+      "edit_menu",
+      "copy_item",
+      "enabled_state"
+    ],
+    "token_type": "MenuReadStage"
+  },
+  {
+    "name": "mtr.selection.read_error",
+    "type": "int",
+    "description": "The AXError of that read: -25211 refused by macOS, -25204 no answer, 0 an answer that is not usable.",
+    "source": "Sources/Diagnostics/CommitTrace.swift",
+    "on": [
+      "mtr.edit_again.read",
+      "mtr.commit"
+    ],
+    "absent": "Each read of the selection got an answer.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.selection.read_failures",
+    "type": "int",
+    "description": "Failed reads of the selection in a row, at the last failed one.",
+    "source": "Sources/Diagnostics/CommitTrace.swift",
+    "on": [
+      "mtr.edit_again.read",
+      "mtr.commit"
+    ],
+    "absent": "Each read of the selection got an answer.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.selection.read_max_ms",
+    "type": "int",
+    "description": "The longest of these reads. Near 500: Pages is slow. Near 0: refused at once.",
+    "source": "Sources/Diagnostics/CommitTrace.swift",
+    "on": [
+      "mtr.edit_again.read",
+      "mtr.commit"
+    ],
+    "absent": "Each read of the selection got an answer.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.mouse.source",
+    "type": "token",
+    "description": "How the app saw the click that stopped the flow. button_state: less sure, it can be in any window.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "No click stopped the flow.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "event_tap",
+      "button_state"
+    ],
+    "token_type": "MouseSource"
+  },
+  {
+    "name": "mtr.mouse.press_after_ms",
+    "type": "int",
+    "description": "From the start of the watch for the mouse to the click that stopped the flow.",
+    "source": "Sources/PagesBridge/PagesHost.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "No click stopped the flow.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
   },
   {
     "name": "mtr.pages.ui_language",

@@ -49,6 +49,13 @@
     "source": "Sources/Telemetry/TelemetrySetup.swift"
   },
   {
+    "name": "device.model.identifier",
+    "type": "string",
+    "description": "The model of the Mac (hw.model), for example Mac14,2.",
+    "privacy": "build",
+    "source": "Sources/Telemetry/TelemetrySetup.swift"
+  },
+  {
     "name": "mtr.build",
     "type": "string",
     "description": "Build number (CFBundleVersion).",

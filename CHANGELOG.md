@@ -7,6 +7,20 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-26
+
+### Fixed
+
+- On macOS 27.3 the app can have the permission for other apps, but not for Pages. Then each insert failed, and the
+  message said that you used the mouse. The app now asks macOS about Pages itself, says so at Cmd+E, before you type an
+  equation, and shows step by step what to click in System Settings (#665).
+- A click after a long wait for Pages is not given as the reason any more.
+
+### Changed
+
+- The usage and error reports say why Pages gave no answer: the permission for Pages, the step and the macOS error of a
+  read, how many failed and how long they took. They also have the model of the Mac, for example "Mac14,2".
+
 ## [0.3.2] - 2026-12-26
 
 ### Fixed
@@ -324,7 +338,8 @@ sends the kept reports.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/johnib/mathtype-revival/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/johnib/mathtype-revival/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/johnib/mathtype-revival/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/johnib/mathtype-revival/compare/v0.2.1...v0.3.0

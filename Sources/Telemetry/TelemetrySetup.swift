@@ -195,6 +195,7 @@ public enum TelemetryResource {
             ("os.type", "darwin"),
             ("os.version", "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"),
             ("host.arch", arch),
+            ("device.model.identifier", macModel()),
             ("mtr.build", build.build),
             ("mtr.commit", build.commit),
             ("mtr.channel", build.channel.rawValue),
@@ -204,6 +205,15 @@ public enum TelemetryResource {
             ("mtr.locale.region", locale.region?.identifier ?? "und"),
         ]
     }
+}
+
+/// "Mac14,2": the kind of Mac, the same for all Macs of that kind.
+private func macModel() -> String {
+    var size = 0
+    guard sysctlbyname("hw.model", nil, &size, nil, 0) == 0, size > 1 else { return "unknown" }
+    var name = [UInt8](repeating: 0, count: size)
+    guard sysctlbyname("hw.model", &name, &size, nil, 0) == 0 else { return "unknown" }
+    return String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
 }
 
 extension Telemetry {

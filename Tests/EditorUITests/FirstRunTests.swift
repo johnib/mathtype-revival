@@ -25,8 +25,8 @@ final class FakeLoginItem: LoginItemService {
 @Test(.noVisibleWindows) func theWelcomeExplainsTheMenuBarIconAndAccessibility() {
     let w = FirstRun.welcome(appName: "App", accessibilityGranted: false)
     #expect(w.title.contains("App"))
-    #expect(w.body.contains("menu bar") && w.body.contains("Cmd+E") && w.body.contains("Accessibility"))
-    #expect(w.buttons.first == "Open Accessibility Settings")
+    #expect(w.body.contains("menu bar") && w.body.contains("Cmd+E") && w.body.contains("allow"))
+    #expect(w.buttons.first == "Allow Pages…")
     let granted = FirstRun.welcome(appName: "App", accessibilityGranted: true)
     #expect(granted.buttons == ["OK"], "nothing to allow")
     #expect(!granted.body.contains("usage"), "a build that sends nothing does not say it does")
