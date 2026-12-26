@@ -73,6 +73,18 @@ public extension Span {
         end(outcome: .refused, error: error)
     }
 
+    /// Where the time of an open went: the reads of Pages and any wait for an earlier commit (until
+    /// the app starts to make the editor window), the window itself, and the wait for the keyboard. `window` and `shown` are times since the start.
+    func setOpenParts(window: Duration?, shown: Duration?, total: Duration) {
+        guard let window else { return }
+        // The keyboard can come while the window is being shown: then there was no wait for it.
+        let shown = min(shown ?? total, total)
+        func ms(_ d: Duration) -> TelemetryValue { .int(max(0, Int((d / .milliseconds(1)).rounded()))) }
+        set(.openReadMs, ms(window))
+        set(.openWindowMs, ms(shown - window))
+        set(.openKeyboardMs, ms(total - shown))
+    }
+
     /// Ends the open when the editor window is key: the keys typed during it, as a capped count.
     func endOpen(keysReplayed: Int) {
         set(.openKeysReplayed, .int(Telemetry.count(keysReplayed)))

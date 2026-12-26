@@ -11,6 +11,9 @@ import EditorUI
 /// (An `NSEvent` global monitor cannot swallow the key; a `CGEventTap` needs a permission.)
 @MainActor
 public final class HotKey {
+    /// How long the last press waited for the main thread, in seconds.
+    public internal(set) static var lastWait: TimeInterval = 0
+
     public let keyCode: UInt32
     public let modifiers: UInt32
     private let id: UInt32
@@ -82,8 +85,12 @@ final class HotKeyCenter {
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &hkID)
             guard status == noErr, hkID.signature == HotKeyCenter.signature else { return OSStatus(eventNotHandledErr) }
             let id = hkID.id
+            let waited = GetCurrentEventTime() - GetEventTime(event)
             // Carbon calls this on the main thread.
-            MainActor.assumeIsolated { HotKeyCenter.shared.handlers[id]?() }
+            MainActor.assumeIsolated {
+                HotKey.lastWait = max(0, waited)
+                HotKeyCenter.shared.handlers[id]?()
+            }
             return noErr
         }, 1, &spec, nil, nil)
     }

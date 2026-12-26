@@ -23,6 +23,10 @@ same session after a no.
    version (`service.version`).
 2. Compare `duration_ms` (COUNT, P50, P95) by `device.model.identifier` and `name`. Start with the
    flows `mtr.open` and `mtr.commit`, then look at their steps.
+   For the editor itself, use the event `mtr.editor.closed`: `mtr.editor.<key|pick|pointer|panel>_*`,
+   `layout`, `draw`, `ready_ms` and the freezes. Compare windows by SUM of `slow_count` over SUM of
+   `count` and by MAX of `max_ms`. A percentile of percentiles is not a true number.
+   Two waits are outside a span: add `mtr.open.queue_ms` to an open, `mtr.commit.wait_ms` to a commit.
 3. Look at `mtr.outcome` = `ok` and at the failed flows separately. A failed flow is often a wait
    that ran to its limit: find its cause first.
 4. Leave out `mtr.alert`: its time is the time that the user reads.

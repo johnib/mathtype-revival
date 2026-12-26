@@ -7,7 +7,8 @@ import Foundation
 public struct TelemetryConsent: Equatable, Sendable {
     public static let key = "MTRTelemetryConsent"
     /// Raised when a new kind of data is added: the notice shows again to those who share.
-    public static let currentVersion = 1
+    /// 2: how fast the editor answers (0.3.4).
+    public static let currentVersion = 2
 
     public var version: Int
     public var allowed: Bool

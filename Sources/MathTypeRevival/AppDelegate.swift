@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var openStart: ContinuousClock.Instant?
     /// The open's trace (#311), from Cmd+E or New Equation until the editor window is key.
     private var openFlow: Span?
+    /// When the open of `openFlow` came to its window, and when the window was shown.
+    private var openMarks: (window: Duration?, shown: Duration?)
     private lazy var appIcon = StatusIcon.bundleAppIcon()
     /// Cmd+E, registered only while Pages is the front app.
     private var hotKey: AppGatedHotKey?
@@ -39,15 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     /// From the process start to now, for `mtr.launch.ms` (#318).
-    static func millisecondsSinceProcessStart() -> Int {
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
-        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return 0 }
-        let start = info.kp_proc.p_starttime
-        let started = Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000
-        return max(0, Int((Date().timeIntervalSince1970 - started) * 1_000))
-    }
+    static func millisecondsSinceProcessStart() -> Int { Int(AppUptime.seconds() * 1_000) }
+
     /// Help, Report a Bug, Copy Diagnostics (#282, #328, #371), About and the version line (#481).
     private lazy var support = SupportActions(version: BuildInfo.current.versionText,
                                               inputs: { [weak self] in self?.diagnosticsInputs() ?? Self.emptyInputs })
@@ -357,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                  fields: ["front": .token(FrontApp.of(bundleID: front?.bundleIdentifier, pages: Pages.bundleID))])
         let flow = Flow.begin(.open)
         flow.setOpen(source: .hotKey, appActive: NSApp.isActive)
+        flow.set(.openQueueMs, .int(Int(HotKey.lastWait * 1_000)))
         if let front, front.bundleIdentifier == Pages.bundleID {
             flow.setPages(version: Pages.version(at: front.bundleURL), variant: Pages.variant(at: front.bundleURL))
         }
@@ -435,6 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if started {
             openFlow?.end(outcome: .cancelled)
             openFlow = flow
+            openMarks = (nil, nil)
         } else {
             flow.refuseOpen(.busy)
             Diag.log(.open, .info, "edit again already running: Cmd+E ignored")
@@ -514,11 +511,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         flow.set(.openMode, .token(OpenMode.new))
         openFlow?.end(outcome: .cancelled)
         openFlow = flow
+        openMarks = (nil, nil)
         openEditor(returnTo: front == .current ? nil : front, host: StandaloneHost())
     }
 
     func openEditor(returnTo front: NSRunningApplication?, host: EquationHost) {
         openStart = .now
+        // Only once for each open: Cmd+E on an editor that still waits for the keyboard comes here again.
+        if openMarks.window == nil { openMarks.window = openFlow?.elapsed }
         if let front, front != .current { returnApp = front }
         let controller: EditorWindowController
         if let editor, editor.host === host {
@@ -555,6 +555,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         controller.showWindow(nil)
         if let window = controller.window { Presentation.presenter.show(window) }
+        if openMarks.shown == nil { openMarks.shown = openFlow?.elapsed }
         // "Equation in <document>" when opened from Pages (#41). Read in the background:
         // Pages answers slowly right after it loses the front, and the open must not wait
         // for it (#135, #136). The read started at Cmd+E, while Pages was still in front.
@@ -1000,7 +1001,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let editor, window === editor.window {
             let replayed = releaseOpenHold()
             if let flow = openFlow {
-                ms = flow.elapsed / .milliseconds(1)
+                let total = flow.elapsed
+                ms = total / .milliseconds(1)
+                flow.setOpenParts(window: openMarks.window, shown: openMarks.shown, total: total)
                 flow.endOpen(keysReplayed: replayed)
             }
             openFlow = nil

@@ -202,7 +202,7 @@ private let tokenTypes: [String: [String]] = {
         "AlertAction": v(AlertAction.self), "BuildChannel": v(BuildChannel.self),
         "AXChange": v(AXChange.self), "AXTrigger": v(AXTrigger.self), "MinutesBucket": v(MinutesBucket.self),
         "ErrorSource": v(ErrorSource.self), "Severity": v(Severity.self),
-        "EditorOutcome": v(EditorOutcome.self), "SecondsBucket": v(SecondsBucket.self),
+        "EditorOutcome": v(EditorOutcome.self), "EditorWork": v(EditorWork.self), "HoursBucket": v(HoursBucket.self), "SecondsBucket": v(SecondsBucket.self),
         "ExportFormat": v(ExportFormat.self), "PrefsKey": v(PrefsKey.self),
     ]
 }()
@@ -247,6 +247,8 @@ private func sample(_ a: LayerAttribute) -> TelemetryValue? {
         case "ErrorSource": return .token(ErrorSource.keyhold)
         case "Severity": return .token(Severity.fault)
         case "EditorOutcome": return .token(EditorOutcome.commit)
+        case "EditorWork": return .token(EditorWork.panel)
+        case "HoursBucket": return .token(HoursBucket.under8)
         case "SecondsBucket": return .token(SecondsBucket.under60)
         case "ExportFormat": return .token(ExportFormat.latex)
         case "PrefsKey": return .token(PrefsKey.fastInsert)
