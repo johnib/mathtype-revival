@@ -7,7 +7,23 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-26
+
+### Fixed
+
+- The insertion point in Pages stays at its place while an equation goes in. It does not go to the start of the line for
+  a moment (#677).
+- A change of an equation in Pages plays no alert sound and shows no highlight (#676).
+
+### Changed
+
+- A change of an equation that you clicked takes 0.85 s and not 1.05 s, and a new equation takes 0.55 s and not 0.6 s, in
+  the same test on one Mac.
+- Cmd+Z in Pages takes five steps to undo an insert. It was four.
+
 ## [0.3.5] - 2026-12-26
+
+This version was not released. Version 0.3.6 has its changes.
 
 ### Fixed
 
@@ -358,7 +374,8 @@ sends the kept reports.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/johnib/mathtype-revival/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/johnib/mathtype-revival/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/johnib/mathtype-revival/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/johnib/mathtype-revival/compare/v0.3.2...v0.3.3

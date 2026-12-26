@@ -136,7 +136,7 @@ These are the most important limits:
 
 - A double-click on an equation does not open it. Click it once, then press Cmd+E.
 - The equation does not follow the size of the text around it. It is 12 pt by default.
-- In Pages, Cmd+Z takes three steps to remove an equation.
+- In Pages, Cmd+Z takes three steps to remove an equation, and two more for invisible characters.
 - Text that you type directly after an equation can be too low. The user guide gives the fix.
 - In a right-to-left paragraph, Pages draws a Latin letter that you type directly after an equation over the equation. Hebrew text is correct there.
 - The app cannot edit a native Pages equation.
