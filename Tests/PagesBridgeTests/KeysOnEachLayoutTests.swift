@@ -53,22 +53,20 @@ import Testing
 }
 
 /// The key for the menus moves, selects, deletes and types nothing, on any layout: the key bindings of macOS have no
-/// command for it. It is an F key (KANA has a space there).
+/// command for it. It is no F key: Pages plays the alert sound for those, with Command too (#676).
 @MainActor
 @Test func theKeyForTheMenusDoesNothing() throws {
     let url = URL(filePath: "/System/Library/Frameworks/AppKit.framework/Resources/StandardKeyBinding.dict")
     let commands = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
     #expect(commands["^f"] as? String == "moveForward:")
-    func does(_ key: String) -> String? { commands[key].map { "\($0)" }.flatMap { $0 == "noop:" ? nil : $0 } }
-    let key = KeySender.Key.forTheMenus, f18 = String(UnicodeScalar(NSF18FunctionKey)!)
-    #expect(does("^" + f18) == nil && does(f18) == nil)
+    let key = KeySender.Key.forTheMenus
     for (name, layout) in MacLayouts.all {
         let typed = HeldKey.translate(key.code, flags: [], layout: try #require(layout.data)) ?? ""
-        #expect(does("^" + typed) == nil, "\(name)")
-        #expect(!HeldKey.isPrintable(typed) || typed == " " && name == "KANA", "\(name) \(typed)")
+        #expect(!commands.keys.contains { $0.contains("@") && !typed.isEmpty && $0.hasSuffix(typed) }, "\(name) \(typed)")
+        #expect(typed.unicodeScalars.allSatisfy { !(0xF700...0xF8FF).contains($0.value) }, "\(name)")
         let events = try KeyLayout.$testLayout.withValue(layout) { try KeySender.events(for: key) }
         #expect(events.map(\.type) == [.keyDown, .keyUp])
-        #expect(events.allSatisfy { PagesKeys.ownString(of: $0) == nil && $0.flags == .maskControl }, "\(name)")
+        #expect(events.allSatisfy { PagesKeys.ownString(of: $0) == nil && $0.flags == [.maskCommand, .maskControl, .maskAlternate] }, "\(name)")
     }
 }
 
@@ -91,7 +89,7 @@ func theKeyForTheMenusComesAfterAStringOnly(_ name: String) throws {
                 let codes = new.map { Int($0.getIntegerValueField(.keyboardEventKeycode)) }
                 if let own = PagesKeys.ownString(of: new[0]) {
                     strings.append(own)
-                    #expect(codes == [Int(key.code), Int(key.code), kVK_F18, kVK_F18])
+                    #expect(codes == [Int(key.code), Int(key.code), kVK_ANSI_Keypad9, kVK_ANSI_Keypad9])
                     #expect(new.map(\.type) == [.keyDown, .keyUp, .keyDown, .keyUp])
                 } else {
                     #expect(codes == [Int(key.code), Int(key.code)])

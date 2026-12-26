@@ -20,7 +20,7 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     var caret: Int
     var caretShift = 0.0
     var hasShownASelection = false
-    /// What Pages did last, and what its menu shows: only a key with Control brings that up to date.
+    /// What Pages did last, and what its menu shows: only a key with Command or Control brings that up to date.
     var last = "Undo Typing"
     var shown: String? = "Undo Typing"
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
@@ -28,6 +28,7 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     var dropped: Int?
     /// Keys that no command in Pages takes: the alert sound.
     var sounds = 0
+    var moves = 0
     /// Another program writes to the clipboard directly before this key.
     var otherProgramBefore: Int?
     /// The name of the first paste never comes (a slow Pages).
@@ -50,12 +51,17 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     }
 
     func send(_ posted: KeySender.Key) throws {
-        if posted == .forTheMenus { sounds += 1; return shown = last }
+        if posted == .forTheMenus {
+            if !(firstNameIsLate && count < 2) { shown = last }
+            return
+        }
+        // Pages plays the alert sound for a function key (measured).
+        if (Int(posted.code) == kVK_F18) { sounds += 1 }
+        if [.left, .right].contains(posted.asArrow) { moves += 1 }
         if count == otherProgramBefore {
             pasteboard.clearContents()
             pasteboard.setString("other", forType: .string)
         }
-        defer { if posted.flags.contains(.maskControl), !(firstNameIsLate && count < 5) { shown = last } }
         guard let key = try PagesKeys.read(posted)?.asArrow, !isDropped() else { return }
         switch key {
         case .left: move(-1)
@@ -139,12 +145,15 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         let doc = Doc(text, caret: caret)
         try await doc.commit()
         #expect(!doc.hasShownASelection)
+        #expect(doc.moves == 0) // #677
+        #expect(doc.sounds == 0) // #676
         let i = text.index(text.startIndex, offsetBy: caret)
-        #expect(doc.text == text[..<i] + bringer + "\u{FFFC}\u{200B}\u{200B}" + text[i...])
+        #expect(doc.text == text[..<i] + "\u{200B}" + bringer + "\u{FFFC}\u{200B}" + text[i...])
         #expect(doc.chars.first { $0.c == "\u{FFFC}" }?.shift == -Doc.pdf.descent)
-        // The text that comes next has no shift.
+        // The text that comes next has no shift, now and after a move away and back.
         #expect(doc.caret == caret + 4)
         #expect(doc.caretShift == 0)
+        #expect(doc.chars[doc.caret - 1].shift == 0)
     }
 
     /// Else the next commit waits 0.6 s for the keys of this one.
@@ -152,12 +161,6 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         let doc = Doc("one", caret: 3)
         try await doc.commit()
         #expect(ClipboardLoan.on(doc.pasteboard).keysMayWait == false)
-    }
-
-    @Test func pagesPlaysNoSound() async throws {
-        let doc = Doc("one", caret: 3)
-        try await doc.commit()
-        #expect(doc.sounds == 0)
     }
 
     /// The text before is lower, and the equation has nothing under the baseline: it does not get that shift.
@@ -190,7 +193,7 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     }
 
     /// Pages can throw a key away. The text of the user stays, and a commit with no error has put in one equation.
-    @Test(arguments: 0..<13, ["Undo Typing", "Undo Paste"])
+    @Test(arguments: 0..<5, ["Undo Typing", "Undo Paste"])
     func aLostKeyDeletesNoTextOfTheUser(key: Int, before: String) async throws {
         let doc = Doc("one two", caret: 4)
         (doc.last, doc.shown) = (before, before)
@@ -206,7 +209,7 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     /// The paste of the equation is lost: the close says so, and no Backspace goes out.
     @Test func aLostPasteIsAnError() async throws {
         let doc = Doc("one two", caret: 4)
-        doc.dropped = 6 // the first paste, Left twice, the typed character, Right, Left, the paste
+        doc.dropped = 2 // the first paste, the typed character, the paste
         await #expect(throws: PagesBridgeError.insertNotConfirmed) { try await doc.commit() }
         #expect(!doc.text.contains("\u{FFFC}"))
         #expect(doc.ofTheUser == "one two")
@@ -215,9 +218,42 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     /// Pages pastes the text of another program and not the equation: an error, and no Backspace over that text.
     @Test func thePasteOfAnotherProgramIsNotTheEquation() async throws {
         let doc = Doc("one two", caret: 4)
-        doc.otherProgramBefore = 6
+        doc.otherProgramBefore = 2
         await #expect(throws: PagesBridgeError.otherTextPasted) { try await doc.commit() }
         #expect(doc.text.contains("other"))
+    }
+
+    /// File > Update, then a close with a change: the close replaces the equation, and puts in no second one.
+    @Test func aCloseAfterAnUpdateReplacesTheEquation() async throws {
+        let p = Paragraph("one two", caret: 4, rightToLeft: false)
+        p.undoName = "Undo Typing"
+        let host = PagesHost(app: .current, editing: nil, target: nil)
+        host.keys = p
+        host.selection = p
+        host.shifter = p
+        host.pasteName = PagesHost.PasteName()
+        host.keyboardHold = FakeHold()
+        host.dialogs = FakeDialogs()
+        host.textCaret = FakeCaret()
+        host.pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+        defer { host.pasteboard.releaseGlobally() }
+        p.pasteboard = host.pasteboard
+        host.isTrusted = { true }
+        host.isRunning = { _ in true }
+        host.pagesIsFront = { true }
+        host.activator = {}
+        host.keysTimeout = 0.2
+        ClipboardLoan.on(host.pasteboard).quiet = .zero
+        for text in ["x", "y", "z"] {
+            let pdf = try PDFWriter.make(Equation(root: Slot(text: text)))
+            try await host.commit(pdf)
+            #expect(p.picture == pdf.data)
+            #expect(p.text.filter { $0 == "\u{FFFC}" }.count == 1, "\(text): \(String(p.text).debugDescription)")
+        }
+        #expect(p.sounds == 0)
+        // After the equation, the one U+200B of the app, and no more after each close.
+        #expect(String(p.text).components(separatedBy: "\u{FFFC}")[1] == "\u{200B}two")
+        #expect(String(p.text.filter { !"\u{200A}\u{200B}\u{FFFC}".contains($0) }) == "one two")
     }
 
     /// Edit > Undo cannot be read (Pages in another language): the way with a selection.

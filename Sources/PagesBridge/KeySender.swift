@@ -62,6 +62,7 @@ public struct KeySender: Sendable {
         ///   nothing (#530): only there the event has a string, which counts more than the layout. After such an
         ///   event the menus of Pages show the new selection about 1 s later (measured, see `forTheMenus`).
         func event(on layout: KeyLayout) -> (code: CGKeyCode, text: String?) {
+            if self == .forTheMenus { return (code, nil) }
             if flags.contains(.maskCommand) { return (layout.commandKey(code), nil) }
             let shift = flags.contains(.maskShift)
             guard flags.contains(.maskControl), let text = KeyLayout.us(code, shift: shift) else { return (code, nil) }
@@ -70,10 +71,10 @@ public struct KeySender: Sendable {
         }
 
         /// Sent directly after an event with a string of its own: Pages then brings its menus up to date at once
-        /// (75 ms), as after any other key; else they are 1 s late (measured). Control+F18 does nothing on any
-        /// layout, so also when the user changes the layout before Pages gets to it. The same Control+F with no
-        /// string would be a move then.
-        static let forTheMenus = Key(kVK_F18, .maskControl)
+        /// (75 ms), as after any other key; else they are 1 s late (measured). The same for typed text, a paste of a
+        /// picture and a Backspace. The 9 of the keypad does nothing with these three on any layout, so also when the
+        /// user changes the layout before Pages gets to it. Pages plays the alert sound for a function key (#676).
+        static let forTheMenus = Key(kVK_ANSI_Keypad9, [.maskCommand, .maskControl, .maskAlternate])
     }
 
     /// Pause after each key so the target handles it before the next step. A commit has none: it waits

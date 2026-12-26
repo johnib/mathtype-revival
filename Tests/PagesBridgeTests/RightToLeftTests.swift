@@ -16,7 +16,7 @@ import Testing
 /// text. Control+B / Control+F (with Shift: extend) go back and forward in the text, as the
 /// standard macOS key bindings say (moveBackward:, moveForward:).
 @MainActor
-final class Paragraph: KeySending, SelectionReading, BaselineShifting {
+final class Paragraph: TextSending, SelectionReading, LastActionReading, BaselineShifting {
     var text: [Character]
     let rightToLeft: Bool
     /// The fixed end of the selection, and the moving end (the caret when they are equal).
@@ -40,6 +40,15 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
     var selection: Range<Int> { min(anchor, focus)..<max(anchor, focus) }
     var selectedText: String { String(text[selection]) }
 
+    /// Edit > Undo has a name: a new equation goes in with no selection (#673). nil: it cannot be read.
+    var undoName: String?
+    var sounds = 0
+    func lastAction(pid: pid_t) -> String? { undoName }
+    func type(_ text: String) throws {
+        replaceSelection(with: Array(text))
+        if undoName != nil { undoName = "Undo Typing" }
+    }
+
     /// How many events came that are for no command.
     var withoutCommand = 0
 
@@ -52,6 +61,7 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
 
     // KeySending: what Pages does with each key.
     func send(_ key: KeySender.Key) throws {
+        if Int(key.code) == kVK_F18 { sounds += 1 }
         if let key = try PagesKeys.read(key) { handle(key) }
     }
 
@@ -63,6 +73,7 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
         case (kVK_ANSI_B, true): move(-1, extend: shift)
         case (kVK_ANSI_F, true): move(1, extend: shift)
         case (kVK_ANSI_V, false) where key.flags.contains(.maskCommand):
+            if undoName != nil { undoName = "Undo Paste" }
             if let new = pasteboard?.data(forType: .pdf) {
                 picture = new
                 replaceSelection(with: clipboard)
@@ -74,6 +85,7 @@ final class Paragraph: KeySending, SelectionReading, BaselineShifting {
         case (kVK_Delete, false):
             if selection.isEmpty, focus > 0 { anchor = focus - 1 }
             replaceSelection(with: [])
+            if undoName != nil { undoName = "Undo Typing" }
         default: break
         }
     }
