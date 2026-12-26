@@ -20,7 +20,7 @@ MathType 6 for Mac is a 32-bit app, and macOS 10.15 and later do not run 32-bit 
 | Which Mac? | You need a Mac with Apple silicon and macOS 15 (Sequoia) or later. There is no version for Intel Macs. |
 | Which apps? | Cmd+E works only in Apple Pages, and Pages must show English menus. The document text can be in any language. For other apps, you copy the equation and paste it. |
 | Which permission? | Cmd+E needs the Accessibility permission, because the app copies and pastes in Pages for you. You give it one time. |
-| Is it ready? | Version 0.3.1 is an early version. It is tested on screen only with macOS 27.3 and Pages 16.0. |
+| Is it ready? | Version 0.3.2 is an early version. It is tested on screen only with macOS 27.3 and Pages 16.0. |
 | Is it notarized? | No. macOS blocks the first open, and you allow the app one time in System Settings. |
 | Does it send data? | Yes. Anonymous usage and error reports are on by default, and you can turn them off. See [Telemetry](#telemetry). |
 | Cost and license? | The app is free, with no account. The code is source-available, not open source. See [License](#license-and-trademark). |
@@ -123,7 +123,7 @@ The [shortcut list](docs/user-guide.md#shortcuts) gives all the keys. The [user 
 
 ## Status and limits
 
-Version 0.3.1 is an early version, and the app changes often. The [tested setup](docs/user-guide.md#tested-versions) is macOS 27.3 with Pages 16.0 (Creator Studio) in English, also with Hebrew paragraphs. Arabic is not tested. Other versions can work, but the project did not test them.
+Version 0.3.2 is an early version, and the app changes often. The [tested setup](docs/user-guide.md#tested-versions) is macOS 27.3 with Pages 16.0 (Creator Studio) in English, also with Hebrew paragraphs. Arabic is not tested. Other versions can work, but the project did not test them.
 
 These are the most important limits:
 
