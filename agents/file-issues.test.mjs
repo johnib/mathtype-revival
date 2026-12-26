@@ -20,7 +20,9 @@ test('a job that could not read its data fails', () => {
   assert.throws(() => readReport(run([GOOD], 'needs-auth'), config), /needs-auth/)
   assert.throws(() => readReport(run([]), config), /gave data/)
   assert.throws(() => readReport(run([{ ...GOOD, text: 'rows_examined: 0' }]), config), /gave data/)
-  assert.throws(() => readReport(run([GOOD, { ...GOOD, error: true, text: 'rate limit' }]), config), /last call/)
+  const bad = { ...GOOD, error: true, text: 'rate limit' }
+  assert.throws(() => readReport(run([GOOD, bad, bad]), config), /2 of 3 calls/)
+  assert.deepEqual(readReport(run([GOOD, bad]), config).items, [])
 })
 test('a call to another environment files nothing', () => {
   assert.throws(() => readReport(run([GOOD, { ...GOOD, env: 'selfhosted' }]), config), /outside/)

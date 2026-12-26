@@ -22,7 +22,8 @@ export function readReport(jsonl, { mcpServer, requiredTool, requiredInput, data
   const calls = uses.filter(u => u.name === requiredTool).map(u => results.get(u.id))
   const good = calls.filter(r => r && !r.is_error)
   if (!good.some(r => new RegExp(dataPattern).test(JSON.stringify(r.content)))) throw new Error(`No call of ${requiredTool} gave data`)
-  if (calls.at(-1)?.is_error) throw new Error(`The last call of ${requiredTool} failed`)
+  // Some calls fail because the agent wrote a wrong query, and it tries again. Most of them: the data was not there.
+  if (calls.length > 2 * good.length) throw new Error(`${calls.length - good.length} of ${calls.length} calls of ${requiredTool} failed`)
   const result = rows.findLast(r => r.type === 'result')
   if (!result || result.is_error) throw new Error(`Claude failed: ${result?.subtype ?? 'no result'}`)
   if (!result.structured_output) throw new Error('No structured report')
