@@ -7,6 +7,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Fixed
+
+- A new equation goes into Pages with no flicker. The text before it does not show a selection for a moment, and the
+  equation does not jump down to the baseline: it is at the correct height from the start (#673).
+
 ## [0.3.4] - 2026-12-26
 
 ### Changed

@@ -45,7 +45,8 @@ EditorUI: the user builds the equation (MathCore edits, MathLayout draws)
 MathExport: PDFWriter makes a one-page PDF with the equation data (MTRV1 payload)
   |
   v
-PagesHost commit: two invisible characters as plain text (the mark), Cmd+V in Pages, select them,
+PagesHost commit: a new equation at a caret goes in with no selection (see below). Else:
+  two invisible characters as plain text (the mark), Cmd+V in Pages, select them,
   look at them with Cmd+C. RTFD with the PDF + a zero-width space on the pasteboard, Cmd+V over them,
   select the picture, look at it with Cmd+C, set Baseline Shift through AX, caret after it
   |  KeyboardHold keeps the user's key presses from the Cmd+W or Cmd+S on and types them after it
@@ -104,6 +105,26 @@ exactly them also next to a word of another direction (#625).
 - Two U+200B can also be there from before. When Pages loses the Cmd+V of the mark directly after them, the
   equation goes over those two: no character of the user.
 - A paste over a selection has no mark: the selection is in the paragraph.
+
+## A new equation with no selection
+
+The mark of above is selected two times, and the picture one time. The user saw that as a flicker: a highlight from the
+start of the line, and an equation that jumps down (#673). So a new equation at a caret goes in without a selection
+(`PagesHost.insertWithNoSelection`). Measured in Pages 16.0:
+
+- A paste takes the Baseline Shift of the character before the caret (#149), not that of the caret. Typed text takes
+  that of the caret. So a typed U+200B with the shift, directly before the paste, brings it to the picture.
+- Edit > Undo names the last action, and that needs no selection. It is up to date about 0.1 s after Control+F18.
+
+The steps: a U+200B as plain text (for #554), Left, the shift at the caret, a typed U+200B, the paste, and two Backspaces
+for the two U+200B that are not needed. A Backspace goes out only after Edit > Undo has named the paste of the
+picture. If that name does not come, the commit stops with "may not be in" and deletes nothing. After a misspelled word, Pages
+lost the key after a typed U+200B: so the first one is a paste.
+
+With a right-to-left keyboard turned on, the thin space of #630 always goes in: a look at the word needs a selection.
+
+The way with the mark stays for each other case: a selection, an edit, a mark of a commit that stopped, a descent that is
+not a whole number of points, and a Pages whose Edit > Undo the app cannot read.
 
 ## The rule for the keys
 
