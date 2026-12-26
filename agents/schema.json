@@ -1,0 +1,64 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "items"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fingerprint",
+          "existing_issue",
+          "title",
+          "severity",
+          "evidence",
+          "cause",
+          "action"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]{3,80}$",
+            "description": "Stable name of the problem, such as mtr.commit.caret.mtr-302. Lowercase. No dates, versions or IDs."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "PUBLIC text. The problem, as a user or developer sees it."
+          },
+          "severity": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "description": "PUBLIC text. Totals and versions, compared with the time before. No ID, link, exact time or region, and nothing that describes one user."
+          },
+          "cause": {
+            "type": "string",
+            "description": "PUBLIC text. The cause with file:line, or 'Not known' and what is missing."
+          },
+          "action": {
+            "type": "string",
+            "description": "PUBLIC text. The concrete next step for a developer."
+          },
+          "existing_issue": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The number of the issue that already covers this problem, open or closed. null when you searched and found none."
+          }
+        }
+      }
+    }
+  }
+}

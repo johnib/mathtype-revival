@@ -16,3 +16,7 @@ build/
 *.keychain*
 *.mobileprovision
 .env*
+
+# The scheduled agents (agents/README.md)
+/out/
+/existing-issues.jsonl

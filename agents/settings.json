@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node agents/guard.mjs",
+            "onFailure": "block",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

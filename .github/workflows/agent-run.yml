@@ -1,0 +1,62 @@
+name: Run agent
+
+# The shared part of every agent. One small workflow for each agent calls it (agent-telemetry.yml).
+# Claude investigates with read tools and proposes findings. A separate step files the new ones
+# as issues here. The logs are public: never print or upload the transcript. See agents/README.md.
+on:
+  workflow_call:
+    inputs:
+      agent:
+        description: The folder in agents/
+        type: string
+        required: true
+      mcp_secret:
+        description: The name of the secret that agents/<agent>/mcp.json gets as MCP_KEY
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: agent-${{ inputs.agent }}
+
+jobs:
+  run:
+    # A fork has no secrets.
+    if: github.repository == 'johnib/mathtype-revival'
+    runs-on: ubuntu-latest
+    # Only main can use this environment and its secrets.
+    environment: agents
+    timeout-minutes: 30
+    env:
+      AGENT: ${{ inputs.agent }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.358
+      - name: Get the existing issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node agents/existing-issues.mjs
+      - name: Investigate
+        # No GitHub token here: the data that Claude reads is untrusted.
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          MCP_KEY: ${{ secrets[inputs.mcp_secret] }}
+        run: agents/run.sh
+      - name: File the new issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node agents/file-issues.mjs
