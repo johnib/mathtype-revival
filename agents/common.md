@@ -15,6 +15,11 @@ johnib/mathtype-revival. The source of the app is in the current folder.
   - A closed issue covers it with the `stateReason` `NOT_PLANNED` or `DUPLICATE`: set its number. The owner
     decided against it.
   - No issue covers it: set null.
+- Use these levels of `severity`:
+  - `high`: users lose work, the app crashes, or a main function fails again and again.
+  - `medium`: a main function failed at least one time, and the user had to try again or stop.
+  - `low`: the function works, but it is slow or wrong in a small way, and it occurred again and again.
+  - Less than `low`: do not report it. One slow event is not a finding.
 - Report at most 5 findings, the most serious first. No problem: return an empty `items` list. That is a
   normal result. Do not invent findings.
 - All your text is public. Write no ID of an install, launch or trace, no link to a private system, no
