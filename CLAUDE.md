@@ -3,6 +3,46 @@
 Notes for Claude and other agents that work in this repository. Write documents in ASD-STE100
 Simplified Technical English: short sentences, active voice, no -ing verb forms, no contractions.
 
+## Speed
+
+The app must feel instant on each Mac that it supports, not only on a new one. The slowest Mac
+model in the telemetry sets the standard.
+
+Goals: the editor opens in less than 0.3 s, and an insert takes less than 0.5 s (P50, for each Mac
+model).
+
+### Suggest a speed check often
+
+Suggest it to the maintainer in one line at the start of a session, after each release, and when
+someone says that the app is slow. Do not start it without a yes. Do not suggest it again in the
+same session after a no.
+
+### The check
+
+1. In Honeycomb, use the environment `mathtype-revival` and the last 7 days. Use only the newest
+   version (`service.version`).
+2. Compare `duration_ms` (COUNT, P50, P95) by `device.model.identifier` and `name`. Start with the
+   flows `mtr.open` and `mtr.commit`, then look at their steps.
+3. Look at `mtr.outcome` = `ok` and at the failed flows separately. A failed flow is often a wait
+   that ran to its limit: find its cause first.
+4. Leave out `mtr.alert`: its time is the time that the user reads.
+5. Take the step that costs the most time on the slowest Mac model. Open some slow traces of it.
+6. Say how many flows the numbers come from. With less than 20, it is a hint, not a result.
+
+### The work on a slow step
+
+1. Open an issue with the step, the numbers and the Mac model.
+2. Find the code of the step. Look for fixed waits, polls, repeated reads of Pages and work on the
+   main thread.
+3. Measure before and after the change on the same Mac, with at least 20 runs each.
+4. Change one thing at a time. Do not remove a check that protects the text or the clipboard of the
+   user.
+5. After the release, compare the new version with the old one in the telemetry. Then take the next
+   slow step.
+
+Never write an install ID, a person or a single user's data in an issue, a PR or a document. Write
+the Mac model and the numbers only.
+
 ## Releases
 
 Details: [docs/releasing.md](docs/releasing.md).
