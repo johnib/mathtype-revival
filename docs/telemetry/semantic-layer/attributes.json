@@ -824,9 +824,10 @@
     "description": "The equation's size class (items).",
     "source": "Sources/EditorUI/EditorWindowController.swift",
     "on": [
-      "mtr.commit"
+      "mtr.commit",
+      "mtr.editor.closed"
     ],
-    "absent": "Never absent on mtr.commit.",
+    "absent": "Never absent on these.",
     "privacy": "closed-token",
     "status": "emitted",
     "values": [
@@ -969,6 +970,491 @@
     "absent": "Never absent on mtr.editor.closed.",
     "privacy": "number",
     "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.key_count",
+    "type": "int",
+    "description": "Times measured from a key (count, capped at 1000).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.key_slow_count",
+    "type": "int",
+    "description": "How many of the counted ones took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.key_p50_ms",
+    "type": "int",
+    "description": "From a key until its drawing is given to macOS: the median of the window. Do not take a percentile of it over windows.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.key_p95_ms",
+    "type": "int",
+    "description": "The same: 95% were not slower.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.key_max_ms",
+    "type": "int",
+    "description": "The same: the slowest.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.pick_count",
+    "type": "int",
+    "description": "Times measured from a toolbar pick or a menu command (count, capped at 1000).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.pick_slow_count",
+    "type": "int",
+    "description": "How many of the counted ones took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.pick_p50_ms",
+    "type": "int",
+    "description": "From a toolbar pick or a menu command until its drawing is given to macOS: the median of the window. Do not take a percentile of it over windows.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.pick_p95_ms",
+    "type": "int",
+    "description": "The same: 95% were not slower.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.pick_max_ms",
+    "type": "int",
+    "description": "The same: the slowest.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.pointer_count",
+    "type": "int",
+    "description": "Times measured from a click or a step of a drag in the equation (count, capped at 1000).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.pointer_slow_count",
+    "type": "int",
+    "description": "How many of the counted ones took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.pointer_p50_ms",
+    "type": "int",
+    "description": "From a click or a step of a drag in the equation until its drawing is given to macOS: the median of the window. Do not take a percentile of it over windows.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.pointer_p95_ms",
+    "type": "int",
+    "description": "The same: 95% were not slower.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.pointer_max_ms",
+    "type": "int",
+    "description": "The same: the slowest.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.panel_count",
+    "type": "int",
+    "description": "Times measured from the input that opens a palette, a tab or a dialog (count, capped at 1000).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.panel_slow_count",
+    "type": "int",
+    "description": "How many of the counted ones took more than 50 ms. SUM of this over SUM of the count: the slow part of all windows.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.panel_p50_ms",
+    "type": "int",
+    "description": "From the input that opens a palette, a tab or a dialog until its drawing is given to macOS: the median of the window. Do not take a percentile of it over windows.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.panel_p95_ms",
+    "type": "int",
+    "description": "The same: 95% were not slower.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.panel_max_ms",
+    "type": "int",
+    "description": "The same: the slowest.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No such input was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.key_first_ms",
+    "type": "int",
+    "description": "The first key of the window: a slow first use.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No key was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.layout_p95_ms",
+    "type": "int",
+    "description": "The layout after one change of the equation or of the insertion point: 95% were not slower.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "The window had none.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.layout_max_ms",
+    "type": "int",
+    "description": "The same: the slowest.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "The window had none.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.draw_p95_ms",
+    "type": "int",
+    "description": "The drawing of one change of the view, also the first one of the window: 95% were not slower.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "The window had none.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.draw_max_ms",
+    "type": "int",
+    "description": "The same: the slowest.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "The window had none.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.ready_ms",
+    "type": "int",
+    "description": "From the keyboard until the first picture of the window is complete, after mtr.open.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Closed before that, or it never had the keyboard.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.slow_pass_count",
+    "type": "int",
+    "description": "Times that the main thread was busy for 33 to 100 ms (count, capped at 1000): scroll, hover and drag that are not smooth.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.freeze_count",
+    "type": "int",
+    "description": "Times that the main thread was busy for more than 100 ms (count, capped at 50).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.freeze_max_ms",
+    "type": "int",
+    "description": "The longest of these.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No freeze in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.freeze_max_cause",
+    "type": "token",
+    "description": "What the main thread did in the longest freeze.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No freeze in the window.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "key",
+      "pick",
+      "pointer",
+      "panel",
+      "commit",
+      "other"
+    ],
+    "token_type": "EditorWork"
+  },
+  {
+    "name": "mtr.app.uptime",
+    "type": "token",
+    "description": "How many hours the app has run.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "closed-token",
+    "status": "emitted",
+    "values": [
+      "lt_1",
+      "1_8",
+      "8_24",
+      "ge_24"
+    ],
+    "token_type": "HoursBucket"
+  },
+  {
+    "name": "mtr.open.queue_ms",
+    "type": "int",
+    "description": "How long the press of Cmd+E waited for our main thread, before the span begins.",
+    "source": "Sources/MathTypeRevival/AppDelegate.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "Not opened by Cmd+E.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.open.read_ms",
+    "type": "int",
+    "description": "From the start until the app starts to make the editor window: the reads of Pages, and the wait for an earlier commit.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not get to the keyboard, or an open editor came to the front.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.open.window_ms",
+    "type": "int",
+    "description": "The time to make and show the editor window.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not get to the keyboard, or an open editor came to the front.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.open.keyboard_ms",
+    "type": "int",
+    "description": "From the shown window until it has the keyboard.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not get to the keyboard, or an open editor came to the front.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.commit.wait_ms",
+    "type": "int",
+    "description": "From the close or the Update until the commit begins, before the span: the picture, the window that goes away, an earlier commit.",
+    "source": "Sources/EditorUI/EditorWindowController.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "The picture could not be made.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.commit.picture_ms",
+    "type": "int",
+    "description": "The part of mtr.commit.wait_ms that made the picture.",
+    "source": "Sources/EditorUI/EditorWindowController.swift",
+    "on": [
+      "mtr.commit"
+    ],
+    "absent": "The picture could not be made.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
   },
   {
     "name": "mtr.export.format",
