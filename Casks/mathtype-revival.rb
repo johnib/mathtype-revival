@@ -4,8 +4,8 @@
 # scripts/cask.sh <tag> [zip] sets version and sha256. The release workflow runs it and pushes
 # the result to the tap (docs/releasing.md).
 cask "mathtype-revival" do
-  version "0.3.4"
-  sha256 "d7ea84d5e3439d29c3e949c9dc06e57d611084bff7b1810d14567e3a458808e7"
+  version "0.3.6"
+  sha256 "1726c7a2480037c5dcb04acbdc4b4c1ba4469f6c2b9020fa669a57bbe0a8e30a"
 
   url "https://github.com/johnib/mathtype-revival/releases/download/v#{version}/MathTypeRevival-#{version}.zip"
   name "MathType Revival"
