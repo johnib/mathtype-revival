@@ -99,7 +99,7 @@ The first questions are the same for every code: which `service.version`? which
 | MTR-306 | `pages_lost_front_pasted` | Another app came to the front after the paste. | Same place, with `pasted: true` | `mtr.outcome` is `result_unknown`. Read the steps of the trace. |
 | MTR-307 | `clipboard_changed` | A program changed the clipboard while the app read it, or directly before a paste. | `PagesCopy.swift` | Is it one install (a clipboard manager)? |
 | MTR-308 | `mouse_used` | The user used the mouse during the flow. | `PagesHost.swift`, `BaselineShifter.swift` | Before or after the paste: `mtr.commit.pasted`. |
-| MTR-309 | `clipboard_not_here` | The clipboard has a copy from another device that is not here yet. | `ClipboardLoan.swift`, `EditMenu.swift` | Is `mtr.open.refused_reason` `clipboard_not_here`? |
+| MTR-309 | `clipboard_not_here` | The clipboard has a copy from another device that is not here yet, or a file from it, such as a photo. | `ClipboardLoan.swift`, `EditMenu.swift` | Is `mtr.open.refused_reason` `clipboard_not_here`? |
 | MTR-401 | `insert_not_confirmed` | Pages did not show the equation in time. It may not be in. | `PagesHost.swift` (`waitForSelection` after the paste) | `mtr.outcome` is `result_unknown`. Same questions as MTR-301. |
 | MTR-402 | `pages_showed_dialog_during_insert` | Pages showed a dialog during the paste. | `PagesHost.swift` | As MTR-204. |
 | MTR-403 | `inserted_but_not_finished` | The equation is in, but a later step failed. | `PagesHost.swift` (baseline, last step, zero-width space) | `mtr.ax.step` and `mtr.ax.error` name the failed step. `mtr.baseline.path`. |

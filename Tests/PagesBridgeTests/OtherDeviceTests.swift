@@ -109,6 +109,50 @@ extension OtherDeviceTests {
     #expect(f.clipboard == "PHONE")
 }
 
+/// A photo comes as a file. macOS does not take its address back from the app, so the insert stops before it
+/// writes to the clipboard: also when the file is here, and when it comes in the wait for a text.
+@MainActor
+@Test(arguments: ["new", "here", "in the wait"])
+func aFileFromTheOtherDeviceStopsTheInsert(_ when: String) async throws {
+    let f = try Fixture()
+    defer { f.pb.releaseGlobally() }
+    f.phone.copy(to: f.pb, when == "in the wait" ? [.string] : [.fileURL])
+    if when == "here" { // the user pasted it in the editor before
+        try await FreeTime.$clock.withValue(LateClock(late: .zero, onPause: { [unowned f] _ in f.comes() })) {
+            try await ClipboardLoan.forThePaste.bring(f.pb)
+        }
+    }
+    var count = f.pb.changeCount
+    for _ in 1...2 {
+        await #expect(throws: PagesBridgeError.clipboardHasAFile) {
+            try await f.commit { [unowned f] in
+                if $0 == 20, when == "in the wait" { f.phone.copy(to: f.pb, [.fileURL]); count = f.pb.changeCount }
+                if $0 == 60 { f.comes() }
+            }
+        }
+    }
+    #expect(f.keys.sent.isEmpty)
+    #expect(f.pb.changeCount == count)
+    #expect(f.pb.types?.contains(.fileURL) == true)
+    #expect(f.phone.readsTooEarly == 0)
+    f.pb.clearContents()
+    f.pb.setString("NEW", forType: .string)
+    try await f.host.commit(f.equation)
+    #expect(f.keys.sent.contains(.paste) && f.clipboard == "NEW")
+}
+
+/// A file that the user copied on this Mac is no problem: its address goes back.
+@MainActor
+@Test func aFileOfThisMacIsThereAfterTheInsert() async throws {
+    let f = try Fixture()
+    defer { f.pb.releaseGlobally() }
+    let file = URL(fileURLWithPath: #filePath)
+    f.pb.clearContents()
+    f.pb.writeObjects([file as NSURL])
+    try await f.host.commit(f.equation)
+    #expect((f.pb.readObjects(forClasses: [NSURL.self]) as? [URL])?.map(\.path) == [file.path])
+}
+
 /// It takes too long: a message, and nothing has changed. The read goes on, so a later close works.
 @MainActor
 @Test func aSlowDeviceStopsTheInsertAndLosesNothing() async throws {
