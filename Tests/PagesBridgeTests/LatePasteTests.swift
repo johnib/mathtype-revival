@@ -2487,6 +2487,28 @@ func aClickDuringABaselineStepStopsIt(after done: Int) throws {
     #expect(f.pages.items == f.document("ab", "y", "cd"))
 }
 
+/// Pages gives no answer, and the user clicks because nothing happens: the click is not the reason (#665). A click
+/// right at the start is.
+@MainActor
+@Test(arguments: [true, false])
+func aClickAfterALongWaitIsNotTheReason(late: Bool) async throws {
+    final class NoAnswer: SelectionReading { func hasSelection(pid: pid_t) -> Bool? { nil } }
+    let f = Fixture()
+    defer { f.pasteboard.releaseGlobally() }
+    f.host.selection = NoAnswer()
+    f.host.selectionUnknown = true
+    f.host.lateCopyTimeout = 30
+    // Each look asks for the mouse two times, and the next look is 20 ms later: 300 is about 3 s.
+    var looks = 0
+    f.host.mouse = {
+        looks += 1
+        return MouseState(presses: looks > (late ? 300 : 4) ? 1 : 0)
+    }
+    await #expect(throws: late ? PagesBridgeError.noCopyAnswer : .mouseUsed(pasted: false)) { try await f.host.commit(pdf("y")) }
+    #expect(f.pages.pictures.isEmpty)
+    #expect(looks > (late ? 300 : 4), "the click came, not the end of the wait")
+}
+
 /// After an Update the user clicks the new equation: an object. What Shift+arrow does then is not
 /// known; the close replaces the equation, and takes no letter of the user's.
 @MainActor

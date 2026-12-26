@@ -34,29 +34,63 @@ public final class MenuSelectionReader: SelectionReading {
 
     public init() {}
 
-    public var canRead: Bool { AXIsProcessTrusted() }
+    public var canRead: Bool { AccessibilityPermission.isGranted }
+
+    /// The reads in a row with no answer in one flow, and the longest of them. The close uses the reader of the open.
+    private var flow: TraceID?
+    private var failures = 0
+    private var longest = Duration.zero
 
     public func hasSelection(pid: pid_t) -> Bool? {
         guard AXIsProcessTrusted() else { return nil }
-        if let c = cached, c.pid == pid, let enabled = c.copy.value(kAXEnabledAttribute) as? Bool {
+        let start = ContinuousClock.now
+        let (enabled, stage, error) = read(pid)
+        if let enabled {
+            (failures, longest) = (0, .zero)
             return enabled
+        }
+        if let now = Flow.current?.traceID, now != flow { (flow, failures, longest) = (now, 0, .zero) }
+        failures += 1
+        longest = max(longest, start.duration(to: .now))
+        Flow.selectionReadFailed(stage, axError: Int(error.rawValue), inARow: failures, longestMs: Int(longest / .milliseconds(1)))
+        return nil
+    }
+
+    private func read(_ pid: pid_t) -> (Bool?, MenuReadStage, AXError) {
+        if let c = cached, c.pid == pid, let enabled = c.copy.value(kAXEnabledAttribute) as? Bool {
+            return (enabled, .enabledState, .success)
         }
         cached = nil
         let app = AXElement.application(pid: pid, messagingTimeout: 0.5)
-        guard let bar = app.element(kAXMenuBarAttribute) else { return nil } // no answer (busy)
-        let barTitles = bar.children.map { $0.string(kAXTitleAttribute) }
-        let edit = bar.children.first(where: { $0.string(kAXTitleAttribute) == "Edit" })
-        let copy = edit?.children.first?.children.first(where: { $0.string(kAXTitleAttribute) == "Copy" })
+        let menuBar = app.read(kAXMenuBarAttribute)
+        guard let ref = menuBar.value, CFGetTypeID(ref) == AXUIElementGetTypeID() else {
+            return (nil, .menuBar, menuBar.error) // refused, or no answer (busy)
+        }
+        let bar = AXElement(ref as! AXUIElement) // swiftlint:disable:this force_cast
+        let items = bar.read(kAXChildrenAttribute)
+        let titles = ((items.value as? [AXUIElement]) ?? []).map { (AXElement($0), AXElement($0).read(kAXTitleAttribute)) }
+        let barTitles = titles.map { $0.1.value as? String }
+        let edit = titles.first { $0.1.value as? String == "Edit" }?.0
+        // The menu in the item "Edit", and what is in it.
+        let menu = edit?.read(kAXChildrenAttribute)
+        let entries = (menu?.value as? [AXUIElement])?.first.map { AXElement($0).read(kAXChildrenAttribute) }
+        let copy = ((entries?.value as? [AXUIElement]) ?? []).map(AXElement.init).first { $0.string(kAXTitleAttribute) == "Copy" }
         // The menu bar answered, but not with the English titles: a Pages in another language.
         if Self.lookupFailed(barTitles: barTitles, editFound: edit != nil, copyFound: copy != nil),
            !reportedLookupFailure {
             reportedLookupFailure = true
             Flow.menuLookupFailed(.editCopy)
         }
-        guard let copy, let enabled = copy.value(kAXEnabledAttribute) as? Bool else { return nil }
+        guard barTitles.contains(where: { $0?.isEmpty == false }) else {
+            return (nil, .titles, titles.first?.1.error ?? items.error)
+        }
+        guard edit != nil else { return (nil, .editMenu, .success) }
+        guard let copy else { return (nil, .copyItem, entries?.error ?? menu?.error ?? .success) }
+        let state = copy.read(kAXEnabledAttribute)
+        guard let enabled = state.value as? Bool else { return (nil, .enabledState, state.error) }
         AXUIElementSetMessagingTimeout(copy.ref, 0.5)
         cached = (pid, copy)
-        return enabled
+        return (enabled, .enabledState, .success)
     }
 }
 

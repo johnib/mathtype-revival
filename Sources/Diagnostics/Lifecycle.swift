@@ -88,7 +88,8 @@ public final class Lifecycle: @unchecked Sendable {
 
     /// At launch: install (no version stored before) or update (another version stored), then
     /// the launch itself, the Accessibility state, and the day's first activity.
-    public func launch(version: String, launchMs: Int, axGranted: Bool, hotkeyOK: Bool, fastInsert: Bool) {
+    public func launch(version: String, launchMs: Int, axGranted: Bool, pages: PagesAccess? = nil, hotkeyOK: Bool,
+                       fastInsert: Bool) {
         let previous = defaults.string(forKey: Self.lastVersionKey)
         if previous == nil {
             Diag.log(.app, .notice, "first launch")
@@ -102,7 +103,7 @@ public final class Lifecycle: @unchecked Sendable {
         defaults.set(version, forKey: Self.lastVersionKey)
         record(.appLaunch, [.launchMs: .int(launchMs), .axGranted: .bool(axGranted), .hotkeyOK: .bool(hotkeyOK),
                             .fastInsert: .bool(fastInsert)])
-        permission(.launchState, granted: axGranted)
+        permission(.launchState, granted: axGranted, pages: pages)
         activeDay()
     }
 
@@ -126,12 +127,12 @@ public final class Lifecycle: @unchecked Sendable {
     // MARK: Accessibility
 
     /// The app showed its Accessibility alert (from Cmd+E or a commit).
-    public func axAlertShown(trigger: AXTrigger) {
+    public func axAlertShown(trigger: AXTrigger, pages: PagesAccess? = nil) {
         lock.withLock {
             lastTrigger = trigger
             if axMissingSince == nil { axMissingSince = now() }
         }
-        permission(.alertShown, granted: false, trigger: trigger)
+        permission(.alertShown, granted: false, trigger: trigger, pages: pages)
     }
 
     /// The user chose Open System Settings in that alert.
@@ -159,10 +160,11 @@ public final class Lifecycle: @unchecked Sendable {
         record(.permissionAX, a)
     }
 
-    private func permission(_ change: AXChange, granted: Bool, trigger: AXTrigger? = nil) {
+    private func permission(_ change: AXChange, granted: Bool, trigger: AXTrigger? = nil, pages: PagesAccess? = nil) {
         if change == .launchState, !granted { lock.withLock { if axMissingSince == nil { axMissingSince = now() } } }
         var a: [TelemetryAttribute: TelemetryValue] = [.axChange: .token(change), .axGranted: .bool(granted)]
         if let trigger { a[.axTrigger] = .token(trigger) }
+        if let pages { a[.axPages] = .token(pages) }
         record(.permissionAX, a)
     }
 

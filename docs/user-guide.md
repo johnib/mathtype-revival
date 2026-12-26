@@ -58,11 +58,20 @@ Keyboard Shortcuts. Then press Cmd+E in Pages again.
 The app types Cmd+C and Cmd+V in Pages for you and sets the baseline of the equation. macOS must
 allow this once.
 
-1. In Pages, press Cmd+E. If the permission is off, the app shows an alert.
-2. Click "Open System Settings".
-3. Turn on MathType Revival in Privacy & Security > Accessibility (on macOS 27 it shows as
-   System & App Protection Override).
-4. Press Cmd+E in Pages again.
+In Pages, press Cmd+E. If the app may not work with Pages yet, it says so. Click **Continue**: System Settings
+opens, and a small window beside it shows what to click. That window says "Ready" when it is done.
+
+On macOS 27.3 and later, the page has the name "System & App Protection Override":
+
+1. Click **+** under the list, and choose **MathTypeRevival**. It is under "Recently Requested".
+2. Click the blue button **Choose Apps**.
+3. Click **+** in the new window, and choose Pages.
+4. Next to Pages, change "Ask First" to **Always**. Click **Done**.
+
+The app needs only Pages, not "Override System Protections". With Pages on "Ask First", macOS asks you again each
+day, and the app cannot work with Pages until you answer.
+
+Before macOS 27.3, turn on the switch next to MathTypeRevival in Privacy & Security > Accessibility.
 
 macOS ties the permission to the app's signature. A build with a new signature must be allowed
 again.

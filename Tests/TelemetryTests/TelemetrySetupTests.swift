@@ -98,7 +98,7 @@ private func reasons(_ config: TelemetryConfig = withKey, env: [String: String] 
         #expect(!keys.contains(k), "\(k)")
     }
     #expect(keys == ["service.name", "service.version", "service.instance.id", "deployment.environment.name",
-                     "os.type", "os.version", "host.arch", "mtr.build", "mtr.commit", "mtr.channel",
+                     "os.type", "os.version", "host.arch", "device.model.identifier", "mtr.build", "mtr.commit", "mtr.channel",
                      "mtr.install.id", "mtr.install.age", "mtr.locale.language", "mtr.locale.region"])
     let values = attrs.map(\.value)
     let host = ProcessInfo.processInfo.hostName.components(separatedBy: ".").first ?? "?"

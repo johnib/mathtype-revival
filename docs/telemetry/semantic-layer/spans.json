@@ -27,7 +27,11 @@
       "mtr.outcome",
       "mtr.error.code",
       "mtr.error.number",
-      "mtr.selection.state"
+      "mtr.selection.state",
+      "mtr.selection.read_stage",
+      "mtr.selection.read_error",
+      "mtr.selection.read_failures",
+      "mtr.selection.read_max_ms"
     ]
   },
   {
@@ -66,7 +70,14 @@
       "mtr.equation.size",
       "mtr.keyhold.kept",
       "mtr.keyhold.dropped_shortcuts",
-      "mtr.menu_lookup.failed"
+      "mtr.menu_lookup.failed",
+      "mtr.selection.read_stage",
+      "mtr.selection.read_error",
+      "mtr.selection.read_failures",
+      "mtr.selection.read_max_ms",
+      "mtr.ax.pages",
+      "mtr.mouse.press_after_ms",
+      "mtr.mouse.source"
     ]
   },
   {

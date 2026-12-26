@@ -53,7 +53,8 @@
       "mtr.ax.change",
       "mtr.ax.granted",
       "mtr.ax.trigger",
-      "mtr.ax.granted_after"
+      "mtr.ax.granted_after",
+      "mtr.ax.pages"
     ],
     "status": "emitted",
     "source": "Sources/Diagnostics/Lifecycle.swift",

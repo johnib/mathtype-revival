@@ -19,7 +19,7 @@ Privacy classes: `closed-token` one value of a closed list in the code; `number`
 | `mtr.app.launch` | sent | `mtr.launch.ms`, `mtr.ax.granted`, `mtr.hotkey.ok`, `mtr.fast_insert` | A launch. |
 | `mtr.app.active_day` | sent |  | The first use on a UTC day (at launch, at activation, and hourly while the app runs). |
 | `mtr.app.second_instance` | not sent yet (no way yet to tell a hand-over from a reopen) |  | A second copy of the app handed over to this one. |
-| `mtr.permission.ax` | sent | `mtr.ax.change`, `mtr.ax.granted`, `mtr.ax.trigger`, `mtr.ax.granted_after` | The Accessibility permission: its state at launch, the alert, Open System Settings, granted later. |
+| `mtr.permission.ax` | sent | `mtr.ax.change`, `mtr.ax.granted`, `mtr.ax.trigger`, `mtr.ax.granted_after`, `mtr.ax.pages` | The Accessibility permission: its state at launch, the alert, Open System Settings, granted later. |
 | `mtr.hotkey.register_failed` | sent | `mtr.os_status` | Cmd+E could not be set up (another app holds it). |
 | `mtr.keyhold.tap_unavailable` | sent |  | The keyboard event tap could not be made. |
 | `mtr.editor.closed` | sent | `mtr.editor.outcome`, `mtr.editor.open_seconds`, `mtr.editor.shortcut_count`, `mtr.editor.undo_count`, `mtr.palette.picks.relational`, `mtr.palette.picks.spaces`, `mtr.palette.picks.embellishments`, `mtr.palette.picks.operators`, `mtr.palette.picks.arrows`, `mtr.palette.picks.logical`, `mtr.palette.picks.setTheory`, `mtr.palette.picks.miscellaneous`, `mtr.palette.picks.greekLower`, `mtr.palette.picks.greekUpper`, `mtr.palette.picks.fences`, `mtr.palette.picks.fractions`, `mtr.palette.picks.scripts`, `mtr.palette.picks.sums`, `mtr.palette.picks.integrals`, `mtr.palette.picks.bars`, `mtr.palette.picks.labeledArrows`, `mtr.palette.picks.products`, `mtr.palette.picks.matrices`, `mtr.palette.picks.boxes`, `mtr.palette.picks.small_bar`, `mtr.palette.picks.tabbed_bar` | An editor window closed: its outcome, open time and feature counts. |
@@ -41,9 +41,9 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | Span | Kind | Attributes | Description |
 |---|---|---|---|
 | `mtr.open` | flow | `mtr.outcome`, `mtr.error.code`, `mtr.error.number`, `mtr.open.source`, `mtr.open.mode`, `mtr.open.refused_reason`, `mtr.open.keys_replayed`, `mtr.app.active`, `mtr.pages.version`, `mtr.pages.variant`, `mtr.activation.ax_frontmost_ok` | Cmd+E or the menu opens the editor. |
-| `mtr.edit_again.read` | child | `mtr.outcome`, `mtr.error.code`, `mtr.error.number`, `mtr.selection.state` | The open reads the selected equation from Pages. |
+| `mtr.edit_again.read` | child | `mtr.outcome`, `mtr.error.code`, `mtr.error.number`, `mtr.selection.state`, `mtr.selection.read_stage`, `mtr.selection.read_error`, `mtr.selection.read_failures`, `mtr.selection.read_max_ms` | The open reads the selected equation from Pages. |
 | `mtr.document_name` | child | `mtr.outcome`, `mtr.error.code`, `mtr.error.number` | The open reads the document window title in the background, for the editor title; the title is never logged or sent. |
-| `mtr.commit` | flow | `mtr.outcome`, `mtr.error.code`, `mtr.error.number`, `mtr.ax.step`, `mtr.ax.error`, `mtr.pages.version`, `mtr.pages.variant`, `mtr.commit.kind`, `mtr.commit.target`, `mtr.commit.pasted`, `mtr.baseline.path`, `mtr.pages.relaunched`, `mtr.selection.unknown`, `mtr.fast_insert`, `mtr.ax.granted`, `mtr.pages.ui_language`, `mtr.equation.size`, `mtr.keyhold.kept`, `mtr.keyhold.dropped_shortcuts`, `mtr.menu_lookup.failed` | Close and Return, or Update. |
+| `mtr.commit` | flow | `mtr.outcome`, `mtr.error.code`, `mtr.error.number`, `mtr.ax.step`, `mtr.ax.error`, `mtr.pages.version`, `mtr.pages.variant`, `mtr.commit.kind`, `mtr.commit.target`, `mtr.commit.pasted`, `mtr.baseline.path`, `mtr.pages.relaunched`, `mtr.selection.unknown`, `mtr.fast_insert`, `mtr.ax.granted`, `mtr.pages.ui_language`, `mtr.equation.size`, `mtr.keyhold.kept`, `mtr.keyhold.dropped_shortcuts`, `mtr.menu_lookup.failed`, `mtr.selection.read_stage`, `mtr.selection.read_error`, `mtr.selection.read_failures`, `mtr.selection.read_max_ms`, `mtr.ax.pages`, `mtr.mouse.press_after_ms`, `mtr.mouse.source` | Close and Return, or Update. |
 | `mtr.remove` | flow | `mtr.outcome`, `mtr.error.code`, `mtr.error.number`, `mtr.commit.target`, `mtr.fast_insert`, `mtr.ax.granted` | An emptied equation is removed from Pages. |
 | `mtr.native_insert` | flow | `mtr.outcome`, `mtr.error.code`, `mtr.error.number`, `mtr.ax.step`, `mtr.ax.error`, `mtr.native.unsupported_count` | Insert as Pages Equation. |
 | `mtr.test_insert` | flow | `mtr.outcome`, `mtr.error.code`, `mtr.error.number`, `mtr.ax.step`, `mtr.ax.error`, `mtr.channel` | Debug > Insert Test Equation (debug builds). |
@@ -103,6 +103,13 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `mtr.selection.unknown` | bool | true, false | - | `mtr.commit` | Never absent on mtr.commit. | flag | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.fast_insert` | bool | true, false | - | `mtr.commit`, `mtr.remove`, `mtr.app.launch` | Never absent on mtr.commit, mtr.remove and mtr.app.launch. | flag | `Sources/EditorUI/EditorWindowController.swift` |
 | `mtr.ax.granted` | bool | true, false | - | `mtr.commit`, `mtr.remove`, `mtr.app.launch`, `mtr.permission.ax` | Never absent on mtr.commit, mtr.app.launch and mtr.permission.ax. | flag | `Sources/PagesBridge/PagesHost.swift` |
+| `mtr.ax.pages` | token | `granted` `not_for_pages` `off` | - | `mtr.commit`, `mtr.permission.ax` | On granted_later and settings_opened. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
+| `mtr.selection.read_stage` | token | `menu_bar` `titles` `edit_menu` `copy_item` `enabled_state` | - | `mtr.edit_again.read`, `mtr.commit` | Each read of the selection got an answer. | closed-token | `Sources/Diagnostics/CommitTrace.swift` |
+| `mtr.selection.read_error` | int | integer | - | `mtr.edit_again.read`, `mtr.commit` | Each read of the selection got an answer. | number | `Sources/Diagnostics/CommitTrace.swift` |
+| `mtr.selection.read_failures` | int | integer | - | `mtr.edit_again.read`, `mtr.commit` | Each read of the selection got an answer. | number | `Sources/Diagnostics/CommitTrace.swift` |
+| `mtr.selection.read_max_ms` | int | integer | ms | `mtr.edit_again.read`, `mtr.commit` | Each read of the selection got an answer. | number | `Sources/Diagnostics/CommitTrace.swift` |
+| `mtr.mouse.source` | token | `event_tap` `button_state` | - | `mtr.commit` | No click stopped the flow. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
+| `mtr.mouse.press_after_ms` | int | integer | ms | `mtr.commit` | No click stopped the flow. | number | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.pages.ui_language` | token | `en` `other` | - | `mtr.commit` | Pages' language could not be read. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.equation.size` | token | `xs` `s` `m` `l` | - | `mtr.commit` | Never absent on mtr.commit. | closed-token | `Sources/EditorUI/EditorWindowController.swift` |
 | `mtr.keyhold.kept` | int | integer | - | `mtr.commit` | No key hold ran. | number | `Sources/PagesBridge/PagesHost.swift` |
@@ -168,6 +175,7 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `os.type` | token | darwin. | build |
 | `os.version` | version | macOS version. | build |
 | `host.arch` | token | arm64 or amd64. | build |
+| `device.model.identifier` | string | The model of the Mac (hw.model), for example Mac14,2. | build |
 | `mtr.build` | string | Build number (CFBundleVersion). | build |
 | `mtr.commit` | string | Git commit of the build. | build |
 | `mtr.channel` | token | release or dev. | build |

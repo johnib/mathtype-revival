@@ -15,8 +15,9 @@ import Testing
     /// Each call in the sources, and the words in PRIVACY.md for it.
     let known: [(call: String, words: [String])] = [
         ("Activation.swift: NSWorkspace open(settingsURL)", ["Accessibility pane of System Settings"]),
-        ("AppDelegate.swift: AccessibilityPermission.openSettings()", [FirstRun.openAccessibilityTitle]), // the welcome
-        ("AppDelegate.swift: AccessibilityPermission.openSettings()", ["Open System Settings"]), // the permission alert
+        // The welcome, and the permission alert.
+        ("AppSystem.swift: AccessibilityPermission.openSettings()", [FirstRun.openAccessibilityTitle, PagesPermission.continueTitle]),
+        ("AppSystem.swift: AccessibilityPermission.request()", ["the question of macOS"]),
         ("Activation.swift: NSWorkspace openApplication", ["a second copy of the app"]),
         ("Guide.swift: NSWorkspace open(url)", ["A link in the Help window"]),
         ("Support.swift: NSWorkspace open(url)", ["In a build without the guide, also Help itself"]),
@@ -28,7 +29,8 @@ import Testing
         ("PrivacyConsent.swift: openURL(PrivacyLinks.privacy)", ["\"Privacy policy\" in the Privacy dialog"]),
         // The app itself, without a window: it only reads the clipboard.
         ("ClipboardFetch.swift: Process()", []),
-        // The question of macOS for the permission: nothing calls it.
+        // `request()`: the question of macOS for the permission. The other one only looks.
+        ("Activation.swift: AXIsProcessTrustedWithOptions", []),
         ("Activation.swift: AXIsProcessTrustedWithOptions", []),
     ]
     // All ways of macOS to open an address, a file or a program. `[^)]*`: up to the end of a short argument.

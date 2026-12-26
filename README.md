@@ -70,10 +70,16 @@ Gatekeeper is the part of macOS that checks apps from the internet. The app has 
 
 Do not turn Gatekeeper off. It is not necessary. The [install guide](docs/install.md#first-launch-gatekeeper) also gives a Terminal command for this step.
 
-### Step 2: allow Accessibility
+### Step 2: allow the app to work with Pages
 
-1. A welcome window shows on the first open. Click **Open Accessibility Settings**.
-2. Turn on MathType Revival in Privacy & Security > Accessibility. On macOS 27, this list has the name "System & App Protection Override".
+A welcome window shows on the first open. Click **Allow Pages…**. System Settings opens, and a small window beside it shows what to click. On macOS 27.3 and later:
+
+1. Click **+** under the list, and choose **MathTypeRevival**. It is under "Recently Requested".
+2. Click the blue button **Choose Apps**.
+3. Click **+** in the new window, and choose Pages.
+4. Next to Pages, change "Ask First" to **Always**. Click **Done**.
+
+Before macOS 27.3, turn on the switch next to MathTypeRevival.
 
 If you click **Later**, the app asks again when you press Cmd+E in Pages.
 

@@ -198,7 +198,7 @@ private let tokenTypes: [String: [String]] = {
         "OpenRefusedReason": v(OpenRefusedReason.self), "SelectionState": v(SelectionState.self),
         "PagesVariant": v(PagesVariant.self), "CommitKind": v(CommitKind.self), "CommitTarget": v(CommitTarget.self),
         "BaselinePath": v(BaselinePath.self), "PagesUILanguage": v(PagesUILanguage.self),
-        "MenuLookup": v(MenuLookup.self), "FrontApp": v(FrontApp.self), "InstallAge": v(InstallAge.self),
+        "MenuLookup": v(MenuLookup.self), "MenuReadStage": v(MenuReadStage.self), "PagesAccess": v(PagesAccess.self), "MouseSource": v(MouseSource.self), "FrontApp": v(FrontApp.self), "InstallAge": v(InstallAge.self),
         "AlertAction": v(AlertAction.self), "BuildChannel": v(BuildChannel.self),
         "AXChange": v(AXChange.self), "AXTrigger": v(AXTrigger.self), "MinutesBucket": v(MinutesBucket.self),
         "ErrorSource": v(ErrorSource.self), "Severity": v(Severity.self),
@@ -235,6 +235,9 @@ private func sample(_ a: LayerAttribute) -> TelemetryValue? {
         case "BaselinePath": return .token(BaselinePath.menu)
         case "PagesUILanguage": return .token(PagesUILanguage.allCases[0])
         case "MenuLookup": return .token(MenuLookup.allCases[0])
+        case "MouseSource": return .token(MouseSource.eventTap)
+        case "MenuReadStage": return .token(MenuReadStage.menuBar)
+        case "PagesAccess": return .token(PagesAccess.notForPages)
         case "FrontApp": return .token(FrontApp.pages)
         case "AlertAction": return .token(AlertAction.ok)
         case "BuildChannel": return .token(BuildChannel.release)
