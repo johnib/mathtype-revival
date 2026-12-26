@@ -14,7 +14,8 @@ import Testing
     #expect(first.count > 1)
     access = .notForPages // the user chose another app
     p.look()
-    #expect(p.texts != first && ready == 0)
+    #expect((p.texts != first) == PagesPermission.perApp, "macOS before 27.3 has one step")
+    #expect(ready == 0)
     if PagesPermission.perApp { #expect(p.texts.contains { $0.contains("Pages Creator Studio") && $0.contains("Always") }) }
     access = .granted
     p.look()
