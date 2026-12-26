@@ -129,6 +129,10 @@ If the clipboard has a copy from your iPhone or another device, the app first wa
 this Mac, up to 3 seconds. An insert before that would lose it. If it takes longer, the app stops with
 MTR-309, and the copy goes on. Try again a moment later, or copy something on this Mac.
 
+A photo or another file from your iPhone also stops the app with MTR-309, because macOS does not let an app keep such a
+file. Your equation stays in the editor, and the photo stays on the clipboard. Paste the photo where you need it. Then copy
+something on this Mac, and close the editor again.
+
 Tip: if you use a clipboard manager, turn on its option to ignore temporary content (in Paste:
 "Ignore transient content"). Then it does not keep the equations that the app inserts.
 

@@ -204,13 +204,17 @@ final class ClipboardLoan {
 
     /// The same wait for Edit > Paste in the editor. A paste and a commit share one read.
     static let forThePaste = OtherDevice(isElsewhere: { on($0).isElsewhere },
-                                         bring: { try await on($0).waitForTheOtherDevice() })
+                                         bring: { try await on($0).waitForTheOtherDevice(toKeepIt: false) })
 
     /// Before `borrow`. The content of a copy from another device must be here before the app writes to the
     /// clipboard: that write ends the offer of the other device. The app does not stand still in the wait.
     /// Throws when it takes too long: nothing was sent and the clipboard is as it was. The user can also copy
     /// something else: that ends the wait.
-    func waitForTheOtherDevice() async throws {
+    ///
+    /// `toKeepIt`: the app writes to the clipboard after this. Throws at once for a file, such as a photo: it lies
+    /// in a folder that macOS keeps closed, so its address does not go back on the clipboard (#484, measured).
+    func waitForTheOtherDevice(toKeepIt: Bool = true) async throws {
+        if toKeepIt { try refuseAFile() }
         var time = FreeTime()
         let start = time.now
         while isElsewhere {
@@ -227,7 +231,10 @@ final class ClipboardLoan {
                 }
                 try await time.pause(.milliseconds(20))
             }
-            guard pasteboard.changeCount == count else { continue }
+            guard pasteboard.changeCount == count else {
+                if toKeepIt { try refuseAFile() }
+                continue
+            }
             fetching = nil
             guard now.fetch.state() == .done else {
                 Diag.log(.commit, .error, "the clipboard is from another device and does not come: nothing sent")
@@ -238,6 +245,13 @@ final class ClipboardLoan {
         }
         fetching?.fetch.stop() // for a copy that is gone
         fetching = nil
+    }
+
+    private func refuseAFile() throws {
+        let types = pasteboard.types ?? []
+        guard types.contains(ClipboardMarks.fromAnotherDevice), types.contains(.fileURL) else { return }
+        Diag.log(.commit, .notice, "the clipboard has a file from another device: nothing sent")
+        throw PagesBridgeError.clipboardHasAFile
     }
 
     /// Keeps the user's clipboard. Still not given back from before: that one, not our equation.

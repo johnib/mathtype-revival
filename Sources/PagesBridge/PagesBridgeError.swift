@@ -47,6 +47,9 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
     /// The clipboard has a copy from another device, and its content did not come to this Mac in time: a write
     /// of ours would lose it. Nothing was changed (#484).
     case clipboardNotHere
+    /// The clipboard has a file from another device, such as a photo. macOS does not let an app read that file or
+    /// put its address back, so a write of ours would lose it. Nothing was changed (#484).
+    case clipboardHasAFile
     /// The user used the mouse during the commit: the caret or the selection in Pages is not
     /// what the app saw, and Pages can keep our keys or throw them away.
     case mouseUsed(pasted: Bool)
@@ -119,6 +122,8 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
             "another program changed the clipboard directly before the paste, and Pages can have pasted that. Look at the text in Pages; Edit > Undo there takes it out"
         case .clipboardNotHere:
             "the clipboard has a copy from another device that is not on this Mac yet; nothing was changed. Wait a moment, or copy something on this Mac, then try again"
+        case .clipboardHasAFile:
+            "the clipboard has a file from another device, such as a photo, and the app would remove it; nothing was changed. Paste the file where you need it. Then copy something on this Mac, and try again"
         case .selectionChanged:
             "the equation to replace is not selected in Pages, or not alone; nothing was deleted. The old equation stays in the document"
         }
@@ -131,7 +136,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .mouseUsed: "the mouse was used"
         case .keysNotHandled, .noCopyAnswer, .insertNotConfirmed: "Pages did not answer in time"
         case .clipboardChanged, .otherTextPasted: "another program changed the clipboard"
-        case .clipboardNotHere: "a copy from another device came to the clipboard"
+        case .clipboardNotHere, .clipboardHasAFile: "a copy from another device came to the clipboard"
         case .pagesShowsDialog: "Pages shows a dialog"
         case .noTextCaret: "Pages has no insertion point in the text"
         case .selectionChanged: "the selection in Pages changed"
@@ -204,7 +209,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .selectionChanged: .selectionChanged
         case .noCopyAnswer: .noCopyAnswer
         case .clipboardChanged, .otherTextPasted: .clipboardChanged
-        case .clipboardNotHere: .clipboardNotHere
+        case .clipboardNotHere, .clipboardHasAFile: .clipboardNotHere
         case .mouseUsed: .mouseUsed
         case .equationNotFound: .equationNotFound
         case .stoppedAfterTheDelete(let cause): cause.code
@@ -222,7 +227,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
             .refused
         case .pasteboardWrite, .eventCreation, .axElementNotFound, .axTimeout, .axCall, .valueMismatch,
              .equationTextNotTaken, .keysNotHandled, .selectionChanged, .noCopyAnswer, .clipboardChanged,
-             .otherTextPasted, .clipboardNotHere:
+             .otherTextPasted, .clipboardNotHere, .clipboardHasAFile:
             .nothingInserted
         case .pagesLostFront(let pasted), .mouseUsed(let pasted): pasted ? .resultUnknown : .nothingInserted
         case .insertNotConfirmed, .pagesShowedDialogDuringInsert, .equationNotFound: .resultUnknown
@@ -238,7 +243,7 @@ public indirect enum PagesBridgeError: Error, Equatable, CustomStringConvertible
         case .noAccessibilityPermission, .pagesNotRunning, .pagesNotFrontmost, .noPagesWindow,
              .pagesShowsDialog, .noTextCaret, .pagesShowedDialogDuringInsert, .selectionNotOnlyEquation,
              .selectionNotInTheText, .unsupportedInPagesEquation, .mouseUsed, .equationNotFound,
-             .clipboardNotHere:
+             .clipboardNotHere, .clipboardHasAFile:
             true
         case .stoppedAfterTheDelete(let cause):
             cause.userFixable

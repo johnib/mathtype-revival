@@ -114,6 +114,8 @@ private let table: [(PagesBridgeError, DiagCode, FlowOutcome, Bool, String)] = [
      "Pages did not answer in time; nothing was changed"),
     (.clipboardNotHere, .clipboardNotHere, .nothingInserted, true,
      "the clipboard has a copy from another device that is not on this Mac yet; nothing was changed. Wait a moment, or copy something on this Mac, then try again"),
+    (.clipboardHasAFile, .clipboardNotHere, .nothingInserted, true,
+     "the clipboard has a file from another device, such as a photo, and the app would remove it; nothing was changed. Paste the file where you need it. Then copy something on this Mac, and try again"),
     (.clipboardChanged, .clipboardChanged, .nothingInserted, false,
      "another program changed the clipboard while the app read the selection in Pages; nothing was changed in the document"),
     (.otherTextPasted, .clipboardChanged, .nothingInserted, false,

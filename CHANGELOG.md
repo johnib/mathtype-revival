@@ -7,6 +7,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Fixed
+
+- A photo that you copied on your iPhone stays on the clipboard. An insert removed it. The app now stops before that, and
+  says what to do (MTR-309). A text from the iPhone works as before.
+
 ## [0.3.1] - 2026-12-23
 
 ### Fixed
