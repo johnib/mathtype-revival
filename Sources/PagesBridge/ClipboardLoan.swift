@@ -99,7 +99,7 @@ final class ClipboardLoan {
     var pasteMayComeLate: Bool { pasteWaits && keysMayWait }
 
     /// The same, and it is our equation, not the mark that goes in before it.
-    var equationMayComeLate: Bool { pasteMayComeLate && written?.type == .pdf }
+    var equationMayComeLate: Bool { pasteMayComeLate && [.pdf, PagesNativeCopy.pdfType].contains(written?.type) }
 
     func sent(_ key: KeySender.Key, to pages: @autoclosure () -> Pages) {
         if self.pages == nil || key == .paste { self.pages = pages() }
@@ -309,7 +309,7 @@ final class ClipboardLoan {
         ours = pasteboard.changeCount
         restored = false
         isBack = false
-        let type = [NSPasteboard.PasteboardType.pdf, .string].first { pasteboard.data(forType: $0) != nil }
+        let type = [NSPasteboard.PasteboardType.pdf, PagesNativeCopy.pdfType, .string].first { pasteboard.data(forType: $0) != nil }
         written = type.flatMap { t in pasteboard.data(forType: t).map { (t, $0) } }
     }
 

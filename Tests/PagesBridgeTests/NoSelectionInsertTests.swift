@@ -35,6 +35,13 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     var moves = 0
     /// Another program writes to the clipboard directly before this key.
     var otherProgramBefore: Int?
+    /// A clipboard manager writes the same content again before this key.
+    var managerBefore: Int?
+    /// The user clicks while Pages handles the last paste.
+    var clickAfterThePaste = false
+    var otherAtTheMenus = false
+    private(set) var clipboardAtTheEnd: String?
+    private(set) var mouse = MouseState(presses: 0, isDown: false)
     /// The name of the first paste never comes (a slow Pages).
     var firstNameIsLate = false
     let pasteName = PagesHost.PasteName()
@@ -55,7 +62,12 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
     }
 
     func send(_ posted: KeySender.Key) throws {
+        looksAfterTheLastKey = 0
         if posted == .forTheMenus {
+            if otherAtTheMenus {
+                pasteboard.clearContents()
+                pasteboard.setString("other", forType: .string)
+            }
             if !(firstNameIsLate && count < 2) { shown = last }
             return
         }
@@ -65,6 +77,11 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         if count == otherProgramBefore {
             pasteboard.clearContents()
             pasteboard.setString("other", forType: .string)
+        }
+        if count == managerBefore {
+            let all = (pasteboard.types ?? []).compactMap { t in pasteboard.data(forType: t).map { (t, $0) } }
+            pasteboard.clearContents()
+            for (type, data) in all { pasteboard.setData(data, forType: type) }
         }
         guard let key = try PagesKeys.read(posted)?.asArrow, !isDropped() else { return }
         switch key {
@@ -87,11 +104,33 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
             caretShift = before
             last = "Undo Typing"
         case .paste:
+            if let shift = nativeShift {
+                shown = last // Cmd+V updates the menus before the paste
+                if native == .refused { return }
+                // In an empty paragraph, Pages takes the style of the copy (measured).
+                if chars.isEmpty { hasOtherStyle = true }
+                put("\u{FFFC}", shift: shift)
+                put("\u{200B}", shift: 0)
+                last = "Undo Paste"
+                return
+            }
             let isPicture = pasteboard.data(forType: .pdf) != nil
             put(isPicture ? "\u{FFFC}\u{200B}" : pasteboard.string(forType: .string) ?? "", shift: before)
             last = "Undo Paste"
         default: break
         }
+    }
+
+    enum Native { case off, taken, refused }
+    /// Pages takes its own format. Refused: it puts in nothing.
+    var native = Native.off
+    var hasOtherStyle = false
+    /// The Baseline Shift in a copy in the format of Pages.
+    private var nativeShift: Double? {
+        guard let d = pasteboard.data(forType: .init("com.apple.iWork.TSPNativeData")),
+              let at = d.range(of: Data([0x5A, 0x05, 0x75])) else { return nil }
+        let bits = d[at.upperBound..<(at.upperBound + 4)].enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) }
+        return Double(Float(bitPattern: bits))
     }
 
     func type(_ text: String) throws {
@@ -116,8 +155,13 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         caretShift = before
     }
 
-    func hasSelection(pid: pid_t) -> Bool? { selected > 0 }
-    func lastAction(pid: pid_t) -> String? { shown == "" ? nil : shown }
+    /// Pages draws after the last key, and a question takes long.
+    var looksAfterTheLastKey = 0
+    func hasSelection(pid: pid_t) -> Bool? { looksAfterTheLastKey += 1; return selected > 0 }
+    func lastAction(pid: pid_t) -> String? {
+        if clickAfterThePaste, shown == "Undo Paste" { mouse = MouseState(presses: 1, isDown: false) }
+        return shown == "" ? nil : shown
+    }
     func apply(points: Double, pid: pid_t) throws -> (before: String, after: String) {
         caretShift = points
         return ("?", "\(points) pt (menu)")
@@ -134,13 +178,18 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         host.dialogs = FakeDialogs()
         host.textCaret = FakeCaret()
         host.pasteboard = pasteboard
-        defer { pasteboard.releaseGlobally() }
+        defer {
+            clipboardAtTheEnd = pasteboard.string(forType: .string)
+            pasteboard.releaseGlobally()
+        }
+        host.mouse = { self.mouse }
         host.isTrusted = { true }
         host.isRunning = { _ in true }
         host.pagesAnswers = { _ in true }
         host.pagesIsFront = { true }
         host.activator = {}
         host.keysTimeout = 0.1
+        host.takesNativeCopy = native != .off
         host.copyTimeout = 0.1
         ClipboardLoan.on(pasteboard).quiet = .zero
         try await host.commit(pdf)
@@ -318,5 +367,140 @@ private final class Doc: TextSending, SelectionReading, LastActionReading, Basel
         doc.last = ""
         try? await doc.commit()
         #expect(doc.hasShownASelection)
+    }
+}
+
+/// #682: one paste in the format of Pages.
+@MainActor
+@Suite struct OnePasteInsertTests {
+    private var bringer: String { KeyLayout.hasRightToLeftKeyboard ? "\u{200A}" : "\u{200B}" }
+
+    private func doc(_ text: String, caret: Int, before: String = "Undo Typing") -> Doc {
+        let doc = Doc(text, caret: caret)
+        doc.native = .taken
+        (doc.last, doc.shown) = (before, before)
+        return doc
+    }
+
+    @Test(arguments: [("", 0), ("teh", 3), ("one two", 4), ("one", 0)], ["Undo Typing", "Undo Paste"])
+    func theEquationIsAtItsHeight(at: (text: String, caret: Int), before: String) async throws {
+        let doc = doc(at.text, caret: at.caret, before: before)
+        try await doc.commit()
+        let i = at.text.index(at.text.startIndex, offsetBy: at.caret)
+        #expect(doc.text == at.text[..<i] + bringer + "\u{FFFC}\u{200B}" + at.text[i...])
+        #expect(doc.chars.filter { $0.shift != 0 } == [.init(c: "\u{FFFC}", shift: -Doc.pdf.descent)])
+        #expect(doc.caret == at.caret + 3 && doc.caretShift == 0)
+        #expect(doc.looksAfterTheLastKey == 0)
+        #expect(!doc.hasShownASelection && doc.moves == 0 && doc.sounds == 0 && !doc.hasOtherStyle)
+        #expect(ClipboardLoan.on(doc.pasteboard).keysMayWait == false)
+    }
+
+    /// The typed character, then the paste: no text of the user goes, and a commit with no error has put in one equation.
+    @Test(arguments: 0..<4, ["Undo Typing", "Undo Paste"]) func aLostKey(n: Int, before: String) async throws {
+        let (key, isEdit) = (n / 2, n % 2 == 1)
+        let doc = isEdit ? doc("one \u{FFFC}\u{200B}two", caret: 6, before: before) : doc("one two", caret: 4, before: before)
+        if isEdit { doc.selected = 2 }
+        doc.dropped = isEdit ? key + 1 : key // an edit looks first, with Cmd+C
+        var stopped = false
+        do { try await doc.commit() } catch { stopped = true }
+        #expect(doc.ofTheUser == "one two" && !doc.hasShownASelection)
+        #expect(stopped == (key == 1 || before == "Undo Paste"))
+        if !stopped { #expect(doc.chars.filter { $0.c == "\u{FFFC}" }.map(\.shift) == [-Doc.pdf.descent]) }
+    }
+
+    @Test func aLostEquationIsAnError() async throws {
+        let doc = doc("one two", caret: 4)
+        doc.dropped = 1
+        await #expect(throws: PagesBridgeError.insertNotConfirmed) { try await doc.commit() }
+        #expect(!doc.text.contains("\u{FFFC}") && doc.ofTheUser == "one two")
+    }
+
+    /// Pages does not take the data: an error, and the next commit goes in the other way.
+    @Test func aRefusedCopyIsNotTriedAgain() async throws {
+        let doc = doc("one two", caret: 4)
+        doc.native = .refused
+        await #expect(throws: PagesBridgeError.insertNotConfirmed) { try await doc.commit() }
+        #expect(doc.pasteName.nativeFailed && doc.ofTheUser == "one two")
+        let next = Doc("one two", caret: 4)
+        (next.native, next.pasteName.nativeFailed) = (.refused, true)
+        try await next.commit()
+        #expect(next.text.contains("\u{FFFC}") && next.ofTheUser == "one two")
+    }
+
+    @Test func anotherProgramWrites() async throws {
+        let doc = doc("one two", caret: 4)
+        doc.otherProgramBefore = 1
+        await #expect(throws: PagesBridgeError.otherTextPasted) { try await doc.commit() }
+        #expect(!doc.text.contains("\u{FFFC}"))
+    }
+
+    /// The second equation in a row: the app sees the other copy before the paste, and nothing goes in.
+    @Test func anotherProgramWritesBeforeASecondEquation() async throws {
+        let doc = doc("one two", caret: 4, before: "Undo Paste")
+        doc.otherAtTheMenus = true
+        await #expect(throws: PagesBridgeError.otherTextPasted) { try await doc.commit() }
+        #expect(doc.ofTheUser == "one two" && !doc.text.contains("\u{FFFC}"))
+    }
+
+    @Test func aClipboardManagerThatWritesItAgain() async throws {
+        let doc = doc("one two", caret: 4)
+        doc.pasteboard.clearContents()
+        doc.pasteboard.setString("of the user", forType: .string)
+        doc.managerBefore = 1
+        try await doc.commit()
+        #expect(doc.clipboardAtTheEnd == "of the user")
+        #expect(doc.text.filter { $0 == "\u{FFFC}" }.count == 1)
+    }
+
+    @Test func aClickAtTheEndIsSeen() async throws {
+        let doc = doc("one two", caret: 4)
+        doc.clickAfterThePaste = true
+        try? await doc.commit()
+        #expect(doc.looksAfterTheLastKey > 0)
+    }
+
+    /// The PDF counts as the equation that can still come.
+    @Test func aLatePasteIsKnown() throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("mtr-test-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let loan = ClipboardLoan.on(pasteboard)
+        loan.borrow()
+        ClipboardMarks.write(try #require(PagesNativeCopy.content(for: Doc.pdf)), to: pasteboard, temporary: true)
+        loan.wroteEquation()
+        loan.sent(.paste, to: .init(isRunning: { true }, answers: { false }, mouse: { MouseState(presses: 0, isDown: false) }))
+        #expect(loan.equationMayComeLate)
+        loan.keysHandled()
+        loan.giveBack()
+    }
+
+    @Test func anEditKeepsTheTextAroundIt() async throws {
+        let doc = doc("one \u{FFFC}\u{200B}two", caret: 6)
+        doc.selected = 2
+        try await doc.commit()
+        #expect(doc.text == "one \u{200B}\u{FFFC}\u{200B}two")
+        #expect(!doc.hasShownASelection)
+    }
+
+    /// The copy is that of Pages but for the values: the same length, and none of the marks is left.
+    @Test(arguments: ["x", "\\frac{a}{b}", "\\sqrt{x+\\frac{1}{y}}"]) func theCopyHasTheValues(tex: String) throws {
+        var e = Equation()
+        e.root.items = try #require(TeXReader.items(tex))
+        let pdf = try PDFWriter.make(e)
+        let all = try #require(PagesNativeCopy.content(for: pdf))
+        func data(_ name: String) throws -> Data { try #require(all.first { $0.type.rawValue == "com.apple.iWork." + name }?.data) }
+        let (text, about) = (try data("TSPNativeData"), try data("TSPNativeMetadata"))
+        #expect(text.count == 4360 && about.count == 186)
+        #expect(try data("TSPData.24") == pdf.data)
+        for mark: Float in [-345.5, 1234.5, 2345.5] {
+            let bytes = withUnsafeBytes(of: mark.bitPattern.littleEndian) { Data($0) }
+            #expect(text.range(of: bytes) == nil && about.range(of: bytes) == nil)
+        }
+        #expect(about.range(of: Data(repeating: 0xAA, count: 20)) == nil)
+    }
+
+    @Test func onlyATestedVersion() {
+        #expect(PagesNativeCopy.isTested(AppVersion("16.0")))
+        for v in ["15.9", "16.1", "17.0"] { #expect(!PagesNativeCopy.isTested(AppVersion(v))) }
+        #expect(!PagesNativeCopy.isTested(nil))
     }
 }

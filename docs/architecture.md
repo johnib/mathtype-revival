@@ -135,6 +135,24 @@ characters around the old one stay: to know that they are ours needs a selection
 The typed character is a U+200B. With a right-to-left keyboard turned on it is the thin space of #630: a look at the word
 before needs a selection.
 
+### The format of Pages
+
+In Pages 16.0 an equation goes in with one paste (#682, `PagesNativeCopy`). Pages needs 0.15 s for a picture in RTFD and
+0.05 s for its own clipboard format, and that format has the Baseline Shift. So the steps above are only for the other
+versions of Pages, and after a refusal.
+
+- The keys: a typed invisible character, then Cmd+V. In a paragraph with no character the paste alone changes the paragraph
+  style to Body, and after the typed character it does not. Edit > Undo with the name of a paste proves both. Cmd+Z takes
+  two steps to undo an insert. The loss of a key after a misspelled word, as above, did not occur with Cmd+V
+  after ten such words.
+- The data: `com.apple.iWork.TSPNativeData` is a list of objects (a length, a header with the id and the type, a protobuf
+  message), `TSPNativeMetadata` names each file with its SHA-1 and size, and `TSPData.24` is the PDF. The names of the empty
+  `pasteboardState` types say what is in the copy: without them Pages pastes nothing.
+- `PagesNativeCopy` has a copy that Pages made, of a picture and a U+200B. It replaces the shift, the width, the height and
+  the SHA-1, each with the same length. A copy made from parts, with no table of paragraph styles, crashed Pages.
+- To test a new version of Pages: an empty Heading line, bold text, a Hebrew line, a table cell, an edit, a save and a
+  reopen. Then add it to `PagesNativeCopy.isTested`.
+
 The way with the mark stays for each other case: a mark of a commit that stopped, a descent that is not a whole number of
 points, a paste of the user just before (the name does not change then), and a Pages whose Edit > Undo the app cannot read.
 
