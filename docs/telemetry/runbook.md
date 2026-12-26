@@ -15,6 +15,11 @@ How the owner goes from a report or an alert to the cause. Every name is in the
    +--> code place           +--> spans, steps, the error, the alert
 ```
 
+## The daily agent
+
+Each day, a scheduled Claude agent reads this data and files the new problems as issues
+([agents/README.md](../../agents/README.md)).
+
 ## Before you start
 
 - Honeycomb has two environments: `mathtype-revival` (release builds) and `mathtype-revival-dev`

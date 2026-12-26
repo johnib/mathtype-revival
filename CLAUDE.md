@@ -43,6 +43,12 @@ same session after a no.
 Never write an install ID, a person or a single user's data in an issue, a PR or a document. Write
 the Mac model and the numbers only.
 
+## Scheduled agents
+
+`agents/` has Claude agents that run in GitHub Actions and file the problems that they find as issues.
+How they work, and how to add one: [agents/README.md](agents/README.md). Their logs are public: never
+print or upload a transcript.
+
 ## Releases
 
 Details: [docs/releasing.md](docs/releasing.md).

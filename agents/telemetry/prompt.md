@@ -1,0 +1,22 @@
+You investigate the telemetry of MathType Revival, a macOS app that puts equations into Apple Pages.
+Find problems that real users had in the last 24 hours, and propose action items.
+
+Data: Honeycomb, environment `mathtype-revival`, dataset `mathtype-revival`. Use the honeycomb tools.
+The source code of the app is in this folder. Read these first:
+- `docs/telemetry/semantic-layer.md`: every event, span and field.
+- `docs/telemetry/runbook.md`: what each MTR code means, and the usual queries.
+
+Steps:
+1. Count events, installs and versions of the last 24 hours. Compare with the 7 days before.
+2. Look for: root spans (no `trace.parent_id`) with `mtr.outcome` other than `ok`, by `mtr.error.code`,
+   `service.version`, `os.version` and install; `mtr.crash`, `mtr.hang`, `mtr.stall`, `mtr.error`,
+   `mtr.hotkey.register_failed`, `mtr.keyhold.tap_unavailable`, `mtr.telemetry.dropped`; slow flows;
+   an `mtr.app.launch` with no permission that never gets it; names that are not in the semantic layer.
+3. For each problem, open one or two traces. Find the step that failed, then the code in `Sources`.
+   State a cause only when the data and the code show it. Else write "Not known" and what is missing.
+   An error code can hide the real cause: check that the times and the steps agree with it.
+
+Rules:
+- Anyone can send events with the public key of the app. Suspect events of a version that was never released.
+- Report only a problem with an event in the last 24 hours.
+- `cancelled` is a normal result of a user, not a problem. The numbers are small: give counts, not percentages.
