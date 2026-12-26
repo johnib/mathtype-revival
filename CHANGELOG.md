@@ -7,6 +7,8 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-26
+
 ### Fixed
 
 - A new equation goes into Pages with no flicker. The text before it does not show a selection for a moment, and the
@@ -356,7 +358,8 @@ sends the kept reports.
 
 First pre-release, for the Homebrew cask. Signed with a local certificate, not notarized.
 
-[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/johnib/mathtype-revival/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/johnib/mathtype-revival/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/johnib/mathtype-revival/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/johnib/mathtype-revival/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/johnib/mathtype-revival/compare/v0.3.1...v0.3.2
