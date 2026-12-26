@@ -98,7 +98,7 @@ Each flow is one trace. Every span has `mtr.outcome`; a failed one has `mtr.erro
 | `mtr.commit.kind` | token | `close` `update` | - | `mtr.commit` | Never absent on mtr.commit. | closed-token | `Sources/EditorUI/EditorWindowController.swift` |
 | `mtr.commit.target` | token | `caret` `selection` `object` `last_insert` | - | `mtr.commit`, `mtr.remove` | Never absent on mtr.commit. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.commit.pasted` | bool | true, false | - | `mtr.commit` | The commit stopped before the paste step. | flag | `Sources/PagesBridge/PagesHost.swift` |
-| `mtr.baseline.path` | token | `menu` `popover` `none` | - | `mtr.commit` | Never absent on mtr.commit. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
+| `mtr.baseline.path` | token | `menu` `popover` `native` `none` | - | `mtr.commit` | Never absent on mtr.commit. | closed-token | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.pages.relaunched` | bool | true, false | - | `mtr.commit` | Never absent on mtr.commit. | flag | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.selection.unknown` | bool | true, false | - | `mtr.commit` | Never absent on mtr.commit. | flag | `Sources/PagesBridge/PagesHost.swift` |
 | `mtr.fast_insert` | bool | true, false | - | `mtr.commit`, `mtr.remove`, `mtr.app.launch` | Never absent on mtr.commit, mtr.remove and mtr.app.launch. | flag | `Sources/EditorUI/EditorWindowController.swift` |

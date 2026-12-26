@@ -623,7 +623,7 @@
   {
     "name": "mtr.baseline.path",
     "type": "token",
-    "description": "How the baseline shift was set (menu, popover) or none.",
+    "description": "How the baseline shift was set: by the menu, in the popover, in the copy itself in the format of Pages (native), or none.",
     "source": "Sources/PagesBridge/PagesHost.swift",
     "on": [
       "mtr.commit"
@@ -634,6 +634,7 @@
     "values": [
       "menu",
       "popover",
+      "native",
       "none"
     ],
     "token_type": "BaselinePath"

@@ -176,6 +176,8 @@ public final class PagesHost: EquationHost {
     /// The pause after the last key: see `pauseAfterTheLastKey`. nil: that of the real keys (tests replace it).
     var pause: (@MainActor () -> Void)?
     private var needsAPause = false
+    /// Pages showed that the paste is done, and nothing was selected: a look costs 0.05 s, as Pages draws now (#682).
+    private var caretIsProven = false
     /// Pages may write a copy in steps (tests replace it).
     var pauseForTheRestOfACopy: @MainActor () async throws -> Void = PagesCopy.pauseForTheRest
     /// How long to wait for Pages to answer a Cmd+C.
@@ -275,7 +277,7 @@ public final class PagesHost: EquationHost {
         } else if failed {
             target == .caret && !clipboard.keysMayWait && (try? look()) == .caret
         } else {
-            selection.hasSelection(pid: app.processIdentifier) != true
+            caretIsProven && mouse().presses == mouseAtStart?.presses || selection.hasSelection(pid: app.processIdentifier) != true
         }
         mouseAtStart = nil
         mouseWatch?.stop()
@@ -586,7 +588,12 @@ public final class PagesHost: EquationHost {
     private func insertWithNoSelection(_ pdf: EquationPDF, overTheOldOne: Bool, flow: Span) async throws -> Bool {
         let pid = app.processIdentifier
         guard let actions = selection as? any LastActionReading, canInsertWithNoSelection(pdf),
-              let before = actions.lastAction(pid: pid), before != pasteName.name else { return false }
+              let before = actions.lastAction(pid: pid) else { return false }
+        if let native = nativeCopy(pdf) {
+            try await insertInOnePaste(pdf, as: native, before: before, overTheOldOne: overTheOldOne, actions, flow: flow)
+            return true
+        }
+        guard before != pasteName.name else { return false }
         flow.step(.default)
         let zero = EquationClipboard.zeroWidthSpace
         try clipboard.keepNewCopy()
@@ -673,6 +680,75 @@ public final class PagesHost: EquationHost {
         return true
     }
 
+    /// The format of Pages has the Baseline Shift, so the equation goes in at its height (#682). All keys go out at once:
+    /// 1. `h|`: a typed invisible character, as an empty paragraph keeps its style so (#554). In an edit it goes over the
+    ///    old equation. A thin space for a Hebrew word before it (#630).
+    /// 2. `hPz|`: the picture with its shift, and its U+200B with none.
+    ///
+    /// Edit > Undo then has the name of a paste, and that proves both: Pages handles the keys in order, and the character
+    /// has another name. When it has that name already, as after another equation, the character needs a proof of its own.
+    private func insertInOnePaste(_ pdf: EquationPDF, as native: [(type: NSPasteboard.PasteboardType, data: Data)], before: String,
+                                  overTheOldOne: Bool, _ actions: any LastActionReading, flow: Span) async throws {
+        flow.step(.paste)
+        try clipboard.keepNewCopy()
+        ClipboardMarks.write(native, to: pasteboard, temporary: true)
+        clipboard.wroteEquation()
+        let copies = clipboard.newCopies
+        func refuseTheTextOfAnother() throws {
+            try clipboard.keepNewCopy()
+            guard clipboard.newCopies == copies else {
+                Diag.log(.commit, .error, "another program wrote to the clipboard before the paste: stop")
+                throw PagesBridgeError.otherTextPasted
+            }
+        }
+        // After an edit, the space of the insert is still there.
+        let first = !overTheOldOne && !deleteStarted && KeyLayout.hasRightToLeftKeyboard ? EquationClipboard.thinSpace : EquationClipboard.zeroWidthSpace
+        try refuseIfPagesShowsADialog()
+        if overTheOldOne { deleteStarted = true }
+        try typeInPages(first)
+        if before == Self.undoPaste {
+            try sendToPages(.forTheMenus)
+            guard try await lastAction(actions, isNot: before, within: keysTimeout) != nil else { throw PagesBridgeError.keysNotHandled }
+            try refuseIfPagesShowsADialog()
+            try refuseTheTextOfAnother()
+        }
+        pastedPDF = pdf.data
+        copiesAtThePaste = copies
+        do {
+            try sendToPages(.paste)
+            try sendToPages(.forTheMenus)
+            guard try await lastAction(actions, is: Self.undoPaste, within: keysTimeout) else {
+                Diag.log(.commit, .error, "Edit > Undo does not name the paste: stop, and the next one goes in the other way")
+                pasteName.nativeFailed = true
+                if dialogs.showsDialog(pid: app.processIdentifier) == true {
+                    noteTheDialog("Pages showed a dialog during the paste")
+                    throw PagesBridgeError.pagesShowedDialogDuringInsert
+                }
+                throw PagesBridgeError.insertNotConfirmed
+            }
+            try refuseTheTextOfAnother()
+        } catch {
+            if pasteSent { pasteNotConfirmed(pdf) }
+            throw error
+        }
+        isIn(pdf)
+        pastedOver = nil
+        clipboard.keysHandled()
+        needsAPause = false // the last key updated the menus, so Pages has handled it
+        caretIsProven = true
+        flow.set(.baselinePath, .token(BaselinePath.native))
+    }
+
+    /// Edit > Undo after a paste. The app finds that item in English menus only.
+    private static let undoPaste = "Undo Paste"
+
+    /// Pages takes its own format from us: only in a version that this was tested with.
+    var takesNativeCopy: Bool?
+    private func nativeCopy(_ pdf: EquationPDF) -> [(type: NSPasteboard.PasteboardType, data: Data)]? {
+        guard !pasteName.nativeFailed, takesNativeCopy ?? PagesNativeCopy.isTested(Pages.version(at: app.bundleURL)) else { return nil }
+        return PagesNativeCopy.content(for: pdf)
+    }
+
     /// This commit can use `insertWithNoSelection`.
     private var goesInWithNoSelection = false
 
@@ -687,6 +763,8 @@ public final class PagesHost: EquationHost {
     final class PasteName {
         static let shared = PasteName()
         var name: String?
+        /// Pages did not take its own format from us (#682): not again until the app starts.
+        var nativeFailed = false
     }
     var pasteName = PasteName.shared
 
@@ -991,6 +1069,7 @@ public final class PagesHost: EquationHost {
             if target == .caret { selectionUnknown = true }
         }
         triedBefore = true
+        caretIsProven = false
         pasteSent = false
         deleteStarted = false
         mouseAtStart = nil
@@ -1875,7 +1954,7 @@ public final class PagesHost: EquationHost {
         let end = time.now + .seconds(activationTimeout)
         while NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
             guard time.now < end else { throw PagesBridgeError.pagesNotFrontmost }
-            try await time.pause(.milliseconds(20))
+            try await time.pause(.milliseconds(5))
         }
     }
 

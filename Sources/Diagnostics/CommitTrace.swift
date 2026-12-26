@@ -18,7 +18,7 @@ public enum CommitTarget: String, CaseIterable, Sendable, TelemetryToken, DiagTo
 /// How the Baseline Shift was set: Format > Font > Baseline, the More Text Options popover,
 /// or not at all.
 public enum BaselinePath: String, CaseIterable, Sendable, TelemetryToken, DiagToken {
-    case menu, popover, none
+    case menu, popover, native, none
 }
 
 /// The language Pages shows its menus in: the app finds them by their English titles.
