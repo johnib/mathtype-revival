@@ -7,6 +7,11 @@ The version is set in one place: `Sources/MathCore/Version.swift`.
 
 ## [Unreleased]
 
+### Changed
+
+- The usage reports say how fast the editor answers: the time from a key or a toolbar pick to the screen, the number of
+  short freezes, and the parts of an open. They never say which key or which item.
+
 ## [0.3.3] - 2026-12-26
 
 ### Fixed

@@ -89,6 +89,15 @@ public final class EditorUsage: @unchecked Sendable {
     private var picks: [TelemetryAttribute: Int] = [:]
     private var shortcuts = 0
     private var undos = 0
+    private var keyTimes: [Double] = []
+    private var pickTimes: [Double] = []
+    private var freezes = 0
+    private var longestFreeze = 0.0
+
+    /// A main thread busy for this long is a freeze that a user can feel.
+    public static let freezeMs = 100.0
+    /// More times than this are not kept: the numbers do not change any more.
+    static let mostTimes = 5_000
 
     public init(openedAt: Date = Date()) { self.openedAt = openedAt }
 
@@ -102,6 +111,23 @@ public final class EditorUsage: @unchecked Sendable {
     public func shortcut() { lock.withLock { shortcuts += 1 } }
     public func undo() { lock.withLock { undos += 1 } }
 
+    /// The time from a key to the screen that shows it.
+    public func keyShown(ms: Double) { lock.withLock { if keyTimes.count < Self.mostTimes { keyTimes.append(ms) } } }
+    /// The same for a pick from the toolbar.
+    public func pickShown(ms: Double) { lock.withLock { if pickTimes.count < Self.mostTimes { pickTimes.append(ms) } } }
+    /// The main thread was busy without a break; only a freeze counts.
+    public func busy(ms: Double) {
+        guard ms > Self.freezeMs else { return }
+        lock.withLock { freezes += 1; longestFreeze = max(longestFreeze, ms) }
+    }
+
+    /// The value that `share` of the times do not go over (nearest rank), in whole ms.
+    static func percentile(_ share: Double, of times: [Double]) -> Int? {
+        guard !times.isEmpty else { return nil }
+        let rank = Int((share * Double(times.count)).rounded(.up))
+        return Int(times.sorted()[max(rank, 1) - 1].rounded())
+    }
+
     /// The `mtr.editor.closed` attributes.
     public func closedAttributes(_ outcome: EditorOutcome, now: Date = Date()) -> [TelemetryAttribute: TelemetryValue] {
         lock.withLock {
@@ -112,6 +138,14 @@ public final class EditorUsage: @unchecked Sendable {
                 .editorUndoCount: .int(Telemetry.count(undos)),
             ]
             for (k, n) in picks { a[k] = .int(Telemetry.count(n)) }
+            a[.editorKeyCount] = .int(Telemetry.count(keyTimes.count))
+            a[.editorKeyP50Ms] = Self.percentile(0.5, of: keyTimes).map { .int($0) }
+            a[.editorKeyP95Ms] = Self.percentile(0.95, of: keyTimes).map { .int($0) }
+            a[.editorKeyMaxMs] = Self.percentile(1, of: keyTimes).map { .int($0) }
+            a[.editorPickP50Ms] = Self.percentile(0.5, of: pickTimes).map { .int($0) }
+            a[.editorPickMaxMs] = Self.percentile(1, of: pickTimes).map { .int($0) }
+            a[.editorFreezeCount] = .int(Telemetry.count(freezes))
+            if freezes > 0 { a[.editorFreezeMaxMs] = .int(Int(longestFreeze.rounded())) }
             return a
         }
     }

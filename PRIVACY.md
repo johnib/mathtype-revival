@@ -147,7 +147,7 @@ code.
 | `mtr.permission.ax` | The Accessibility permission: its state at launch, the alert, Open System Settings, granted later. | yes |
 | `mtr.hotkey.register_failed` | Cmd+E could not be set up (another app holds it). | yes |
 | `mtr.keyhold.tap_unavailable` | The keyboard event tap could not be made. | yes |
-| `mtr.editor.closed` | An editor window closed: its outcome, open time and feature counts. | yes |
+| `mtr.editor.closed` | An editor window closed: its outcome, open time, feature counts, and how fast it answered. | yes |
 | `mtr.export.copied` | Edit > Copy or Copy as LaTeX / MathML. | yes |
 | `mtr.prefs.changed` | A counted preference changed (fast insert, the View toggles, zoom, the preference dialogs). | yes |
 | `mtr.error` | An error outside a flow, once per code and source per UTC day. | yes |

@@ -449,6 +449,9 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     /// MathType shortcuts and key sequences (Cmd+T…, Cmd+G…).
     public let keys = EditorKeyHandler()
 
+    /// A key event that this view is about to handle, by its time only (`EditorSpeed`).
+    var onKey: ((TimeInterval) -> Void)?
+
     /// Runs the toolbar keys (Cmd+F5..F10, #354); the window controller sets it. False: not done.
     public var onToolbarCommand: ((EditorCommand) -> Bool)?
 
@@ -459,7 +462,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     }
 
     public override func keyDown(with event: NSEvent) {
-        if texEntry != nil { interpretKeyEvents([event]); return }
+        if texEntry != nil { onKey?(event.timestamp); interpretKeyEvents([event]); return }
         if !handleKey(event) { interpretKeyEvents([event]) } // NSTextInputClient path
     }
 
@@ -567,6 +570,7 @@ public final class EquationView: NSView, @preconcurrency NSTextInputClient, NSMe
     private func handleKey(_ event: NSEvent) -> Bool {
         // performKeyEquivalent reaches every view in the window; only the focused one handles keys.
         guard window?.firstResponder === self else { return false }
+        onKey?(event.timestamp)
         let result = keys.handle(event)
         onChange?(self) // shows or clears the pending prefix
         switch result {

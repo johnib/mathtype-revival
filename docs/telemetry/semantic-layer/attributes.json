@@ -971,6 +971,147 @@
     "status": "emitted"
   },
   {
+    "name": "mtr.editor.key_count",
+    "type": "int",
+    "description": "Keys with a measured time (count, capped at 50), never which keys.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.key_p50_ms",
+    "type": "int",
+    "description": "From a key to the end of the drawing that shows it: the median of the window.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No key was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.key_p95_ms",
+    "type": "int",
+    "description": "The same: 95% of the keys were not slower.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No key was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.key_max_ms",
+    "type": "int",
+    "description": "The same: the slowest key.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No key was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.pick_p50_ms",
+    "type": "int",
+    "description": "From a pick in the toolbar to the end of the drawing that shows it: the median.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.pick_max_ms",
+    "type": "int",
+    "description": "The same: the slowest pick.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No pick was shown in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.editor.freeze_count",
+    "type": "int",
+    "description": "Times that the main thread was busy for more than 100 ms (count, capped at 50).",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "Never absent on mtr.editor.closed.",
+    "privacy": "number",
+    "status": "emitted"
+  },
+  {
+    "name": "mtr.editor.freeze_max_ms",
+    "type": "int",
+    "description": "The longest of these.",
+    "source": "Sources/Diagnostics/FeatureUse.swift",
+    "on": [
+      "mtr.editor.closed"
+    ],
+    "absent": "No freeze in the window.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.open.read_ms",
+    "type": "int",
+    "description": "From the start of the open until the editor window is made: mostly the reads of Pages.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not get to the keyboard.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.open.window_ms",
+    "type": "int",
+    "description": "The time to make and show the editor window.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not get to the keyboard.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
+    "name": "mtr.open.keyboard_ms",
+    "type": "int",
+    "description": "From the shown window until it has the keyboard.",
+    "source": "Sources/Diagnostics/OpenTrace.swift",
+    "on": [
+      "mtr.open"
+    ],
+    "absent": "The open did not get to the keyboard.",
+    "privacy": "number",
+    "status": "emitted",
+    "unit": "ms"
+  },
+  {
     "name": "mtr.export.format",
     "type": "token",
     "description": "What Edit > Copy put on the clipboard.",

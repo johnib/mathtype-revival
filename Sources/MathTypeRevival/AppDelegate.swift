@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var openStart: ContinuousClock.Instant?
     /// The open's trace (#311), from Cmd+E or New Equation until the editor window is key.
     private var openFlow: Span?
+    /// When the open of `openFlow` came to its window, and when the window was shown.
+    private var openMarks: (window: Duration?, shown: Duration?)
     private lazy var appIcon = StatusIcon.bundleAppIcon()
     /// Cmd+E, registered only while Pages is the front app.
     private var hotKey: AppGatedHotKey?
@@ -519,6 +521,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func openEditor(returnTo front: NSRunningApplication?, host: EquationHost) {
         openStart = .now
+        openMarks = (openFlow?.elapsed, nil)
         if let front, front != .current { returnApp = front }
         let controller: EditorWindowController
         if let editor, editor.host === host {
@@ -555,6 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         controller.showWindow(nil)
         if let window = controller.window { Presentation.presenter.show(window) }
+        openMarks.shown = openFlow?.elapsed
         // "Equation in <document>" when opened from Pages (#41). Read in the background:
         // Pages answers slowly right after it loses the front, and the open must not wait
         // for it (#135, #136). The read started at Cmd+E, while Pages was still in front.
@@ -1000,7 +1004,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let editor, window === editor.window {
             let replayed = releaseOpenHold()
             if let flow = openFlow {
-                ms = flow.elapsed / .milliseconds(1)
+                let total = flow.elapsed
+                ms = total / .milliseconds(1)
+                flow.setOpenParts(window: openMarks.window, shown: openMarks.shown, total: total)
                 flow.endOpen(keysReplayed: replayed)
             }
             openFlow = nil

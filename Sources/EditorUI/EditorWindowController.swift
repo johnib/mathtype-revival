@@ -129,6 +129,9 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         }
         equationView.onShortcut = { [weak self] in self?.usage.shortcut() }
         equationView.onUndo = { [weak self] in self?.usage.undo() }
+        equationView.onKey = { [weak self] in self?.speed.began(.key, timestamp: $0) }
+        speed.isDirty = { [weak self] in self?.equationView.needsDisplay == true }
+        speed.isVisible = { [weak self] in self?.window?.isVisible == true && self?.window?.isMiniaturized == false }
         equationView.onFenceDefaultsChange = { [weak self] in self?.settings.setFenceDefaults($0) }
         window.delegate = self
         connectHost()
@@ -293,6 +296,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     /// This window's feature use, as counts (#322): reported when it closes.
     public private(set) var usage = EditorUsage()
+    /// How fast this window answers, while it is open.
+    let speed = EditorSpeed()
 
     public override func showWindow(_ sender: Any?) { open { show($0) } }
 
@@ -302,6 +307,8 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
         isParked = false
         isInNativeInsert = false
         commitsOnClose = true
+        speed.usage = usage
+        speed.start()
         if let window { show(window) }
         window?.makeFirstResponder(equationView)
         bindMenuTargets()
@@ -1065,6 +1072,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func windowDidBecomeKey(_ notification: Notification) {
+        speed.keyboardCame()
         host.editorHasKeyboard(true)
         // File > Close and Return carries the host's name ("Close and Return to Pages").
         for top in NSApp?.mainMenu?.items ?? [] {
@@ -1081,6 +1089,7 @@ public final class EditorWindowController: NSWindowController, NSWindowDelegate,
 
     public func windowWillClose(_ notification: Notification) {
         savePosition()
+        speed.stop()
         isOpen = false
         isParked = false
         isInNativeInsert = false
