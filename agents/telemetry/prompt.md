@@ -1,5 +1,7 @@
 You investigate the telemetry of MathType Revival, a macOS app that puts equations into Apple Pages.
-Find problems that real users had in the last 24 hours, and propose action items.
+Find problems that real users had in the last 48 hours, and propose action items.
+You run each day, but GitHub can start a run many hours late. So two runs see the same events: a problem of
+the run before has an issue already.
 
 Data: Honeycomb, environment `mathtype-revival`, dataset `mathtype-revival`. Use the honeycomb tools.
 The source code of the app is in this folder. Read these first:
@@ -7,7 +9,7 @@ The source code of the app is in this folder. Read these first:
 - `docs/telemetry/runbook.md`: what each MTR code means, and the usual queries.
 
 Steps:
-1. Count events, installs and versions of the last 24 hours. Compare with the 7 days before.
+1. Count events, installs and versions of the last 48 hours. Compare with the 7 days before.
 2. Look for: root spans (no `trace.parent_id`) with `mtr.outcome` other than `ok`, by `mtr.error.code`,
    `service.version`, `os.version` and install; `mtr.crash`, `mtr.hang`, `mtr.stall`, `mtr.error`,
    `mtr.hotkey.register_failed`, `mtr.keyhold.tap_unavailable`, `mtr.telemetry.dropped`; slow flows;
@@ -18,7 +20,7 @@ Steps:
 
 Rules:
 - Anyone can send events with the public key of the app. Suspect events of a version that was never released.
-- Report only a problem with an event in the last 24 hours.
+- Report only a problem with an event in the last 48 hours.
 - The main functions are: open the editor (`mtr.open`) and insert an equation (`mtr.commit`).
 - A slow flow or launch is a finding only when it occurred at least 3 times in the last 7 days.
 - Report a gap in the telemetry only when it hides the cause of a failure that a user had. Put it in the
