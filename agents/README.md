@@ -13,7 +13,7 @@ schedule -> .github/workflows/agent-<name>.yml -> agent-run.yml (GitHub runner)
 
 | Agent | When | What |
 |---|---|---|
-| `telemetry` | Each day, 05:23 UTC | It finds problems of real users in the [telemetry](../docs/telemetry.md). |
+| `telemetry` | Each day, 05:23 UTC. GitHub can start it many hours late. | It finds problems of real users in the [telemetry](../docs/telemetry.md). |
 
 ## Add an agent
 
